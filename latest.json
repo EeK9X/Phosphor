@@ -1,0 +1,6 @@
+{
+  "version": "0.30.0",
+  "notes": "- Phosphor's license is now the GNU GPL-3.0: shared copies and changed versions must stay open source under GPL-3.0 with their source code. Versions up to 0.29 stay under the MIT License.\n- About shows the new license.\n",
+  "zip": "Phosphor-0.30.0-portable.zip",
+  "sha256": "758f4fcd4bb79447248343d1d8878c1e4ed49f7e1b638dd67712f8f7e319fb49"
+}
