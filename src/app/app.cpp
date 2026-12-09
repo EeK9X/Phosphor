@@ -4331,6 +4331,10 @@ void OnUpdateResult(UpdateResult* r) {
         d.heading = r->channelSwitch ? (r->experimental ? L"Switch to Phosphor " + offered : L"Go back to Stable " + r->version)
                                      : L"Phosphor " + offered + L" is available";
         d.text = L"You have " PHOSPHOR_FULL_VERSION_WSTRING L".";
+        if (r->channelSwitch && r->experimental)
+            d.text = std::wstring(L"You have ") + PHOSPHOR_VERSION_WSTRING L" (Stable). This installs the Experimental build" +
+                     (r->version == PHOSPHOR_VERSION_WSTRING ? L" of the same version" : L"") +
+                     L", which adds features that are still being tested.";
         if (r->channelSwitch && !r->experimental) d.text += L" Experimental features are turned off first. Your settings are kept.";
         d.listTitle = L"What's new";
         d.items = NoteItems(r->notes);
