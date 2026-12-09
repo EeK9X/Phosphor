@@ -1,0 +1,43 @@
+#pragma once
+// Status block that Flatline (or any tool) can read to know the filter is active in a game.
+//
+// Windows: a named shared-memory block "Local\PhosphorStatus-<pid>" holding StatusBlock.
+// Readers open it with OpenFileMappingW(FILE_MAP_READ, FALSE, name) for the game's process id.
+// Fields are written with plain stores once per frame; `sequence` increments on every write,
+// so a reader that sees the same odd/even sequence before and after copying has a consistent copy.
+
+#include <cstdint>
+
+namespace phosphor {
+
+struct StatusBlock {
+    uint32_t magic;         // 'PHOS' = 0x534F4850
+    uint32_t version;       // layout version, 3 (older readers stay valid: fields were only appended)
+    uint32_t pid;
+    uint32_t enabled;       // 1 while the filter is drawing
+    float    gpuMs;         // average GPU time of the pass over the current period, -1 if unknown
+    uint32_t sourceLines;
+    uint64_t frames;        // frames presented through the layer
+    uint32_t sequence;
+    char     appVersion[12];
+    // version 2
+    uint32_t filterOn;      // the user's on/off state (Ctrl+F10 or the app); enabled = filterOn and the output is supported
+    int32_t  mask;          // mask in use (0 off, 1 RGB, 2 BGR, 3 magenta/green)
+    uint32_t output;        // 0 = no swapchain yet, 1 = filtered, 2 = not supported (HDR or unusual format)
+    // version 3
+    uint32_t api;           // graphics API the filter runs in: 1 Vulkan, 2 Direct3D 12, 3 Direct3D 11, 4 Direct3D 10, 5 OpenGL,
+                            // 6 Direct3D 9
+};
+
+constexpr uint32_t kApiVulkan = 1;
+constexpr uint32_t kApiD3D12 = 2;
+constexpr uint32_t kApiD3D11 = 3;
+constexpr uint32_t kApiD3D10 = 4;
+constexpr uint32_t kApiOpenGL = 5;
+constexpr uint32_t kApiD3D9 = 6;
+
+StatusBlock* OpenStatusBlock(uint32_t api);
+void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uint64_t frames, bool filterOn, int mask,
+                 uint32_t output);
+
+}  // namespace phosphor

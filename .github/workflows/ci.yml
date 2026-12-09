@@ -1,0 +1,254 @@
+name: Build and test
+
+# Actions minutes rules (app rules, "CI minutes" and "Budget"):
+# - A push to main repeats no test the merged pull request already passed on an up-to-date branch.
+# - Draft pull requests run the build, the build-path check and the backend unit tests.
+#   The UI and filter tests under Wine run once the pull request is marked ready, on
+#   every push after that, on main, and on request (Actions > Build and test > Run workflow).
+# - A newer push to a pull request cancels its build that is still running.
+# - Changes to Markdown files and docs/ alone start no build.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-and-test:
+    name: Build, unit tests and UI tests (Wine)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      WINEDEBUG: -all
+    outputs:
+      full: ${{ steps.decide.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rule checks (US English, themed dialogs, fonts follow Windows, no personal paths)
+        run: |
+          git fetch -q --depth=1 origin main || true
+          bash tools/lint.sh
+
+      # Drafts run the fast set. A push to main skips the UI and filter tests when the merged pull request was
+      # up to date and already passed them (tools/tested-on-pr.sh); otherwise the full set runs.
+      - name: Decide which tests run
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          full=true
+          if [ "${{ github.event_name }}" = pull_request ] && [ "${{ github.event.pull_request.draft }}" = true ]; then full=false; fi
+          if [ "${{ github.event_name }}" = push ] && bash tools/tested-on-pr.sh "Build and test" "UI test: first start, tabs, themes, uninstall"; then full=false; fi
+          echo "FULL_TESTS=$full" >> "$GITHUB_ENV"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+
+      - name: Install tools
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            mingw-w64 g++-mingw-w64-x86-64-posix g++-mingw-w64-i686-posix glslang-tools spirv-cross libvulkan-dev zip \
+            wine wine64 wine32:i386 xvfb imagemagick python3 \
+            mesa-vulkan-drivers mesa-vulkan-drivers:i386 libgl1-mesa-dri libgl1-mesa-dri:i386 vulkan-tools vulkan-validationlayers \
+            libgl1:i386 libglx-mesa0:i386 libosmesa6:i386 libxext6:i386 libvulkan1:i386 >/dev/null
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Prepare Wine
+        run: |
+          timeout 300 wineboot --init || true
+          wineserver -w || true
+
+      - name: Backend unit tests
+        run: bash tests/unit/run.sh
+
+      - name: "UI test: first start, tabs, themes, uninstall"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/firstrun_uninstall_test.sh
+
+      - name: "UI test: text size and window size at 300%"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/textsize_test.sh
+
+      - name: "UI test: update check and install"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/update_test.sh
+
+      - name: "Filter test: quitting turns the filter off"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/quit_test.sh
+
+      - name: "Filter test: Direct3D 11, 10 and OpenGL"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/dx11_gl_test.sh
+
+      - name: "Filter test: Direct3D 12"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/dx12_test.sh
+
+      - name: "Filter test: Direct3D 9 and 32-bit games"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/dx9_32bit_test.sh
+
+      - name: "Filter test: tube and bezel"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/bezel_test.sh
+
+      - name: "Filter and UI test: vertical game, black level, video levels"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/truer_crt_test.sh
+
+      - name: "UI test: PC monitor model and Resolution list"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/pc_monitor_test.sh
+
+      - name: "Filter test: Auto picture shape (black bars)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/auto_shape_test.sh
+
+      - name: "Video players: filter and Videos tab (UI)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/videos_test.sh
+
+      # The Experimental build (app rules, "Update channels"; EXPERIMENTAL.md): Phosphor.exe built with
+      # -DPHOSPHOR_EXPERIMENTAL. Full set only: its start-up and Videos tab, and its features' tests.
+      - name: "Experimental build"
+        if: env.FULL_TESTS == 'true' || github.event_name != 'pull_request'
+        run: ./build.sh experimental
+
+      - name: "Experimental build: Videos tab with the browser and Store app filter (UI)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: PHOSPHOR_EDITION=experimental bash tests/videos_test.sh build/test/videos-experimental
+
+      - name: "Experimental build: real composite (filter and UI)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/composite_test.sh
+
+      - name: "Experimental build: screen copy under Wine"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/screen_test.sh
+
+      - name: "Experimental build: HDR output (Direct3D 11 under Wine, Tube page switch)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/hdr_output_test.sh
+
+      - name: "UI test: CRT model sample picture and Undo"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/model_preview_test.sh
+
+      - name: "UI test: presets (save, import, paste, manage)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/presets_test.sh
+
+      - name: "UI test: preset library (Get new presets)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/preset_library_test.sh
+
+      - name: "Export for mpv: the shader in a real mpv"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends mpv ffmpeg >/dev/null
+          bash tests/mpv_test.sh
+
+      - name: "Filter test: Vulkan layer (vkcube)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/vkcube_test.sh
+
+      # Builds must not reveal the build machine (app rules: privacy in builds).
+      - name: Check builds for build paths
+        run: |
+          bad=0
+          for f in dist/Phosphor-*/*.exe dist/Phosphor-*/*.dll; do
+            if strings -a -el "$f" | cat - <(strings -a "$f") | grep -F -e "$GITHUB_WORKSPACE" -e "/home/runner" -q; then echo "::error::$f contains a build path"; bad=1; fi
+          done
+          exit $bad
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Phosphor-test-screenshots
+          path: build/test/**/*.png
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload the screen-copy test files
+        if: env.FULL_TESTS == 'true'
+        run: |
+          mkdir -p build/screen-win
+          cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 build/screen-win/
+          x86_64-w64-mingw32-g++-posix -O2 -municode tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
+      - uses: actions/upload-artifact@v4
+        if: env.FULL_TESTS == 'true'
+        with:
+          name: screen-copy-test
+          path: build/screen-win/
+          retention-days: 7
+
+      - name: Upload Phosphor
+        uses: actions/upload-artifact@v4
+        with:
+          name: Phosphor-portable
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  # The screen-copy filter needs a real Windows desktop (Wine can't copy the screen). Full set only, after the
+  # Linux job passed (app rules: Windows runners only where real Windows behavior is needed).
+  screen-copy-windows:
+    name: Screen copy on Windows
+    needs: build-and-test
+    if: needs.build-and-test.outputs.full == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: screen-copy-test
+          path: screen
+      - name: "Screen copy: overlay, clicks through, left out of screenshots"
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\screen_test.ps1 screen
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-copy-windows-screenshots
+          path: screen/*.png
+          if-no-files-found: warn
+          retention-days: 7

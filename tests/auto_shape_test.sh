@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# The Auto picture shape (0.16): the stand-in games draw their picture with black bars above and below (an eighth of
+# the height each), and the filter must find the picture area through its black-bar probes in Direct3D 11, OpenGL and
+# Direct3D 9, without breaking the game's state. Without bars the picture must keep the whole frame.
+# Runs under Wine on a virtual X display (Mesa's software drivers). Build first: ./build.sh windows
+set -uo pipefail
+cd "$(dirname "$0")/.."
+OUT=$(realpath -m "${1:-build/test/auto}")
+BIN=$(pwd)/build/win
+rm -rf "$OUT"
+mkdir -p "$OUT"
+export WINEDEBUG=-all
+export DISPLAY=:95   # every Wine process, wine reg add too, must start on the virtual display
+cp "$BIN/dx11game.exe" "$BIN/glgame.exe" "$BIN/dx9game.exe" "$BIN/phosphor_dx.dll" "$OUT/"
+
+cat > "$OUT/phosphor.ini" <<INI
+[default]
+source_lines = 120
+picture_shape = 3
+# The module is loaded with no app running; without this the filter waits for the app.
+[app]
+filter_when_closed = 1
+oled_care = 0
+INI
+WINCONFIG="Z:$(echo "$OUT/phosphor.ini" | tr '/' '\\')"
+renderer() { wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d "$1" /f >/dev/null 2>&1; }
+
+Xvfb :95 -screen 0 1280x720x24 >/dev/null 2>&1 &
+XPID=$!
+sleep 3
+fail=0
+
+run() {  # $1 name, $2 exe, $3.. game arguments; runs to the end and prints the game's report
+    (cd "$OUT" && DISPLAY=:95 PHOSPHOR_CONFIG="$WINCONFIG" timeout 120 wine "$2" --status-out "$1.txt" "${@:3}" \
+        >/dev/null 2>&1)
+    echo "$1: $(tr '\n' ' ' < "$OUT/$1.txt")"
+}
+
+check() {  # $1 description, $2 condition (shell)
+    if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
+}
+
+ok() {  # $1 report name, $2 api code: filtered, no failed presents, the game's state kept
+    grep -q "output 1 api $2" "$OUT/$1.txt" && grep -q 'present failures 0' "$OUT/$1.txt" &&
+        grep -q 'state lost 0' "$OUT/$1.txt"
+}
+
+found() {  # $1 exe: the log reports the picture inside the bars (1280 x 540 of 1280 x 720)
+    grep -q "\[$1\] Picture area: 1280x540 inside 1280x720" "$OUT/phosphor.log"
+}
+
+L="--load phosphor_dx.dll --load-at 5"
+renderer vulkan
+run d3d11-bars dx11game.exe --frames 200 --letterbox $L
+run gl-bars glgame.exe --frames 200 --letterbox $L
+renderer gl
+# Wine draws Direct3D 9 with OpenGL: PHOSPHOR_TEST_NO_GL keeps the module on its Direct3D 9 pass.
+export PHOSPHOR_TEST_NO_GL=1
+run d3d9-bars dx9game.exe --frames 200 --letterbox $L
+unset PHOSPHOR_TEST_NO_GL
+renderer vulkan
+
+check "Direct3D 11: picture area found inside the bars" "found dx11game.exe"
+check "Direct3D 11: filtered, state kept" "ok d3d11-bars 3 1"
+check "OpenGL: picture area found inside the bars" "found glgame.exe"
+check "OpenGL: filtered, state kept" "ok gl-bars 5 1"
+check "Direct3D 9: picture area found inside the bars" "found dx9game.exe"
+check "Direct3D 9: filtered, state kept" "ok d3d9-bars 6 1"
+
+# Without bars nothing is cropped: no picture area is ever reported.
+rm -f "$OUT/phosphor.log"
+run d3d11-full dx11game.exe --frames 200 $L
+check "Direct3D 11: no bars, whole frame kept" "ok d3d11-full 3 1 && ! grep -q 'Picture area' '$OUT/phosphor.log'"
+
+kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
+echo "--- phosphor.log"; grep -v "loaded\." "$OUT/phosphor.log" 2>/dev/null | sort | uniq -c | sort -rn | head -20
+exit $fail

@@ -1,0 +1,695 @@
+// Game-side state shared by the Vulkan layer and the Direct3D 12 module. See runtime.h.
+
+#include "runtime.h"
+#include "../common/look.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cctype>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <limits.h>
+#include <unistd.h>
+#endif
+
+#include "../common/control.h"
+#include "../common/version.h"
+#include "status.h"
+
+namespace phosphor::rt {
+namespace {
+
+using phosphor::Settings;
+
+struct GlobalState {
+    std::mutex mutex;                   // settings, exe, loaded
+    Settings settings;
+    std::string exe;
+    bool loaded = false;
+    bool video = false;                 // a video player on the Videos tab: follows the shared video look
+    std::atomic<bool> active{true};     // false: this process is not the game the launcher started
+    std::atomic<bool> enabled{true};
+    std::atomic<int> maskOverride{-1};  // set by Ctrl+F11, -1 = use settings
+    std::atomic<bool> oledCare{true};   // phosphor.ini [app] oled_care (the app sends changes): shift the picture slowly
+    const std::chrono::steady_clock::time_point loadedAt = std::chrono::steady_clock::now();
+
+    std::mutex frameMutex;              // everything below: hotkey edges, timing, status block
+    bool keyF9 = false, keyF10 = false, keyF11 = false;   // reload, toggle, mask: key held last frame
+    phosphor::Hotkeys hotkeys;
+    double gpuMsSum = 0.0;              // GPU cost of the pass over the current report period
+    uint64_t gpuSamples = 0;
+    uint64_t frames = 0;
+    float lastAverage = -1.0f;
+    std::chrono::steady_clock::time_point lastReport = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point lastTick = std::chrono::steady_clock::now();
+    phosphor::StatusBlock* status = nullptr;
+    phosphor::ControlBlock* control = nullptr;   // the app's control block, null while the app is closed
+    uint32_t controlGeneration = 0;
+    bool appOpen = false;                       // the app's window exists (control block open and guiWindow live)
+    uint64_t deadWindow = 0;                    // guiWindow of an app that ended without clearing it (a crash)
+    bool offForQuit = false;                    // the filter is off because the app is closed (quit, or never opened)
+    bool filterWhenClosed = false;              // phosphor.ini [app] filter_when_closed: filter without the app (opt-in)
+    bool started = false;                       // first present seen
+    std::atomic<uint32_t> output{0};            // status.h: 0 no swapchain yet, 1 filtered, 2 not supported
+    std::atomic<uint32_t> rebuildEpoch{1};      // bumped by Ctrl+F9 and by the app switching the filter on
+    std::atomic<uint64_t> presents{0};          // every present seen, for RetryGate
+} gState;
+
+std::mutex gBarsMutex;
+BarFinder gBars;
+std::atomic<bool> gNoProbeLogged{false};
+
+
+bool SameNameNoCase(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (std::tolower((unsigned char)a[i]) != std::tolower((unsigned char)b[i])) return false;
+    return true;
+}
+
+// PHOSPHOR_TARGET as UTF-8 (the exe name the launcher started), or empty.
+std::string TargetName() {
+#ifdef _WIN32
+    wchar_t buf[1024] = {};
+    DWORD n = GetEnvironmentVariableW(L"PHOSPHOR_TARGET", buf, 1024);
+    if (n == 0 || n >= 1024) return {};
+    int len = WideCharToMultiByte(CP_UTF8, 0, buf, -1, nullptr, 0, nullptr, nullptr);
+    std::string out(len > 0 ? len - 1 : 0, '\0');
+    if (len > 0) WideCharToMultiByte(CP_UTF8, 0, buf, -1, out.data(), len, nullptr, nullptr);
+    return out;
+#else
+    const char* t = std::getenv("PHOSPHOR_TARGET");
+    return t ? std::string(t) : std::string();
+#endif
+}
+
+// The Experimental build of the app is (or was last) open: it writes `experimental` into the control block. Its
+// filter features (real composite) run only then, so going back to Stable turns them off without touching settings.
+bool ExperimentalApp() {
+    const phosphor::ControlBlock* c = gState.control;
+    return c && __atomic_load_n(&c->experimental, __ATOMIC_ACQUIRE) != 0;
+}
+
+Settings CurrentSettingsImpl() {
+    std::lock_guard<std::mutex> lock(gState.mutex);
+    return gState.settings;
+}
+
+void EnsureSettingsImpl() {
+    std::lock_guard<std::mutex> lock(gState.mutex);
+    if (gState.loaded) return;
+    gState.loaded = true;
+    gState.exe = ExeName();
+    // The launcher names the game it started. Child processes inherit PHOSPHOR_ENABLE (crash reporters,
+    // helper processes), so the layer stays out of the way in anything else.
+    std::string target = TargetName();
+    if (!target.empty() && !SameNameNoCase(target, gState.exe)) {
+        gState.active = false;
+        Log("Phosphor %s loaded in a helper process (launched for %s); staying inactive here.",
+            PHOSPHOR_VERSION_STRING, target.c_str());
+        return;
+    }
+    gState.video = phosphor::IsVideoPlayer(gState.exe);
+    gState.settings = phosphor::LoadSettings(gState.exe);
+    gState.enabled = gState.settings.enabledAtStart;
+    gState.oledCare = phosphor::ReadIniValue("app", "oled_care") != "0";
+    gState.filterWhenClosed = phosphor::ReadIniValue("app", "filter_when_closed") == "1";
+
+    Log("Phosphor %s loaded. Filter %s. Source %d lines. Settings: %s", PHOSPHOR_VERSION_STRING,
+        gState.enabled ? "on" : "off", gState.settings.sourceLines, phosphor::SettingsPath().c_str());
+}
+
+[[maybe_unused]] bool IsVideo() {
+    std::lock_guard<std::mutex> lock(gState.mutex);
+    return gState.video;
+}
+
+[[maybe_unused]] std::string CurrentExe() {
+    std::lock_guard<std::mutex> lock(gState.mutex);
+    return gState.exe;
+}
+
+#ifdef _WIN32
+// Opens the app's control block if the app is running. frameMutex held.
+void TryOpenControl() {
+    if (gState.control) return;
+    HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\PhosphorControl");
+    if (!h) return;
+    auto* c = (phosphor::ControlBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, sizeof(phosphor::ControlBlock));
+    // The handle stays open for the game's lifetime: a view alone keeps the memory but not the name, so without it
+    // a Phosphor opened again after quitting would make a new block this game never sees.
+    if (!c) { CloseHandle(h); return; }
+    if (c->magic != phosphor::kControlMagic || c->version != phosphor::kControlVersion) {
+        UnmapViewOfFile(c);
+        CloseHandle(h);
+        return;
+    }
+    gState.control = c;
+    // The settings file is current at this point; only later changes need applying.
+    gState.controlGeneration = __atomic_load_n(&c->generation, __ATOMIC_ACQUIRE);
+    // CheckApp runs right after this and sees the app as just opened, so a filter waiting for it switches on.
+    gState.appOpen = false;
+}
+
+// The app's window exists now. frameMutex held.
+bool AppRunning() {
+    if (!gState.control) return false;
+    const uint64_t w = __atomic_load_n(&gState.control->guiWindow, __ATOMIC_ACQUIRE);
+    return w != 0 && IsWindow((HWND)(uintptr_t)w);
+}
+
+// The filter runs only while the app is open, unless [app] filter_when_closed = 1 (Options, off by default).
+// A Vulkan game can load the layer with the app closed: the loader setting stays registered in standard mode with
+// that option on, and an older Phosphor (or a crash, or Windows shutting down) could leave it behind. Such a game
+// starts with the filter waiting, and opening the app switches it on.
+// Quitting Phosphor switches the filter off in running games, and opening it again restores it.
+// Every present: one memory read (the app clears guiWindow as it quits). Once a second (`full`): IsWindow,
+// for an app that ended without clearing it. frameMutex held.
+void CheckApp(bool full) {
+    phosphor::ControlBlock* c = gState.control;
+    if (!c) return;
+    const uint64_t w = __atomic_load_n(&c->guiWindow, __ATOMIC_ACQUIRE);
+    if (full && w != 0 && w != gState.deadWindow && !IsWindow((HWND)(uintptr_t)w)) gState.deadWindow = w;
+    const bool open = w != 0 && w != gState.deadWindow;
+    if (open == gState.appOpen) return;
+    gState.appOpen = open;
+    if (!open) {
+        // Read now, not at load: the option may have changed while the app was open. Once per quit.
+        gState.filterWhenClosed = phosphor::ReadIniValue("app", "filter_when_closed") == "1";
+        if (gState.filterWhenClosed) {
+            Log("Phosphor was closed; the filter stays (Options: Filter after Phosphor quits).");
+        } else if (gState.enabled) {
+            gState.enabled = false;
+            gState.offForQuit = true;
+            Log("Filter off: Phosphor was closed.");
+        }
+    } else if (gState.offForQuit) {
+        gState.offForQuit = false;
+        if (!gState.enabled) {
+            gState.enabled = true;
+            gState.rebuildEpoch++;
+            Log("Filter back on: Phosphor is open again.");
+        }
+    }
+}
+
+// Tells the app something changed. A posted message: never blocks the game. frameMutex held.
+void NotifyApp(int event) {
+    if (!gState.control) return;
+    uint64_t w = __atomic_load_n(&gState.control->guiWindow, __ATOMIC_ACQUIRE);
+    if (w) PostMessageW((HWND)(uintptr_t)w, phosphor::kMsgGameEvent, (WPARAM)GetCurrentProcessId(), (LPARAM)event);
+}
+#endif
+
+// Applies settings the app changed. One memory read per present when nothing changed. frameMutex held.
+[[maybe_unused]] void PollControl() {
+#ifdef _WIN32
+    phosphor::ControlBlock* c = gState.control;
+    if (!c) return;
+    const uint32_t gen = __atomic_load_n(&c->generation, __ATOMIC_ACQUIRE);
+    if (gen == gState.controlGeneration) return;
+    char exe[sizeof(c->exe)];
+    phosphor::LiveSettings live;
+    uint32_t keys[3] = {};
+    uint32_t oled = 1;
+    bool consistent = false;
+    for (int attempt = 0; attempt < 4 && !consistent; ++attempt) {
+        const uint32_t before = __atomic_load_n(&c->sequence, __ATOMIC_ACQUIRE);
+        if (before & 1u) continue;
+        std::memcpy(exe, c->exe, sizeof(exe));
+        std::memcpy(&live, &c->settings, sizeof(live));
+        keys[0] = c->hotkeyToggle;
+        keys[1] = c->hotkeyMask;
+        keys[2] = c->hotkeyReload;
+        oled = c->oledCare;
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        consistent = __atomic_load_n(&c->sequence, __ATOMIC_ACQUIRE) == before;
+    }
+    if (!consistent) return;   // the app is mid-write: pick it up next frame
+    gState.controlGeneration = gen;
+    if (keys[0]) gState.hotkeys.toggle = keys[0];
+    if (keys[1]) gState.hotkeys.mask = keys[1];
+    if (keys[2]) gState.hotkeys.reload = keys[2];
+    gState.oledCare = oled != 0;
+    exe[sizeof(exe) - 1] = '\0';
+    const std::string self = CurrentExe();
+    Settings fresh;
+    if (exe[0] == '\0') {
+        fresh = phosphor::LoadSettings(self);   // defaults changed: rare, re-read the file
+    } else if (SameNameNoCase(exe, self) || (IsVideo() && std::strcmp(exe, "video") == 0)) {   // [video]: every player
+        fresh = phosphor::FromLive(live);
+        if (fresh.beamMax < fresh.beamMin) fresh.beamMax = fresh.beamMin;
+        // The video look's on/off goes to players only while "Filter video players" is on, and to the screen-copy
+        // filter only while its own switch is on (the app writes the switches before it sends).
+        if (IsVideo() && std::strcmp(exe, "video") == 0 && fresh.enabledAtStart)
+            fresh.enabledAtStart = SameNameNoCase(self, phosphor::kScreenExe) ? phosphor::ScreenFilterActive()
+                                                                             : phosphor::VideoPlayersActive();
+    } else {
+        return;   // another game's settings
+    }
+    const bool forThisGame = exe[0] != '\0';
+    bool wasOn;
+    {
+        std::lock_guard<std::mutex> lock(gState.mutex);
+        wasOn = forThisGame ? gState.enabled.load() : gState.settings.enabledAtStart;
+        gState.settings = fresh;
+    }
+    gState.maskOverride = -1;
+    // Settings sent for this game carry the on/off state the app shows, which follows Ctrl+F10: they always win.
+    // (0.6 compared against the saved state, so after Ctrl+F10 off the app's switch could no longer turn it on.)
+    if (fresh.enabledAtStart != wasOn) {
+        gState.enabled = fresh.enabledAtStart;
+        gState.offForQuit = false;
+        if (fresh.enabledAtStart) gState.rebuildEpoch++;   // a pass that gave up gets a fresh start
+        Log("Filter %s (Phosphor app).", fresh.enabledAtStart ? "on" : "off");
+    }
+#endif
+}
+
+#ifdef _WIN32
+bool OurWindowHasFocus() {
+    HWND fg = GetForegroundWindow();
+    if (!fg) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+// A shortcut (settings.h packing) went down this frame: its key, with exactly its modifiers held.
+bool Pressed(unsigned code, bool& wasDown) {
+    const int vk = (int)(code & 0xFFFF);
+    const unsigned mods = code >> 16;
+    if (!vk) return wasDown = false;
+    bool down = Down(vk) && Down(VK_CONTROL) == ((mods & phosphor::kModCtrl) != 0) &&
+                Down(VK_MENU) == ((mods & phosphor::kModAlt) != 0) && Down(VK_SHIFT) == ((mods & phosphor::kModShift) != 0);
+    bool edge = down && !wasDown;
+    wasDown = down;
+    return edge;
+}
+#endif
+
+// Polled once per present: a few GetAsyncKeyState calls, no hooks, no threads.
+void PollHotkeysImpl(uint32_t api) {
+    gState.presents++;
+    std::lock_guard<std::mutex> frameLock(gState.frameMutex);
+#ifdef _WIN32
+    if (!gState.started) {
+        // First present: open the status block and tell the app this game is running with the layer.
+        gState.started = true;
+        gState.hotkeys = phosphor::LoadHotkeys();
+        gState.status = phosphor::OpenStatusBlock(api);
+        TryOpenControl();
+        if (!gState.filterWhenClosed && !AppRunning() && gState.enabled) {
+            gState.enabled = false;
+            gState.offForQuit = true;   // opening the app switches it on
+            Log("Filter waiting: Phosphor isn't running. It switches on when Phosphor opens.");
+        }
+        NotifyApp(phosphor::kEventStarted);
+    } else if (gState.status && gState.status->api != api) {
+        gState.status->api = api;   // the game moved to another API (an emulator switching renderers)
+    }
+    CheckApp(false);
+    PollControl();
+    const phosphor::Hotkeys& hk = gState.hotkeys;
+    bool reload = Pressed(hk.reload, gState.keyF9);
+    bool toggle = Pressed(hk.toggle, gState.keyF10);
+    bool cycle = Pressed(hk.mask, gState.keyF11);
+    if ((reload || toggle || cycle) && !OurWindowHasFocus()) reload = toggle = cycle = false;
+    if (toggle) {
+        gState.enabled = !gState.enabled;
+        gState.offForQuit = false;   // the player chose: reopening the app does not override it
+        Log("Filter %s (shortcut %s).", gState.enabled ? "on" : "off", phosphor::HotkeyName(hk.toggle).c_str());
+    }
+    if (cycle) {
+        int current = gState.maskOverride >= 0 ? gState.maskOverride.load() : CurrentSettingsImpl().mask;
+        int next = (current + 1) % 4;
+        gState.maskOverride = next;
+        const char* names[] = {"off", "aperture grille", "slot mask", "shadow mask"};
+        Log("Mask: %s (shortcut).", names[next]);
+    }
+    if (reload) {
+        gState.hotkeys = phosphor::LoadHotkeys();
+        Settings fresh = phosphor::LoadSettings(gState.exe);
+        {
+            std::lock_guard<std::mutex> lock(gState.mutex);
+            gState.settings = fresh;
+        }
+        gState.maskOverride = -1;
+        gState.rebuildEpoch++;   // also rebuilds the filter's GPU objects
+        Log("Settings reloaded and filter restarted (shortcut). Source %d lines, mask %d.", fresh.sourceLines, fresh.mask);
+    }
+    if (toggle || cycle || reload) NotifyApp(phosphor::kEventHotkey);
+#else
+    // Test builds: PHOSPHOR_TEST_OFF=1 starts with the filter off.
+    if (!gState.started) {
+        gState.started = true;
+        gState.status = phosphor::OpenStatusBlock(api);
+        if (const char* off = std::getenv("PHOSPHOR_TEST_OFF")) if (off[0] == '1') gState.enabled = false;
+    }
+#endif
+}
+
+// Called once per present. gpuMs < 0 when no measurement is available (or the filter is off).
+void NoteFrameImpl(bool drawing, double gpuMs) {
+    const Settings now_ = CurrentSettingsImpl();
+    const int lines = now_.sourceLines;
+    const int mask = gState.maskOverride >= 0 ? gState.maskOverride.load() : now_.mask;
+    std::lock_guard<std::mutex> frameLock(gState.frameMutex);
+    if (gpuMs >= 0.0) {
+        gState.gpuMsSum += gpuMs;
+        gState.gpuSamples++;
+    }
+    gState.frames++;
+    auto now = std::chrono::steady_clock::now();
+    if (now - gState.lastReport >= std::chrono::seconds(10)) {
+        if (gState.gpuSamples) {
+            gState.lastAverage = (float)(gState.gpuMsSum / (double)gState.gpuSamples);
+            Log("Filter cost: %.3f ms per frame on the GPU (average of %llu frames).", gState.lastAverage,
+                (unsigned long long)gState.gpuSamples);
+        }
+        gState.gpuMsSum = 0.0;
+        gState.gpuSamples = 0;
+        gState.lastReport = now;
+    }
+    float shown = gState.gpuSamples ? (float)(gState.gpuMsSum / (double)gState.gpuSamples) : gState.lastAverage;
+    if (gState.status)
+        phosphor::WriteStatus(gState.status, drawing, drawing ? shown : -1.0f, lines, gState.frames, gState.enabled,
+                              mask, gState.output);
+#ifdef _WIN32
+    if (now - gState.lastTick >= std::chrono::seconds(1)) {
+        // Once a second: find the app if it opened after the game, and let it refresh its status line.
+        gState.lastTick = now;
+        TryOpenControl();
+        CheckApp(true);
+        NotifyApp(phosphor::kEventTick);
+    }
+#endif
+}
+
+}  // namespace
+
+std::mutex gLogMutex;
+
+std::string ExeName() {
+#ifdef _WIN32
+    wchar_t path[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, path, MAX_PATH);
+    std::wstring w(path);
+    size_t slash = w.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) w = w.substr(slash + 1);
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    std::string s(n > 0 ? n - 1 : 0, '\0');
+    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, s.data(), n, nullptr, nullptr);
+    return s;
+#else
+    char buf[PATH_MAX] = {};
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    std::string s = n > 0 ? std::string(buf, (size_t)n) : std::string();
+    size_t slash = s.find_last_of('/');
+    return slash == std::string::npos ? s : s.substr(slash + 1);
+#endif
+}
+
+void Log(const char* fmt, ...) {
+    std::lock_guard<std::mutex> lock(gLogMutex);
+    std::string path = phosphor::DataDir();
+#ifdef _WIN32
+    CreateDirectoryA(path.c_str(), nullptr);
+    path += "\\phosphor.log";
+#else
+    path += "/phosphor.log";
+#endif
+    FILE* f = std::fopen(path.c_str(), "a");
+    if (!f) return;
+    va_list args;
+    va_start(args, fmt);
+    std::fprintf(f, "[%s] ", ExeName().c_str());
+    std::vfprintf(f, fmt, args);
+    std::fprintf(f, "\n");
+    va_end(args);
+    std::fclose(f);
+}
+
+void EnsureSettings() { EnsureSettingsImpl(); }
+bool Active() { return gState.active; }
+bool Enabled() { return gState.enabled; }
+Settings CurrentSettings() { return CurrentSettingsImpl(); }
+bool HdrOutputOn() {
+    std::lock_guard<std::mutex> lock(gState.mutex);
+    return gState.settings.hdrOutput;
+}
+void PollHotkeys(uint32_t api) { PollHotkeysImpl(api); }
+void NoteFrame(bool drawing, double gpuMs) { NoteFrameImpl(drawing, gpuMs); }
+void SetOutput(uint32_t output) { gState.output = output; }
+
+void NoteFailure(RetryGate& gate, const char* what) {
+    gate.epoch = gState.rebuildEpoch;
+    gate.frame = gState.presents;
+    gate.tries++;
+    Log("%s; frames pass through for now. Phosphor tries again by itself, or press the reload shortcut.", what);
+}
+
+bool ShouldRetry(RetryGate& gate) {
+    if (gate.epoch != gState.rebuildEpoch) {
+        gate.tries = 0;
+        Log("Restarting the filter.");
+        return true;
+    }
+    if (gate.tries < 5 && gState.presents - gate.frame > 240) {
+        Log("Trying the filter again (attempt %d).", gate.tries + 1);
+        return true;
+    }
+    return false;
+}
+
+int BarFinder::Bar(const uint8_t* lines, uint32_t n) {
+    constexpr uint8_t kDark = 24;   // brighter than this is picture (video black is 0; compression noise stays below)
+    if (n < 16) return -1;
+    int bar = -1;
+    for (uint32_t l = 0; l < kProbeLines; ++l) {
+        const uint8_t* v = lines + (size_t)l * n;
+        uint32_t a = 0;
+        while (a < n && v[a] <= kDark) ++a;
+        if (a == n) continue;   // all dark: says nothing
+        uint32_t b = 0;
+        while (b < n && v[n - 1 - b] <= kDark) ++b;
+        const int lineBar = (int)std::min(a, b);
+        bar = bar < 0 ? lineBar : std::min(bar, lineBar);
+    }
+    if (bar < 0) return -1;
+    if ((uint32_t)bar * 100 < n) return 0;          // under 1 %: no bars
+    if ((n - 2 * (uint32_t)bar) * 4 < n) return -1; // a picture under a quarter of the frame: not believable
+    return bar;
+}
+
+void BarFinder::Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t* rows) {
+    if (w != width || h != height) *this = BarFinder{w, h};
+    auto step = [](int seen, uint32_t& inUse, uint32_t& cand, int& count) {
+        if (seen < 0) return;
+        const uint32_t s = (uint32_t)seen;
+        auto alike = [](uint32_t a, uint32_t b) { return (a > b ? a - b : b - a) <= 2; };
+        if (alike(s, inUse)) { count = 0; return; }
+        if (count > 0 && alike(s, cand)) ++count;
+        else { cand = s; count = 1; }
+        if (count >= (s < inUse ? 2 : 6)) { inUse = cand; count = 0; }
+    };
+    step(Bar(cols, h), barY, candY, countY);
+    step(Bar(rows, w), barX, candX, countX);
+}
+
+void BarFinder::Rect(uint32_t w, uint32_t h, double out[4]) const {
+    out[0] = out[1] = 0.0;
+    out[2] = out[3] = 1.0;
+    if (w != width || h != height || !w || !h) return;
+    out[0] = (double)barX / w;
+    out[1] = (double)barY / h;
+    out[2] = 1.0 - 2.0 * out[0];
+    out[3] = 1.0 - 2.0 * out[1];
+}
+
+bool WantProbe() {
+    if (!gState.enabled) return false;
+    if (CurrentSettingsImpl().aspect != kShapeAuto) return false;
+    return (gState.presents.load() & 3u) == 0;
+}
+
+void FeedProbe(uint32_t width, uint32_t height, const uint8_t* cols, const uint8_t* rows) {
+    std::lock_guard<std::mutex> lock(gBarsMutex);
+    const uint32_t bx = gBars.barX, by = gBars.barY;
+    gBars.Feed(width, height, cols, rows);
+    if (gBars.barX != bx || gBars.barY != by)
+        Log("Picture area: %ux%u inside %ux%u (Auto shape).", width - 2 * gBars.barX, height - 2 * gBars.barY, width, height);
+}
+
+std::atomic<bool> gProbeLogged{false};
+void ProbeStarted(const char* api) {
+    if (!gProbeLogged.exchange(true)) Log("%s: Auto picture shape, looking for black bars around the picture.", api);
+}
+
+void NoProbe(const char* api) {
+    if (!gNoProbeLogged.exchange(true))
+        Log("%s: the Auto picture shape can't look for black bars here; the picture fills the frame.", api);
+}
+
+
+PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits) {
+    Settings st = CurrentSettingsImpl();
+    if (!ExperimentalApp()) st.composite = 0;   // experimental features run only while the Experimental app is open
+    return MakeParamsFor(st, width, height, encodeSrgb, decodeSrgb, outBits);
+}
+
+PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits) {
+    PassParams pp{};
+    // Vertical game (TATE): everything below is worked out on the transposed frame (x <-> y), where the lines run
+    // across as usual; both shaders transpose their positions back, so on screen the lines run up and down.
+    const bool tate = st.verticalGame;
+    if (tate) std::swap(width, height);
+    const double W = (double)std::max(1u, width), H = (double)std::max(1u, height);
+
+    // Where the picture sits in the frame (uv).
+    double ix = 0.0, iy = 0.0, iw = 1.0, ih = 1.0;
+    if (st.aspect == kShapeAuto) {
+        double r[4];
+        {
+            std::lock_guard<std::mutex> lock(gBarsMutex);
+            gBars.Rect(tate ? height : width, tate ? width : height, r);
+        }
+        ix = r[0]; iy = r[1]; iw = r[2]; ih = r[3];
+        if (tate) { std::swap(ix, iy); std::swap(iw, ih); }   // the bars were found on the frame itself
+    } else if (st.aspect == 1 || st.aspect == 2) {
+        const double shape = st.aspect == 1 ? 4.0 / 3.0 : 16.0 / 9.0;
+        if (W / H > shape + 1e-3) { iw = H * shape / W; ix = (1.0 - iw) * 0.5; }      // side bars
+        else if (W / H < shape - 1e-3) { ih = W / shape / H; iy = (1.0 - ih) * 0.5; } // bars above and below
+    }
+    const double picW = iw * W, picH = ih * H;
+
+    // Original grid.
+    double srcH = std::clamp(st.sourceLines, 16, (int)kSignalTexH);
+    double srcW = st.sourceWidth > 0 ? (double)st.sourceWidth : std::floor(srcH * picW / picH + 0.5);
+    srcW = std::clamp(srcW, 16.0, (double)kSignalTexW);
+    pp.srcW = (uint32_t)srcW;
+    pp.srcH = (uint32_t)srcH;
+
+    // Where it is drawn on screen: the same place, or (even lines) a whole number of screen rows per line.
+    double ox = ix * W, oy = iy * H, ow = picW, oh = picH;
+    // Bezel: a frame bezelK x the picture's height wide on every side. Where the screen has no room for it (above and
+    // below a picture that fills the height) the picture shrinks, around its center, until the frame fits. The width
+    // follows the picture shape setting only, so the bezel keeps its size when a game changes resolution.
+    static const double kBezelWidth[5] = {0.0, 0.085, 0.05, 0.03, 0.10};   // off, home TV, PVM, slim, rounded
+    const int bezel = std::clamp(st.bezel, 0, 4);
+    const double bezelK = kBezelWidth[bezel] * std::clamp((double)st.bezelSize, 0.5, 1.5);
+    if (bezel) {
+        const double f = std::min({1.0, W / (ow + 2.0 * bezelK * oh), H / (oh * (1.0 + 2.0 * bezelK))});
+        const double cx = ox + ow * 0.5, cy = oy + oh * 0.5;
+        ow *= f; oh *= f;
+        ox = cx - ow * 0.5; oy = cy - oh * 0.5;
+    }
+    if (st.evenLines) {
+        const double k = std::floor(oh / srcH);
+        if (k >= 1.0 && k * srcH < oh) {
+            const double nh = k * srcH, nw = std::floor(ow * nh / oh + 0.5);
+            ox = std::floor(ox + (ow - nw) * 0.5);
+            oy = std::floor(oy + (oh - nh) * 0.5);
+            ow = nw; oh = nh;
+        }
+    }
+    // OLED pixel shift: the picture (scanlines and mask with it) moves one pixel a minute along a 4 x 4 path, -2..+1 pixels
+    // each way, so the same OLED pixels are not always the dark gaps and the same color stripes. Whole pixels only, so
+    // the picture never blurs or changes brightness. Same idea as a TV's pixel shift, for screens without one.
+    if (gState.oledCare) {
+        const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(std::chrono::steady_clock::now() - gState.loadedAt).count();
+        const int step = (int)(minutes % 16), row = step / 4, col = (row & 1) ? 3 - step % 4 : step % 4;
+        ox += col - 2;
+        oy += row - 2;
+    }
+
+    SignalParams& s = pp.signal;
+    double cm[3][3];
+    TubeColorMatrix(st, cm);
+    float* rows[3] = {s.row0, s.row1, s.row2};
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) rows[r][c] = (float)cm[r][c];
+    s.row0[3] = std::clamp(st.gamma, 1.8f, 2.8f);
+    s.row1[3] = std::clamp(st.ringing, 0.0f, 1.0f);
+    s.inRect[0] = (float)ix; s.inRect[1] = (float)iy; s.inRect[2] = (float)iw; s.inRect[3] = (float)ih;
+    s.inW = (float)W; s.inH = (float)H;
+    s.srcW = (float)srcW; s.srcH = (float)srcH;
+    // Cable bandwidth as samples per active line (luma, chroma); blur sigma = 0.45 source pixels per sample.
+    static const double band[5][2] = {{0, 0}, {600, 300}, {440, 140}, {300, 110}, {240, 80}};
+    const int cable = std::clamp(st.cable, 0, 4);
+    for (int i = 0; i < 2; ++i) s.cable[i] = band[cable][i] > 0 ? (float)(0.45 * srcW / band[cable][i]) : 0.0f;
+    if (cable == 4) {   // RF: a faint echo to the right and a little snow
+        s.cable[2] = (float)std::max(2.0, std::floor(0.015 * srcW + 0.5));
+        s.cable[3] = 0.12f;
+        s.row2[3] = 0.03f;
+    }
+    s.decodeSrgb = decodeSrgb ? 1 : 0;
+    s.lineAverage = st.lineAverage ? 1 : 0;
+    s.frame = (int32_t)(gState.presents.load() & 0x7fffffff);
+    s.black = std::clamp(st.blackLevel, 0.0f, 0.1f);
+    s.limited = st.videoLevels == 1 ? 1 : 0;
+    s.transpose = tate ? 1 : 0;
+    s.composite = cable >= 3 ? std::clamp(st.composite, 0, 3) : 0;   // composite and RF only
+
+    CrtParams& c = pp.crt;
+    c.outRect[0] = (float)ox; c.outRect[1] = (float)oy; c.outRect[2] = (float)ow; c.outRect[3] = (float)oh;
+    c.outW = (float)W; c.outH = (float)H;
+    c.srcW = (float)srcW; c.srcH = (float)srcH;
+    c.texW = (float)kSignalTexW; c.texH = (float)kSignalTexH;
+    c.scanStrength = st.scanStrength;
+    c.beamMin = st.beamMin;
+    c.beamMax = std::max(st.beamMax, st.beamMin);
+    c.maskStrength = st.maskStrength;
+    c.maskHighlights = st.maskHighlights;
+    c.blur = st.blur;
+    c.glow = std::clamp(st.glow, 0.0f, 0.5f);
+    c.brightness = st.brightness;
+    c.curve = std::clamp(st.curve, 0.0f, 1.0f);
+    c.maskType = std::clamp(gState.maskOverride >= 0 ? gState.maskOverride.load() : st.mask, 0, 3);
+    int size = st.maskSize;
+    if (size != 2 && size != 3 && size != 4 && size != 6) size = 3;
+    c.maskSize = size | (st.maskBgr ? 16 : 0);
+    c.decimateX = st.decimateX ? 1 : 0;
+    c.encodeSrgb = encodeSrgb ? 1 : 0;
+    c.curveType = st.curveType == 1 ? 1 : 0;
+    c.convergence = std::clamp(st.convergence, 0.0f, 1.0f);
+    c.bezelStyle = bezel;
+    c.bezelSize = (float)(bezelK * oh);
+    c.bezelReflect = std::clamp(st.bezelReflect, 0.0f, 2.0f);
+    c.bezelGlow = std::clamp(st.bezelGlow, 0.0f, 1.0f);
+    c.bezelExtended = bezel && st.bezelExtended ? 1 : 0;
+    c.transpose = tate ? 1 : 0;
+    c.ditherStep = outBits >= 10 ? 1.0f / 1023.0f : 1.0f / 255.0f;
+    return pp;
+}
+
+}  // namespace phosphor::rt
+
+namespace phosphor::rt {
+
+float HdrHeadroom(float peakNits, float paperNits) {
+    if (!(paperNits > 0.0f) || !(peakNits > 0.0f)) return 1.0f;
+    return std::clamp(peakNits / paperNits, 1.0f, 8.0f);
+}
+
+void ApplyHdrOutput(PassParams& p, float paperNits, float peakNits) {
+    const float paper = std::clamp(paperNits > 0.0f ? paperNits : 203.0f, 80.0f, 480.0f);
+    p.crt.encodeSrgb = 2 + (int32_t)std::lround(paper);
+    p.crt.ditherStep = HdrHeadroom(peakNits, paper);
+    // The signal pass keeps decoding as MakeParams set it: in the shader (UNORM views, Direct3D 11) or in hardware
+    // (sRGB views, Direct3D 12). Either way the CRT pass gets linear light.
+}
+
+}  // namespace phosphor::rt

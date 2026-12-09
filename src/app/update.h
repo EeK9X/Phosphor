@@ -1,0 +1,86 @@
+// Manual update check and install. Nothing here runs unless the person presses a button in the About tab.
+//
+// The channel is the `builds` branch of Phosphor's GitHub repository: latest.json names the newest version, its notes,
+// the portable zip and the zip's SHA-256. Both are read through GitHub's contents API of the public repository, with no
+// account or token.
+#pragma once
+
+#include <windows.h>
+
+#include <string>
+#include <vector>
+
+#include "../common/preset.h"
+
+namespace phosphor {
+
+struct UpdateResult {
+    enum Kind { kUpToDate, kNewer, kError, kReady } kind = kError;
+    std::wstring version;   // newest version (kNewer, kReady)
+    std::wstring notes;     // its release notes
+    std::wstring message;   // kError: one plain sentence; kUpToDate: "Phosphor 0.8.1 is up to date."
+    std::wstring zip;       // file name of the portable zip
+    std::string sha256;     // lower-case hex, may be empty
+    std::wstring newDir;    // kReady: the unpacked new files
+    bool experimental = false;   // the offered build is the Experimental one
+    bool channelSwitch = false;  // it's the other channel's build (offered whatever its version)
+};
+
+// Both run on a worker thread and post `msg` to `hwnd` with a heap UpdateResult* in lParam (the receiver deletes it).
+void StartUpdateCheck(HWND hwnd, UINT msg);
+// Downloads, verifies and unpacks `newer` (a kNewer result) into Data\update\new, and backs up the settings.
+void StartUpdateDownload(HWND hwnd, UINT msg, const UpdateResult& newer);
+
+// Swaps the unpacked files in (the old ones are renamed *.old) and starts the new Phosphor.exe with /updated <pid>.
+// On any failure it puts the old files back and returns false with a message. On success the caller exits.
+bool InstallUpdate(const UpdateResult& ready, std::wstring& error);
+
+// At start: removes what an earlier update left (*.old files that are free now, Data\update). Returns true when this
+// start follows an update (/updated on the command line).
+void CleanUpAfterUpdate();
+
+// Earlier builds kept a GitHub access token in update.ini (Token=, TokenEnc=) for the then-private repository. Each
+// update or preset check removes a leftover one and keeps every other line.
+void ForgetOldToken();
+
+// Update channels: Stable (latest.json, the default) or Experimental (latest-experimental.json), kept in update.ini.
+const wchar_t* ChannelFile(bool experimental);
+bool ExperimentalChannel();
+bool SetExperimentalChannel(bool on);
+// Whether a check offers `latest` to a build of `current`: newer on the same channel, or any version of the other channel.
+bool OffersInstall(const std::wstring& latest, const std::wstring& current, bool buildExperimental, bool wantExperimental);
+
+// ---------------------------------------------------------------- preset library (0.21)
+// "Get new presets...": reads presets/library.txt on the builds branch (see src/common/library.h), downloads the
+// presets that are new or changed, checks each against its SHA-256 and reads it with ReadPreset. Nothing is written:
+// the app saves the items the person agrees to with SaveLibraryPresets.
+struct LibraryItem {
+    std::string file;      // "sony-pvm.phosphor" (checked name)
+    std::string bytes;     // exactly as downloaded (its SHA-256 matched)
+    Preset preset;
+    bool update = false;   // replaces a downloaded preset with a changed version
+    bool removed = false;  // the person removed it earlier
+};
+struct LibraryResult {
+    bool ok = false;
+    std::wstring message;              // !ok: one plain sentence
+    long version = 0;                  // index version
+    std::vector<LibraryItem> items;    // new, changed and removed presets this Phosphor can use
+    int needsNewer = 0;                // presets that need a newer Phosphor (not downloaded)
+};
+// Runs on a worker thread and posts `msg` to `hwnd` with a heap LibraryResult* in lParam (the receiver deletes it).
+void StartPresetLibraryCheck(HWND hwnd, UINT msg);
+// Writes the chosen items into Presets\Downloaded (temporary file, then moved into place) and remembers the index
+// version, today's date and which removed presets came back. False when the folder can't be written.
+bool SaveLibraryPresets(const LibraryResult& r, const std::vector<LibraryItem>& chosen);
+// Presets\Downloaded and its library.ini.
+std::wstring LibraryDir();
+// Forget a downloaded preset: deletes the file and remembers it as removed, so a check doesn't add it again.
+bool RemoveLibraryPreset(const std::wstring& path);
+// Date of the last check (as the person's Windows writes long dates), or empty.
+std::wstring LibraryLastChecked();
+
+// -1, 0, 1: numeric comparison of dotted versions ("0.10.0" > "0.9.2").
+int CompareVersions(const std::wstring& a, const std::wstring& b);
+
+}  // namespace phosphor

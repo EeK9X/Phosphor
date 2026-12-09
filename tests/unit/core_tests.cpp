@@ -1,0 +1,1210 @@
+// Backend unit tests that build and run on Linux: settings (defaults, CRT models, reading phosphor.ini and per-game
+// profiles, old keys, clamping), shortcuts, anti-cheat detection, and where the filter draws the picture.
+#include "../../src/app/anticheat.h"
+#include "../../src/common/sample.h"
+#include "../../src/common/library.h"
+#include "../../src/common/control.h"
+#include "../../src/common/look.h"
+#include "../../src/common/mpv_shader.h"
+#include "../../src/common/preset.h"
+#include "../../src/common/settings.h"
+#include "../../src/layer/runtime.h"
+#include "check.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <iterator>
+#include <random>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+using namespace phosphor;
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path g_dir;
+
+void Write(const fs::path& path, const std::string& text) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::trunc) << text;
+}
+
+// phosphor.ini for the settings tests, in a fresh folder.
+void UseIni(const std::string& text) {
+    Write(g_dir / "phosphor.ini", text);
+    std::error_code ec;
+    fs::remove_all(g_dir / "profiles", ec);
+}
+
+}  // namespace
+
+TEST("factory settings are the Sony PVM model") {
+    const Settings s = FactorySettings();
+    CHECK_EQ(s.model, (int)kModelPvm);
+    CHECK_EQ(s.mask, 1);
+    CHECK_EQ(s.maskSize, 3);
+    CHECK_EQ(s.cable, 0);
+    CHECK(s.beamMin < s.beamMax);
+    CHECK(s.enabledAtStart);
+}
+
+TEST("every CRT model has a name, a description and valid values") {
+    for (int m = kModelCustom; m < kModelCount; ++m) {
+        CHECK(ModelName(m) != nullptr && ModelName(m)[0] != 0);
+        CHECK(ModelDescription(m) != nullptr);
+        if (m == kModelCustom) continue;
+        Settings s;
+        ApplyModel(s, m);
+        CHECK_EQ(s.model, m);
+        CHECK(s.mask >= 0 && s.mask <= 3);
+        CHECK(s.maskSize == 2 || s.maskSize == 3 || s.maskSize == 4 || s.maskSize == 6);
+        CHECK(s.beamMin <= s.beamMax);
+        CHECK(s.gamma >= 1.8f && s.gamma <= 2.8f);
+        CHECK(s.curve >= 0.0f && s.curve <= 1.0f);
+    }
+}
+
+TEST("an unknown model becomes Custom and keeps the values") {
+    Settings s;
+    s.blur = 0.77f;
+    ApplyModel(s, 99);
+    CHECK_EQ(s.model, (int)kModelCustom);
+    CHECK_NEAR(s.blur, 0.77, 1e-6);
+    ApplyModel(s, -1);
+    CHECK_EQ(s.model, (int)kModelCustom);
+}
+
+TEST("no phosphor.ini: built-in defaults") {
+    std::error_code ec;
+    fs::remove(g_dir / "phosphor.ini", ec);
+    const Settings s = LoadSettings("game.exe");
+    const Settings d;
+    CHECK_EQ(s.sourceLines, d.sourceLines);
+    CHECK_EQ(s.mask, d.mask);
+    CHECK_NEAR(s.gamma, d.gamma, 1e-6);
+}
+
+TEST("phosphor.ini [default] values are read, with comments and any case") {
+    UseIni("; Phosphor settings\n[Default]\nsource_lines = 240\nSCANLINE_STRENGTH=0.5 ; half\nmask_type=3\nmask_size=6\n"
+           "mask_bgr=yes\ncable=3\ngamma=2.5\nphosphors=2\nscreen_curve=0.25\neven_lines=true\ndecimate_x=1\n"
+           "line_average=off\npicture_shape=1\nenabled_at_start=0\n# other\n[app]\nsource_lines=999\n");
+    const Settings s = LoadSettings("");
+    CHECK_EQ(s.sourceLines, 240);
+    CHECK_NEAR(s.scanStrength, 0.5, 1e-6);
+    CHECK_EQ(s.mask, 3);
+    CHECK_EQ(s.maskSize, 6);
+    CHECK(s.maskBgr);
+    CHECK_EQ(s.cable, 3);
+    CHECK_NEAR(s.gamma, 2.5, 1e-6);
+    CHECK_EQ(s.phosphors, 2);
+    CHECK_NEAR(s.curve, 0.25, 1e-6);
+    CHECK(s.evenLines);
+    CHECK(s.decimateX);
+    CHECK(!s.lineAverage);
+    CHECK_EQ(s.aspect, 1);
+    CHECK(!s.enabledAtStart);
+}
+
+TEST("values out of range are clamped, unreadable values ignored") {
+    UseIni("[default]\nsource_lines=99999\nsource_width=-5\ngamma=abc\nblur=7\nglow=-1\ncable=12\nmask_type=9\n"
+           "color_temperature=1000\nbrightness=10\nenabled_at_start=maybe\n");
+    const Settings s = LoadSettings("");
+    const Settings d;
+    CHECK_EQ(s.sourceLines, 2160);
+    CHECK_EQ(s.sourceWidth, 0);
+    CHECK_NEAR(s.gamma, d.gamma, 1e-6);
+    CHECK_NEAR(s.blur, 1.0, 1e-6);
+    CHECK_NEAR(s.glow, 0.0, 1e-6);
+    CHECK_EQ(s.cable, 4);
+    CHECK_EQ(s.mask, 3);
+    CHECK_NEAR(s.temperature, 5000.0, 1e-3);
+    CHECK_NEAR(s.brightness, 2.0, 1e-6);
+    CHECK_EQ(s.enabledAtStart, d.enabledAtStart);
+}
+
+TEST("a mask size of 5 becomes 4, and beam max is never below beam min") {
+    UseIni("[default]\nmask_size=5\nbeam_min=0.5\nbeam_max=0.2\n");
+    const Settings s = LoadSettings("");
+    CHECK_EQ(s.maskSize, 4);
+    CHECK_NEAR(s.beamMin, 0.5, 1e-6);
+    CHECK_NEAR(s.beamMax, 0.5, 1e-6);
+}
+
+TEST("old mask key (0.7 and older) maps to the new mask settings") {
+    struct Case { const char* value; int mask, size; bool bgr; };
+    for (const Case& c : {Case{"0", 0, 3, false}, Case{"1", 1, 3, false}, Case{"2", 1, 3, true}, Case{"3", 1, 2, false}}) {
+        UseIni(std::string("[default]\nmask=") + c.value + "\n");
+        const Settings s = LoadSettings("");
+        CHECK_EQ(s.mask, c.mask);
+        CHECK_EQ(s.maskSize, c.size);
+        CHECK_EQ(s.maskBgr, c.bgr);
+    }
+}
+
+TEST("a game's profile overrides the defaults, matched in any case") {
+    UseIni("[default]\nsource_lines=480\nblur=0.3\n");
+    Write(g_dir / "profiles" / "retrogame.exe.ini", "[profile]\nsource_lines=224\n");
+    const Settings game = LoadSettings("RetroGame.EXE");
+    CHECK_EQ(game.sourceLines, 224);
+    CHECK_NEAR(game.blur, 0.3, 1e-6);
+    const Settings other = LoadSettings("other.exe");
+    CHECK_EQ(other.sourceLines, 480);
+}
+
+TEST("games kept in phosphor.ini by 0.6 and older still load") {
+    UseIni("[default]\nsource_lines=480\n[oldgame.exe]\nsource_lines=240\n");
+    CHECK_EQ(LoadSettings("OldGame.exe").sourceLines, 240);
+    // A profile file wins over the old section.
+    Write(g_dir / "profiles" / "oldgame.exe.ini", "[profile]\nsource_lines=360\n");
+    CHECK_EQ(LoadSettings("oldgame.exe").sourceLines, 360);
+}
+
+TEST("profiles folder can be moved with [paths] profiles=") {
+    const fs::path elsewhere = g_dir / "elsewhere; with #";
+    UseIni("[paths]\nprofiles=" + elsewhere.string() + "\n[default]\nsource_lines=480\n");
+    CHECK_EQ(ProfilesDir(), elsewhere.string());
+    Write(elsewhere / "moved.exe.ini", "[profile]\nsource_lines=200\n");
+    CHECK_EQ(LoadSettings("moved.exe").sourceLines, 200);
+    CHECK_EQ(ProfilePath("Moved.exe"), (elsewhere / "moved.exe.ini").string());
+}
+
+TEST("ReadIniValue reads one key of one section") {
+    UseIni("[app]\noled_care = 0\n[hotkeys]\ntoggle=Ctrl+F5\n");
+    CHECK_EQ(ReadIniValue("app", "oled_care"), std::string("0"));
+    CHECK_EQ(ReadIniValue("hotkeys", "toggle"), std::string("Ctrl+F5"));
+    CHECK_EQ(ReadIniValue("app", "missing"), std::string());
+}
+
+TEST("default shortcuts: Ctrl+F10, Ctrl+F11, Ctrl+F9") {
+    UseIni("");
+    const Hotkeys h = LoadHotkeys();
+    CHECK_EQ(HotkeyName(h.toggle), std::string("Ctrl+F10"));
+    CHECK_EQ(HotkeyName(h.mask), std::string("Ctrl+F11"));
+    CHECK_EQ(HotkeyName(h.reload), std::string("Ctrl+F9"));
+}
+
+TEST("shortcuts from phosphor.ini; bad ones keep the default") {
+    UseIni("[hotkeys]\ntoggle=Alt+Shift+F2\nmask=Banana\nreload=ctrl+num5\n");
+    const Hotkeys h = LoadHotkeys();
+    CHECK_EQ(HotkeyName(h.toggle), std::string("Alt+Shift+F2"));
+    CHECK_EQ(HotkeyName(h.mask), std::string("Ctrl+F11"));
+    CHECK_EQ(HotkeyName(h.reload), std::string("Ctrl+Num5"));
+}
+
+TEST("shortcut names round-trip through ParseHotkey") {
+    for (const char* name : {"Ctrl+F10", "F1", "F24", "Alt+Shift+Num5", "Ctrl+PageUp", "Shift+;", "Ctrl+Alt+Shift+Z", "9",
+                             "Ctrl+Num+", "Ctrl+ScrollLock", "Key200", "Ctrl+\\"}) {
+        const unsigned code = ParseHotkey(name);
+        CHECK(code != 0);
+        CHECK_EQ(HotkeyName(code), std::string(name));
+    }
+    CHECK_EQ(ParseHotkey("Ctrl+F10"), 0x79u | (kModCtrl << 16));
+    CHECK_EQ(ParseHotkey("  control + a "), (unsigned)'A' | (kModCtrl << 16));
+}
+
+TEST("shortcuts that are not understood give 0") {
+    for (const char* bad : {"", "Ctrl+", "F0", "F25", "Banana", "Ctrl+Banana", "Key0", "Key999", "Win+F1"}) CHECK_EQ(ParseHotkey(bad), 0u);
+    CHECK_EQ(HotkeyName(0), std::string());
+}
+
+TEST("anti-cheat: online games known by name") {
+    CHECK_EQ(DetectAntiCheat(L"C:\\Games\\CS2.exe", {}, {}), std::wstring(L"Valve Anti-Cheat"));
+    CHECK_EQ(DetectAntiCheat(L"valorant.exe", {}, {}), std::wstring(L"Riot Vanguard"));
+}
+
+TEST("anti-cheat: loaded modules and files beside the game") {
+    CHECK_EQ(DetectAntiCheat(L"game.exe", {L"C:\\Windows\\System32\\d3d11.dll", L"C:\\G\\EasyAntiCheat_x64.dll"}, {}),
+             std::wstring(L"Easy Anti-Cheat"));
+    CHECK_EQ(DetectAntiCheat(L"game.exe", {}, {L"D:\\G\\readme.txt", L"D:\\G\\BEService_x64.exe"}), std::wstring(L"BattlEye"));
+    CHECK_EQ(DetectAntiCheat(L"game.exe", {L"C:\\G\\mygame_anticheat.dll"}, {}), std::wstring());   // prefix only
+    CHECK_EQ(DetectAntiCheat(L"game.exe", {L"C:\\G\\AntiCheat.dll"}, {}), std::wstring(L"anti-cheat"));
+}
+
+TEST("anti-cheat: single-player games are not flagged") {
+    CHECK_EQ(DetectAntiCheat(L"C:\\Emu\\retroarch.exe", {L"C:\\Windows\\System32\\vulkan-1.dll", L"C:\\Emu\\reshade.dll"},
+                             {L"C:\\Emu\\cores", L"C:\\Emu\\retroarch.cfg"}), std::wstring());
+}
+
+// Last: the filter reads its settings once per game, like in a real game.
+TEST("4:3 picture with even lines: side bars, whole screen rows per line, picture centered") {
+    UseIni("[default]\npicture_shape=1\nsource_lines=240\neven_lines=1\nmask_type=2\nmask_size=4\nmask_bgr=1\n[app]\noled_care=0\n");
+    rt::EnsureSettings();
+    CHECK(rt::Active());
+    const rt::PassParams p = rt::MakeParams(1920, 1080, true, false);
+    CHECK_NEAR(p.signal.inRect[0], 0.125, 1e-6);
+    CHECK_NEAR(p.signal.inRect[2], 0.75, 1e-6);
+    CHECK_NEAR(p.signal.inRect[3], 1.0, 1e-6);
+    CHECK_EQ(p.srcH, 240u);
+    CHECK_EQ(p.srcW, 320u);
+    CHECK_NEAR(p.crt.outRect[3], 960, 1e-3);   // 4 screen rows per line
+    CHECK_NEAR(p.crt.outRect[2], 1280, 1e-3);
+    CHECK_NEAR(p.crt.outRect[0], 320, 1e-3);
+    CHECK_NEAR(p.crt.outRect[1], 60, 1e-3);
+    CHECK_EQ(p.crt.maskType, 2);
+    CHECK_EQ(p.crt.maskSize, 4 | 16);
+    CHECK_EQ(p.crt.encodeSrgb, 1);
+    CHECK_EQ(p.signal.decodeSrgb, 0);
+    // A tall window gets bars above and below instead.
+    const rt::PassParams tall = rt::MakeParams(1000, 1000, false, true);
+    CHECK_NEAR(tall.signal.inRect[1], 0.125, 1e-6);
+    CHECK_NEAR(tall.signal.inRect[3], 0.75, 1e-6);
+    CHECK_EQ(tall.signal.decodeSrgb, 1);
+}
+
+// ---------------------------------------------------------------- Truer CRT: mask, dither, levels, vertical games
+
+TEST("black level, video levels and vertical game: off by default, read and clamped") {
+    UseIni("[default]\nsource_lines=240\n");
+    Settings d = LoadSettings("game.exe");
+    CHECK_NEAR(d.blackLevel, 0.0, 1e-9);
+    CHECK_EQ(d.videoLevels, 0);
+    CHECK(!d.verticalGame);
+    UseIni("[default]\nblack_level=0.04\nvideo_levels=1\nvertical_game=1\n");
+    Settings s = LoadSettings("game.exe");
+    CHECK_NEAR(s.blackLevel, 0.04, 1e-6);
+    CHECK_EQ(s.videoLevels, 1);
+    CHECK(s.verticalGame);
+    UseIni("[default]\nblack_level=0.9\nvideo_levels=7\n");
+    Settings c = LoadSettings("game.exe");
+    CHECK_NEAR(c.blackLevel, 0.1, 1e-6);
+    CHECK_EQ(c.videoLevels, 1);
+    // A model never changes them.
+    Settings m = s;
+    ApplyModel(m, kModelConsumer);
+    CHECK_NEAR(m.blackLevel, 0.04, 1e-6);
+    CHECK(m.verticalGame);
+}
+
+TEST("mask per color: a bright color keeps the mask in its dim channels, light is kept and never clips") {
+    const float avg = 1.0f / 3.0f;
+    // A bright orange: red 0.9, green 0.3, full mask strength, no "mask in highlights".
+    const float redLit = MaskedChannel(0.9f, 1, 1, 0, avg), redOff = MaskedChannel(0.9f, 0, 1, 0, avg);
+    const float greenLit = MaskedChannel(0.3f, 1, 1, 0, avg), greenOff = MaskedChannel(0.3f, 0, 1, 0, avg);
+    CHECK(redLit <= 1.0f + 1e-5f);                                   // red spreads instead of clipping
+    CHECK_NEAR((redLit + 2 * redOff) / 3, 0.9, 1e-5);                // and keeps its light
+    CHECK_NEAR(greenLit, 0.9, 1e-5);                                 // green keeps its full mask:
+    CHECK_NEAR(greenOff, 0.0, 1e-6);                                 // lit stripe x3, others dark
+    // Before (one limit from the brightest channel) green's mask was almost gone: strength 0.15.
+    CHECK(greenLit - greenOff > 0.8f);
+    // White still clips nowhere and stays white on average.
+    CHECK_NEAR((MaskedChannel(1, 1, 1, 0, avg) + 2 * MaskedChannel(1, 0, 1, 0, avg)) / 3, 1.0, 1e-5);
+    // Full "mask in highlights" keeps the full mask even near white (the roll-off brings it back later).
+    CHECK_NEAR(MaskedChannel(0.9f, 0, 1, 1, avg), 0.0, 1e-6);
+}
+
+TEST("vertical game: both passes work on the transposed frame") {
+    Settings st;
+    st.sourceLines = 240;
+    st.aspect = 1;   // 4:3, on its side for a vertical game: a 3:4 picture in the middle of the screen
+    st.verticalGame = true;
+    const rt::PassParams p = rt::MakeParamsFor(st, 1920, 1080, true, false);
+    CHECK_EQ(p.signal.transpose, 1);
+    CHECK_EQ(p.crt.transpose, 1);
+    CHECK_NEAR(p.crt.outW, 1080, 1e-6);   // transposed screen
+    CHECK_NEAR(p.crt.outH, 1920, 1e-6);
+    CHECK_NEAR(p.signal.inW, 1080, 1e-6);
+    CHECK_NEAR(p.signal.inH, 1920, 1e-6);
+    // On the transposed frame (1080 x 1920) a 4:3 picture has bars above and below: on screen, side bars.
+    CHECK_NEAR(p.signal.inRect[0], 0.0, 1e-9);
+    CHECK_NEAR(p.signal.inRect[3], 1080.0 / (4.0 / 3.0) / 1920.0, 1e-6);
+    CHECK_EQ(p.srcH, 240u);   // 240 lines across the screen
+    CHECK_EQ(p.srcW, 320u);
+    st.verticalGame = false;
+    const rt::PassParams q = rt::MakeParamsFor(st, 1920, 1080, true, false);
+    CHECK_EQ(q.signal.transpose, 0);
+    CHECK_EQ(q.crt.transpose, 0);
+    CHECK_NEAR(q.crt.outW, 1920, 1e-6);
+}
+
+TEST("dither step follows the back buffer; black level and limited range reach the signal pass") {
+    Settings st;
+    st.blackLevel = 0.03f;
+    st.videoLevels = 1;
+    const rt::PassParams p8 = rt::MakeParamsFor(st, 1920, 1080, true, false, 8);
+    const rt::PassParams p10 = rt::MakeParamsFor(st, 1920, 1080, true, false, 10);
+    CHECK_NEAR(p8.crt.ditherStep, 1.0 / 255.0, 1e-9);
+    CHECK_NEAR(p10.crt.ditherStep, 1.0 / 1023.0, 1e-9);
+    CHECK_NEAR(p8.signal.black, 0.03, 1e-6);
+    CHECK_EQ(p8.signal.limited, 1);
+    st.videoLevels = 0;
+    st.blackLevel = 0.5f;   // clamped
+    const rt::PassParams pf = rt::MakeParamsFor(st, 1920, 1080, true, false);
+    CHECK_EQ(pf.signal.limited, 0);
+    CHECK_NEAR(pf.signal.black, 0.1, 1e-6);
+}
+
+// ---------------------------------------------------------------- 0.25: HDR output (Experimental build)
+
+TEST("HDR output: off by default, read from the file, sent to the game, and a model never changes it") {
+    UseIni("[default]\nsource_lines=240\n");
+    CHECK(!LoadSettings("game.exe").hdrOutput);
+    UseIni("[default]\nhdr_output=1\n");
+    Settings s = LoadSettings("game.exe");
+    CHECK(s.hdrOutput);
+    CHECK(FromLive(ToLive(s)).hdrOutput);
+    s.hdrOutput = false;
+    CHECK(!FromLive(ToLive(s)).hdrOutput);
+    Settings m;
+    m.hdrOutput = true;
+    ApplyModel(m, kModelConsumer);
+    CHECK(m.hdrOutput);
+}
+
+TEST("HDR output: headroom is peak over paper white, 1 to 8, and 1 when unknown") {
+    CHECK_NEAR(rt::HdrHeadroom(1000.0f, 200.0f), 5.0, 1e-6);
+    CHECK_NEAR(rt::HdrHeadroom(400.0f, 203.0f), 400.0 / 203.0, 1e-5);
+    CHECK_NEAR(rt::HdrHeadroom(150.0f, 203.0f), 1.0, 1e-9);     // a dim display: no headroom, never below white
+    CHECK_NEAR(rt::HdrHeadroom(10000.0f, 80.0f), 8.0, 1e-9);    // capped
+    CHECK_NEAR(rt::HdrHeadroom(0.0f, 203.0f), 1.0, 1e-9);
+    CHECK_NEAR(rt::HdrHeadroom(1000.0f, 0.0f), 1.0, 1e-9);
+}
+
+TEST("HDR output: the CRT pass writes scRGB at paper white with the display's headroom (ditherStep carries it)") {
+    Settings st;
+    rt::PassParams p = rt::MakeParamsFor(st, 1920, 1080, true, true, 8);
+    CHECK_EQ(p.crt.encodeSrgb, 1);
+    rt::ApplyHdrOutput(p, 240.0f, 960.0f);
+    CHECK_EQ(p.crt.encodeSrgb, 2 + 240);       // crt.frag: HDR output, paper white 240 nits
+    CHECK_NEAR(p.crt.ditherStep, 4.0, 1e-6);   // crt.frag reads the headroom here in HDR
+    CHECK_EQ(p.signal.decodeSrgb, 1);          // left as MakeParams set it (UNORM views: the shader decodes)
+    rt::PassParams q = rt::MakeParamsFor(st, 1920, 1080, true, true, 8);
+    rt::ApplyHdrOutput(q, 0.0f, 0.0f);         // unknown: the HDR reference white, no headroom
+    CHECK_EQ(q.crt.encodeSrgb, 2 + 203);
+    CHECK_NEAR(q.crt.ditherStep, 1.0, 1e-9);
+    rt::ApplyHdrOutput(q, 2000.0f, 1000.0f);   // paper white kept in 80..480 nits
+    CHECK_EQ(q.crt.encodeSrgb, 2 + 480);
+}
+
+// ---------------------------------------------------------------- 0.16: video players and the Auto picture shape
+
+TEST("video players share the [video] look over the video factory settings, apart from [default]") {
+    UseIni("[default]\nsource_lines=240\nblur=0.6\n[video]\nsource_lines=576\n");
+    Write(g_dir / "players.txt", "# players\n133000000000000000\tC:\\Players\\MPV.exe\tmpv\n"
+                                 "133000000000000001\tC:\\Players\\vlc.exe\tVLC\n");
+    CHECK(IsVideoPlayer("mpv.exe"));
+    CHECK(IsVideoPlayer("VLC.EXE"));
+    CHECK(!IsVideoPlayer("game.exe"));
+    CHECK(!IsVideoPlayer(""));
+    const Settings video = LoadSettings("mpv.exe");
+    const Settings factory = VideoFactorySettings();
+    CHECK_EQ(video.sourceLines, 576);                    // from [video]
+    CHECK_NEAR(video.blur, factory.blur, 1e-6);          // not from [default]
+    CHECK_EQ(video.aspect, rt::kShapeAuto);
+    CHECK_EQ(video.model, (int)kModelTrinitron);
+    CHECK_EQ(LoadSettings("game.exe").sourceLines, 240); // games keep [default]
+    CHECK_EQ(LoadVideoSettings().sourceLines, 576);
+    std::error_code ec;
+    fs::remove(g_dir / "players.txt", ec);
+    CHECK(!IsVideoPlayer("mpv.exe"));
+}
+
+TEST("a listed player stays unfiltered unless Videos and other apps and the players switch are on") {
+    Write(g_dir / "players.txt", "133000000000000000\tC:\\Players\\mpv.exe\tmpv\n");
+    UseIni("[video]\nenabled_at_start=1\n");
+    CHECK(!VideoPlayersActive());                          // off by default
+    CHECK(!LoadSettings("mpv.exe").enabledAtStart);
+    UseIni("[app]\nvideos=1\n[video]\nenabled_at_start=1\n");
+    CHECK(VideoPlayersActive());                           // the players switch is on unless turned off
+    CHECK(LoadSettings("mpv.exe").enabledAtStart);
+    UseIni("[app]\nvideos=1\nvideo_players=0\n[video]\nenabled_at_start=1\n");
+    CHECK(!VideoPlayersActive());
+    CHECK(!LoadSettings("mpv.exe").enabledAtStart);
+    CHECK(LoadVideoSettings().enabledAtStart);             // the saved look itself is kept
+    std::error_code ec;
+    fs::remove(g_dir / "players.txt", ec);
+}
+
+TEST("picture_shape 3 (Auto) is read; out of range is clamped") {
+    UseIni("[default]\npicture_shape=3\n");
+    CHECK_EQ(LoadSettings("x.exe").aspect, 3);
+    UseIni("[default]\npicture_shape=9\n");
+    CHECK_EQ(LoadSettings("x.exe").aspect, 3);
+}
+
+namespace {
+// kProbeLines columns of height h and rows of width w: picture (level 200) inside bars of barY / barX pixels.
+struct Probe {
+    std::vector<uint8_t> cols, rows;
+    Probe(uint32_t w, uint32_t h, uint32_t barX, uint32_t barY, uint8_t picture = 200) {
+        cols.assign((size_t)rt::kProbeLines * h, 0);
+        rows.assign((size_t)rt::kProbeLines * w, 0);
+        for (uint32_t i = 0; i < rt::kProbeLines; ++i) {
+            const uint32_t x = rt::ProbePos(i, w), y = rt::ProbePos(i, h);
+            const bool colIn = x >= barX && x < w - barX, rowIn = y >= barY && y < h - barY;
+            for (uint32_t k = 0; k < h; ++k) cols[(size_t)i * h + k] = colIn && k >= barY && k < h - barY ? picture : 0;
+            for (uint32_t k = 0; k < w; ++k) rows[(size_t)i * w + k] = rowIn && k >= barX && k < w - barX ? picture : 0;
+        }
+    }
+};
+}  // namespace
+
+TEST("bar finder: letterbox and pillarbox found after repeated probes, the picture grows back fast") {
+    rt::BarFinder f;
+    double r[4];
+    const Probe letterbox(1920, 1080, 0, 140);
+    for (int i = 0; i < 5; ++i) f.Feed(1920, 1080, letterbox.cols.data(), letterbox.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[3], 1.0, 1e-9);                         // 5 probes: not yet
+    f.Feed(1920, 1080, letterbox.cols.data(), letterbox.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[1], 140.0 / 1080, 1e-9);                // 6th: bars in use
+    CHECK_NEAR(r[3], 800.0 / 1080, 1e-9);
+    CHECK_NEAR(r[0], 0.0, 1e-9);
+    // A 4:3 picture in the middle (pillarbox): side bars of 240 pixels.
+    const Probe pillar(1920, 1080, 240, 0);
+    for (int i = 0; i < 6; ++i) f.Feed(1920, 1080, pillar.cols.data(), pillar.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[0], 240.0 / 1920, 1e-9);
+    CHECK_NEAR(r[1], 0.0, 1e-9);                          // the picture grew in height: already back
+    // Back to a full picture: 2 probes are enough to grow.
+    const Probe full(1920, 1080, 0, 0);
+    f.Feed(1920, 1080, full.cols.data(), full.rows.data());
+    f.Feed(1920, 1080, full.cols.data(), full.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[0], 0.0, 1e-9);
+    CHECK_NEAR(r[2], 1.0, 1e-9);
+    // Another frame size: the whole frame until probes of that size come in.
+    f.Rect(1280, 720, r);
+    CHECK_NEAR(r[2], 1.0, 1e-9);
+}
+
+TEST("bar finder: dark frames, one-sided dark areas and tiny bars change nothing") {
+    rt::BarFinder f;
+    double r[4];
+    const Probe black(1280, 720, 0, 0, 0);                // a black frame (fade): no answer
+    for (int i = 0; i < 20; ++i) f.Feed(1280, 720, black.cols.data(), black.rows.data());
+    f.Rect(1280, 720, r);
+    CHECK_NEAR(r[3], 1.0, 1e-9);
+    CHECK_EQ(rt::BarFinder::Bar(black.cols.data(), 720), -1);
+    // Dark only at the top of the picture (a night sky): bars are taken as equal, the narrower side wins -> none.
+    Probe sky(1280, 720, 0, 0);
+    for (uint32_t i = 0; i < rt::kProbeLines; ++i)
+        for (uint32_t k = 0; k < 200; ++k) sky.cols[(size_t)i * 720 + k] = 0;
+    CHECK_EQ(rt::BarFinder::Bar(sky.cols.data(), 720), 0);
+    // Bars under 1 % of the height are no bars; a "picture" under a quarter of the frame isn't believed.
+    const Probe thin(1280, 720, 0, 5);
+    CHECK_EQ(rt::BarFinder::Bar(thin.cols.data(), 720), 0);
+    const Probe tiny(1280, 720, 0, 300);
+    CHECK_EQ(rt::BarFinder::Bar(tiny.cols.data(), 720), -1);
+    // Noise below the dark threshold in the bars still counts as black.
+    Probe noisy(1280, 720, 0, 90);
+    for (auto& v : noisy.cols) if (v == 0) v = 20;
+    CHECK_EQ(rt::BarFinder::Bar(noisy.cols.data(), 720), 90);
+    // Changing bars that never repeat (a flickering scene) are never used.
+    for (int i = 0; i < 12; ++i) {
+        const Probe flicker(1280, 720, 0, i % 2 ? 60 : 120);
+        f.Feed(1280, 720, flicker.cols.data(), flicker.rows.data());
+    }
+    f.Rect(1280, 720, r);
+    CHECK_NEAR(r[3], 1.0, 1e-9);
+}
+
+TEST("Auto shape: MakeParams uses the whole frame until bars are found") {
+    UseIni("[default]\npicture_shape=3\n[app]\noled_care=0\n");
+    // The runtime loaded its settings in an earlier test; this checks the frame rect for an unseen size only.
+    rt::BarFinder f;
+    double r[4];
+    f.Rect(640, 480, r);
+    CHECK_NEAR(r[0], 0.0, 1e-9);
+    CHECK_NEAR(r[2], 1.0, 1e-9);
+    CHECK_EQ(rt::ProbePos(0, 800), 50u);
+    CHECK_EQ(rt::ProbePos(7, 800), 750u);
+    const uint8_t px[4] = {10, 240, 30, 255};
+    CHECK_EQ((int)rt::Level8(px), 240);
+    CHECK_EQ((int)rt::Level10(1023u << 10), 255);
+    CHECK_EQ((int)rt::Level10((1023u << 30) | 4u), 1);   // alpha ignored
+}
+
+// ---- CRT model sample picture (0.17)
+
+namespace {
+std::vector<uint32_t> Sample(const Settings& s, int w = 240, int h = 90, double ppl = 9.0) {
+    SampleView v;
+    v.width = w; v.height = h; v.pixelsPerLine = ppl; v.gameColumns = 427;
+    std::vector<uint32_t> out;
+    RenderSample(s, v, out);
+    return out;
+}
+int Chan(uint32_t p, int c) { return (int)(p >> (16 - 8 * c)) & 255; }   // 0 red, 1 green, 2 blue
+// A plain look: no mask, no scanlines, no blur, glow or cable, neutral color.
+Settings PlainLook() {
+    Settings s;
+    s.model = kModelCustom; s.mask = 0; s.scanStrength = 0; s.blur = 0; s.glow = 0; s.cable = 0; s.ringing = 0;
+    s.gamma = 2.2f; s.temperature = 6500; s.saturation = 1; s.phosphors = 0; s.brightness = 1; s.sourceLines = 240;
+    return s;
+}
+}  // namespace
+
+TEST("sample picture: fills its size, and the same look always draws the same picture") {
+    Settings s = FactorySettings();
+    const auto a = Sample(s), b = Sample(s);
+    CHECK_EQ(a.size(), (size_t)240 * 90);
+    CHECK(a == b);
+    int lit = 0;
+    for (uint32_t p : a) lit += p != 0;
+    CHECK(lit > (int)a.size() / 2);
+}
+
+TEST("sample picture: every CRT model draws a different picture") {
+    std::vector<std::vector<uint32_t>> seen;
+    for (int m = kModelPvm; m < kModelCount; ++m) {
+        Settings s = FactorySettings();
+        ApplyModel(s, m);
+        const auto img = Sample(s);
+        for (const auto& other : seen) CHECK(img != other);
+        seen.push_back(img);
+    }
+}
+
+TEST("sample picture: a plain look shows the test picture as it is (white bar white, black step black)") {
+    const auto img = Sample(PlainLook());
+    // The left 62 % holds color bars (top half: white first) and gray steps (bottom half: black first).
+    const uint32_t white = img[(size_t)20 * 240 + 6], black = img[(size_t)70 * 240 + 6];
+    for (int c = 0; c < 3; ++c) {
+        CHECK(Chan(white, c) >= 250);
+        CHECK(Chan(black, c) <= 5);
+    }
+    const uint32_t red = img[(size_t)20 * 240 + 112];   // the red bar: sixth of seven, cells 12 and 13 at 9 px each
+    CHECK(Chan(red, 0) >= 250);
+    CHECK(Chan(red, 1) <= 5);
+}
+
+TEST("sample picture: scanlines leave dark gaps between lines in the white bar") {
+    Settings s = PlainLook();
+    s.scanStrength = 1; s.beamMin = 0.12f; s.beamMax = 0.30f;
+    const auto img = Sample(s, 240, 90, 9.0);
+    // Line 1 covers rows 9..17: its middle row is bright, the rows at its edges darker.
+    const int mid = Chan(img[(size_t)13 * 240 + 6], 1), edge = Chan(img[(size_t)9 * 240 + 6], 1);
+    CHECK(mid > edge + 20);
+}
+
+TEST("sample picture: an aperture grille draws red, green and blue stripes on whole screen pixels") {
+    Settings s = PlainLook();
+    s.mask = 1; s.maskSize = 3; s.maskStrength = 1; s.maskHighlights = 1;
+    const auto img = Sample(s);
+    const size_t row = (size_t)20 * 240;
+    for (int x = 3; x < 6; ++x) {   // three neighbors in the white bar: each one is lit mostly in its own color
+        const uint32_t p = img[row + x];
+        const int c = x % 3;
+        CHECK(Chan(p, c) > Chan(p, (c + 1) % 3) + 60);
+        CHECK(Chan(p, c) > Chan(p, (c + 2) % 3) + 60);
+    }
+}
+
+TEST("sample picture: lines follow the screen's pixels per line") {
+    Settings s = PlainLook();
+    s.scanStrength = 1;
+    // 4.5 pixels per line (480 lines on a 2160-line screen) gives twice as many gaps down the white bar as 9.
+    auto gaps = [&](double ppl) {
+        const auto img = Sample(s, 240, 90, ppl);
+        int n = 0;
+        for (int y = 1; y < 44; ++y)
+            if (Chan(img[(size_t)y * 240 + 6], 1) < Chan(img[(size_t)(y - 1) * 240 + 6], 1) &&
+                Chan(img[(size_t)y * 240 + 6], 1) <= Chan(img[(size_t)(y + 1) * 240 + 6], 1))
+                ++n;
+        return n;
+    };
+    const int coarse = gaps(9.0), fine = gaps(4.5);
+    CHECK(coarse >= 3);
+    CHECK(fine >= 2 * coarse - 1);
+}
+
+// "Export for mpv" (0.17): the two passes of the shader file, each compiled as a GLSL fragment shader the way mpv does,
+// with stand-ins for the names mpv provides (HOOKED_*, the saved PHOSPHOR_SIGNAL_*, frame, target_size).
+namespace {
+std::vector<std::string> MpvPasses(const std::string& file) {
+    std::vector<std::string> passes;
+    size_t at = 0;
+    while ((at = file.find("//!HOOK", at)) != std::string::npos) {
+        const size_t next = file.find("//!HOOK", at + 1);
+        passes.push_back(file.substr(at, next == std::string::npos ? std::string::npos : next - at));
+        at = next == std::string::npos ? file.size() : next;
+    }
+    return passes;
+}
+bool CompilesForMpv(const std::string& pass, const std::string& name) {
+    const std::string prelude =
+        "#version 330\n"
+        "uniform sampler2D HOOKED_raw;\nuniform vec2 HOOKED_size;\nvec2 HOOKED_pos = gl_FragCoord.xy / HOOKED_size;\n"
+        "uniform sampler2D PHOSPHOR_SIGNAL_raw;\nuniform vec2 PHOSPHOR_SIGNAL_size;\nuniform vec2 target_size;\n"
+        "vec2 PHOSPHOR_SIGNAL_pos = gl_FragCoord.xy / target_size;\nuniform int frame;\n";
+    const fs::path path = g_dir / (name + ".frag");
+    Write(path, prelude + pass + "\nout vec4 mpv_out;\nvoid main() { mpv_out = hook(); }\n");
+    return std::system(("glslangValidator \"" + path.string() + "\" > \"" + path.string() + ".log\" 2>&1").c_str()) == 0;
+}
+}  // namespace
+
+TEST("Export for mpv: two passes that compile, for every cable, bezel and line setting") {
+    Settings s = VideoFactorySettings();
+    const std::string file = MpvShader(s, "9.9.9");
+    CHECK(file.find("Phosphor 9.9.9") != std::string::npos);
+    CHECK(file.find(kMpvConfLine) != std::string::npos);
+    CHECK(file.find("#version") == std::string::npos);
+    CHECK(file.find("uniform Params") == std::string::npos);
+    CHECK(file.find("//!HEIGHT 480\n") != std::string::npos);
+    CHECK(file.find("//!SAVE PHOSPHOR_SIGNAL") != std::string::npos);
+    const auto passes = MpvPasses(file);
+    CHECK_EQ((int)passes.size(), 2);
+    CHECK(passes.size() == 2 && passes[1].find("//!BIND PHOSPHOR_SIGNAL") != std::string::npos);
+    int n = 0;
+    for (int cable = 0; cable <= 4; ++cable)
+        for (int bezel = 0; bezel <= 4; bezel += 2)
+            for (int even = 0; even <= 1; ++even) {
+                s.cable = cable; s.bezel = bezel; s.evenLines = even != 0; s.sourceWidth = even ? 640 : 0;
+                const auto p = MpvPasses(MpvShader(s, "9.9.9"));
+                CHECK_EQ((int)p.size(), 2);
+                for (size_t i = 0; i < p.size(); ++i) {
+                    const std::string name = "mpv" + std::to_string(n++);
+                    if (!CompilesForMpv(p[i], name)) {
+                        std::ifstream log(g_dir / (name + ".frag.log"));
+                        std::printf("  cable %d bezel %d even %d pass %zu:\n%s\n", cable, bezel, even, i + 1,
+                                    std::string(std::istreambuf_iterator<char>(log), {}).c_str());
+                        CHECK(false);
+                    }
+                }
+            }
+    s.sourceWidth = 640;
+    CHECK(MpvShader(s, "1").find("//!WIDTH 640\n") != std::string::npos);
+}
+
+// ---------------------------------------------------------------- settings values that are not plain numbers (0.20)
+
+TEST("settings refuse nan, inf and hex numbers (a NaN turned the game's picture black)") {
+    for (const char* bad : {"nan", "NaN", "-nan", "inf", "-inf", "infinity", "0x1p3", "0.5abc", "", "--1", "1e", "."}) {
+        UseIni(std::string("[default]\nblur = ") + bad + "\nmask_size = " + bad + "\n");
+        const Settings s = LoadSettings("");
+        CHECK(std::isfinite(s.blur));
+        CHECK_EQ(s.blur, Settings{}.blur);
+        CHECK_EQ(s.maskSize, Settings{}.maskSize);
+    }
+    UseIni("[default]\nblur = 1e999\nglow = -1e999\ngamma=2.6\nmask_size = 99999999999999999999\n");
+    const Settings s = LoadSettings("");
+    CHECK_EQ(s.blur, 1.0f);
+    CHECK_EQ(s.glow, 0.0f);
+    CHECK(std::fabs(s.gamma - 2.6f) < 1e-6f);
+    CHECK_EQ(s.maskSize, 6);
+}
+
+// ---------------------------------------------------------------- presets (0.20)
+
+TEST("preset: writing and reading back gives the same look, in canonical form") {
+    Settings look = FactorySettings();
+    ApplyModel(look, kModelArcade);
+    look.curve = 0.3f; look.bezel = 3; look.bezelExtended = true; look.blur = 0.333f; look.temperature = 7123.4f;
+    look.blackLevel = 0.025f; look.videoLevels = 1; look.verticalGame = true;
+    const Preset p = MakePreset(look, "Warm arcade", "Someone", "Slot mask, strong glow", "0.19.0");
+    const std::string text = WritePreset(p);
+    CHECK(text.find("\r") == std::string::npos);
+    CHECK(text.find("name=Warm arcade\n") != std::string::npos);
+    CHECK(text.find("blur=0.33\n") != std::string::npos);
+    CHECK(text.find("color_temperature=7123\n") != std::string::npos);
+    CHECK(text.find("black_level=0.025\n") != std::string::npos);
+    CHECK(text.find("video_levels=1\n") != std::string::npos);
+    CHECK(text.find("vertical_game") == std::string::npos);   // the game's own setting
+    CHECK(text.find("source_lines") == std::string::npos);
+    CHECK(text.find("enabled_at_start") == std::string::npos);
+    const PresetRead r = ReadPreset(text, "0.19.0");
+    CHECK(r.ok());
+    CHECK_EQ(r.preset.name, std::string("Warm arcade"));
+    CHECK_EQ(r.preset.author, std::string("Someone"));
+    CHECK_EQ(r.preset.madeWith, std::string("0.19.0"));
+    CHECK(PresetLookEquals(r.preset.look, look, true));
+    CHECK_EQ(WritePreset(r.preset), text);   // the same bytes again: a download list can check them by SHA-256
+}
+
+TEST("preset: decimal point whatever the locale") {
+    Settings look = FactorySettings();
+    look.blur = 0.25f;
+    CHECK(WritePreset(MakePreset(look, "x", "", "", "0.19.0")).find("blur=0.25\n") != std::string::npos);
+}
+
+TEST("preset: using one keeps the game's own values and follows the tube and bezel switch") {
+    Settings look = FactorySettings();
+    ApplyModel(look, kModelConsumer);
+    look.curve = 0.5f; look.bezel = 4;
+    Settings game = FactorySettings();
+    game.sourceLines = 240; game.aspect = 1; game.enabledAtStart = false; game.curve = 0.1f; game.bezel = 1;
+    Settings a = game;
+    ApplyPresetLook(a, look, false);
+    CHECK_EQ(a.sourceLines, 240);
+    CHECK_EQ(a.aspect, 1);
+    CHECK_EQ(a.enabledAtStart, false);
+    CHECK_EQ(a.mask, look.mask);
+    CHECK_EQ(a.model, (int)kModelCustom);
+    CHECK_EQ(a.bezel, 1);
+    CHECK(PresetLookEquals(a, look, false));
+    CHECK(!PresetLookEquals(a, look, true));
+    Settings b = game;
+    ApplyPresetLook(b, look, true);
+    CHECK_EQ(b.bezel, 4);
+    CHECK(PresetLookEquals(b, look, true));
+    CHECK(PresetHasShape(look));
+    CHECK(!PresetHasShape(FactorySettings()));
+}
+
+TEST("preset: per-game keys in a file are ignored, missing keys are factory values") {
+    const PresetRead r = ReadPreset("[preset]\nformat=1\nname=Odd\n[look]\nsource_lines=240\npicture_shape=2\n"
+                                    "enabled_at_start=0\nglow=0.4\n", "0.19.0");
+    CHECK(r.ok());
+    const Settings f = FactorySettings();
+    CHECK_EQ(r.preset.look.sourceLines, f.sourceLines);
+    CHECK_EQ(r.preset.look.aspect, f.aspect);
+    CHECK_EQ(r.preset.look.enabledAtStart, f.enabledAtStart);
+    CHECK(std::fabs(r.preset.look.glow - 0.4f) < 1e-6f);
+    CHECK_EQ(r.preset.look.maskSize, f.maskSize);
+}
+
+TEST("preset: untrusted values are clamped, NaN refused, unknown keys skipped") {
+    const PresetRead r = ReadPreset("[preset]\nformat=1\nname=Bad\n[look]\nblur=nan\nglow=inf\nmask_size=5\n"
+                                    "mask_type=99\nbrightness=-3\nbeam_min=0.5\nbeam_max=0.1\nsomething=1\n"
+                                    "gamma=0x1p1\ncable=2 ; comment\n", "0.19.0");
+    CHECK(r.ok());
+    const Settings& s = r.preset.look;
+    CHECK_EQ(s.blur, FactorySettings().blur);
+    CHECK_EQ(s.glow, FactorySettings().glow);
+    CHECK_EQ(s.maskSize, 4);
+    CHECK_EQ(s.mask, 3);
+    CHECK_EQ(s.brightness, 0.5f);
+    CHECK(s.beamMax >= s.beamMin);
+    CHECK_EQ(s.gamma, FactorySettings().gamma);
+    CHECK_EQ(s.cable, 2);
+}
+
+TEST("preset: line ends, BOMs and UTF-16") {
+    const std::string lf = "[preset]\nformat=1\nname=Caf\xC3\xA9 #1; best\n[look]\nglow=0.25\n";
+    for (std::string v : {lf, std::string("\xEF\xBB\xBF") + lf}) {
+        for (const char* nl : {"\n", "\r\n", "\r"}) {
+            std::string t;
+            for (char c : v) t += c == '\n' ? std::string(nl) : std::string(1, c);
+            const PresetRead r = ReadPreset(t, "0.19.0");
+            CHECK(r.ok());
+            CHECK_EQ(r.preset.name, std::string("Caf\xC3\xA9 #1; best"));
+            CHECK(std::fabs(r.preset.look.glow - 0.25f) < 1e-6f);
+        }
+    }
+    std::string u16 = "\xFF\xFE";
+    for (char c : std::string("[preset]\r\nformat=1\r\nname=Wide\r\n[look]\r\nglow=0.1\r\n")) u16 += c, u16 += '\0';
+    const PresetRead w = ReadPreset(u16, "0.19.0");
+    CHECK(w.ok());
+    CHECK_EQ(w.preset.name, std::string("Wide"));
+}
+
+TEST("preset: damaged, binary, huge and non-preset text is refused") {
+    CHECK(ReadPreset("", "0.19.0").error == PresetError::Empty);
+    CHECK(ReadPreset("  \n\n", "0.19.0").error == PresetError::Empty);
+    CHECK(ReadPreset("hello there", "0.19.0").error == PresetError::NotPreset);
+    CHECK(ReadPreset("[default]\nblur=0.2\n", "0.19.0").error == PresetError::NotPreset);
+    CHECK(ReadPreset("[preset]\nname=x\n", "0.19.0").error == PresetError::NotPreset);
+    CHECK(ReadPreset("[preset]\nformat=abc\n", "0.19.0").error == PresetError::NotPreset);
+    CHECK(ReadPreset(std::string("[preset]\nformat=1\0\n", 19), "0.19.0").error == PresetError::Binary);
+    CHECK(ReadPreset("[preset]\nformat=1\nname=" + std::string(2000, 'a') + "\n", "0.19.0").error == PresetError::TooBig);
+    std::string many = "[preset]\nformat=1\n";
+    for (int i = 0; i < 300; ++i) many += "; line\n";
+    CHECK(ReadPreset(many, "0.19.0").error == PresetError::TooBig);
+    CHECK(ReadPreset(std::string(40000, ' '), "0.19.0").error == PresetError::TooBig);
+}
+
+TEST("preset: newer format and min_version") {
+    const PresetRead a = ReadPreset("[preset]\nformat=2\nname=Future\nnew_thing=1\n[look]\nglow=0.2\nnew_key=3\n", "0.19.0");
+    CHECK(a.ok());
+    CHECK(a.newerFormat);
+    CHECK(!a.needsNewer);
+    const PresetRead b = ReadPreset("[preset]\nformat=1\nname=Later\nmin_version=0.21.0\n", "0.19.0");
+    CHECK(b.ok());
+    CHECK(b.needsNewer);
+    CHECK(!ReadPreset("[preset]\nformat=1\nname=Now\nmin_version=0.19.0\n", "0.19.0").needsNewer);
+    CHECK_EQ(ComparePresetVersions("0.19.0", "0.20.0"), -1);
+    CHECK_EQ(ComparePresetVersions("0.19.10", "0.19.9"), 1);
+    CHECK_EQ(ComparePresetVersions("1.0", "1.0.0"), 0);
+}
+
+TEST("preset: names are cleaned of control and direction characters") {
+    CHECK_EQ(CleanPresetText("  a\tb\x01 c\xE2\x80\xAE" "d\xE2\x80\x8F  ", 40), std::string("a b cd"));
+    CHECK_EQ(CleanPresetText("abcdef", 3), std::string("abc"));
+    CHECK_EQ(CleanPresetText("\xC3\xA9\xC3\xA9\xC3\xA9", 2), std::string("\xC3\xA9\xC3\xA9"));
+    CHECK_EQ(CleanPresetText("bad\xFF\xFEutf", 40), std::string("badutf"));
+    // A newline in a name can't add a key to the file.
+    const Preset p = MakePreset(FactorySettings(), "x\nformat=9\r\n[look]", "a\rb", "c\x0b" "d", "0.19.0");
+    const std::string text = WritePreset(p);
+    CHECK(text.find("name=x format=9 [look]\n") != std::string::npos);
+    size_t sections = 0;
+    for (size_t at = text.find("\n["); at != std::string::npos; at = text.find("\n[", at + 1)) ++sections;
+    CHECK_EQ(sections, (size_t)2);   // [preset] and [look]: the name's "[look]" stays inside its line
+    CHECK_EQ(ReadPreset(text, "0.19.0").preset.format, 1);
+    CHECK_EQ(p.author, std::string("a b"));
+}
+
+TEST("preset: safe file names") {
+    CHECK_EQ(PresetFileStem("Warm arcade"), std::string("Warm arcade"));
+    CHECK_EQ(PresetFileStem("a/b\\c:d*e?f\"g<h>i|j"), std::string("a_b_c_d_e_f_g_h_i_j"));
+    CHECK_EQ(PresetFileStem("..\\..\\evil"), std::string("_.._evil"));
+    CHECK_EQ(PresetFileStem("  trailing...  "), std::string("trailing"));
+    CHECK_EQ(PresetFileStem("..."), std::string("Preset"));
+    CHECK_EQ(PresetFileStem(""), std::string("Preset"));
+    CHECK_EQ(PresetFileStem("CON"), std::string("_CON"));
+    CHECK_EQ(PresetFileStem("nul.txt"), std::string("_nul.txt"));
+    CHECK_EQ(PresetFileStem("com7"), std::string("_com7"));
+    CHECK_EQ(PresetFileStem("LPT\xC2\xB9"), std::string("_LPT\xC2\xB9"));
+    CHECK_EQ(PresetFileStem("Console"), std::string("Console"));
+    CHECK_EQ(PresetFileStem(std::string(100, 'x')).size(), (size_t)kPresetNameMax);
+    CHECK_EQ(NumberedPresetName("Warm", 2), std::string("Warm (2)"));
+    CHECK_EQ(NumberedPresetName(std::string(40, 'y'), 12).size(), (size_t)kPresetNameMax);
+}
+
+int main() {
+    g_dir = fs::temp_directory_path() / ("phosphor-unit-" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(g_dir, ec);
+    fs::create_directories(g_dir);
+    setenv("PHOSPHOR_CONFIG", (g_dir / "phosphor.ini").c_str(), 1);
+    unsetenv("PHOSPHOR_TARGET");
+    const int failed = check::RunAll();
+    fs::remove_all(g_dir, ec);
+    return failed ? 1 : 0;
+}
+
+TEST("sample picture: black level lifts the black step, 0 keeps it black") {
+    Settings s = PlainLook();
+    const uint32_t black0 = Sample(s)[(size_t)70 * 240 + 6];
+    s.blackLevel = 0.1f;
+    const uint32_t black1 = Sample(s)[(size_t)70 * 240 + 6];
+    CHECK(Chan(black0, 1) <= 5);
+    CHECK(Chan(black1, 1) > Chan(black0, 1) + 10);
+}
+
+// ---------------------------------------------------------------- preset library (0.21)
+
+static const std::string kSha1(64, 'a'), kSha2(64, 'b');
+
+TEST("library: a valid index lists its presets in order") {
+    const LibraryIndex x = ParseLibraryIndex("\xEF\xBB\xBF; Phosphor preset library\r\n[library]\r\nformat=1\r\nversion=7\r\n"
+                                             "[presets]\r\nsony-pvm.phosphor=" + kSha1 + "\r\nhome_tv-2.phosphor = " + kSha2 + "\r\n");
+    CHECK(x.ok());
+    CHECK_EQ(x.version, 7L);
+    CHECK_EQ(x.presets.size(), (size_t)2);
+    CHECK_EQ(x.presets[0].file, std::string("sony-pvm.phosphor"));
+    CHECK_EQ(x.presets[1].sha256, kSha2);
+}
+
+TEST("library: empty, huge, binary, newer and non-library text is refused") {
+    CHECK(ParseLibraryIndex("").error == LibraryError::Empty);
+    CHECK(ParseLibraryIndex(std::string(kLibraryIndexMaxBytes + 1, ';')).error == LibraryError::TooBig);
+    CHECK(ParseLibraryIndex(std::string("[library]\nformat=1\nversion=1\n\0", 30)).error == LibraryError::NotLibrary);
+    CHECK(ParseLibraryIndex("just text").error == LibraryError::NotLibrary);
+    CHECK(ParseLibraryIndex("[library]\nformat=1\n").error == LibraryError::NotLibrary);
+    CHECK(ParseLibraryIndex("[library]\nformat=x\nversion=1\n").error == LibraryError::NotLibrary);
+    const LibraryIndex newer = ParseLibraryIndex("[library]\nformat=2\nversion=1\n[presets]\na.phosphor=" + kSha1 + "\n");
+    CHECK(newer.error == LibraryError::NewerFormat);
+    CHECK(newer.presets.empty());
+    std::string many = "[library]\nformat=1\nversion=1\n[presets]\n";
+    for (size_t i = 0; i <= kLibraryMaxPresets; ++i) many += "p" + std::to_string(i) + ".phosphor=" + kSha1 + "\n";
+    CHECK(ParseLibraryIndex(many).error == LibraryError::TooBig);
+}
+
+TEST("library: unsafe file names, bad checksums and duplicates are refused") {
+    auto with = [](const std::string& line) {
+        return ParseLibraryIndex("[library]\nformat=1\nversion=1\n[presets]\n" + line + "\n").error;
+    };
+    for (const char* bad : {"..\\evil.phosphor", "../evil.phosphor", "a/b.phosphor", "c:x.phosphor", "Upper.phosphor",
+                            "con.phosphor", "nul.phosphor", "-dash.phosphor", ".phosphor", "a b.phosphor", "x.txt",
+                            "evil.phosphor.exe"})
+        CHECK(with(std::string(bad) + "=" + kSha1) == LibraryError::BadEntry);
+    CHECK(with("ok.phosphor=" + kSha1.substr(1)) == LibraryError::BadEntry);
+    CHECK(with("ok.phosphor=" + std::string(64, 'A')) == LibraryError::BadEntry);
+    CHECK(with("ok.phosphor=" + kSha1 + "\nok.phosphor=" + kSha2) == LibraryError::BadEntry);
+    CHECK(with(std::string(kLibraryFileMax + 1, 'x') + ".phosphor=" + kSha1) == LibraryError::BadEntry);
+    CHECK(with(std::string(kLibraryFileMax, 'x') + ".phosphor=" + kSha1) == LibraryError::None);
+    CHECK(LibraryFileNameOk("console.phosphor"));
+}
+
+TEST("library: plan adds new presets, updates changed ones, leaves removed ones out") {
+    const LibraryIndex x = ParseLibraryIndex("[library]\nformat=1\nversion=3\n[presets]\nsame.phosphor=" + kSha1 +
+                                             "\nchanged.phosphor=" + kSha2 + "\nnew.phosphor=" + kSha1 + "\ngone.phosphor=" + kSha1 + "\n");
+    LibraryState st;
+    st.removed = {"gone.phosphor"};
+    const LibraryPlan p = PlanLibrary(x, {{"same.phosphor", kSha1}, {"changed.phosphor", kSha1}, {"old.phosphor", kSha1}}, st);
+    CHECK_EQ(p.add.size(), (size_t)1);
+    CHECK_EQ(p.add[0].file, std::string("new.phosphor"));
+    CHECK_EQ(p.update.size(), (size_t)1);
+    CHECK_EQ(p.update[0].file, std::string("changed.phosphor"));
+    CHECK_EQ(p.removed.size(), (size_t)1);
+    CHECK_EQ(p.removed[0].file, std::string("gone.phosphor"));
+}
+
+TEST("library: state reads back what was written, unsafe names dropped") {
+    LibraryState s;
+    s.version = 12;
+    s.checked = "2026-12-06";
+    s.removed = {"a.phosphor", "b-c.phosphor"};
+    const LibraryState r = ParseLibraryState(WriteLibraryState(s));
+    CHECK_EQ(r.version, 12L);
+    CHECK_EQ(r.checked, std::string("2026-12-06"));
+    CHECK_EQ(r.removed.size(), (size_t)2);
+    const LibraryState bad = ParseLibraryState("version=-4\nremoved=../x.phosphor\nremoved=a.phosphor\nremoved=a.phosphor\n");
+    CHECK_EQ(bad.version, 0L);
+    CHECK_EQ(bad.removed.size(), (size_t)1);
+}
+
+TEST("phosphors: Japanese TVs (NTSC-J) are saved, keep white neutral at 6500 K and never clip a channel") {
+    Settings s;
+    ApplySettingValue(s, "phosphors", "3");
+    CHECK_EQ(s.phosphors, kPhosphorsNtscJ);
+    Settings look = PlainLook();
+    look.phosphors = kPhosphorsNtscJ;
+    double m[3][3];
+    TubeColorMatrix(look, m);
+    for (int r = 0; r < 3; ++r) CHECK_NEAR(m[r][0] + m[r][1] + m[r][2], 1.0, 1e-6);   // white stays white
+    // NTSC-J red is more orange and its green more yellow than sRGB's: pure red needs some green.
+    CHECK(m[1][0] > 0.01);
+    // At 9300 K white is bluish, and the gains are scaled so no channel goes above 1 (blue doesn't clip).
+    look.temperature = kNtscJKelvin;
+    TubeColorMatrix(look, m);
+    double white[3];
+    for (int r = 0; r < 3; ++r) white[r] = m[r][0] + m[r][1] + m[r][2];
+    CHECK(white[2] <= 1.0 + 1e-9 && white[2] > white[0]);
+    CHECK_NEAR(std::max({white[0], white[1], white[2]}), 1.0, 1e-6);
+}
+
+TEST("phosphors: the old saved values keep their meaning") {
+    Settings us = PlainLook(), eu = PlainLook(), jp = PlainLook();
+    us.phosphors = 1; eu.phosphors = 2; jp.phosphors = 3;
+    double a[3][3], b[3][3], c[3][3];
+    TubeColorMatrix(us, a); TubeColorMatrix(eu, b); TubeColorMatrix(jp, c);
+    CHECK(std::fabs(a[0][0] - b[0][0]) > 1e-4 && std::fabs(a[0][0] - c[0][0]) > 1e-4 && std::fabs(b[0][0] - c[0][0]) > 1e-4);
+}
+
+TEST("PC monitor model: fine dot mask, RGB, 9300 K, its own shape") {
+    Settings s;
+    s.modelShape = true;
+    ApplyModel(s, kModelPc);
+    CHECK_EQ(s.model, (int)kModelPc);
+    CHECK_EQ(s.mask, 3);
+    CHECK_EQ(s.maskSize, 3);
+    CHECK_EQ(s.cable, 0);
+    CHECK_NEAR(s.temperature, 9300.0, 1e-6);
+    CHECK_EQ(s.bezel, 3);
+    CHECK(std::wstring(ModelName(kModelPc)) == L"PC monitor");
+    // the model never touches the game's resolution
+    Settings r;
+    r.sourceLines = 240;
+    ApplyModel(r, kModelPc);
+    CHECK_EQ(r.sourceLines, 240);
+    CHECK_EQ(r.sourceWidth, 0);
+}
+
+TEST("Resolution: TV line counts, then PC modes with their own width") {
+    int n = 0;
+    const ResolutionChoice* c = ResolutionChoices(false, &n);
+    CHECK_EQ(n, 8);
+    CHECK_EQ(c[0].lines, 224);
+    CHECK(!c[3].pc);
+    CHECK(c[4].pc);
+    Settings s;
+    ApplyResolution(s, false, 4);   // VGA 320 x 200: drawn twice, 400 lines of 320 pixels
+    CHECK_EQ(s.sourceLines, 400);
+    CHECK_EQ(s.sourceWidth, 320);
+    CHECK_EQ(ResolutionIndex(s, false), 4);
+    CHECK(ResolutionText(s, false) == L"VGA 320 \u00d7 200");
+    ApplyResolution(s, false, 6);   // 640 x 400 (PC-98): same lines as VGA, told apart by the width
+    CHECK_EQ(ResolutionIndex(s, false), 6);
+    ApplyResolution(s, false, 5);
+    CHECK_EQ(s.sourceLines, 350);
+    ApplyResolution(s, false, 7);
+    CHECK_EQ(s.sourceLines, 200);
+    CHECK_EQ(s.sourceWidth, 640);
+    ApplyResolution(s, false, 1);   // back to a TV count: the width follows the picture's shape again
+    CHECK_EQ(s.sourceLines, 240);
+    CHECK_EQ(s.sourceWidth, 0);
+    ApplyResolution(s, false, 99);   // out of range: unchanged
+    CHECK_EQ(s.sourceLines, 240);
+    s.sourceLines = 300;   // a line count from phosphor.ini that no choice has
+    CHECK_EQ(ResolutionIndex(s, false), -1);
+    CHECK(ResolutionText(s, false) == L"300p");
+    const ResolutionChoice* v = ResolutionChoices(true, &n);   // the video look: TV counts only
+    CHECK_EQ(n, 4);
+    for (int i = 0; i < n; ++i) CHECK(!v[i].pc);
+}
+
+TEST("Resolution: a PC mode reaches the passes with its own width") {
+    Settings st = FactorySettings();
+    st.aspect = 1;
+    ApplyResolution(st, false, 4);
+    const rt::PassParams p = rt::MakeParamsFor(st, 1920, 1080, true, false);
+    CHECK_EQ(p.srcH, 400u);
+    CHECK_EQ(p.srcW, 320u);
+    ApplyResolution(st, false, 6);
+    const rt::PassParams q = rt::MakeParamsFor(st, 1920, 1080, true, false);
+    CHECK_EQ(q.srcW, 640u);
+}
+
+namespace {
+struct CompRow {
+    std::vector<float> y, i, q;
+};
+void CompAt(const void* p, int k, float out[3]) {
+    const CompRow& r = *(const CompRow*)p;
+    const int n = (int)r.y.size(), j = std::clamp(k, 0, n - 1);
+    out[0] = r.y[j]; out[1] = r.i[j]; out[2] = r.q[j];
+}
+CompRow FlatRow(int n, float y, float i, float q) { return {std::vector<float>(n, y), std::vector<float>(n, i), std::vector<float>(n, q)}; }
+CompRow DitherRow(int n) {   // 1-pixel black and white columns: the Mega Drive's dithering
+    CompRow r = FlatRow(n, 0, 0, 0);
+    for (int x = 0; x < n; x += 2) r.y[x] = 1.0f;
+    return r;
+}
+}  // namespace
+
+TEST("real composite: a flat color decodes to itself on every console") {
+    const CompRow row = FlatRow(320, 0.5f, 0.2f, -0.1f);
+    for (int timing = 1; timing <= 3; ++timing)
+        for (int line = 0; line < 3; ++line) {
+            float c[3];
+            CompositeDecode(CompAt, &row, 160, line, line, timing, 320, c);
+            CHECK_NEAR(c[0], 0.5, 0.02);
+            CHECK_NEAR(c[1], 0.2, 0.03);
+            CHECK_NEAR(c[2], -0.1, 0.03);
+        }
+}
+
+TEST("real composite: Mega Drive dithering blends in brightness and turns into color (rainbow)") {
+    const CompRow row = DitherRow(320);
+    float c[3];
+    CompositeDecode(CompAt, &row, 160, 0, 0, 3, 320, c);
+    CHECK_NEAR(c[0], 0.5, 0.12);   // the black and white columns blend to gray
+    CHECK(std::hypot(c[1], c[2]) > 0.1);   // and the fine pattern is read as color
+    float d[3];
+    CompositeDecode(CompAt, &row, 160, 0, 1, 3, 320, d);   // the next frame: the Mega Drive's pattern stands still
+    CHECK_NEAR(d[1], c[1], 1e-5);
+    CHECK_NEAR(d[2], c[2], 1e-5);
+    CompositeDecode(CompAt, &row, 160, 1, 0, 3, 320, d);   // and is the same on the next line (vertical stripes)
+    CHECK_NEAR(d[1], c[1], 1e-5);
+}
+
+TEST("real composite: most consoles' and NES patterns move from line to line and frame to frame") {
+    const CompRow row = DitherRow(320);
+    for (int timing : {1, 2}) {
+        float a[3], b[3], f[3];
+        CompositeDecode(CompAt, &row, 160, 0, 0, timing, 320, a);
+        CompositeDecode(CompAt, &row, 160, 1, 0, timing, 320, b);
+        CompositeDecode(CompAt, &row, 160, 0, 1, timing, 320, f);
+        CHECK(std::fabs(a[1] - b[1]) + std::fabs(a[2] - b[2]) > 0.05);   // next line: the carrier's phase moved
+        CHECK(std::fabs(a[1] - f[1]) + std::fabs(a[2] - f[2]) > 0.05);   // next frame: it crawls
+    }
+}
+
+TEST("real composite: read from phosphor.ini, reaches the signal pass only for composite and RF") {
+    UseIni("[default]\nexp.composite = 3\ncable = 3\n");
+    CHECK_EQ(LoadSettings("game.exe").composite, 3);
+    UseIni("[default]\nexp.composite = 9\n");
+    CHECK_EQ(LoadSettings("game.exe").composite, 3);   // clamped
+    CHECK_EQ(Settings{}.composite, 0);                                           // off by default
+    Settings st = FactorySettings();
+    st.composite = 2;
+    st.cable = 3;
+    CHECK_EQ(rt::MakeParamsFor(st, 1920, 1080, true, false).signal.composite, 2);
+    st.cable = 4;
+    CHECK_EQ(rt::MakeParamsFor(st, 1920, 1080, true, false).signal.composite, 2);
+    st.cable = 2;   // S-Video kept color apart: no composite artifacts
+    CHECK_EQ(rt::MakeParamsFor(st, 1920, 1080, true, false).signal.composite, 0);
+    Settings m;
+    m.composite = 1;
+    ApplyModel(m, kModelConsumer);   // CRT models leave it as it is
+    CHECK_EQ(m.composite, 1);
+}
+
+// Property tests: one rule checked on many generated inputs (fixed seed, so a failure repeats). They guard what past
+// bugs touched: settings files that must stay in range (a NaN turned the picture black), presets that must read back
+// the same look and the same bytes, and version order.
+namespace {
+
+std::mt19937& Rng() {
+    static std::mt19937 rng(20261207);
+    return rng;
+}
+int Pick(int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(Rng()); }
+
+// The [look] keys as the preset writer lists them.
+std::vector<std::string> LookKeys() {
+    const std::string text = WritePreset(MakePreset(FactorySettings(), "x", "", "", "0.20.0"));
+    std::vector<std::string> keys;
+    const size_t look = text.find("[look]\n");
+    size_t at = text.find('\n', look) + 1;
+    while (at < text.size()) {
+        const size_t eq = text.find('=', at), end = text.find('\n', at);
+        if (eq < end) keys.push_back(text.substr(at, eq - at));
+        at = end + 1;
+    }
+    return keys;
+}
+
+// Any value a hand-edited or downloaded file might hold.
+std::string RandomValue() {
+    switch (Pick(0, 6)) {
+        case 0: return std::to_string(Pick(-5, 5));
+        case 1: return std::to_string(Pick(-100000, 100000));
+        case 2: return std::to_string(Pick(-2000, 2000) / 100.0);
+        case 3: return std::to_string(Pick(0, 1000) / 1000.0);
+        case 4: { static const char* odd[] = {"nan", "inf", "-inf", "0x10", "", "abc", "1e9", "-0", "1,5"}; return odd[Pick(0, 8)]; }
+        case 5: return std::to_string(Pick(1000, 12000));
+        default: return std::to_string(Pick(0, 1));
+    }
+}
+
+std::string RandomLookSection(const std::vector<std::string>& keys) {
+    std::string out;
+    for (const auto& k : keys) if (Pick(0, 4)) out += k + "=" + RandomValue() + "\n";
+    return out;
+}
+
+}  // namespace
+
+TEST("property: any preset values read back as the same look and the same bytes") {
+    const auto keys = LookKeys();
+    CHECK(keys.size() > 20);
+    for (int i = 0; i < 1500; ++i) {
+        const std::string text = "[preset]\nformat=1\nname=Test " + std::to_string(i) + "\n\n[look]\n" + RandomLookSection(keys);
+        const PresetRead first = ReadPreset(text, "0.20.0");
+        CHECK(first.ok());
+        if (!first.ok()) continue;
+        const std::string canonical = WritePreset(first.preset);
+        const PresetRead again = ReadPreset(canonical, "0.20.0");
+        CHECK(again.ok());
+        CHECK(PresetLookEquals(again.preset.look, first.preset.look, true));
+        CHECK_EQ(WritePreset(again.preset), canonical);
+        CHECK(canonical.find("nan") == std::string::npos && canonical.find("inf") == std::string::npos);
+    }
+}
+
+TEST("property: any phosphor.ini values load clamped, and a preset of them keeps the look") {
+    const auto keys = LookKeys();
+    for (int i = 0; i < 400; ++i) {
+        UseIni("[default]\n" + RandomLookSection(keys));
+        const Settings s = LoadSettings("");
+        // Loading clamps: saving the loaded look and reading it back changes nothing.
+        const PresetRead r = ReadPreset(WritePreset(MakePreset(s, "x", "", "", "0.20.0")), "0.20.0");
+        CHECK(r.ok());
+        CHECK(PresetLookEquals(r.preset.look, s, true));
+        CHECK(s.beamMax >= s.beamMin);
+        CHECK(s.gamma == s.gamma && s.blur == s.blur && s.brightness == s.brightness && s.temperature == s.temperature);
+    }
+}
+
+TEST("property: preset version order is a total order that compares numbers part by part") {
+    auto version = [] { return std::to_string(Pick(0, 2)) + "." + std::to_string(Pick(0, 30)) + "." + std::to_string(Pick(0, 12)); };
+    auto sign = [](int v) { return (v > 0) - (v < 0); };
+    for (int i = 0; i < 3000; ++i) {
+        const auto a = version(), b = version(), c = version();
+        CHECK_EQ(ComparePresetVersions(a, a), 0);
+        CHECK_EQ(sign(ComparePresetVersions(a, b)), -sign(ComparePresetVersions(b, a)));
+        if (ComparePresetVersions(a, b) <= 0 && ComparePresetVersions(b, c) <= 0) CHECK(ComparePresetVersions(a, c) <= 0);
+        int pa[3], pb[3];
+        std::sscanf(a.c_str(), "%d.%d.%d", &pa[0], &pa[1], &pa[2]);
+        std::sscanf(b.c_str(), "%d.%d.%d", &pb[0], &pb[1], &pb[2]);
+        const int expect = std::lexicographical_compare(pa, pa + 3, pb, pb + 3) ? -1 : std::lexicographical_compare(pb, pb + 3, pa, pa + 3) ? 1 : 0;
+        CHECK_EQ(sign(ComparePresetVersions(a, b)), expect);
+    }
+}

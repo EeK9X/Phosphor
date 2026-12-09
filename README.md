@@ -1,0 +1,91 @@
+# Phosphor
+
+Phosphor adds a real-looking CRT picture (scanlines, phosphor mask, tube glow and the signal of the cable) to PC games
+and emulators on Windows. You switch it on per game, and the filter runs inside the game itself.
+
+![Phosphor's CRT filter tab](docs/screenshot.png)
+
+## What it does
+
+- CRT models from real tubes: Sony PVM, Sony BVM, Trinitron TV, home TV, arcade monitor and PC monitor. Each one sets
+  every value at once; change anything afterward to make your own look.
+- Scanlines drawn on the game's own line grid (240, 480, 720 lines, or PC modes like VGA and PC-98), aperture grille,
+  slot and dot masks, cable looks (RGB, component, S-Video, composite, RF), tube gamma, white point and phosphor
+  colors, including Japanese TVs (NTSC-J, 9300 K).
+- Optional screen curve, color fringing and bezels that reflect the picture.
+- Profiles per game, presets you can save, share as small `.phosphor` files and import, and a preset library.
+- Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
+- Hotkeys in game: Ctrl+F10 turns the filter on or off.
+
+## Requirements
+
+- Windows 10 or 11, 64-bit.
+- A graphics card with up-to-date drivers.
+- Games using Direct3D 9, 10, 11 or 12, or OpenGL (64-bit and 32-bit), or Vulkan (64-bit). Older DirectX, DirectDraw
+  and Glide games work through a wrapper such as DXVK or dgVoodoo2; the included README.txt explains how.
+- SDR games. Games running in their own HDR mode are left unfiltered.
+
+Phosphor refuses games with anti-cheat. Don't use it with online multiplayer games.
+
+## Download
+
+Get `Phosphor-<version>-portable.zip` from [Releases](https://github.com/EeK9X/Phosphor/releases/latest).
+Check it against `SHA256SUMS.txt` in the same release if you want to verify the download.
+
+## Install
+
+1. Unzip the folder anywhere you can write to (for example `Documents\Phosphor`, not `Program Files`). Keep the files
+   together.
+2. Run `Phosphor.exe`. No admin rights are needed.
+3. Start a game, then switch on "Use Phosphor in this game". DirectX and OpenGL games get the filter straight away;
+   Vulkan games after one restart.
+
+Phosphor is portable by default: its settings stay in the `Data` folder next to `Phosphor.exe`, and nothing is
+written elsewhere unless you choose the standard setup on the first start. The filter runs only while Phosphor is open
+(in the tray or its window).
+
+## Settings copy
+
+On the first start you can choose to keep a copy of your settings outside the app folder
+(`%APPDATA%\Phosphor Settings` or a folder you pick), so they survive deleting the app. A new copy of Phosphor
+offers to restore them.
+
+## Updates
+
+Phosphor never checks for updates on its own. Open the About tab and click **Check for updates**; if there is a new
+version, click **Install update**. Your settings are kept. The About tab also has an opt-in Experimental channel
+with features that are still being tested.
+
+## Uninstall
+
+Click **Uninstall...** on the Options tab (or run `Phosphor.exe --uninstall`). Choose to keep your settings or delete
+everything; Phosphor removes everything it added. Deleting a portable Phosphor folder also removes it.
+
+## Build from source
+
+Phosphor is cross-compiled on Linux (Ubuntu 24.04) with MinGW-w64:
+
+1. Install the packages listed in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#build).
+2. Run `./build.sh windows`. The portable zip is written to `dist/`.
+
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how Phosphor works and how the automated tests run.
+
+## License
+
+Copyright © 2026 EeK9X. Licensed under the GNU General Public License v3.0 (GPL-3.0). See [LICENSE.txt](LICENSE.txt).
+
+You may use, change and share Phosphor. Any copy or changed version you share must stay under GPL-3.0, with its full
+source code available and this copyright notice kept. If Phosphor helped or inspired your own work, please credit
+EeK9X and link here as well.
+
+Versions up to 0.29 were released under the MIT License; from 0.30 on, Phosphor is GPL-3.0.
+
+## Credits
+
+Developed by EeK9X. If you like Phosphor, you can [support me on Ko-fi](https://ko-fi.com/eek9x).
+
+- [MinHook](https://github.com/TsudaKageyu/minhook), © 2009-2017 Tsuda Kageyu, with the Hacker Disassembler Engine,
+  © 2008-2009 Vyacheslav Patkov (BSD 2-Clause). Full texts in [docs/THIRD-PARTY-NOTICES.txt](docs/THIRD-PARTY-NOTICES.txt).
+- Shader ideas from public CRT research: CRTSim and CRTSim-Renderer (CC0), RetroTink 4K and MiSTer mask layouts,
+  Timothy Lottes's energy redistribution and Blur Busters' CRT research. Japanese TV colors (ARIB TR-B9), inspired
+  by Filippo Tarpini's color work in Dolphin. No code was copied from GPL or other restricted sources.

@@ -1,0 +1,557 @@
+#include "install.h"
+
+#include "../common/preset.h"
+
+#include <windows.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "../common/settings.h"
+#include "../common/version.h"
+#include "dialog.h"
+#include "games.h"
+
+namespace phosphor {
+
+namespace {
+
+const wchar_t* kAppsKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Phosphor";
+// Everything the zip holds. Uninstall deletes these and nothing else from Phosphor's folder.
+const wchar_t* kAppFiles[] = {L"phosphor_layer.dll", L"phosphor_layer.json", L"phosphor_dx.dll", L"phosphor_dx32.dll",
+                              L"phosphor_load32.exe", L"phosphor_screen.exe", L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt"};
+// Everything Phosphor writes to its data folder.
+const wchar_t* kDataFiles[] = {L"phosphor.ini",           L"phosphor.ini.tmp",     L"games.txt",
+                               L"games.txt.tmp",          L"phosphor.log",         L"vk_loader_settings.json",
+                               L"vk_loader_settings.json.tmp", L"install.ini", L"update.ini",
+                               L"settings.pre-update.ini", L"settings.pre-update.games.txt",
+                               L"players.txt", L"players.txt.tmp", L"settings.pre-update.players.txt",
+                               L"screen_apps.txt", L"screen_apps.txt.tmp", L"settings.pre-update.screen_apps.txt"};
+// What the settings copy holds.
+const wchar_t* kKept[] = {L"phosphor.ini", L"games.txt", L"players.txt", L"screen_apps.txt"};
+
+bool Exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+bool IsDir(const std::wstring& p) {
+    DWORD a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+std::wstring KnownFolder(REFKNOWNFOLDERID id) {
+    wchar_t* p = nullptr;
+    std::wstring out;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &p))) out = p;
+    CoTaskMemFree(p);
+    return out;
+}
+
+std::wstring RoamingBackup() { return KnownFolder(FOLDERID_RoamingAppData) + L"\\Phosphor Settings"; }
+// Where Phosphor 0.6 to 0.8.0 put the copy by default.
+std::wstring OldRoamingBackup() { return KnownFolder(FOLDERID_RoamingAppData) + L"\\Phosphor"; }
+std::wstring DocumentsBackup() { return KnownFolder(FOLDERID_Documents) + L"\\Phosphor Backup"; }
+std::wstring AppDir() { return Utf8ToWide(AppFolder()); }
+std::wstring StandardDir() { return Utf8ToWide(StandardDataDir()); }
+std::wstring PortableDir() { return Utf8ToWide(PortableDataDir()); }
+
+bool SamePath(const std::wstring& a, const std::wstring& b) {
+    auto trim = [](std::wstring s) {
+        while (!s.empty() && (s.back() == L'\\' || s.back() == L'/')) s.pop_back();
+        return s;
+    };
+    return _wcsicmp(trim(a).c_str(), trim(b).c_str()) == 0;
+}
+
+// "C:\Users\<you>\AppData\Roaming\Phosphor" -> "AppData\Roaming\Phosphor" (shorter for dialogs).
+std::wstring Short(const std::wstring& path) {
+    const std::wstring home = KnownFolder(FOLDERID_Profile);
+    if (!home.empty() && path.size() > home.size() + 1 && _wcsnicmp(path.c_str(), home.c_str(), home.size()) == 0 &&
+        path[home.size()] == L'\\')
+        return path.substr(home.size() + 1);
+    return path;
+}
+
+// ---------------------------------------------------------------- install.ini
+
+struct InstallInfo {
+    bool found = false;
+    bool portable = true;
+    std::wstring backup;
+};
+
+InstallInfo ReadInstall(const std::wstring& dataDir) {
+    InstallInfo info;
+    std::ifstream in((dataDir + L"\\install.ini").c_str(), std::ios::binary);
+    if (!in) return info;
+    info.found = true;
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) line.pop_back();
+        if (line.rfind("mode=", 0) == 0) info.portable = line.substr(5) != "standard";
+        else if (line.rfind("backup=", 0) == 0) info.backup = Utf8ToWide(line.substr(7));
+    }
+    return info;
+}
+
+bool WriteInstall(const std::wstring& dataDir, bool portable, const std::wstring& backup) {
+    std::ofstream out((dataDir + L"\\install.ini").c_str(), std::ios::binary | std::ios::trunc);
+    out << "# How this Phosphor is set up. Written on first start; uninstall removes it.\r\n";
+    out << "mode=" << (portable ? "portable" : "standard") << "\r\n";
+    out << "backup=" << WideToUtf8(backup) << "\r\n";
+    return (bool)out;
+}
+
+bool HasSettings(const std::wstring& dir) { return !dir.empty() && Exists(dir + L"\\phosphor.ini"); }
+
+// A settings copy from an earlier install, in one of the places Phosphor saves them by default.
+std::wstring FindBackup() {
+    for (const std::wstring& d : {RoamingBackup(), OldRoamingBackup(), DocumentsBackup()})
+        if (HasSettings(d)) return d;
+    return {};
+}
+
+bool CopyKept(const std::wstring& from, const std::wstring& to) {
+    if (SamePath(from, to)) return true;
+    if (!IsDir(to) && SHCreateDirectoryExW(nullptr, to.c_str(), nullptr) != ERROR_SUCCESS && !IsDir(to)) return false;
+    bool ok = true;
+    for (const wchar_t* name : kKept) {
+        const std::wstring src = from + L"\\" + name, dst = to + L"\\" + name;
+        if (Exists(src)) ok = CopyFileW(src.c_str(), dst.c_str(), FALSE) && ok;
+        else DeleteFileW(dst.c_str());
+    }
+    return ok;
+}
+
+// Game profiles: the *.ini files of one Profiles folder, copied to another (a copy's files that are gone are deleted).
+// Presets (0.20) are copied the same way with pattern *.phosphor.
+bool CopyProfiles(const std::wstring& from, const std::wstring& to, bool mirror = true, const wchar_t* pattern = L"*.ini") {
+    if (from.empty() || to.empty() || SamePath(from, to)) return true;
+    std::vector<std::wstring> names;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((from + L"\\" + pattern).c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) names.push_back(fd.cFileName);
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    bool ok = true;
+    if (!names.empty() && !IsDir(to) && SHCreateDirectoryExW(nullptr, to.c_str(), nullptr) != ERROR_SUCCESS && !IsDir(to))
+        return false;
+    for (const auto& n : names) {
+        const std::wstring dst = to + L"\\" + n;
+        if (!mirror && Exists(dst)) continue;   // never overwrite profiles already in a folder the person picked
+        ok = CopyFileW((from + L"\\" + n).c_str(), dst.c_str(), FALSE) && ok;
+    }
+    if (!mirror) return ok;
+    h = FindFirstFileW((to + L"\\" + pattern).c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do if (!Exists(from + L"\\" + fd.cFileName)) DeleteFileW((to + L"\\" + fd.cFileName).c_str());
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return ok;
+}
+
+// Deletes a Profiles folder's *.ini files, then the folder if nothing else is in it.
+void DeleteProfilesIn(const std::wstring& dir, const wchar_t* pattern = L"*.ini") {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\" + pattern).c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do DeleteFileW((dir + L"\\" + fd.cFileName).c_str());
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryW(dir.c_str());
+}
+
+// Deletes the settings copy's files, then the folder if nothing else is in it.
+// Presets: the *.phosphor files (and the Downloaded folder's) of a Presets folder, then the folders if empty.
+void DeletePresetsIn(const std::wstring& dir) {
+    DeleteProfilesIn(dir + L"\\Downloaded", L"*.phosphor");
+    DeleteProfilesIn(dir, L"*.phosphor");
+}
+bool CopyPresets(const std::wstring& from, const std::wstring& to) { return CopyProfiles(from, to, true, L"*.phosphor"); }
+
+void DeleteKept(const std::wstring& dir) {
+    DeleteProfilesIn(dir + L"\\Profiles");
+    DeletePresetsIn(dir + L"\\Presets");
+    for (const wchar_t* name : kKept) DeleteFileW((dir + L"\\" + name).c_str());
+    RemoveDirectoryW(dir.c_str());
+}
+
+std::wstring PickFolder(HWND owner, const wchar_t* title, const std::wstring& start) {
+    HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    std::wstring out;
+    IFileOpenDialog* dlg = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) {
+        DWORD opts = 0;
+        dlg->GetOptions(&opts);
+        dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        dlg->SetTitle(title);
+        IShellItem* folder = nullptr;
+        if (!start.empty() && IsDir(start) &&
+            SUCCEEDED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&folder)))) {
+            dlg->SetFolder(folder);
+            folder->Release();
+        }
+        if (SUCCEEDED(dlg->Show(owner))) {
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(dlg->GetResult(&item))) {
+                wchar_t* p = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p))) out = p;
+                CoTaskMemFree(p);
+                item->Release();
+            }
+        }
+        dlg->Release();
+    }
+    if (SUCCEEDED(co)) CoUninitialize();
+    return out;
+}
+
+// ---------------------------------------------------------------- first start
+
+struct FirstRun {
+    std::wstring restore;   // settings copy to bring back, or empty
+};
+
+constexpr int kLinkPick = 401, kLinkFresh = 402;
+
+// The note and links under the first question: where saved settings come back from, if anywhere.
+void SetRestoreLines(const FirstRun& fr, DlgSpec& d) {
+    if (fr.restore.empty()) {
+        d.note.clear();
+        d.links = {{kLinkPick, L"Bring back settings saved by an earlier Phosphor…"}};
+    } else {
+        d.note = L"Your saved settings come back from " + Short(fr.restore) + L".";
+        d.links = {{kLinkPick, L"Use another folder…"}, {kLinkFresh, L"Don't restore"}};
+    }
+}
+
+bool OnFirstRunLink(FirstRun& fr, HWND dialog, int id, DlgSpec& d) {
+    if (id == kLinkFresh) {
+        fr.restore.clear();
+    } else {
+        std::wstring dir = PickFolder(dialog, L"Choose the folder with your saved Phosphor settings",
+                                      fr.restore.empty() ? KnownFolder(FOLDERID_Documents) : fr.restore);
+        if (dir.empty()) return false;
+        if (!HasSettings(dir)) {
+            ShowMessage(dialog, DlgIcon::Warning, L"No Phosphor settings there",
+                        L"That folder has no phosphor.ini. Choose the folder that has it.");
+            return false;
+        }
+        fr.restore = dir;
+    }
+    SetRestoreLines(fr, d);
+    return false;
+}
+
+// Second first-start question: whether to keep a copy of the settings outside Phosphor's folder, and where.
+// Returns false if the person goes back; `place` is empty for no copy.
+bool AskCopyPlace(const std::wstring& restoring, std::wstring& place) {
+    for (;;) {
+        DlgSpec d;
+        d.heading = L"Keep a copy of your settings?";
+        d.text = L"It survives if Phosphor's folder is deleted, and stays up to date.";
+        d.choices = {
+            {300, L"No copy", L"Everything stays in Phosphor's folder."},
+            {301, L"Copy to my Windows account", L"AppData\\Roaming\\Phosphor Settings. Found again on its own.", true},
+            {302, L"Copy to a folder…", L"Such as a synced or backed-up folder."},
+        };
+        if (!restoring.empty()) d.note = L"Your saved settings come back either way.";
+        d.buttons = {{IDCANCEL, L"Back"}};
+        d.defaultId = restoring.empty() ? 300 : 301;
+        const int pressed = ShowDialog(nullptr, d);
+        if (pressed == IDCANCEL) return false;
+        if (pressed == 300) return place.clear(), true;
+        if (pressed == 301) return place = RoamingBackup(), true;
+        std::wstring dir = PickFolder(nullptr, L"Choose a folder for the copy of your Phosphor settings",
+                                      restoring.empty() ? KnownFolder(FOLDERID_Documents) : restoring);
+        if (!dir.empty()) return place = dir, true;
+    }
+}
+
+// Moves settings from an earlier standard-mode folder (Phosphor 0.2 to 0.5) into the portable folder, then removes
+// that folder and its registry value, so nothing stays outside.
+void MoveOldSettingsInto(const std::wstring& portable, bool copySettings) {
+    const std::wstring old = StandardDir();
+    if (copySettings) CopyKept(old, portable);
+    UnregisterLoaderSettingsIn(old);
+    for (const wchar_t* name : kDataFiles) DeleteFileW((old + L"\\" + name).c_str());
+    RemoveDirectoryW(old.c_str());
+}
+
+}  // namespace
+
+bool FirstRunSetup() {
+    if (std::getenv("PHOSPHOR_CONFIG")) return true;   // tests: the settings path is given
+    if (IsPortable()) {
+        const std::wstring dir = PortableDir();
+        if (!ReadInstall(dir).found) WriteInstall(dir, true, {});
+        return true;
+    }
+    if (ReadInstall(StandardDir()).found) return true;
+
+    const bool oldSettings = HasSettings(StandardDir());   // from Phosphor 0.2 to 0.5
+    FirstRun fr;
+    fr.restore = FindBackup();
+    for (;;) {
+        DlgSpec d;
+        d.heading = L"How should Phosphor keep its settings?";
+        if (oldSettings) d.text = L"Settings from an earlier Phosphor come along either way.";
+        d.choices = {
+            {101, L"Portable", L"Everything stays in this folder. Keep Phosphor open while you play.", true},
+            {102, L"Standard", L"Settings in AppData and an Apps list entry."},
+        };
+        SetRestoreLines(fr, d);
+        d.onLink = [&fr](HWND dialog, int id, DlgSpec& spec) { return OnFirstRunLink(fr, dialog, id, spec); };
+        d.buttons = {{IDCANCEL, L"Cancel"}};
+        d.defaultId = 101;
+        const int pressed = ShowDialog(nullptr, d);
+        if (pressed == IDCANCEL) return false;
+
+        const bool portable = pressed == 101;
+        std::wstring backup;
+        if (!AskCopyPlace(fr.restore, backup)) continue;   // went back: ask the first question again
+        const std::wstring dir = portable ? PortableDir() : StandardDir();
+        if (!CreateDirectoryW(dir.c_str(), nullptr) && !IsDir(dir)) {
+            ShowMessage(nullptr, DlgIcon::Warning, L"Phosphor can't write here",
+                        L"Move Phosphor's folder somewhere you can write to, such as Documents, or choose Standard.",
+                        dir);
+            continue;
+        }
+        if (portable && oldSettings) MoveOldSettingsInto(dir, fr.restore.empty());
+        if (!fr.restore.empty()) {
+            CopyKept(fr.restore, dir);
+            CopyProfiles(fr.restore + L"\\Profiles", Utf8ToWide(DefaultProfilesDir()));
+            CopyPresets(fr.restore + L"\\Presets", Utf8ToWide(PresetsDir()));
+        }
+        WriteInstall(dir, portable, backup);
+        MirrorBackup();
+        return true;
+    }
+}
+
+void UpdateAppsEntry() {
+    if (std::getenv("PHOSPHOR_CONFIG")) return;
+    if (IsPortable()) {
+        RegDeleteTreeW(HKEY_CURRENT_USER, kAppsKey);
+        return;
+    }
+    HKEY key;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kAppsKey, 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS)
+        return;
+    const std::wstring dir = AppDir();
+    const std::wstring exe = dir + L"\\Phosphor.exe";
+    auto str = [&](const wchar_t* name, const std::wstring& v) {
+        RegSetValueExW(key, name, 0, REG_SZ, (const BYTE*)v.c_str(), (DWORD)((v.size() + 1) * sizeof(wchar_t)));
+    };
+    auto num = [&](const wchar_t* name, DWORD v) { RegSetValueExW(key, name, 0, REG_DWORD, (const BYTE*)&v, sizeof(v)); };
+    str(L"DisplayName", L"Phosphor");
+    str(L"DisplayVersion", L"" PHOSPHOR_VERSION_STRING);
+    str(L"DisplayIcon", exe);
+    str(L"InstallLocation", dir);
+    str(L"UninstallString", L"\"" + exe + L"\" --uninstall");
+    num(L"NoModify", 1);
+    num(L"NoRepair", 1);
+    num(L"EstimatedSize", 8 * 1024);   // KB
+    RegCloseKey(key);
+}
+
+std::wstring BackupDir() {
+    if (std::getenv("PHOSPHOR_CONFIG")) return {};
+    return ReadInstall(DataDirW()).backup;
+}
+
+void MirrorBackup() {
+    const std::wstring backup = BackupDir();
+    if (backup.empty()) return;
+    CopyKept(DataDirW(), backup);
+    CopyProfiles(ProfilesDirW(), backup + L"\\Profiles");
+    CopyPresets(Utf8ToWide(PresetsDir()), backup + L"\\Presets");
+}
+
+// ---------------------------------------------------------------- uninstall
+
+namespace {
+
+// The update download folder (Data\update), if an update was started and not finished.
+void DeleteUpdateFiles(const std::wstring& data) {
+    const std::wstring dir = data + L"\\update";
+    if (GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    std::wstring from = dir + L'\0';   // double-null terminated
+    SHFILEOPSTRUCTW op{};
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.c_str();
+    op.fFlags = FOF_NO_UI;
+    SHFileOperationW(&op);
+}
+
+// cmd treats % specially even inside quotes.
+std::wstring CmdQuote(const std::wstring& s) {
+    std::wstring out = L"\"";
+    for (wchar_t c : s) {
+        if (c == L'%') out += L"%%";
+        else out += c;
+    }
+    return out + L"\"";
+}
+
+// Writes a small script next to Phosphor.exe and starts it hidden. It waits for Phosphor.exe to close (and for a game
+// to let go of a Phosphor DLL, for up to ten minutes), deletes what is left, deletes itself, then the folder if empty.
+bool StartCleanup(const std::vector<std::wstring>& files, const std::vector<std::wstring>& dirs) {
+    const std::wstring dir = AppDir();
+    const std::wstring script = dir + L"\\phosphor_uninstall.cmd";
+    std::wstring s = L"@echo off\r\nset n=0\r\n:again\r\n";
+    for (const auto& f : files) s += L"del /f /q " + CmdQuote(f) + L" >nul 2>&1\r\n";
+    for (const auto& f : files) s += L"if exist " + CmdQuote(f) + L" goto wait\r\n";
+    s += L"goto done\r\n:wait\r\nset /a n+=1\r\nif %n% geq 300 goto done\r\nping -n 3 127.0.0.1 >nul\r\ngoto again\r\n:done\r\n";
+    for (const auto& d : dirs) s += L"rd " + CmdQuote(d) + L" >nul 2>&1\r\n";
+    s += L"cd /d " + CmdQuote(dir + L"\\..") + L"\r\n";
+    // A second cmd removes the folder once this script is gone (cmd keeps a running script open on some systems).
+    s += L"start \"\" /b cmd /d /c \"ping -n 3 127.0.0.1 >nul & rd " + CmdQuote(dir) + L" >nul 2>&1\" & del /f /q \"%~f0\"\r\n";
+    {
+        // The script is plain ASCII except for paths: write it in the console's code page so cmd reads them right.
+        const UINT cp = GetOEMCP();
+        int n = WideCharToMultiByte(cp, 0, s.c_str(), (int)s.size(), nullptr, 0, nullptr, nullptr);
+        std::string bytes(n, '\0');
+        WideCharToMultiByte(cp, 0, s.c_str(), (int)s.size(), bytes.data(), n, nullptr, nullptr);
+        std::ofstream out(script.c_str(), std::ios::binary | std::ios::trunc);
+        out << bytes;
+        if (!out) return false;
+    }
+    wchar_t sys[MAX_PATH];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\cmd.exe\" /d /c \"\"" + script + L"\"\"";
+    STARTUPINFOW si{sizeof(si)};
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi{};
+    std::wstring parent = dir + L"\\..";
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                        parent.c_str(), &si, &pi))
+        return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+
+}  // namespace
+
+bool Uninstall(HWND owner) {
+    const std::wstring data = DataDirW();
+    const std::wstring backup = BackupDir();
+    const std::wstring keepAt = !backup.empty() ? backup : RoamingBackup();
+
+    DlgSpec d;
+    d.icon = DlgIcon::Warning;
+    d.heading = L"Uninstall Phosphor?";
+    d.text = L"Close your games first. Phosphor removes its files and everything it added to Windows.";
+    d.choices = {
+        {201, L"Uninstall and keep my settings", L"Saved to " + Short(keepAt) + L"."},
+        {202, L"Uninstall and keep my settings in a folder…", L"You choose the folder next."},
+        {203, L"Uninstall and delete everything",
+         backup.empty() ? std::wstring(L"Removes all settings, game profiles and presets.")
+                        : L"Also deletes the copy in " + Short(backup) + L".",
+         false, true},
+    };
+    d.buttons = {{IDCANCEL, L"Cancel"}};
+    d.defaultId = IDCANCEL;
+
+    std::wstring kept;
+    for (;;) {
+        const int pressed = ShowDialog(owner, d);
+        if (pressed == IDCANCEL) return false;
+        if (pressed == 203) break;
+        std::wstring dest = keepAt;
+        if (pressed == 202) {
+            dest = PickFolder(owner, L"Choose a folder for your Phosphor settings", KnownFolder(FOLDERID_Documents));
+            if (dest.empty()) continue;
+        }
+        if (!CopyKept(data, dest) || !CopyProfiles(ProfilesDirW(), dest + L"\\Profiles") ||
+            !CopyPresets(Utf8ToWide(PresetsDir()), dest + L"\\Presets")) {
+            ShowMessage(owner, DlgIcon::Warning, L"Couldn't save your settings",
+                        L"Phosphor can't write to that folder. Nothing was removed. Choose another folder.", dest);
+            continue;
+        }
+        kept = dest;
+        break;
+    }
+    if (kept.empty() && !backup.empty()) DeleteKept(backup);
+    // A copy kept somewhere other than the old backup: the old one is out of date, so remove it.
+    if (!kept.empty() && !backup.empty() && !SamePath(kept, backup)) DeleteKept(backup);
+
+    // Windows settings: the Vulkan loader value (and 0.1's), the Apps entry, starting with Windows.
+    UnregisterAll();
+    SetStartWithWindows(false);
+    // Game profiles in Phosphor's own place (a folder the person picked is theirs: left alone).
+    const std::wstring profiles = ProfilesDirW();
+    if (SamePath(profiles, Utf8ToWide(DefaultProfilesDir())) && !(!kept.empty() && SamePath(kept + L"\\Profiles", profiles)))
+        DeleteProfilesIn(profiles);
+    // Presets (0.20): always in Phosphor's own place.
+    {
+        const std::wstring presets = Utf8ToWide(PresetsDir());
+        if (!(!kept.empty() && SamePath(kept + L"\\Presets", presets))) DeletePresetsIn(presets);
+    }
+    RegDeleteTreeW(HKEY_CURRENT_USER, kAppsKey);
+
+    // Files: delete what can go now; what a game still holds, and Phosphor.exe, go once they're free.
+    std::vector<std::wstring> later;
+    for (const wchar_t* name : kDataFiles) {
+        const std::wstring f = data + L"\\" + name;
+        if (Exists(f) && !DeleteFileW(f.c_str())) later.push_back(f);
+    }
+    DeleteUpdateFiles(data);
+    RemoveDirectoryW(data.c_str());
+    const std::wstring dir = AppDir();
+    bool inUse = false;
+    for (const wchar_t* name : kAppFiles) {
+        const std::wstring f = dir + L"\\" + name;
+        if (Exists(f) && !DeleteFileW(f.c_str())) {
+            later.push_back(f);
+            inUse = true;
+        }
+    }
+    // Files an update renamed (*.old): a game may still hold one.
+    {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((dir + L"\\*.old").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                const std::wstring f = dir + L"\\" + fd.cFileName;
+                if (!DeleteFileW(f.c_str())) later.push_back(f), inUse = true;
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+    }
+    later.push_back(dir + L"\\Phosphor.exe");
+    const bool started = StartCleanup(later, {data});
+
+    DlgSpec done;
+    done.icon = DlgIcon::Success;
+    done.heading = L"Phosphor is uninstalled";
+    if (!kept.empty()) {
+        done.text = L"Your settings are in " + Short(kept) + L".";
+        done.note = SamePath(kept, RoamingBackup()) || SamePath(kept, DocumentsBackup())
+                        ? L"If you set Phosphor up again, it offers to bring them back."
+                        : L"If you set Phosphor up again, choose \u201cBring back settings\u201d on its first start.";
+    } else {
+        done.text = L"Nothing of Phosphor's is kept.";
+    }
+    if (!started) done.text += L"\n\nDelete Phosphor's folder yourself to finish: " + dir;
+    else if (inUse) done.text += L"\n\nA game still has Phosphor loaded. Its last files go when you close that game.";
+    ShowDialog(owner, done);
+    return true;
+}
+
+std::wstring ChooseFolder(HWND owner, const wchar_t* title, const std::wstring& start) {
+    return PickFolder(owner, title, start);
+}
+
+bool CopyProfilesInto(const std::wstring& from, const std::wstring& to) { return CopyProfiles(from, to, false); }
+
+}  // namespace phosphor

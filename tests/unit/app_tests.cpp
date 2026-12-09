@@ -1,0 +1,204 @@
+// Backend unit tests for the Windows app's logic, built with MinGW and run under Wine (or on Windows):
+// version compare for updates, the game list (add, find in any case, save and load), text helpers, and
+// which programs are never offered as games.
+#include "../../src/app/detect.h"
+#include "../../src/app/games.h"
+#include "../../src/app/update.h"
+#include "../../src/common/version.h"
+#include "check.h"
+
+#include <windows.h>
+#include <shellapi.h>
+
+#include <cstdlib>
+#include <string>
+
+using namespace phosphor;
+
+namespace {
+std::wstring g_dir;
+}
+
+TEST("HDR output: switching it off takes the key out of the file") {
+    const std::wstring ini = g_dir + L"\\phosphor.ini";
+    auto read = [&]() {
+        wchar_t v[16] = {};
+        GetPrivateProfileStringW(L"hdrgame.exe", L"hdr_output", L"", v, 16, ini.c_str());
+        return std::wstring(v);
+    };
+    Settings s;
+    s.hdrOutput = true;
+    SaveSettingsSection(L"hdrgame.exe", s);
+    CHECK(read() == L"1");
+    s.hdrOutput = false;
+    SaveSettingsSection(L"hdrgame.exe", s);
+    CHECK(read().empty());   // off: gone, not left at 1
+    DeleteSettingsSection(L"hdrgame.exe");
+}
+
+TEST("versions compare by number, not by text") {
+    CHECK_EQ(CompareVersions(L"0.10.0", L"0.9.4"), 1);
+    CHECK_EQ(CompareVersions(L"0.9.4", L"0.10.0"), -1);
+    CHECK_EQ(CompareVersions(L"1.2.0", L"1.2.0"), 0);
+    CHECK_EQ(CompareVersions(L"1.2", L"1.2.0"), 0);
+    CHECK_EQ(CompareVersions(L"1.2.1", L"1.2"), 1);
+    CHECK_EQ(CompareVersions(L"2.0.0", L"1.99.99"), 1);
+    CHECK_EQ(CompareVersions(L"0.12.0", PHOSPHOR_VERSION_WSTRING) <= 0, true);
+}
+
+TEST("update channels: the file per channel, and what a check offers") {
+    CHECK_EQ(std::wstring(ChannelFile(false)), std::wstring(L"latest.json"));
+    CHECK_EQ(std::wstring(ChannelFile(true)), std::wstring(L"latest-experimental.json"));
+    // Same channel: only a newer version.
+    CHECK(OffersInstall(L"0.20.0", L"0.19.0", false, false));
+    CHECK(!OffersInstall(L"0.19.0", L"0.19.0", false, false));
+    CHECK(!OffersInstall(L"0.18.0", L"0.19.0", true, true));
+    // Switching channel: the other build whatever its version, so going back to Stable works at the same or a lower one.
+    CHECK(OffersInstall(L"0.19.0", L"0.19.0", true, false));
+    CHECK(OffersInstall(L"0.18.0", L"0.19.0", true, false));
+    CHECK(OffersInstall(L"0.19.0", L"0.19.0", false, true));
+}
+
+TEST("update channel: saved in update.ini, and the file goes when nothing is left") {
+    const std::wstring ini = g_dir + L"\\update.ini";
+    DeleteFileW(ini.c_str());
+    CHECK(!ExperimentalChannel());
+    CHECK(SetExperimentalChannel(true));
+    CHECK(ExperimentalChannel());
+    CHECK(SetExperimentalChannel(false));
+    CHECK(!ExperimentalChannel());
+    CHECK(GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES);   // nothing left: the file goes
+}
+
+TEST("a token left by an earlier build is removed, the channel kept, even while update.ini is open elsewhere") {
+    // The About tab reads update.ini while the update check writes it; a delete-then-write used to fail there.
+    const std::wstring ini = g_dir + L"\\update.ini";
+    {
+        FILE* f = _wfopen(ini.c_str(), L"wb");
+        fputs("# Update settings.\r\nToken=github_pat_TEST_old_plain_text_token\r\nTokenEnc=0123abcd\r\nChannel=experimental\r\n", f);
+        fclose(f);
+    }
+    HANDLE reader = CreateFileW(ini.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(reader != INVALID_HANDLE_VALUE);
+    ForgetOldToken();
+    CloseHandle(reader);
+    std::string text;
+    {
+        FILE* f = _wfopen(ini.c_str(), L"rb");
+        char buf[4096];
+        size_t n = f ? fread(buf, 1, sizeof(buf), f) : 0;
+        if (f) fclose(f);
+        text.assign(buf, n);
+    }
+    CHECK(text.find("Token") == std::string::npos);
+    CHECK(ExperimentalChannel());
+    CHECK(SetExperimentalChannel(false));
+    CHECK(GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES);
+}
+
+TEST("text helpers: lower case, file name, UTF-8 round trip") {
+    CHECK_EQ(Lower(L"C:\\Games\\RetroArch.EXE"), std::wstring(L"c:\\games\\retroarch.exe"));
+    CHECK_EQ(FileName(L"C:\\a\\b\\game.exe"), std::wstring(L"game.exe"));
+    CHECK_EQ(FileName(L"game.exe"), std::wstring(L"game.exe"));
+    const std::wstring text = L"Spiele\u00E4\u00F6 \u30B2\u30FC\u30E0 \U0001F3AE";
+    CHECK(WideToUtf8(text).size() > text.size());
+    CHECK_EQ(Utf8ToWide(WideToUtf8(text)), text);
+}
+
+TEST("game list: add, find in any case, names, remove every case variant") {
+    GameList list;
+    CHECK(list.Empty());
+    CHECK(list.Add(L"C:\\Games\\Retro\\game.exe", L"Retro Game"));
+    CHECK(!list.Add(L"C:\\Games\\Retro\\game.exe", L"again"));   // the exact path is listed once
+    CHECK(list.Add(L"c:\\games\\retro\\GAME.exe", L""));          // another spelling the loader may see
+    CHECK(list.Contains(L"C:\\GAMES\\RETRO\\GAME.EXE"));
+    CHECK(list.ContainsExact(L"c:\\games\\retro\\GAME.exe"));
+    CHECK(!list.ContainsExact(L"C:\\GAMES\\RETRO\\GAME.EXE"));
+    CHECK_EQ(list.NameOf(L"c:\\games\\retro\\game.exe"), std::wstring(L"Retro Game"));
+    CHECK_EQ(list.Distinct().size(), (size_t)1);
+    CHECK_EQ(list.AllPaths().size(), (size_t)2);
+    CHECK(list.AddedTime(L"C:\\Games\\Retro\\game.exe") > 0);
+    list.SetName(L"C:\\Games\\Retro\\game.exe", L"Renamed");
+    CHECK_EQ(list.NameOf(L"C:\\Games\\Retro\\game.exe"), std::wstring(L"Renamed"));
+    list.Remove(L"C:\\GAMES\\retro\\game.EXE");
+    CHECK(list.Empty());
+    CHECK_EQ(list.AddedTime(L"C:\\Games\\Retro\\game.exe"), (uint64_t)0);
+}
+
+TEST("game list: saved to games.txt and read back, with non-English names") {
+    GameList list;
+    CHECK(list.Add(L"D:\\Emu\\\u30B2\u30FC\u30E0.exe", L"\u30B2\u30FC\u30E0"));
+    CHECK(list.Add(L"D:\\Ports\\port.exe", L"Port"));
+    CHECK(list.Save());
+    GameList again;
+    again.Load();
+    CHECK_EQ(again.AllPaths().size(), (size_t)2);
+    CHECK(again.ContainsExact(L"D:\\Emu\\\u30B2\u30FC\u30E0.exe"));
+    CHECK_EQ(again.NameOf(L"d:\\ports\\PORT.exe"), std::wstring(L"Port"));
+    CHECK_EQ(again.AddedTime(L"D:\\Ports\\port.exe"), list.AddedTime(L"D:\\Ports\\port.exe"));
+}
+
+TEST("game list: a damaged games.txt loads what it can") {
+    const std::wstring file = g_dir + L"\\games.txt";
+    FILE* f = _wfopen(file.c_str(), L"wb");
+    CHECK(f != nullptr);
+    if (!f) return;
+    std::fputs("# comment\r\nno tab here\r\n123\tC:\\ok.exe\tOK\r\n456\tC:\\ok.exe\tduplicate\r\n789\t\tempty path\r\n", f);
+    std::fclose(f);
+    GameList list;
+    list.Load();
+    CHECK_EQ(list.AllPaths().size(), (size_t)1);
+    CHECK_EQ(list.NameOf(L"C:\\ok.exe"), std::wstring(L"OK"));
+    CHECK_EQ(list.AddedTime(L"C:\\ok.exe"), (uint64_t)123);
+}
+
+TEST("video players are kept in players.txt, apart from the games") {
+    GameList games;
+    games.Load();
+    const size_t gamesBefore = games.AllPaths().size();
+    GameList players(L"players.txt");
+    CHECK(players.Add(L"C:\\Players\\mpv.exe", L"mpv"));
+    CHECK(players.Save());
+    CHECK(GetFileAttributesW((g_dir + L"\\players.txt").c_str()) != INVALID_FILE_ATTRIBUTES);
+    GameList again(L"players.txt");
+    again.Load();
+    CHECK(again.Contains(L"c:\\players\\MPV.exe"));
+    CHECK_EQ(again.NameOf(L"C:\\Players\\mpv.exe"), std::wstring(L"mpv"));
+    GameList gamesAgain;
+    gamesAgain.Load();
+    CHECK(!gamesAgain.Contains(L"C:\\Players\\mpv.exe"));
+    CHECK_EQ(gamesAgain.AllPaths().size(), gamesBefore);
+}
+
+TEST("Windows' own programs are never offered as games") {
+    CHECK(IsIgnoredProcess(L"explorer.exe"));
+    CHECK(IsIgnoredProcess(L"Explorer.EXE"));
+    CHECK(IsIgnoredProcess(L"Phosphor.exe"));
+    CHECK(!IsIgnoredProcess(L"retroarch.exe"));
+    CHECK(IsIgnoredProcess(L"OLEDTextFix.exe"));   // OLED text-fringing fixes are never games
+    CHECK(IsIgnoredProcess(L"PureType.exe"));
+}
+
+TEST("OLEDTextFix note shows only over windowed games") {
+    CHECK(IsScreenTextFix(L"OLEDTextFix.exe"));
+    CHECK(!IsScreenTextFix(L"puretype.exe"));
+    CHECK(ScreenTextFixNote(false, false).empty());
+    CHECK(ScreenTextFixNote(true, true).empty());   // it pauses itself for fullscreen games
+    CHECK(ScreenTextFixNote(true, false).find(L"Ctrl+Alt+F") != std::wstring::npos);
+    ScreenTextFixRunning();   // the process list can be read (none running here)
+    CHECK(!ScreenTextFixRunning());
+}
+
+int wmain() {
+    wchar_t temp[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    g_dir = std::wstring(temp) + L"phosphor-app-unit-" + std::to_wstring(GetCurrentProcessId());
+    CreateDirectoryW(g_dir.c_str(), nullptr);
+    _wputenv_s(L"PHOSPHOR_CONFIG", (g_dir + L"\\phosphor.ini").c_str());
+    const int failed = check::RunAll();
+    SHFILEOPSTRUCTW op{};
+    std::wstring from = g_dir + L'\0';
+    op.wFunc = FO_DELETE; op.pFrom = from.c_str(); op.fFlags = FOF_NO_UI;
+    SHFileOperationW(&op);
+    return failed ? 1 : 0;
+}

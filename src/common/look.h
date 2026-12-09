@@ -1,0 +1,29 @@
+#pragma once
+// The CRT look's numbers that more than one part of Phosphor needs: the filter (runtime.cpp) and the mpv shader
+// export (mpv_shader.cpp).
+#include "settings.h"
+
+namespace phosphor {
+
+// Phosphors: 0 modern (sRGB), 1 SMPTE-C (US TVs), 2 EBU (European TVs), 3 NTSC-J (Japanese TVs, 0.24).
+constexpr int kPhosphorsCount = 4;
+constexpr int kPhosphorsNtscJ = 3;
+constexpr float kNtscJKelvin = 9300.0f;
+
+// The tube's light (in its phosphors' RGB) -> the screen's linear Rec.709 RGB, with white point and saturation.
+// Row-major.
+void TubeColorMatrix(const Settings& st, double out[3][3]);
+
+// One color channel under the mask (crt.frag, per channel): light c (0..1 before the brightness gain), the mask's
+// value m at this pixel for this channel (0 or 1), mask strength and "mask in highlights", and avg, the share of
+// pixels the channel is lit on. The mask's strength is limited per channel so the lit stripe never passes white
+// (spatial redistribution): over one mask period the channel always averages c.
+float MaskedChannel(float c, float m, float strength, float highlights, float avg);
+
+// Real composite (signal.frag compositeYiq, 0.26 Experimental): decodes cell x of one line the way a TV takes the
+// composite signal apart. `row(k)` gives the console's Y, I, Q of cell k of this line (k may be out of range: clamp
+// it); `columns` is the original grid's width; timing 1 most consoles, 2 NES/SNES, 3 Mega Drive. out: Y, I, Q.
+using YiqAt = void (*)(const void* ctx, int k, float yiq[3]);
+void CompositeDecode(YiqAt row, const void* ctx, int x, int line, int frame, int timing, double columns, float out[3]);
+
+}  // namespace phosphor

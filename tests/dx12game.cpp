@@ -1,0 +1,238 @@
+// Test stand-in for a Direct3D 12 game. Runs under Wine (vkd3d on lavapipe) or on Windows.
+//   dx12game.exe [--frames N] [--load PATH --load-at N] [--resize-at N] [--format unorm|bgra|rgb10|fp16]
+//                [--status-out FILE] [--hold-at N] [--load-early]
+// Draws color bars and a white box with clears, presents with Present(1, 0) on a flip-discard swap chain.
+// --load loads a DLL after N frames, the way Phosphor.exe injects phosphor_dx.dll into a running game.
+// --load-early loads it before the swap chain exists (Phosphor then sees the swap chain being made).
+// --resize-at calls ResizeBuffers mid-run (fails if anything still holds the old back buffers).
+// --hold-at N stops drawing new content at frame N and re-presents (so a screenshot sees a steady picture).
+// At the end it writes the Phosphor status block (if any) and the results to --status-out.
+
+#define WIDL_EXPLICIT_AGGREGATE_RETURNS   // MSVC convention for methods that return structs
+#include <windows.h>
+#include <d3d12.h>
+#include <dxgi1_4.h>
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "../src/layer/status.h"
+
+namespace {
+
+const int kBuffers = 3;
+int g_width = 1280, g_height = 720;
+DXGI_FORMAT g_format = DXGI_FORMAT_R8G8B8A8_UNORM;
+
+ID3D12Device* g_device;
+ID3D12CommandQueue* g_queue;
+IDXGISwapChain3* g_swap;
+ID3D12DescriptorHeap* g_rtvHeap;
+UINT g_rtvSize;
+ID3D12Resource* g_buffers[kBuffers];
+ID3D12CommandAllocator* g_alloc[kBuffers];
+ID3D12GraphicsCommandList* g_list;
+ID3D12Fence* g_fence;
+UINT64 g_fenceValue;
+UINT64 g_slotValue[kBuffers];
+HANDLE g_event;
+FILE* g_out;
+
+void Fail(const char* what, HRESULT hr) {
+    std::fprintf(g_out ? g_out : stderr, "FAIL %s hr=0x%08lx\n", what, (unsigned long)hr);
+    if (g_out) std::fclose(g_out);
+    ExitProcess(1);
+}
+
+void WaitFor(UINT64 v) {
+    if (g_fence->GetCompletedValue() >= v) return;
+    g_fence->SetEventOnCompletion(v, g_event);
+    WaitForSingleObject(g_event, 5000);
+}
+
+void GetBuffers() {
+    D3D12_CPU_DESCRIPTOR_HANDLE h = g_rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    for (int i = 0; i < kBuffers; ++i) {
+        HRESULT hr = g_swap->GetBuffer(i, __uuidof(ID3D12Resource), (void**)&g_buffers[i]);
+        if (FAILED(hr)) Fail("GetBuffer", hr);
+        D3D12_RENDER_TARGET_VIEW_DESC rv{};
+        rv.Format = g_format == DXGI_FORMAT_R8G8B8A8_UNORM ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
+                  : g_format == DXGI_FORMAT_B8G8R8A8_UNORM ? DXGI_FORMAT_B8G8R8A8_UNORM_SRGB : g_format;
+        rv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+        D3D12_CPU_DESCRIPTOR_HANDLE hh{h.ptr + (SIZE_T)i * g_rtvSize};
+        g_device->CreateRenderTargetView(g_buffers[i], &rv, hh);
+    }
+}
+
+void Barrier(ID3D12Resource* r, D3D12_RESOURCE_STATES a, D3D12_RESOURCE_STATES b) {
+    D3D12_RESOURCE_BARRIER br{};
+    br.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    br.Transition.pResource = r;
+    br.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    br.Transition.StateBefore = a;
+    br.Transition.StateAfter = b;
+    g_list->ResourceBarrier(1, &br);
+}
+
+void DrawFrame(int frame) {
+    const UINT i = g_swap->GetCurrentBackBufferIndex();
+    WaitFor(g_slotValue[i]);
+    g_alloc[i]->Reset();
+    g_list->Reset(g_alloc[i], nullptr);
+    Barrier(g_buffers[i], D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv{g_rtvHeap->GetCPUDescriptorHandleForHeapStart().ptr + (SIZE_T)i * g_rtvSize};
+    const float bg[4] = {0.02f, 0.02f, 0.05f, 1.0f};
+    g_list->ClearRenderTargetView(rtv, bg, 0, nullptr);
+    // Eight color bars across the top half
+    const float bars[8][4] = {{1, 1, 1, 1}, {1, 1, 0, 1}, {0, 1, 1, 1}, {0, 1, 0, 1},
+                              {1, 0, 1, 1}, {1, 0, 0, 1}, {0, 0, 1, 1}, {0.2f, 0.2f, 0.2f, 1}};
+    for (int b = 0; b < 8; ++b) {
+        D3D12_RECT r{b * g_width / 8, 0, (b + 1) * g_width / 8, g_height / 2};
+        g_list->ClearRenderTargetView(rtv, bars[b], 1, &r);
+    }
+    // A white box that moves until --hold-at
+    const int x = 40 + (frame * 7) % (g_width - 280);
+    D3D12_RECT box{x, g_height / 2 + 60, x + 200, g_height / 2 + 200};
+    const float white[4] = {1, 1, 1, 1};
+    g_list->ClearRenderTargetView(rtv, white, 1, &box);
+    Barrier(g_buffers[i], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+    g_list->Close();
+    ID3D12CommandList* lists[] = {g_list};
+    g_queue->ExecuteCommandLists(1, lists);
+    g_queue->Signal(g_fence, ++g_fenceValue);
+    g_slotValue[i] = g_fenceValue;
+}
+
+void Pump() {
+    MSG m;
+    while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1;
+    std::string load, statusOut;
+    bool early = false;
+    for (int a = 1; a < argc; ++a) {
+        std::string k = argv[a];
+        auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
+        if (k == "--frames") frames = std::atoi(next().c_str());
+        else if (k == "--load") load = next();
+        else if (k == "--load-at") loadAt = std::atoi(next().c_str());
+        else if (k == "--resize-at") resizeAt = std::atoi(next().c_str());
+        else if (k == "--hold-at") holdAt = std::atoi(next().c_str());
+        else if (k == "--status-out") statusOut = next();
+        else if (k == "--load-early") early = true;
+        else if (k == "--format") {
+            std::string f = next();
+            g_format = f == "bgra" ? DXGI_FORMAT_B8G8R8A8_UNORM : f == "rgb10" ? DXGI_FORMAT_R10G10B10A2_UNORM
+                     : f == "fp16" ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+        }
+    }
+    g_out = statusOut.empty() ? stdout : std::fopen(statusOut.c_str(), "w");
+    if (!g_out) g_out = stdout;
+
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"dx12game";
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    RegisterClassW(&wc);
+    HWND hwnd = CreateWindowExW(0, L"dx12game", L"DX12 Test Game", WS_POPUP | WS_VISIBLE, 0, 0, g_width, g_height,
+                                nullptr, nullptr, wc.hInstance, nullptr);
+
+    if (early && !load.empty()) {
+        std::wstring w(load.begin(), load.end());
+        const bool ok = LoadLibraryW(w.c_str()) != nullptr;
+        std::fprintf(g_out, "load %s before the swap chain: %s\n", load.c_str(), ok ? "ok" : "FAILED");
+        Sleep(3000);   // its hooks go in on a thread of its own
+    }
+    HRESULT hr = D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), (void**)&g_device);
+    if (FAILED(hr)) Fail("D3D12CreateDevice", hr);
+    D3D12_COMMAND_QUEUE_DESC qd{};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    hr = g_device->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&g_queue);
+    if (FAILED(hr)) Fail("CreateCommandQueue", hr);
+    IDXGIFactory4* factory = nullptr;
+    hr = CreateDXGIFactory1(__uuidof(IDXGIFactory4), (void**)&factory);
+    if (FAILED(hr)) Fail("CreateDXGIFactory1", hr);
+    DXGI_SWAP_CHAIN_DESC1 sd{};
+    sd.Width = g_width;
+    sd.Height = g_height;
+    sd.Format = g_format;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = kBuffers;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    IDXGISwapChain1* sc1 = nullptr;
+    hr = factory->CreateSwapChainForHwnd(g_queue, hwnd, &sd, nullptr, nullptr, &sc1);
+    if (FAILED(hr)) Fail("CreateSwapChainForHwnd", hr);
+    sc1->QueryInterface(__uuidof(IDXGISwapChain3), (void**)&g_swap);
+    sc1->Release();
+
+    D3D12_DESCRIPTOR_HEAP_DESC hd{};
+    hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    hd.NumDescriptors = kBuffers;
+    g_device->CreateDescriptorHeap(&hd, __uuidof(ID3D12DescriptorHeap), (void**)&g_rtvHeap);
+    g_rtvSize = g_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    GetBuffers();
+    for (int i = 0; i < kBuffers; ++i)
+        g_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, __uuidof(ID3D12CommandAllocator), (void**)&g_alloc[i]);
+    g_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g_alloc[0], nullptr, __uuidof(ID3D12GraphicsCommandList),
+                                (void**)&g_list);
+    g_list->Close();
+    g_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&g_fence);
+    g_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+
+    int presentFails = 0;
+    bool resized = false, loaded = false;
+    for (int f = 0; f < frames; ++f) {
+        Pump();
+        if (f == loadAt && !load.empty() && !early) {
+            std::wstring w(load.begin(), load.end());
+            loaded = LoadLibraryW(w.c_str()) != nullptr;
+            std::fprintf(g_out, "load %s at frame %d: %s\n", load.c_str(), f, loaded ? "ok" : "FAILED");
+            std::fflush(g_out);
+        }
+        if (f == resizeAt) {
+            g_queue->Signal(g_fence, ++g_fenceValue);
+            WaitFor(g_fenceValue);
+            for (auto& b : g_buffers) b->Release(), b = nullptr;
+            g_width = 1024;
+            g_height = 768;
+            hr = g_swap->ResizeBuffers(0, g_width, g_height, DXGI_FORMAT_UNKNOWN, 0);
+            std::fprintf(g_out, "resize at frame %d: hr=0x%08lx\n", f, (unsigned long)hr);
+            std::fflush(g_out);
+            if (FAILED(hr)) Fail("ResizeBuffers", hr);
+            SetWindowPos(hwnd, nullptr, 0, 0, g_width, g_height, SWP_NOZORDER);
+            GetBuffers();
+            resized = true;
+        }
+        DrawFrame(holdAt >= 0 && f >= holdAt ? holdAt : f);
+        hr = g_swap->Present(1, 0);
+        if (FAILED(hr)) ++presentFails;
+    }
+    g_queue->Signal(g_fence, ++g_fenceValue);
+    WaitFor(g_fenceValue);
+
+    std::fprintf(g_out, "frames %d, present failures %d, resized %d\n", frames, presentFails, resized ? 1 : 0);
+    wchar_t name[64];
+    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)GetCurrentProcessId());
+    HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
+    if (h) {
+        auto* s = (const phosphor::StatusBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, 0);
+        if (s)
+            std::fprintf(g_out, "status: version %u enabled %u output %u api %u frames %llu gpuMs %.3f lines %u\n",
+                         s->version, s->enabled, s->output, s->version >= 3 ? s->api : 0, (unsigned long long)s->frames,
+                         s->gpuMs, s->sourceLines);
+    } else {
+        std::fprintf(g_out, "status: none\n");
+    }
+    if (g_out != stdout) std::fclose(g_out);
+    return presentFails ? 2 : 0;
+}

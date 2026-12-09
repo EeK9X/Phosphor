@@ -1,0 +1,260 @@
+// Drives Phosphor's dialogs in UI tests (Wine has no input tools here).
+//   uidrive.exe <dialog title> button <id>      waits for a Phosphor dialog and presses a button or choice (1 = OK)
+//   uidrive.exe <dialog title> command <id>     the same (kept for older scripts)
+//   uidrive.exe - click <x> <y>                 clicks in Phosphor's main window (client pixels)
+//   uidrive.exe - origin                        prints where the main window's client area starts on the screen
+//   uidrive.exe <window title> cancel-window   presses Cancel in a system file dialog
+//   uidrive.exe <window title> save-as <path>   types a file name into a system file dialog and presses Save / Open
+//   uidrive.exe <dialog title> wait             waits for the dialog to show; prints its text
+//   uidrive.exe <dialog title> field <n> <text> waits for the dialog and types text into its n-th text box (from 0)
+//   uidrive.exe - send <id>                     sends WM_COMMAND <id> to the main window (the Presets menu's commands)
+//   uidrive.exe - clip <file>                   puts a UTF-8 file's text on the clipboard
+//   uidrive.exe - getclip                       prints the clipboard's text
+//   uidrive.exe - menu                          waits for a popup menu to open, prints its items, and closes it
+//   uidrive.exe - pick <n>                      waits for a popup menu and picks its n-th item (from 0) with the keyboard
+// Exit 0 when done, 2 when the dialog never showed (10 seconds).
+#include <windows.h>
+
+#include <cstdio>
+#include <cstdio>
+#include <cwchar>
+#include <string>
+
+static HWND WaitDialog(const wchar_t* title) {
+    for (int i = 0; i < 100; ++i) {
+        if (HWND h = FindWindowW(L"PhosphorDialog", title)) {
+            Sleep(400);   // let it finish laying out
+            return h;
+        }
+        Sleep(100);
+    }
+    return nullptr;
+}
+
+// Phosphor's dialogs copy their text to the clipboard on WM_COPY.
+static std::wstring DialogText(HWND dlg) {
+    std::wstring s;
+    SendMessageW(dlg, WM_COPY, 0, 0);
+    if (!OpenClipboard(nullptr)) return s;
+    if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+        if (const wchar_t* p = (const wchar_t*)GlobalLock(h)) {
+            s = p;
+            GlobalUnlock(h);
+        }
+    CloseClipboard();
+    return s;
+}
+
+static void PrintText(HWND dlg) {
+    SendMessageW(dlg, WM_COPY, 0, 0);
+    if (!OpenClipboard(nullptr)) return;
+    if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+        if (const wchar_t* p = (const wchar_t*)GlobalLock(h)) {
+            std::wstring s = p;
+            GlobalUnlock(h);
+            size_t start = 0;
+            while (start < s.size()) {
+                size_t end = s.find(L'\n', start);
+                std::wstring line = s.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start);
+                if (!line.empty() && line.back() == L'\r') line.pop_back();
+                std::wprintf(L"  text: %ls\n", line.c_str());
+                if (end == std::wstring::npos) break;
+                start = end + 1;
+            }
+        }
+    CloseClipboard();
+}
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc < 3) return 1;
+    if (std::wstring(argv[2]) == L"cancel-window" || (std::wstring(argv[2]) == L"save-as" && argc > 3)) {
+        // Any top-level window with this title (a system file dialog): Cancel, or a file name and OK.
+        HWND w = nullptr;
+        for (int i = 0; i < 100 && !w; ++i) {
+            w = FindWindowW(nullptr, argv[1]);
+            if (!w) Sleep(100);
+        }
+        if (!w) {
+            std::wprintf(L"no window \"%ls\"\n", argv[1]);
+            return 2;
+        }
+        std::wprintf(L"window \"%ls\"\n", argv[1]);
+        std::fflush(stdout);
+        Sleep(400);
+        if (std::wstring(argv[2]) == L"save-as") {
+            // The file name box: cmb13 (0x47c) in the Explorer-style dialog, edt1 (0x480) in the old one.
+            if (!SetDlgItemTextW(w, 0x47c, argv[3])) SetDlgItemTextW(w, 0x480, argv[3]);
+            Sleep(200);
+            PostMessageW(w, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
+            return 0;
+        }
+        PostMessageW(w, WM_COMMAND, MAKEWPARAM(IDCANCEL, BN_CLICKED), 0);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"move" && argc > 4) {   // pointer over a point of the main window (tooltips)
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        if (!main) return 2;
+        POINT pt{_wtoi(argv[3]), _wtoi(argv[4])};
+        ClientToScreen(main, &pt);
+        SetCursorPos(pt.x, pt.y);
+        PostMessageW(main, WM_MOUSEMOVE, 0, MAKELPARAM(_wtoi(argv[3]), _wtoi(argv[4])));
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"wheel" && argc > 5) {   // mouse wheel over a point of the main window: wheel <x> <y> <clicks, + is up>
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        if (!main) return 2;
+        POINT pt{_wtoi(argv[3]), _wtoi(argv[4])};
+        ClientToScreen(main, &pt);
+        PostMessageW(main, WM_MOUSEWHEEL, MAKEWPARAM(0, _wtoi(argv[5]) * WHEEL_DELTA), MAKELPARAM(pt.x, pt.y));
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"size" && argc > 2) {   // prints the main window's client size and title
+        HWND main = nullptr;
+        for (int i = 0; i < 100 && !(main = FindWindowW(L"PhosphorMainWindow", nullptr)); ++i) Sleep(100);
+        if (!main) return 2;
+        RECT c{};
+        GetClientRect(main, &c);
+        wchar_t title[128] = {};
+        GetWindowTextW(main, title, 128);
+        std::wprintf(L"client %ldx%ld title %ls\n", c.right, c.bottom, title);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"send" && argc > 3) {
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        if (!main) return 2;
+        PostMessageW(main, WM_COMMAND, MAKEWPARAM(_wtoi(argv[3]), 0), 0);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"clip" && argc > 3) {
+        FILE* f = _wfopen(argv[3], L"rb");
+        if (!f) return 2;
+        std::string bytes;
+        char buf[4096];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), f)) > 0) bytes.append(buf, n);
+        fclose(f);
+        const int wn = MultiByteToWideChar(CP_UTF8, 0, bytes.data(), (int)bytes.size(), nullptr, 0);
+        HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (wn + 1) * sizeof(wchar_t));
+        wchar_t* w = (wchar_t*)GlobalLock(h);
+        MultiByteToWideChar(CP_UTF8, 0, bytes.data(), (int)bytes.size(), w, wn);
+        w[wn] = 0;
+        GlobalUnlock(h);
+        if (!OpenClipboard(nullptr)) return 3;
+        EmptyClipboard();
+        SetClipboardData(CF_UNICODETEXT, h);
+        CloseClipboard();
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"getclip") {   // prints the clipboard's text
+        if (!OpenClipboard(nullptr)) return 3;
+        if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+            if (const wchar_t* p = (const wchar_t*)GlobalLock(h)) {
+                std::wstring t = p;
+                GlobalUnlock(h);
+                for (wchar_t& c : t)
+                    if (c == L'\r') c = L' ';
+                std::wprintf(L"%ls\n", t.c_str());
+            }
+        CloseClipboard();
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"menu") {   // a popup menu (class #32768) opened by the app
+        HWND m = nullptr;
+        for (int i = 0; i < 50 && !(m = FindWindowW(L"#32768", nullptr)); ++i) Sleep(100);
+        if (!m) {
+            std::wprintf(L"no menu\n");
+            return 2;
+        }
+        std::wprintf(L"menu open\n");
+        // The items can be read only where the menu handle works across processes (Windows; not Wine).
+        HMENU menu = (HMENU)SendMessageW(m, 0x01E1 /* MN_GETHMENU */, 0, 0);
+        const int count = menu && IsMenu(menu) ? GetMenuItemCount(menu) : 0;
+        for (int i = 0; i < count; ++i) {
+            wchar_t t[256] = {};
+            GetMenuStringW(menu, i, t, 256, MF_BYPOSITION);
+            const UINT state = GetMenuState(menu, i, MF_BYPOSITION);
+            std::wprintf(L"  item: %ls%ls%ls\n", t, (state & MF_CHECKED) ? L" [checked]" : L"", (state & MF_GRAYED) ? L" [grayed]" : L"");
+        }
+        std::wprintf(L"menu %d items\n", count);
+        std::fflush(stdout);
+        Sleep(1500);   // time for a screenshot
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        if (main) PostMessageW(main, WM_CANCELMODE, 0, 0);
+        PostMessageW(m, WM_KEYDOWN, VK_ESCAPE, 0);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"pick" && argc > 3) {   // pick <n>: picks the n-th item (from 0, separators not counted)
+        HWND m = nullptr;                                     // of an open popup menu with the keyboard, like a user
+        for (int i = 0; i < 50 && !(m = FindWindowW(L"#32768", nullptr)); ++i) Sleep(100);
+        if (!m) {
+            std::wprintf(L"no menu\n");
+            return 2;
+        }
+        Sleep(300);
+        for (int i = 0, n = _wtoi(argv[3]); i <= n; ++i) {
+            PostMessageW(m, WM_KEYDOWN, VK_DOWN, 0);
+            Sleep(80);
+        }
+        PostMessageW(m, WM_KEYDOWN, VK_RETURN, 0);
+        std::wprintf(L"picked\n");
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"origin") {   // screen position of the client area, for cropping screenshots
+        HWND main = nullptr;
+        for (int i = 0; i < 100 && !(main = FindWindowW(L"PhosphorMainWindow", nullptr)); ++i) Sleep(100);
+        if (!main) return 2;
+        POINT pt{0, 0};
+        ClientToScreen(main, &pt);
+        std::wprintf(L"origin %ld %ld\n", pt.x, pt.y);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"resize" && argc > 4) {   // resize the main window as a drag would: resize <width> <height>, window pixels
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        if (!main) return 2;
+        SetWindowPos(main, nullptr, 0, 0, _wtoi(argv[3]), _wtoi(argv[4]), SWP_NOMOVE | SWP_NOZORDER);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"click" && argc > 4) {   // click in Phosphor's main window, client pixels
+        HWND main = nullptr;
+        for (int i = 0; i < 100 && !(main = FindWindowW(L"PhosphorMainWindow", nullptr)); ++i) Sleep(100);
+        if (!main) return 2;
+        const LPARAM at = MAKELPARAM(_wtoi(argv[3]), _wtoi(argv[4]));
+        PostMessageW(main, WM_MOUSEMOVE, 0, at);
+        PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, at);
+        PostMessageW(main, WM_LBUTTONUP, 0, at);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"expect" && argc > 4) {   // <title> expect <text> <id>: waits for a dialog showing text, presses id (0: none)
+        for (int i = 0; i < 150; ++i) {
+            for (HWND h = FindWindowW(L"PhosphorDialog", argv[1]); h; h = FindWindowExW(nullptr, h, L"PhosphorDialog", argv[1])) {
+                if (DialogText(h).find(argv[3]) == std::wstring::npos) continue;
+                Sleep(300);
+                PrintText(h);
+                std::fflush(stdout);
+                if (_wtoi(argv[4])) PostMessageW(h, WM_COMMAND, MAKEWPARAM(_wtoi(argv[4]), BN_CLICKED), 0);
+                return 0;
+            }
+            Sleep(100);
+        }
+        std::wprintf(L"no dialog showing \"%ls\"\n", argv[3]);
+        return 2;
+    }
+    HWND dlg = WaitDialog(argv[1]);
+    if (!dlg) {
+        std::wprintf(L"no dialog \"%ls\"\n", argv[1]);
+        return 2;
+    }
+    std::wprintf(L"dialog \"%ls\"\n", argv[1]);
+    PrintText(dlg);
+    std::fflush(stdout);
+    const std::wstring what = argv[2];
+    const int id = argc > 3 ? _wtoi(argv[3]) : 0;
+    if (what == L"button" || what == L"command") PostMessageW(dlg, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
+    if (what == L"field" && argc > 4) {   // the n-th Edit child, in creation order
+        HWND e = nullptr;
+        for (int i = 0; i <= id; ++i) e = FindWindowExW(dlg, e, L"Edit", nullptr);
+        if (!e) return 3;
+        SendMessageW(e, WM_SETTEXT, 0, (LPARAM)argv[4]);
+    }
+    return 0;
+}

@@ -1,0 +1,1215 @@
+// Phosphor for Direct3D 12, 11 and 10 and OpenGL games.
+//
+// Phosphor.exe loads this DLL into a game on its list (and only those) when the game comes to the front.
+// The DLL hooks DXGI's Present (Direct3D 10, 11, 12) and wglSwapBuffers (OpenGL), and on every present it:
+//   1. copies the finished back buffer,
+//   2. runs the same CRT shader as the Vulkan layer over it, back into the back buffer,
+//   3. lets the present go ahead.
+// Direct3D 12: the work is recorded on the game's own command queue, ahead of the present, so no waits are added.
+// Direct3D 11 and 10: the work goes on the game's immediate context; the game's pipeline state is saved and put
+// back around it (d3d11.cpp, d3d10.cpp). OpenGL: the work runs in a context of Phosphor's own that shares the
+// game's, ordered with GPU fences (opengl.cpp).
+// Nothing is held between frames that the game needs back: back buffers are borrowed for one frame at a time,
+// so ResizeBuffers and full-screen switches work as usual.
+//
+// Settings, hotkeys, the status block for Flatline and the log are shared with the Vulkan layer (runtime.h).
+
+#include "dx_common.h"
+
+#include <d3d10_1.h>
+#include <d3d11.h>
+#include <d3d12.h>
+#include <d3dcompiler.h>
+
+#include <atomic>
+#include <cstring>
+#include <algorithm>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "MinHook.h"
+
+#include "../common/version.h"
+#include "crt_ps_hlsl.h"
+#include "hdr_output.h"
+#include "signal_ps_hlsl.h"
+
+namespace phosphor::dx {
+
+
+bool Hook(void* target, void* detour, void** original, const char* name) {
+    MH_STATUS st = MH_CreateHook(target, detour, original);
+    if (st == MH_ERROR_ALREADY_CREATED) return true;
+    if (st != MH_OK) {
+        Log("Could not hook %s (MinHook %d).", name, (int)st);
+        return false;
+    }
+    return true;
+}
+
+bool EnableHooks() {
+    const MH_STATUS st = MH_EnableHook(MH_ALL_HOOKS);
+    if (st != MH_OK) {
+        Log("Could not switch the hooks on (MinHook %d).", (int)st);
+        return false;
+    }
+    return true;
+}
+
+namespace {
+
+HMODULE gModule = nullptr;
+
+// Signal texture format: half floats hold linear light without banding.
+constexpr DXGI_FORMAT kSignalFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+
+// ---------------------------------------------------------------- Direct3D 12 shaders
+
+std::vector<char> gVsBlob, gPsBlob, gSignalPsBlob, gPassPsBlob;
+
+bool CompileD3D12Shaders() {
+    return CompileHlsl(kVertexHlsl, std::strlen(kVertexHlsl), "vs_5_0", gVsBlob, "Direct3D 12") &&
+           CompileHlsl(crt_ps_hlsl, sizeof(crt_ps_hlsl) - 1, "ps_5_0", gPsBlob, "Direct3D 12") &&
+           CompileHlsl(signal_ps_hlsl, sizeof(signal_ps_hlsl) - 1, "ps_5_0", gSignalPsBlob, "Direct3D 12");
+}
+
+// HDR output with the filter off (0.27, Experimental build): the game's picture into the 16-bit float back buffer,
+// decoded with gamma 2.2 and scaled so white sits at Windows' SDR content brightness (as d3d11.cpp's pass-through).
+const char kPassThroughHlsl[] = R"(
+Texture2D picture : register(t0);
+cbuffer Params : register(b0) { float4 scale; };
+float4 main(float2 uv : TEXCOORD0, float4 pos : SV_Position) : SV_Target {
+    float3 c = picture.Load(int3(pos.xy, 0)).rgb;
+    return float4(pow(max(c, 0.0), 2.2) * scale.x, 1.0);
+}
+)";
+
+// ---------------------------------------------------------------- hooked functions
+
+using ExecuteFn = void(STDMETHODCALLTYPE*)(ID3D12CommandQueue*, UINT, ID3D12CommandList* const*);
+ExecuteFn oExecute = nullptr;
+void ExecuteOriginal(ID3D12CommandQueue* q, UINT n, ID3D12CommandList* const* lists) { oExecute(q, n, lists); }
+
+// The last direct queue the game submitted work on: the queue for swap chains created before Phosphor loaded.
+std::atomic<ID3D12CommandQueue*> gLastDirectQueue{nullptr};
+std::atomic<ID3D12CommandQueue*> gLastOtherQueue{nullptr};
+
+// ---------------------------------------------------------------- per swap chain
+
+// {6B1C0F4E-5A57-4D0B-9B1E-50484F535048}
+const GUID kChainGuid = {0x6b1c0f4e, 0x5a57, 0x4d0b, {0x9b, 0x1e, 0x50, 0x48, 0x4f, 0x53, 0x50, 0x48}};
+
+struct Slot {
+    ID3D12Resource* copy = nullptr;
+    D3D12_RESOURCE_STATES copyState = D3D12_RESOURCE_STATE_COPY_DEST;
+    ID3D12Resource* signal = nullptr;   // signal texture (rt::kSignalTexW x kSignalTexH)
+    D3D12_RESOURCE_STATES signalState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    ID3D12CommandAllocator* allocator = nullptr;
+    ID3D12GraphicsCommandList* list = nullptr;
+    UINT64 fenceValue = 0;
+    bool timed = false;
+};
+
+// GPU objects for one size and format of a Direct3D 12 swap chain. Rebuilt when ResizeBuffers changes either.
+struct Objects {
+    UINT width = 0, height = 0, count = 0;
+    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+    DXGI_FORMAT viewFormat = DXGI_FORMAT_UNKNOWN;   // RTV and SRV format (the sRGB twin of 8-bit formats)
+    DXGI_FORMAT copyFormat = DXGI_FORMAT_UNKNOWN;
+    bool srgbViews = false;
+    bool hdr = false;                                 // HDR output: the passes draw into the real 16-bit float buffer
+    DXGI_FORMAT outFormat = DXGI_FORMAT_UNKNOWN;      // what the CRT pass draws in (viewFormat, or 16-bit float)
+    ID3D12PipelineState* passPso = nullptr;           // HDR output with the filter off
+    ID3D12RootSignature* root = nullptr;
+    ID3D12PipelineState* pso = nullptr;
+    ID3D12PipelineState* signalPso = nullptr;
+    ID3D12DescriptorHeap* rtvHeap = nullptr;
+    ID3D12DescriptorHeap* srvHeap = nullptr;
+    UINT rtvStep = 0, srvStep = 0;
+    ID3D12QueryHeap* queries = nullptr;
+    ID3D12Resource* readback = nullptr;
+    const UINT64* readbackData = nullptr;
+    std::vector<Slot> slots;
+};
+
+enum class Api { None, D3D12, D3D11, D3D10 };
+
+std::mutex gChainMutex;
+struct Chain;
+std::unordered_map<IDXGISwapChain*, Chain*> gChains;   // removed when the swap chain is destroyed
+
+// Attached to the swap chain as private data, so it lives exactly as long as the swap chain.
+struct Chain final : IUnknown {
+    LONG refs = 1;
+    IDXGISwapChain* swap = nullptr;   // not referenced: the swap chain owns us
+    Api api = Api::None;              // None: left alone (Vulkan through DXGI, or a device Phosphor doesn't know)
+    bool failed = false;              // set-up failed: frames pass through until the retry gate opens
+    rt::RetryGate retry;
+    bool loggedUnsupported = false;
+    ColorInfo color;                  // color.known is false for swap chains made before Phosphor loaded
+    Backend* other = nullptr;         // Direct3D 11 / 10 pass
+    // Direct3D 12
+    ID3D12Device* device = nullptr;
+    ID3D12CommandQueue* queue = nullptr;
+    ID3D12Fence* fence = nullptr;
+    UINT64 fenceNext = 0;
+    HANDLE event = nullptr;
+    double tickMs = 0.0;              // milliseconds per timestamp tick
+    Objects* gpu = nullptr;
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override {
+        if (riid == __uuidof(IUnknown)) {
+            *out = static_cast<IUnknown*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return (ULONG)InterlockedIncrement(&refs); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        LONG n = InterlockedDecrement(&refs);
+        if (n == 0) Destroy();
+        return (ULONG)n;
+    }
+    void Destroy();
+};
+
+void WaitIdle(Chain* c) {
+    if (!c->fence || c->fenceNext == 0) return;
+    if (c->fence->GetCompletedValue() >= c->fenceNext) return;
+    if (SUCCEEDED(c->fence->SetEventOnCompletion(c->fenceNext, c->event))) WaitForSingleObject(c->event, 2000);
+}
+
+void FreeObjects(Objects* g) {
+    if (!g) return;
+    for (auto& s : g->slots) {
+        SafeRelease(s.list);
+        SafeRelease(s.allocator);
+        SafeRelease(s.copy);
+        SafeRelease(s.signal);
+    }
+    if (g->readback && g->readbackData) g->readback->Unmap(0, nullptr);
+    SafeRelease(g->readback);
+    SafeRelease(g->queries);
+    SafeRelease(g->srvHeap);
+    SafeRelease(g->rtvHeap);
+    SafeRelease(g->pso);
+    SafeRelease(g->signalPso);
+    SafeRelease(g->passPso);
+    SafeRelease(g->root);
+    delete g;
+}
+
+void Chain::Destroy() {
+    {
+        std::lock_guard<std::mutex> lock(gChainMutex);
+        auto it = gChains.find(swap);
+        if (it != gChains.end() && it->second == this) gChains.erase(it);
+    }
+    // The game has finished with the swap chain, so its queue has run our last pass too; wait briefly to be sure.
+    WaitIdle(this);
+    FreeObjects(gpu);
+    delete other;
+    SafeRelease(fence);
+    SafeRelease(queue);
+    SafeRelease(device);
+    if (event) CloseHandle(event);
+    delete this;
+}
+
+// The chain for a swap chain, made on first sight. fresh: the swap chain was made after Phosphor loaded (its
+// color space is then the default until the game sets one). queue: the Direct3D 12 queue it was made with.
+Chain* GetChain(IDXGISwapChain* swap, ID3D12CommandQueue* queue = nullptr, bool fresh = false) {
+    {
+        std::lock_guard<std::mutex> lock(gChainMutex);
+        auto it = gChains.find(swap);
+        if (it != gChains.end()) {
+            Chain* c = it->second;
+            if (queue && c->api == Api::D3D12 && !c->queue) {
+                queue->AddRef();
+                c->queue = queue;
+            }
+            return c;
+        }
+    }
+    auto* c = new Chain();
+    c->swap = swap;
+    c->color.known = fresh;
+    ID3D12Device* device = nullptr;
+    if (GetModuleHandleW(L"phosphor_layer.dll")) {
+        // A Vulkan game with Phosphor's layer: its driver may present through DXGI underneath. The layer already
+        // filters it, so this swap chain is left alone (no double filter).
+        static bool logged = false;
+        if (!logged) Log("The Vulkan layer is active in this game; DXGI swap chains are left alone.");
+        logged = true;
+    } else if (SUCCEEDED(swap->GetDevice(__uuidof(ID3D12Device), (void**)&device)) && device) {
+        c->api = Api::D3D12;
+        c->device = device;
+    } else if (queue) {
+        // Some runtimes report the queue as the swap chain's device.
+        if (SUCCEEDED(queue->GetDevice(__uuidof(ID3D12Device), (void**)&device)) && device) {
+            c->api = Api::D3D12;
+            c->device = device;
+        }
+    }
+    if (c->api == Api::None && !GetModuleHandleW(L"phosphor_layer.dll")) {
+        IUnknown* unknown = nullptr;
+        if (SUCCEEDED(swap->GetDevice(__uuidof(IUnknown), (void**)&unknown)) && unknown) {
+            // Some runtimes hand out the queue rather than the device.
+            ID3D12CommandQueue* q = nullptr;
+            if (SUCCEEDED(unknown->QueryInterface(__uuidof(ID3D12CommandQueue), (void**)&q)) && q) {
+                if (SUCCEEDED(q->GetDevice(__uuidof(ID3D12Device), (void**)&device)) && device) {
+                    c->api = Api::D3D12;
+                    c->device = device;
+                    if (!queue) {   // the exact queue: better than guessing; keeps the reference
+                        c->queue = q;
+                        q = nullptr;
+                    }
+                }
+                SafeRelease(q);
+            } else {
+                // A Direct3D 10 device may also answer as Direct3D 11 (both run on the same driver); D3D11 first,
+                // except in tests (PHOSPHOR_TEST_D3D10_FIRST=1), which run the Direct3D 10 pass under Wine that way.
+                const bool tenFirst = GetEnvironmentVariableW(L"PHOSPHOR_TEST_D3D10_FIRST", nullptr, 0) > 0;
+                if (tenFirst && (c->other = NewD3D10Backend(unknown))) c->api = Api::D3D10;
+                else if ((c->other = NewD3D11Backend(unknown))) c->api = Api::D3D11;
+                else if ((c->other = NewD3D10Backend(unknown))) c->api = Api::D3D10;
+            }
+            unknown->Release();
+        }
+    }
+    if (c->api == Api::D3D12 && queue && !c->queue) {
+        queue->AddRef();
+        c->queue = queue;
+    }
+    if (c->api == Api::D3D12) c->event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    {
+        std::lock_guard<std::mutex> lock(gChainMutex);
+        gChains[swap] = c;
+    }
+    // Ties our lifetime to the swap chain's: DXGI releases us when the swap chain is destroyed.
+    const HRESULT hr = swap->SetPrivateDataInterface(kChainGuid, c);
+    c->Release();   // the swap chain holds the only reference now; if attaching failed, c is gone
+    if (FAILED(hr)) {
+        static bool logged = false;
+        if (!logged) Log("Could not attach to a swap chain (0x%08lx); it is left alone.", (unsigned long)hr);
+        logged = true;
+        return nullptr;
+    }
+    return c;
+}
+
+// ---------------------------------------------------------------- Direct3D 12 pass
+
+bool BuildObjects(Chain* c, Objects* g) {
+    ID3D12Device* dev = c->device;
+    HRESULT hr;
+
+    // Root signature: the larger pass's constants (signal.frag's or crt.frag's parameters) at b0, one texture at t0, a linear clamp sampler at s0.
+    D3D12_DESCRIPTOR_RANGE range{};
+    range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    range.NumDescriptors = 1;
+    range.BaseShaderRegister = 0;
+    range.OffsetInDescriptorsFromTableStart = 0;
+    D3D12_ROOT_PARAMETER params[2]{};
+    params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[0].Constants.ShaderRegister = 0;
+    params[0].Constants.Num32BitValues = (UINT)std::max(sizeof(rt::SignalParams), sizeof(rt::CrtParams)) / 4;
+    params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[1].DescriptorTable.NumDescriptorRanges = 1;
+    params[1].DescriptorTable.pDescriptorRanges = &range;
+    params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_STATIC_SAMPLER_DESC sampler{};
+    sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler.MaxLOD = 0.0f;
+    sampler.ShaderRegister = 0;
+    sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_ROOT_SIGNATURE_DESC rsd{};
+    rsd.NumParameters = 2;
+    rsd.pParameters = params;
+    rsd.NumStaticSamplers = 1;
+    rsd.pStaticSamplers = &sampler;
+    rsd.Flags = D3D12_ROOT_SIGNATURE_FLAG_DENY_VERTEX_SHADER_ROOT_ACCESS | D3D12_ROOT_SIGNATURE_FLAG_DENY_HULL_SHADER_ROOT_ACCESS |
+                D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
+                D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
+    using SerializeFn = HRESULT(WINAPI*)(const D3D12_ROOT_SIGNATURE_DESC*, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob**, ID3DBlob**);
+    auto serialize = (SerializeFn)GetProcAddress(GetModuleHandleW(L"d3d12.dll"),
+                                                                       "D3D12SerializeRootSignature");
+    if (!serialize) return false;
+    ID3DBlob* blob = nullptr;
+    ID3DBlob* error = nullptr;
+    hr = serialize(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error);
+    if (error) error->Release();
+    if (FAILED(hr) || !blob) return false;
+    hr = dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), __uuidof(ID3D12RootSignature),
+                                  (void**)&g->root);
+    blob->Release();
+    if (FAILED(hr)) return false;
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
+    pd.pRootSignature = g->root;
+    pd.VS = {gVsBlob.data(), gVsBlob.size()};
+    pd.PS = {gPsBlob.data(), gPsBlob.size()};
+    pd.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    pd.SampleMask = UINT_MAX;
+    pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    pd.RasterizerState.DepthClipEnable = TRUE;
+    pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pd.NumRenderTargets = 1;
+    pd.RTVFormats[0] = g->outFormat;
+    pd.SampleDesc.Count = 1;
+    hr = dev->CreateGraphicsPipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&g->pso);
+    if (FAILED(hr)) {
+        Log("Direct3D 12: pipeline not created (0x%08lx).", (unsigned long)hr);
+        return false;
+    }
+    if (g->hdr) {
+        static std::vector<char> passBlob;
+        static int compiled = 0;   // 0 not tried, 1 ready, -1 failed
+        if (compiled == 0)
+            compiled = CompileHlsl(kPassThroughHlsl, sizeof(kPassThroughHlsl) - 1, "ps_5_0", passBlob, "Direct3D 12") ? 1 : -1;
+        if (compiled < 0) return false;
+        pd.PS = {passBlob.data(), passBlob.size()};
+        hr = dev->CreateGraphicsPipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&g->passPso);
+        if (FAILED(hr)) {
+            Log("Direct3D 12: HDR pass-through pipeline not created (0x%08lx).", (unsigned long)hr);
+            return false;
+        }
+    }
+    pd.PS = {gSignalPsBlob.data(), gSignalPsBlob.size()};
+    pd.RTVFormats[0] = kSignalFormat;
+    hr = dev->CreateGraphicsPipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&g->signalPso);
+    if (FAILED(hr)) {
+        Log("Direct3D 12: signal pipeline not created (0x%08lx).", (unsigned long)hr);
+        return false;
+    }
+
+    // Descriptors: back buffer i and signal texture i (RTVs); copy i and signal texture i (SRVs), at i and count + i.
+    D3D12_DESCRIPTOR_HEAP_DESC hd{};
+    hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    hd.NumDescriptors = 2 * g->count;
+    if (FAILED(dev->CreateDescriptorHeap(&hd, __uuidof(ID3D12DescriptorHeap), (void**)&g->rtvHeap))) return false;
+    hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    hd.NumDescriptors = 3 * g->count;   // + the game's picture for HDR output's pass-through, at 2 * count + i
+    hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    if (FAILED(dev->CreateDescriptorHeap(&hd, __uuidof(ID3D12DescriptorHeap), (void**)&g->srvHeap))) return false;
+    g->rtvStep = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    g->srvStep = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+
+    // Timestamps around the pass: the cost shown in the app and logged.
+    if (c->tickMs > 0.0) {
+        D3D12_QUERY_HEAP_DESC qd{};
+        qd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+        qd.Count = 2 * g->count;
+        if (SUCCEEDED(dev->CreateQueryHeap(&qd, __uuidof(ID3D12QueryHeap), (void**)&g->queries))) {
+            D3D12_HEAP_PROPERTIES hp{};
+            hp.Type = D3D12_HEAP_TYPE_READBACK;
+            D3D12_RESOURCE_DESC bd{};
+            bd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+            bd.Width = sizeof(UINT64) * 2 * g->count;
+            bd.Height = 1;
+            bd.DepthOrArraySize = 1;
+            bd.MipLevels = 1;
+            bd.SampleDesc.Count = 1;
+            bd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+            void* mapped = nullptr;
+            if (SUCCEEDED(dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                       __uuidof(ID3D12Resource), (void**)&g->readback)) &&
+                SUCCEEDED(g->readback->Map(0, nullptr, &mapped)))
+                g->readbackData = (const UINT64*)mapped;
+            else
+                SafeRelease(g->queries);
+        }
+    }
+
+    g->slots.resize(g->count);
+    D3D12_CPU_DESCRIPTOR_HANDLE srv = g->srvHeap->GetCPUDescriptorHandleForHeapStart();
+    for (UINT i = 0; i < g->count; ++i) {
+        Slot& s = g->slots[i];
+        // Each back buffer has its own copy of the frame, so frames in flight never share one.
+        D3D12_HEAP_PROPERTIES hp{};
+        hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+        D3D12_RESOURCE_DESC td{};
+        td.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        td.Width = g->width;
+        td.Height = g->height;
+        td.DepthOrArraySize = 1;
+        td.MipLevels = 1;
+        td.Format = g->copyFormat;
+        td.SampleDesc.Count = 1;
+        if (FAILED(dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                __uuidof(ID3D12Resource), (void**)&s.copy)))
+            return false;
+        s.copyState = D3D12_RESOURCE_STATE_COPY_DEST;
+        D3D12_SHADER_RESOURCE_VIEW_DESC sv{};
+        sv.Format = g->viewFormat;
+        sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        sv.Texture2D.MipLevels = 1;
+        dev->CreateShaderResourceView(s.copy, &sv, D3D12_CPU_DESCRIPTOR_HANDLE{srv.ptr + (SIZE_T)i * g->srvStep});
+        // This back buffer's signal texture.
+        td.Width = rt::kSignalTexW;
+        td.Height = rt::kSignalTexH;
+        td.Format = kSignalFormat;
+        td.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        if (FAILED(dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
+                                                __uuidof(ID3D12Resource), (void**)&s.signal)))
+            return false;
+        s.signalState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        sv.Format = kSignalFormat;
+        dev->CreateShaderResourceView(s.signal, &sv,
+                                      D3D12_CPU_DESCRIPTOR_HANDLE{srv.ptr + (SIZE_T)(g->count + i) * g->srvStep});
+        D3D12_RENDER_TARGET_VIEW_DESC srv2{};
+        srv2.Format = kSignalFormat;
+        srv2.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+        dev->CreateRenderTargetView(s.signal, &srv2,
+                                    D3D12_CPU_DESCRIPTOR_HANDLE{g->rtvHeap->GetCPUDescriptorHandleForHeapStart().ptr +
+                                                                (SIZE_T)(g->count + i) * g->rtvStep});
+        if (FAILED(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, __uuidof(ID3D12CommandAllocator),
+                                               (void**)&s.allocator)))
+            return false;
+        if (FAILED(dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, s.allocator, nullptr,
+                                          __uuidof(ID3D12GraphicsCommandList), (void**)&s.list)))
+            return false;
+        s.list->Close();
+    }
+    Log("Direct3D 12 swap chain %ux%u ready (format %d, %u buffers, %s%s).", g->width, g->height, (int)g->format, g->count,
+        g->srgbViews ? "sRGB views" : "encoded by the shader", g->hdr ? ", HDR output" : "");
+    return true;
+}
+
+// What the filter does with a back buffer format. false: not supported (HDR, or a format it doesn't handle).
+bool PlanFormats(Chain* c, DXGI_FORMAT f, Objects* g) {
+    switch (f) {
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+        g->copyFormat = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+        g->viewFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        g->srgbViews = true;
+        return true;
+    case DXGI_FORMAT_B8G8R8A8_UNORM:
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+        g->copyFormat = DXGI_FORMAT_B8G8R8A8_TYPELESS;
+        g->viewFormat = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+        g->srgbViews = true;
+        return true;
+    case DXGI_FORMAT_R10G10B10A2_UNORM: {
+        // 10-bit is HDR10 when the game says so (or, for swap chains made before Phosphor loaded, the display).
+        if (IsHdr10(c->swap, c->color)) return false;
+        g->copyFormat = DXGI_FORMAT_R10G10B10A2_UNORM;
+        g->viewFormat = DXGI_FORMAT_R10G10B10A2_UNORM;
+        g->srgbViews = false;
+        return true;
+    }
+    default:
+        return false;   // FP16 (scRGB HDR) and anything unusual
+    }
+}
+
+void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = r;
+    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    b.Transition.StateBefore = from;
+    b.Transition.StateAfter = to;
+    list->ResourceBarrier(1, &b);
+}
+
+// ---------------------------------------------------------------- the pass
+
+// Picks the queue for a swap chain made before Phosphor loaded: the last direct queue on the same device.
+bool FindQueue(Chain* c) {
+    if (c->queue) return true;
+    ID3D12CommandQueue* q = gLastDirectQueue.load(std::memory_order_acquire);
+    if (!q) return false;
+    ID3D12Device* d = nullptr;
+    if (FAILED(q->GetDevice(__uuidof(ID3D12Device), (void**)&d)) || !d) return false;
+    const bool same = d == c->device;
+    d->Release();
+    if (!same) return false;
+    q->AddRef();
+    c->queue = q;
+    Log("Direct3D 12: using the game's direct queue for a swap chain made before Phosphor loaded.");
+    return true;
+}
+
+// Returns true if it drew. passOnly (HDR output with the filter off): the game's picture is drawn into the real
+// back buffer unfiltered.
+bool RunPass(Chain* c, bool passOnly = false) {
+    IDXGISwapChain3* swap3 = nullptr;
+    if (FAILED(c->swap->QueryInterface(__uuidof(IDXGISwapChain3), (void**)&swap3)) || !swap3) return false;
+    const UINT index = swap3->GetCurrentBackBufferIndex();
+    swap3->Release();
+
+    ID3D12Resource* back = nullptr;
+    if (FAILED(c->swap->GetBuffer(index, __uuidof(ID3D12Resource), (void**)&back)) || !back) return false;
+    struct BackRef {
+        ID3D12Resource*& r;
+        ~BackRef() { SafeRelease(r); }   // borrowed for this frame only
+    } backRef{back};
+    // HDR output: GetBuffer above gave the game's stand-in; the passes draw into the real 16-bit float buffer.
+    ID3D12Resource* real = nullptr;
+    ID3D12Resource* standIn = nullptr;
+    hdr::Output hdrOut;
+    const bool toHdr = hdr::Target(c->swap, index, __uuidof(ID3D12Resource), (void**)&real, (void**)&standIn, &hdrOut);
+    SafeRelease(standIn);
+    BackRef realRef{real};
+    if (passOnly && !toHdr) return false;
+
+    const D3D12_RESOURCE_DESC desc = back->GetDesc();
+    DXGI_SWAP_CHAIN_DESC scd{};
+    c->swap->GetDesc(&scd);
+    Objects* g = c->gpu;
+    if (g && (g->width != desc.Width || g->height != desc.Height || g->format != desc.Format || g->count != scd.BufferCount ||
+              g->hdr != toHdr)) {
+        // ResizeBuffers changed the swap chain: our last pass has run (the game waited for its queue first).
+        WaitIdle(c);
+        FreeObjects(g);
+        c->gpu = g = nullptr;
+    }
+    if (!g) {
+        if (!(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) || desc.SampleDesc.Count != 1) {
+            rt::SetOutput(2);
+            return false;
+        }
+        g = new Objects();
+        g->width = (UINT)desc.Width;
+        g->height = desc.Height;
+        g->format = desc.Format;
+        g->count = scd.BufferCount;
+        g->hdr = toHdr;
+        if (!PlanFormats(c, desc.Format, g)) {
+            if (!c->loggedUnsupported)
+                Log("Direct3D 12 swap chain not filtered (format %d): this version handles SDR only.", (int)desc.Format);
+            c->loggedUnsupported = true;
+            delete g;
+            rt::SetOutput(2);
+            return false;
+        }
+        g->outFormat = toHdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : g->viewFormat;
+        if (!BuildObjects(c, g)) {
+            FreeObjects(g);
+            c->failed = true;
+            rt::NoteFailure(c->retry, "Direct3D 12: could not set up the filter for this swap chain");
+            return false;
+        }
+        c->gpu = g;
+    }
+    if (index >= g->slots.size()) return false;
+    Slot& s = g->slots[index];
+
+    // Normally long finished: this back buffer was presented and came round again since.
+    if (s.fenceValue && c->fence->GetCompletedValue() < s.fenceValue) {
+        c->fence->SetEventOnCompletion(s.fenceValue, c->event);
+        if (WaitForSingleObject(c->event, 2000) != WAIT_OBJECT_0) return false;
+    }
+    double gpuMs = -1.0;
+    if (s.timed && g->readbackData) {
+        const UINT64 t0 = g->readbackData[2 * index], t1 = g->readbackData[2 * index + 1];
+        if (t1 >= t0) gpuMs = (double)(t1 - t0) * c->tickMs;
+    }
+
+    if (FAILED(s.allocator->Reset()) || FAILED(s.list->Reset(s.allocator, g->pso))) return false;
+    ID3D12GraphicsCommandList* l = s.list;
+    if (passOnly) {
+        // The game's picture (typed view, values as the game wrote them) -> the real back buffer.
+        const UINT64 srvBase = g->srvHeap->GetGPUDescriptorHandleForHeapStart().ptr;
+        D3D12_SHADER_RESOURCE_VIEW_DESC sv{};
+        sv.Format = desc.Format;
+        sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        sv.Texture2D.MipLevels = 1;
+        c->device->CreateShaderResourceView(back, &sv, D3D12_CPU_DESCRIPTOR_HANDLE{g->srvHeap->GetCPUDescriptorHandleForHeapStart().ptr +
+                                                                                   (SIZE_T)(2 * g->count + index) * g->srvStep});
+        D3D12_CPU_DESCRIPTOR_HANDLE prtv{g->rtvHeap->GetCPUDescriptorHandleForHeapStart().ptr + (SIZE_T)index * g->rtvStep};
+        D3D12_RENDER_TARGET_VIEW_DESC prv{};
+        prv.Format = g->outFormat;
+        prv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+        c->device->CreateRenderTargetView(real, &prv, prtv);
+        Barrier(l, back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        Barrier(l, real, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        l->SetPipelineState(g->passPso);
+        l->SetGraphicsRootSignature(g->root);
+        ID3D12DescriptorHeap* pheaps[] = {g->srvHeap};
+        l->SetDescriptorHeaps(1, pheaps);
+        l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        const float scale[4] = {hdrOut.paperNits / 80.0f, 0.0f, 0.0f, 0.0f};
+        l->SetGraphicsRoot32BitConstants(0, 4, scale, 0);
+        l->SetGraphicsRootDescriptorTable(1, D3D12_GPU_DESCRIPTOR_HANDLE{srvBase + (UINT64)(2 * g->count + index) * g->srvStep});
+        D3D12_VIEWPORT pvp{0.0f, 0.0f, (float)g->width, (float)g->height, 0.0f, 1.0f};
+        D3D12_RECT psc{0, 0, (LONG)g->width, (LONG)g->height};
+        l->RSSetViewports(1, &pvp);
+        l->RSSetScissorRects(1, &psc);
+        l->OMSetRenderTargets(1, &prtv, FALSE, nullptr);
+        l->DrawInstanced(3, 1, 0, 0);
+        Barrier(l, real, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+        Barrier(l, back, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_PRESENT);
+        if (FAILED(l->Close())) return false;
+        ID3D12CommandList* plists[] = {l};
+        ExecuteOriginal(c->queue, 1, plists);
+        c->queue->Signal(c->fence, ++c->fenceNext);
+        s.fenceValue = c->fenceNext;
+        s.timed = false;
+        return true;
+    }
+    if (g->queries) l->EndQuery(g->queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * index);
+
+    // Back buffer: presentable -> copy source. This slot's copy: -> copy destination.
+    Barrier(l, back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    if (s.copyState != D3D12_RESOURCE_STATE_COPY_DEST) Barrier(l, s.copy, s.copyState, D3D12_RESOURCE_STATE_COPY_DEST);
+    l->CopyResource(s.copy, back);
+    Barrier(l, s.copy, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    s.copyState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    // The pass draws into the back buffer, or with HDR output into the real one (the game's picture goes back to
+    // PRESENT as it came).
+    ID3D12Resource* target = toHdr ? real : back;
+    if (toHdr) {
+        Barrier(l, back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT);
+        Barrier(l, real, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    } else {
+        Barrier(l, back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    }
+
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv{g->rtvHeap->GetCPUDescriptorHandleForHeapStart().ptr + (SIZE_T)index * g->rtvStep};
+    D3D12_RENDER_TARGET_VIEW_DESC rv{};
+    rv.Format = g->outFormat;
+    rv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+    c->device->CreateRenderTargetView(target, &rv, rtv);
+
+    l->SetGraphicsRootSignature(g->root);
+    ID3D12DescriptorHeap* heaps[] = {g->srvHeap};
+    l->SetDescriptorHeaps(1, heaps);
+    l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    if (rt::WantProbe()) rt::NoProbe("Direct3D 12");
+    rt::PassParams params = rt::MakeParams(g->width, g->height, !g->srgbViews, !g->srgbViews,
+                                             g->viewFormat == DXGI_FORMAT_R10G10B10A2_UNORM ? 10 : 8);
+    if (toHdr) rt::ApplyHdrOutput(params, hdrOut.paperNits, hdrOut.peakNits);
+    const UINT64 srvBase = g->srvHeap->GetGPUDescriptorHandleForHeapStart().ptr;
+
+    // 1. Signal pass: the copy -> the first srcW x srcH texels of this slot's signal texture.
+    if (s.signalState != D3D12_RESOURCE_STATE_RENDER_TARGET) Barrier(l, s.signal, s.signalState, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    D3D12_CPU_DESCRIPTOR_HANDLE srtv{g->rtvHeap->GetCPUDescriptorHandleForHeapStart().ptr + (SIZE_T)(g->count + index) * g->rtvStep};
+    l->SetPipelineState(g->signalPso);
+    l->SetGraphicsRoot32BitConstants(0, sizeof(params.signal) / 4, &params.signal, 0);
+    l->SetGraphicsRootDescriptorTable(1, D3D12_GPU_DESCRIPTOR_HANDLE{srvBase + (UINT64)index * g->srvStep});
+    D3D12_VIEWPORT svp{0.0f, 0.0f, (float)params.srcW, (float)params.srcH, 0.0f, 1.0f};
+    D3D12_RECT ssc{0, 0, (LONG)params.srcW, (LONG)params.srcH};
+    l->RSSetViewports(1, &svp);
+    l->RSSetScissorRects(1, &ssc);
+    l->OMSetRenderTargets(1, &srtv, FALSE, nullptr);
+    l->DrawInstanced(3, 1, 0, 0);
+    Barrier(l, s.signal, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    s.signalState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+
+    // 2. CRT pass: the signal texture -> the back buffer.
+    l->SetPipelineState(g->pso);
+    l->SetGraphicsRoot32BitConstants(0, sizeof(params.crt) / 4, &params.crt, 0);
+    l->SetGraphicsRootDescriptorTable(1, D3D12_GPU_DESCRIPTOR_HANDLE{srvBase + (UINT64)(g->count + index) * g->srvStep});
+    D3D12_VIEWPORT vp{0.0f, 0.0f, (float)g->width, (float)g->height, 0.0f, 1.0f};
+    D3D12_RECT sc{0, 0, (LONG)g->width, (LONG)g->height};
+    l->RSSetViewports(1, &vp);
+    l->RSSetScissorRects(1, &sc);
+    l->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    l->DrawInstanced(3, 1, 0, 0);
+    Barrier(l, target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+
+    if (g->queries) {
+        l->EndQuery(g->queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * index + 1);
+        l->ResolveQueryData(g->queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * index, 2, g->readback,
+                            sizeof(UINT64) * 2 * index);
+    }
+    if (FAILED(l->Close())) return false;
+
+    // On the game's queue, ahead of the present: runs after the game's frame and before it is shown.
+    ID3D12CommandList* lists[] = {l};
+    ExecuteOriginal(c->queue, 1, lists);
+    c->queue->Signal(c->fence, ++c->fenceNext);
+    s.fenceValue = c->fenceNext;
+    s.timed = g->queries != nullptr;
+    rt::SetOutput(1);
+    rt::NoteFrame(true, gpuMs);
+    return true;
+}
+
+// ---------------------------------------------------------------- present
+
+uint32_t ApiCode(Api api) {
+    switch (api) {
+    case Api::D3D12: return kApiD3D12;
+    case Api::D3D11: return kApiD3D11;
+    case Api::D3D10: return kApiD3D10;
+    default: return 0;
+    }
+}
+
+// The Direct3D 12 queue and fence a pass needs. False until the queue is known (or if the fence can't be made).
+bool Ready12(Chain* c) {
+    if (!FindQueue(c)) return false;
+    if (!c->fence) {
+        if (FAILED(c->device->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&c->fence))) {
+            c->fence = nullptr;
+            c->failed = true;
+            rt::NoteFailure(c->retry, "Direct3D 12: could not make a fence");
+            return false;
+        }
+        UINT64 freq = 0;
+        if (SUCCEEDED(c->queue->GetTimestampFrequency(&freq)) && freq) c->tickMs = 1000.0 / (double)freq;
+    }
+    return true;
+}
+
+// Called from the present hooks, before the game's present goes ahead.
+void OnPresent(IDXGISwapChain* swap, UINT flags) {
+    if (flags & (DXGI_PRESENT_TEST | DXGI_PRESENT_DO_NOT_SEQUENCE)) return;
+    if (GlRecentlyPresented()) return;   // an OpenGL driver presenting through DXGI: already filtered
+    if (VulkanLayerActive()) return;
+    Chain* c = GetChain(swap);
+    if (!c || c->api == Api::None) return;
+    rt::PollHotkeys(ApiCode(c->api));
+    if (c->failed && rt::ShouldRetry(c->retry)) {
+        c->failed = false;
+        if (c->gpu) {
+            WaitIdle(c);
+            FreeObjects(c->gpu);
+            c->gpu = nullptr;
+        }
+        if (c->other) c->other->Reset();
+    }
+    // HDR output (Experimental build): its hooks go in once the game's switch is on; the swap chain turns HDR at
+    // its next resize (hdr_output.cpp).
+    if (kExperimentalBuild && (c->api == Api::D3D11 || c->api == Api::D3D12) && rt::HdrOutputOn())
+        hdr::Install(swap, c->api == Api::D3D12);
+    const bool converted = (c->api == Api::D3D11 || c->api == Api::D3D12) && hdr::Converted(swap);
+    if (!rt::Enabled() || c->failed) {
+        // A converted swap chain shows only what Phosphor draws into it: the game's picture, unfiltered.
+        if (converted && c->api == Api::D3D11) c->other->PassThrough(swap);
+        if (converted && c->api == Api::D3D12 && Ready12(c)) RunPass(c, true);
+        rt::NoteFrame(false, -1.0);
+        return;
+    }
+    if (c->api != Api::D3D12) {
+        c->other->Draw(swap, c->color);
+        return;
+    }
+    if (!Ready12(c)) {
+        rt::NoteFrame(false, -1.0);   // the queue shows up with the game's next submit
+        return;
+    }
+    if (!RunPass(c)) {
+        if (converted) RunPass(c, true);   // never leave an HDR swap chain's picture empty
+        rt::NoteFrame(false, -1.0);
+    }
+}
+
+void OnSetColorSpace(IDXGISwapChain* swap, DXGI_COLOR_SPACE_TYPE space) {
+    Chain* c = GetChain(swap);
+    if (!c || (c->color.known && c->color.space == space)) return;
+    c->color.space = space;
+    c->color.known = true;
+    if (c->gpu) {   // rebuild on the next present with the new color space in mind
+        WaitIdle(c);
+        FreeObjects(c->gpu);
+        c->gpu = nullptr;
+    }
+    if (c->other) c->other->Reset();
+    c->loggedUnsupported = false;
+}
+
+// Swap chains made after Phosphor loaded. Direct3D 12: the queue passed in is exactly the one to use.
+void NoteNewSwapChain(IUnknown* deviceOrQueue, IUnknown* swap) {
+    if (!deviceOrQueue || !swap) return;
+    IDXGISwapChain* sc = nullptr;
+    if (FAILED(swap->QueryInterface(__uuidof(IDXGISwapChain), (void**)&sc)) || !sc) return;
+    ID3D12CommandQueue* q = nullptr;
+    if (FAILED(deviceOrQueue->QueryInterface(__uuidof(ID3D12CommandQueue), (void**)&q))) q = nullptr;
+    Chain* c = GetChain(sc, q, true);
+    if (kExperimentalBuild && c && (c->api == Api::D3D11 || c->api == Api::D3D12) && rt::HdrOutputOn() &&
+        hdr::Install(sc, c->api == Api::D3D12))
+        hdr::OnNewSwapChain(sc);
+    SafeRelease(q);
+    sc->Release();
+}
+
+// ---------------------------------------------------------------- hooks
+//
+// DXGI may hand out swap chains with different code for different APIs, so each DXGI function can be hooked at up
+// to three addresses. Each address gets its own detour and its own original.
+
+using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT);
+using Present1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*);
+using SetColorSpace1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, DXGI_COLOR_SPACE_TYPE);
+using CreateSwapChainFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**);
+using CreateForHwndFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*,
+                                                     const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*, IDXGIOutput*, IDXGISwapChain1**);
+using CreateForCoreWindowFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, IUnknown*,
+                                                           const DXGI_SWAP_CHAIN_DESC1*, IDXGIOutput*, IDXGISwapChain1**);
+using CreateForCompositionFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, const DXGI_SWAP_CHAIN_DESC1*,
+                                                            IDXGIOutput*, IDXGISwapChain1**);
+
+template <int N>
+struct PresentHook {
+    static inline PresentFn original = nullptr;
+    static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain* swap, UINT sync, UINT flags) {
+        if (tDepth == 0) OnPresent(swap, flags);
+        ++tDepth;
+        HRESULT hr = original(swap, sync, flags);
+        --tDepth;
+        return hr;
+    }
+};
+
+template <int N>
+struct Present1Hook {
+    static inline Present1Fn original = nullptr;
+    static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
+        if (tDepth == 0) OnPresent(swap, flags);
+        ++tDepth;
+        HRESULT hr = original(swap, sync, flags, p);
+        --tDepth;
+        return hr;
+    }
+};
+
+template <int N>
+struct SetColorSpace1Hook {
+    static inline SetColorSpace1Fn original = nullptr;
+    static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain3* swap, DXGI_COLOR_SPACE_TYPE space) {
+        if (!hdr::OwnColorSpaceCall() && hdr::Converted(swap)) return S_OK;   // HDR output keeps scRGB
+        HRESULT hr = original(swap, space);
+        if (hdr::OwnColorSpaceCall()) return hr;
+        if (SUCCEEDED(hr)) OnSetColorSpace(swap, space);
+        return hr;
+    }
+};
+
+template <int N>
+struct CreateSwapChainHook {
+    static inline CreateSwapChainFn original = nullptr;
+    static HRESULT STDMETHODCALLTYPE Detour(IDXGIFactory* f, IUnknown* dev, DXGI_SWAP_CHAIN_DESC* d, IDXGISwapChain** out) {
+        ++tDepth;
+        HRESULT hr = original(f, dev, d, out);
+        --tDepth;
+        if (SUCCEEDED(hr) && out && *out && tDepth == 0) NoteNewSwapChain(dev, *out);
+        return hr;
+    }
+};
+
+template <int N>
+struct CreateForHwndHook {
+    static inline CreateForHwndFn original = nullptr;
+    static HRESULT STDMETHODCALLTYPE Detour(IDXGIFactory2* f, IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1* d,
+                                            const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fs, IDXGIOutput* o, IDXGISwapChain1** out) {
+        ++tDepth;
+        HRESULT hr = original(f, dev, w, d, fs, o, out);
+        --tDepth;
+        if (SUCCEEDED(hr) && out && *out && tDepth == 0) NoteNewSwapChain(dev, *out);
+        return hr;
+    }
+};
+
+template <int N>
+struct CreateForCoreWindowHook {
+    static inline CreateForCoreWindowFn original = nullptr;
+    static HRESULT STDMETHODCALLTYPE Detour(IDXGIFactory2* f, IUnknown* dev, IUnknown* w, const DXGI_SWAP_CHAIN_DESC1* d,
+                                            IDXGIOutput* o, IDXGISwapChain1** out) {
+        ++tDepth;
+        HRESULT hr = original(f, dev, w, d, o, out);
+        --tDepth;
+        if (SUCCEEDED(hr) && out && *out && tDepth == 0) NoteNewSwapChain(dev, *out);
+        return hr;
+    }
+};
+
+template <int N>
+struct CreateForCompositionHook {
+    static inline CreateForCompositionFn original = nullptr;
+    static HRESULT STDMETHODCALLTYPE Detour(IDXGIFactory2* f, IUnknown* dev, const DXGI_SWAP_CHAIN_DESC1* d, IDXGIOutput* o,
+                                            IDXGISwapChain1** out) {
+        ++tDepth;
+        HRESULT hr = original(f, dev, d, o, out);
+        --tDepth;
+        if (SUCCEEDED(hr) && out && *out && tDepth == 0) NoteNewSwapChain(dev, *out);
+        return hr;
+    }
+};
+
+// Hooks target with the next free detour of H. The same address twice is one hook.
+template <template <int> class H>
+bool HookAt(void* target, const char* name) {
+    static void* targets[3] = {};
+    for (void* t : targets)
+        if (t == target) return true;
+    for (int i = 0; i < 3; ++i) {
+        if (targets[i]) continue;
+        bool ok = i == 0   ? Hook(target, (void*)&H<0>::Detour, (void**)&H<0>::original, name)
+                  : i == 1 ? Hook(target, (void*)&H<1>::Detour, (void**)&H<1>::original, name)
+                           : Hook(target, (void*)&H<2>::Detour, (void**)&H<2>::original, name);
+        if (ok) targets[i] = target;
+        return ok;
+    }
+    Log("Could not hook %s: too many versions.", name);
+    return false;
+}
+
+// DXGI functions, found through a throwaway swap chain.
+bool HookDxgi(IDXGISwapChain* swap, IDXGIFactory* factory) {
+    // IDXGISwapChain::Present 8, IDXGISwapChain1::Present1 22, IDXGISwapChain3::SetColorSpace1 38 (37 is
+    // CheckColorSpaceSupport: before 0.25 that one was hooked, so a game asking about HDR10 looked like one using it).
+    // IDXGIFactory::CreateSwapChain 10, IDXGIFactory2::CreateSwapChainForHwnd 15, ForCoreWindow 16, ForComposition 24.
+    if (!HookAt<PresentHook>(VTable(swap)[8], "Present")) return false;
+    IDXGISwapChain1* s1 = nullptr;
+    if (SUCCEEDED(swap->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1)) && s1) {
+        HookAt<Present1Hook>(VTable(s1)[22], "Present1");
+        s1->Release();
+    }
+    IDXGISwapChain3* s3 = nullptr;
+    if (SUCCEEDED(swap->QueryInterface(__uuidof(IDXGISwapChain3), (void**)&s3)) && s3) {
+        HookAt<SetColorSpace1Hook>(VTable(s3)[38], "SetColorSpace1");
+        s3->Release();
+    }
+    if (factory) {
+        HookAt<CreateSwapChainHook>(VTable(factory)[10], "CreateSwapChain");
+        IDXGIFactory2* f2 = nullptr;
+        if (SUCCEEDED(factory->QueryInterface(__uuidof(IDXGIFactory2), (void**)&f2)) && f2) {
+            void** fv = VTable(f2);
+            HookAt<CreateForHwndHook>(fv[15], "CreateSwapChainForHwnd");
+            HookAt<CreateForCoreWindowHook>(fv[16], "CreateSwapChainForCoreWindow");
+            HookAt<CreateForCompositionHook>(fv[24], "CreateSwapChainForComposition");
+            f2->Release();
+        }
+    }
+    return true;
+}
+
+void STDMETHODCALLTYPE HookExecute(ID3D12CommandQueue* q, UINT n, ID3D12CommandList* const* lists) {
+    if (q != gLastDirectQueue.load(std::memory_order_relaxed) && q != gLastOtherQueue.load(std::memory_order_relaxed)) {
+        D3D12_COMMAND_QUEUE_DESC d = q->GetDesc();
+        (d.Type == D3D12_COMMAND_LIST_TYPE_DIRECT ? gLastDirectQueue : gLastOtherQueue).store(q, std::memory_order_release);
+    }
+    oExecute(q, n, lists);
+}
+
+struct ProbeWindow {
+    HWND hwnd = nullptr;
+    const wchar_t* cls = L"PhosphorDxProbe";
+    ProbeWindow() {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = gModule;
+        wc.lpszClassName = cls;
+        RegisterClassW(&wc);
+        hwnd = CreateWindowExW(0, cls, L"", WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, nullptr, nullptr, gModule, nullptr);
+    }
+    ~ProbeWindow() {
+        if (hwnd) DestroyWindow(hwnd);
+        UnregisterClassW(cls, gModule);
+    }
+};
+
+IDXGIFactory* NewFactory() {
+    using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
+    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
+    auto create = dxgi ? (CreateFactoryFn)GetProcAddress(dxgi, "CreateDXGIFactory1") : nullptr;
+    IDXGIFactory* f = nullptr;
+    if (!create || FAILED(create(__uuidof(IDXGIFactory), (void**)&f))) return nullptr;
+    return f;
+}
+
+// Direct3D 12: a throwaway device, queue and swap chain on a hidden window.
+bool InstallD3D12Hooks() {
+    if (!CompileD3D12Shaders()) return false;
+    HMODULE d3d12 = GetModuleHandleW(L"d3d12.dll");
+    auto createDevice = d3d12 ? (PFN_D3D12_CREATE_DEVICE)GetProcAddress(d3d12, "D3D12CreateDevice") : nullptr;
+    if (!createDevice) return false;
+    ProbeWindow window;
+    ID3D12Device* device = nullptr;
+    ID3D12CommandQueue* queue = nullptr;
+    IDXGIFactory* factory = nullptr;
+    IDXGIFactory2* factory2 = nullptr;
+    IDXGISwapChain1* swap = nullptr;
+    bool ok = false;
+    // The device before the factory, released after it: Wine's DXGI otherwise unloads its Vulkan driver while the
+    // device still uses it.
+    if (window.hwnd && SUCCEEDED(createDevice(nullptr, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), (void**)&device)) &&
+        device && (factory = NewFactory()) &&
+        SUCCEEDED(factory->QueryInterface(__uuidof(IDXGIFactory2), (void**)&factory2))) {
+        D3D12_COMMAND_QUEUE_DESC qd{};
+        qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        if (SUCCEEDED(device->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&queue))) {
+            DXGI_SWAP_CHAIN_DESC1 sd{};
+            sd.Width = 64;
+            sd.Height = 64;
+            sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            sd.SampleDesc.Count = 1;
+            sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+            sd.BufferCount = 2;
+            sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+            ok = SUCCEEDED(factory2->CreateSwapChainForHwnd(queue, window.hwnd, &sd, nullptr, nullptr, &swap)) && swap;
+        }
+    }
+    if (ok) {
+        // ID3D12CommandQueue::ExecuteCommandLists 10.
+        ok = Hook(VTable(queue)[10], (void*)&HookExecute, (void**)&oExecute, "ExecuteCommandLists") &&
+             HookDxgi(swap, factory);
+    } else {
+        Log("Direct3D 12: could not create a probe swap chain; the filter stays off.");
+    }
+    SafeRelease(swap);
+    SafeRelease(factory2);
+    SafeRelease(factory);
+    SafeRelease(queue);
+    SafeRelease(device);
+    return ok;
+}
+
+// Direct3D 11 and 10 (both use the same DXGI swap chains): a throwaway Direct3D 11 device and swap chain.
+bool InstallD3D11Hooks() {
+    HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
+    auto create = d3d11 ? (PFN_D3D11_CREATE_DEVICE_AND_SWAP_CHAIN)GetProcAddress(d3d11, "D3D11CreateDeviceAndSwapChain")
+                        : nullptr;
+    if (!create) return false;
+    ProbeWindow window;
+    if (!window.hwnd) return false;
+    DXGI_SWAP_CHAIN_DESC sd{};
+    sd.BufferDesc.Width = 64;
+    sd.BufferDesc.Height = 64;
+    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 1;
+    sd.OutputWindow = window.hwnd;
+    sd.Windowed = TRUE;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+    IDXGISwapChain* swap = nullptr;
+    ID3D11Device* device = nullptr;
+    HRESULT hr = E_FAIL;
+    for (D3D_DRIVER_TYPE type : {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP}) {
+        hr = create(nullptr, type, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &sd, &swap, &device, nullptr, nullptr);
+        if (SUCCEEDED(hr) && swap) break;
+    }
+    bool ok = false;
+    if (SUCCEEDED(hr) && swap) {
+        IDXGIFactory* factory = NewFactory();
+        ok = HookDxgi(swap, factory);
+        SafeRelease(factory);
+    } else {
+        Log("Direct3D 11: could not create a probe swap chain (0x%08lx); the filter stays off.", (unsigned long)hr);
+    }
+    SafeRelease(swap);
+    SafeRelease(device);
+    return ok;
+}
+
+// ---------------------------------------------------------------- start-up
+
+enum Which : int { kWhichD3D12 = 0, kWhichD3D11 = 1, kWhichOpenGL = 2, kWhichD3D9 = 3, kWhichCount = 4 };
+const wchar_t* const kWhichName[] = {L"Direct3D 12", L"Direct3D 11/10", L"OpenGL", L"Direct3D 9"};
+
+std::mutex gStartMutex;
+bool gHookLibrary = false;
+bool gDone[kWhichCount] = {};
+
+// Installs the hooks for one API, once. Runs on a thread of its own, never under the loader lock.
+DWORD WINAPI Start(LPVOID param) {
+    const int which = (int)(INT_PTR)param;
+    std::lock_guard<std::mutex> lock(gStartMutex);
+    if (gDone[which]) return 0;
+    gDone[which] = true;
+    if (!gHookLibrary) {
+        rt::EnsureSettings();
+        const MH_STATUS st = MH_Initialize();
+        if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) {
+            Log("Hook library failed to start (MinHook %d).", (int)st);
+            return 0;
+        }
+        gHookLibrary = true;
+    }
+    bool ok = false;
+    switch (which) {
+    case kWhichD3D12: ok = InstallD3D12Hooks(); break;
+    case kWhichD3D11: ok = InstallD3D11Hooks(); break;
+    case kWhichOpenGL:
+        // Wine draws Direct3D 9 with OpenGL on a thread of its own, out of sight of the Direct3D 9 hooks. Tests
+        // (PHOSPHOR_TEST_NO_GL=1) leave OpenGL alone there so the Direct3D 9 pass runs. Windows never does this.
+        ok = GetEnvironmentVariableW(L"PHOSPHOR_TEST_NO_GL", nullptr, 0) == 0 && InstallGlHooks();
+        break;
+    case kWhichD3D9: ok = InstallD3D9Hooks(); break;
+    }
+    if (ok && EnableHooks())
+        Log("Phosphor %s loaded for %ls. Filter %s.", PHOSPHOR_VERSION_STRING, kWhichName[which],
+            rt::Enabled() ? "on" : "off");
+    return 0;
+}
+
+// Which API a just-loaded module belongs to, or -1.
+int WhichFor(const wchar_t* name, size_t len) {
+    struct Entry { const wchar_t* name; int which; };
+    static const Entry kEntries[] = {
+        {L"d3d12.dll", kWhichD3D12}, {L"d3d11.dll", kWhichD3D11}, {L"d3d10.dll", kWhichD3D11},
+        {L"d3d10_1.dll", kWhichD3D11}, {L"opengl32.dll", kWhichOpenGL}, {L"d3d9.dll", kWhichD3D9},
+    };
+    for (const Entry& e : kEntries)
+        if (wcslen(e.name) == len && _wcsnicmp(name, e.name, len) == 0) return e.which;
+    return -1;
+}
+
+void StartOnThread(int which) {
+    if (HANDLE t = CreateThread(nullptr, 0, Start, (LPVOID)(INT_PTR)which, 0, nullptr)) CloseHandle(t);
+}
+
+// Waiting for the graphics API: the loader tells us when a DLL loads, so no polling.
+struct UnicodeStr {
+    USHORT Length, MaximumLength;
+    PWSTR Buffer;
+};
+struct DllNotificationData {
+    ULONG Flags;
+    const UnicodeStr* FullDllName;
+    const UnicodeStr* BaseDllName;
+    PVOID DllBase;
+    ULONG SizeOfImage;
+};
+using DllNotificationFn = VOID(CALLBACK*)(ULONG reason, const DllNotificationData* data, PVOID context);
+using RegisterFn = LONG(NTAPI*)(ULONG flags, DllNotificationFn fn, PVOID context, PVOID* cookie);
+PVOID gCookie = nullptr;
+
+VOID CALLBACK OnDllLoaded(ULONG reason, const DllNotificationData* data, PVOID) {
+    if (reason != 1 || !data || !data->BaseDllName || !data->BaseDllName->Buffer) return;   // 1 = loaded
+    const int which = WhichFor(data->BaseDllName->Buffer, data->BaseDllName->Length / sizeof(wchar_t));
+    // The loader lock is held here: start the work on a thread, which runs once the load has finished.
+    if (which >= 0) StartOnThread(which);
+}
+
+void StartLoaded() {
+    for (const wchar_t* name : {L"d3d12.dll", L"d3d11.dll", L"d3d10.dll", L"d3d10_1.dll", L"opengl32.dll", L"d3d9.dll"})
+        if (GetModuleHandleW(name)) Start((LPVOID)(INT_PTR)WhichFor(name, wcslen(name)));
+}
+
+DWORD WINAPI Attach(LPVOID) {
+    StartLoaded();
+    auto reg = (RegisterFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
+    if (reg && reg(0, OnDllLoaded, nullptr, &gCookie) == 0) StartLoaded();   // anything that loaded in between
+    return 0;
+}
+
+}  // namespace
+}  // namespace phosphor::dx
+
+extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        phosphor::dx::gModule = instance;
+        DisableThreadLibraryCalls(instance);
+        // Pin the DLL: hooks point into it, so it must never unload.
+        HMODULE self = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCWSTR)&DllMain, &self);
+        if (HANDLE t = CreateThread(nullptr, 0, phosphor::dx::Attach, nullptr, 0, nullptr)) CloseHandle(t);
+    }
+    return TRUE;
+}

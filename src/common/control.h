@@ -1,0 +1,115 @@
+#pragma once
+// Control block: how the Phosphor app talks to the layer inside running games.
+//
+// Windows: a named shared-memory block "Local\PhosphorControl" created by Phosphor.exe.
+// The app writes a game's settings here whenever they change (sliders apply while they move), then bumps
+// `generation`. The layer reads `generation` once per present (one memory read) and copies the settings
+// when it changes, so there is no file access in the game's present path.
+// `guiWindow` is the app's window: the layer posts kMsgGameEvent to it when it starts, once a second
+// while it runs, and after a hotkey, so the app updates without polling.
+
+#include <cstdint>
+
+#include "settings.h"
+
+namespace phosphor {
+
+constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
+constexpr uint32_t kControlVersion = 8;
+constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
+
+enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventSwapchain = 4 };
+
+struct LiveSettings {             // fixed-size copy of phosphor::Settings
+    uint32_t enabled;
+    int32_t  model;
+    int32_t  sourceLines;
+    int32_t  sourceWidth;
+    int32_t  aspect;
+    uint32_t evenLines;
+    uint32_t decimateX;
+    uint32_t lineAverage;
+    float    scanStrength;
+    float    beamMin;
+    float    beamMax;
+    int32_t  mask;
+    int32_t  maskSize;
+    uint32_t maskBgr;
+    float    maskStrength;
+    float    maskHighlights;
+    float    blur;
+    float    glow;
+    int32_t  cable;
+    float    ringing;
+    float    gamma;
+    float    temperature;
+    float    saturation;
+    int32_t  phosphors;
+    float    brightness;
+    float    curve;               // version 4
+    int32_t  curveType;           // version 5: tube and bezel
+    float    convergence;
+    int32_t  bezel;
+    float    bezelSize;
+    float    bezelReflect;
+    float    bezelGlow;
+    uint32_t bezelExtended;
+    uint32_t modelShape;
+    float    blackLevel;          // version 6: black level, video levels, vertical game
+    int32_t  videoLevels;
+    uint32_t verticalGame;
+    uint32_t hdrOutput;           // version 7: HDR output (Experimental build)
+    int32_t  composite;           // version 8: real composite (Experimental build)
+};
+
+// Settings <-> LiveSettings (the app writes, the game reads).
+inline LiveSettings ToLive(const Settings& s) {
+    LiveSettings l{};
+    l.enabled = s.enabledAtStart; l.model = s.model; l.sourceLines = s.sourceLines; l.sourceWidth = s.sourceWidth;
+    l.aspect = s.aspect; l.evenLines = s.evenLines; l.decimateX = s.decimateX; l.lineAverage = s.lineAverage;
+    l.scanStrength = s.scanStrength; l.beamMin = s.beamMin; l.beamMax = s.beamMax; l.mask = s.mask;
+    l.maskSize = s.maskSize; l.maskBgr = s.maskBgr; l.maskStrength = s.maskStrength; l.maskHighlights = s.maskHighlights;
+    l.blur = s.blur; l.glow = s.glow; l.cable = s.cable; l.ringing = s.ringing; l.gamma = s.gamma;
+    l.temperature = s.temperature; l.saturation = s.saturation; l.phosphors = s.phosphors; l.brightness = s.brightness;
+    l.curve = s.curve; l.curveType = s.curveType; l.convergence = s.convergence; l.bezel = s.bezel;
+    l.bezelSize = s.bezelSize; l.bezelReflect = s.bezelReflect; l.bezelGlow = s.bezelGlow;
+    l.bezelExtended = s.bezelExtended; l.modelShape = s.modelShape;
+    l.blackLevel = s.blackLevel; l.videoLevels = s.videoLevels; l.verticalGame = s.verticalGame; l.hdrOutput = s.hdrOutput;
+    l.composite = s.composite;
+    return l;
+}
+inline Settings FromLive(const LiveSettings& l) {
+    Settings s;
+    s.enabledAtStart = l.enabled != 0; s.model = l.model; s.sourceLines = l.sourceLines; s.sourceWidth = l.sourceWidth;
+    s.aspect = l.aspect; s.evenLines = l.evenLines != 0; s.decimateX = l.decimateX != 0; s.lineAverage = l.lineAverage != 0;
+    s.scanStrength = l.scanStrength; s.beamMin = l.beamMin; s.beamMax = l.beamMax; s.mask = l.mask;
+    s.maskSize = l.maskSize; s.maskBgr = l.maskBgr != 0; s.maskStrength = l.maskStrength; s.maskHighlights = l.maskHighlights;
+    s.blur = l.blur; s.glow = l.glow; s.cable = l.cable; s.ringing = l.ringing; s.gamma = l.gamma;
+    s.temperature = l.temperature; s.saturation = l.saturation; s.phosphors = l.phosphors; s.brightness = l.brightness;
+    s.curve = l.curve; s.curveType = l.curveType; s.convergence = l.convergence; s.bezel = l.bezel;
+    s.bezelSize = l.bezelSize; s.bezelReflect = l.bezelReflect; s.bezelGlow = l.bezelGlow;
+    s.bezelExtended = l.bezelExtended != 0; s.modelShape = l.modelShape != 0;
+    s.blackLevel = l.blackLevel; s.videoLevels = l.videoLevels; s.verticalGame = l.verticalGame != 0; s.hdrOutput = l.hdrOutput != 0;
+    s.composite = l.composite;
+    return s;
+}
+
+struct ControlBlock {
+    uint32_t magic;
+    uint32_t version;
+    uint64_t guiWindow;           // HWND of Phosphor.exe, 0 when it is closed
+    uint32_t sequence;            // odd while the app writes; see status.h for the same scheme
+    uint32_t generation;          // bumped after every change
+    char     exe[128];            // lower-case exe name the settings are for; empty = defaults changed (re-read the file)
+    LiveSettings settings;
+    // version 2: in-game shortcuts (settings.h Hotkeys packing), sent with every change
+    uint32_t hotkeyToggle;
+    uint32_t hotkeyMask;
+    uint32_t hotkeyReload;
+    // version 4: OLED pixel shift (phosphor.ini [app] oled_care), the same for every game
+    uint32_t oledCare;
+    // version 8: 1 = the Experimental build of the app is open; experimental filter features (real composite) run only then
+    uint32_t experimental;
+};
+
+}  // namespace phosphor

@@ -1,0 +1,146 @@
+#pragma once
+// Settings file: phosphor.ini
+//   Windows, portable (a Data folder next to Phosphor's files): <Phosphor folder>\Data\phosphor.ini
+//   Windows, standard: %LOCALAPPDATA%\Phosphor\phosphor.ini
+//   Linux (test builds): $XDG_CONFIG_HOME/phosphor/phosphor.ini or ~/.config/phosphor/phosphor.ini
+//   PHOSPHOR_CONFIG overrides the path on both.
+//
+// [default] applies to every game. A section named after a game's exe ([conker.exe]) overrides it for that game.
+
+#include <string>
+
+namespace phosphor {
+
+struct Settings {
+    bool  enabledAtStart = true;
+    int   model = 0;             // CRT model preset the values came from (shown by the app): 0 custom, see kModels
+    int   sourceLines = 480;     // the game's original line count (240, 480, ...)
+    int   sourceWidth = 0;       // 0 = derive from the picture's aspect ratio
+    int   aspect = 0;            // picture shape: 0 fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9,
+                                 // 3 = auto: finds black bars around the picture (0.16)
+    bool  evenLines = false;     // every line gets the same number of screen rows (the picture may shrink a little)
+    bool  decimateX = false;     // snap to the source pixel grid horizontally (pixel art)
+    bool  lineAverage = true;    // average rows inside a line (3D rendered above the line count)
+    float scanStrength = 1.0f;
+    float beamMin = 0.16f;       // beam width for black, in line heights
+    float beamMax = 0.42f;       // beam width for white
+    int   mask = 1;              // 0 off, 1 aperture grille, 2 slot mask, 3 shadow (dot) mask
+    int   maskSize = 3;          // screen pixels per color group: 2, 3, 4 or 6
+    bool  maskBgr = false;       // blue-green-red order
+    float maskStrength = 0.30f;
+    float maskHighlights = 0.0f; // 0 = mask fades where it would clip, 1 = full mask in highlights
+    float blur = 0.20f;
+    float glow = 0.0f;
+    int   cable = 0;             // 0 RGB, 1 component, 2 S-Video, 3 composite, 4 RF
+    float ringing = 0.0f;
+    float gamma = 2.2f;          // tube gamma; 2.2 leaves the game's contrast as it is
+    float temperature = 6500.0f; // white point, kelvin
+    float saturation = 1.0f;
+    int   phosphors = 0;         // 0 modern (sRGB), 1 SMPTE-C (US TVs), 2 EBU (European TVs), 3 NTSC-J (Japanese TVs, 0.24)
+    float brightness = 1.0f;
+    float blackLevel = 0.0f;     // 0..0.1: the tube's brightness knob lifts black (0 = true black; not set by models)
+    int   videoLevels = 0;       // 0 full range (PC), 1 limited range 16..235 (video): stretched to full range
+    bool  verticalGame = false;  // TATE: a vertical arcade game shown upright, lines run up and down
+    bool  hdrOutput = false;     // 0.25, Experimental build only: HDR output for SDR Direct3D 11 games (src/dx/hdr_output.cpp)
+    // Real composite (0.26, Experimental build only; EXPERIMENTAL.md): the composite and RF cables are modulated onto
+    // a color subcarrier and decoded like a TV, which makes rainbows, dot crawl and blends dithering. 0 off (blur only),
+    // 1 most consoles (PS1, Saturn, N64), 2 NES and SNES, 3 Mega Drive / Genesis: how the subcarrier's phase moves from
+    // line to line and frame to frame. phosphor.ini exp.composite; the filter uses it only while the Experimental app
+    // is open (control block `experimental`), so the Stable build keeps the value but never shows its effect.
+    int   composite = 0;
+    // Tube and bezel (0.14): all off by default, kept apart from the look values, and set by a CRT model only when
+    // modelShape is on.
+    float curve = 0.0f;          // screen curve 0..1: 0 = flat glass, square corners; more bulges the picture and rounds its corners
+    int   curveType = 0;         // 0 spherical (most TVs), 1 cylindrical (Trinitron: curved across, flat top to bottom)
+    float convergence = 0.0f;    // corner misconvergence 0..1
+    int   bezel = 0;             // 0 off, 1 home TV, 2 PVM, 3 slim, 4 rounded
+    float bezelSize = 1.0f;      // 0.5..1.5, the style's own width = 1
+    float bezelReflect = 1.0f;   // 0..2, reflection of the picture on the bezel
+    float bezelGlow = 0.3f;      // 0..1, the picture's edge lighting the border inside the bezel
+    bool  bezelExtended = false; // the bezel reaches the screen's edges and fills the side bars
+    bool  modelShape = false;    // choosing a CRT model also sets its curve, misconvergence and bezel
+};
+
+// CRT model presets. Apply sets every look value (not the source lines or picture shape) from a model, and the tube
+// and bezel values only when s.modelShape is on (ApplyModelShape).
+enum Model { kModelCustom = 0, kModelPvm, kModelBvm, kModelTrinitron, kModelConsumer, kModelArcade, kModelPc, kModelCount };
+const wchar_t* ModelName(int model);
+const wchar_t* ModelDescription(int model);
+// What Phosphor comes with (and "Reset to factory settings" goes back to): the Sony PVM model. Keys missing from a
+// settings file keep the plain values above, so files from older versions look as they did.
+Settings FactorySettings();
+void ApplyModel(Settings& s, int model);
+void ApplyModelShape(Settings& s, int model);   // the model's curve, misconvergence and bezel; Custom: all off
+const wchar_t* BezelName(int bezel);
+
+// The Resolution choices (0.23): TV line counts, then PC monitor modes. A PC mode also fixes the width, so pixel art
+// lands on the real pixel grid. VGA's 320 x 200 was drawn twice on a 31 kHz monitor (400 lines), so it is 400 lines of
+// 320 pixels. The video look has TV line counts only.
+struct ResolutionChoice {
+    int lines, width;          // width 0 = follow the picture's shape
+    const wchar_t* label;      // shown in the dropdown
+    const wchar_t* hint;       // shown after it in the menu
+    bool pc;                   // a PC monitor mode (listed after a separator)
+};
+const ResolutionChoice* ResolutionChoices(bool video, int* count);
+int ResolutionIndex(const Settings& s, bool video);       // -1 when the values match no choice
+std::wstring ResolutionText(const Settings& s, bool video);   // the choice's label, else "<lines>p"
+void ApplyResolution(Settings& s, bool video, int index);
+
+// Sets one value from a settings file (key in lower case), clamped to its range. Unknown keys and values that are not
+// plain numbers are ignored.
+void ApplySettingValue(Settings& s, const std::string& key, const std::string& value);
+
+// Path of the settings file (created with defaults by the app).
+std::string SettingsPath();
+// Folder that holds the settings file and the log.
+std::string DataDir();
+#ifdef _WIN32
+std::string AppFolder();         // folder of Phosphor's files (of the module this runs in)
+std::string PortableDataDir();   // <AppFolder>\Data
+std::string StandardDataDir();   // %LOCALAPPDATA%\Phosphor
+bool IsPortable();               // the Data folder exists
+#endif
+// Game profiles: one file per game, <exe name>.ini with a [profile] section, in the Profiles folder:
+//   portable: <Phosphor folder>\Profiles     standard: %APPDATA%\Phosphor\Profiles (roaming)
+//   or the folder set in phosphor.ini [paths] profiles = <folder> (so several Phosphor versions can share one).
+std::string ProfilesDir();
+std::string DefaultProfilesDir();
+std::string ProfilePath(const std::string& exeName);
+// Video players (0.16, the Videos tab): one shared look in phosphor.ini [video], over VideoFactorySettings (the
+// Trinitron TV model, 480 lines, Auto shape). The players are listed in <data folder>\players.txt (the same format
+// as games.txt).
+Settings VideoFactorySettings();
+// Screen-copy filter (0.22): phosphor_screen.exe filters the apps in screen_apps.txt (browsers, Store apps) by copying
+// the screen, while Options > "Videos and other apps" and Videos > "Screen copy for browsers and apps" are on
+// ([app] videos=1, exp.screen_filter=1, Experimental build). It draws the [video] look.
+constexpr const char* kScreenExe = "phosphor_screen.exe";
+std::string ScreenAppsPath();
+bool IsScreenApp(const std::string& exeName);
+bool ScreenFilterActive();
+Settings LoadVideoSettings();
+std::string VideoPlayersPath();
+bool IsVideoPlayer(const std::string& exeName);   // exe name (any case) is on the players list
+// [app] videos=1 (Options, "Videos and other apps") and video_players is not 0 (the Videos tab's switch).
+// While either is off, a listed player that still has Phosphor loaded keeps the filter off.
+bool VideoPlayersActive();
+// Reads [video] for a listed video player. Otherwise reads [default], then the game's profile (or, from Phosphor 0.6 and older, a [<exe>] section in phosphor.ini).
+Settings LoadSettings(const std::string& exeName);
+
+// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload = e.g. "Ctrl+F10".
+// A shortcut is packed as key code | modifiers << 16 (kModCtrl, kModAlt, kModShift); 0 = none.
+constexpr unsigned kModCtrl = 1, kModAlt = 2, kModShift = 4;
+struct Hotkeys {
+    unsigned toggle = 0x79 | (kModCtrl << 16);   // Ctrl+F10
+    unsigned mask = 0x7A | (kModCtrl << 16);     // Ctrl+F11
+    unsigned reload = 0x78 | (kModCtrl << 16);   // Ctrl+F9
+};
+Hotkeys LoadHotkeys();
+std::string HotkeyName(unsigned code);   // "Ctrl+F10"; empty for 0
+unsigned ParseHotkey(const std::string& text);   // 0 if not understood
+// Reads one value from phosphor.ini ("" if missing). section and key in lower case.
+std::string ReadIniValue(const std::string& section, const std::string& key);
+// Text of a default settings file, with comments.
+const char* DefaultSettingsText();
+
+}  // namespace phosphor

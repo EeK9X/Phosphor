@@ -1,0 +1,969 @@
+#include "dialog.h"
+
+#include <dwmapi.h>
+#include <gdiplus.h>
+#include <windowsx.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace phosphor {
+
+namespace {
+
+namespace gp = Gdiplus;
+
+const wchar_t* kDialogClass = L"PhosphorDialog";
+const wchar_t* kCaption = L"Phosphor";
+
+DialogPalette g_pal = {true,
+                       RGB(30, 33, 39),    RGB(40, 44, 52),    RGB(50, 55, 65),   RGB(238, 241, 245), RGB(166, 174, 187),
+                       RGB(118, 127, 141), RGB(56, 61, 72),    RGB(74, 166, 255), RGB(36, 113, 204),  RGB(255, 255, 255),
+                       RGB(71, 201, 120),  RGB(245, 194, 66),  RGB(245, 120, 120)};
+
+// Layout, in DIPs.
+constexpr float kW = 480;          // client width
+constexpr float kSide = 24;        // left and right padding
+constexpr float kTop = 24;
+constexpr float kBottom = 24;      // under the content, above the footer
+constexpr float kIcon = 26;
+constexpr float kFooterH = 80;
+constexpr float kButtonH = 32;
+constexpr float kButtonMinW = 100;
+
+enum Kind { kField, kChoice, kLink, kButton };
+struct Hit {
+    Kind kind;
+    int index;
+    bool operator==(const Hit& o) const { return kind == o.kind && index == o.index; }
+};
+constexpr Hit kNoHit{kButton, -1};
+
+struct Block {
+    RECT rc;
+    std::wstring s;
+};
+
+struct State {
+    DlgSpec* spec = nullptr;
+    HWND hwnd = nullptr;
+    UINT dpi = 96;
+    float s = 1.f;
+    HFONT heading = nullptr, body = nullptr, strong = nullptr, small = nullptr, smallStrong = nullptr;
+    // layout
+    int width = 0, height = 0;
+    RECT icon{}, headingRc{};
+    std::vector<Block> paras;
+    RECT listTitle{};
+    std::vector<RECT> itemRc;   // text; the marker sits left of it
+    std::vector<RECT> fieldLabel, fieldRc;   // label line, and the box around the text box (0.20)
+    std::vector<HWND> edits;
+    HBRUSH editBrush = nullptr;
+    RECT imageRc{};
+    std::vector<unsigned> imagePx;
+    int imagePxW = 0, imagePxH = 0;
+    RECT errorRc{};
+    std::vector<RECT> choiceRc, choiceTitle, choiceDetail;
+    std::vector<int> choiceTitleW;
+    int bodyLineH = 0, strongLineH = 0, pillW = 0;
+    RECT note{};
+    std::vector<RECT> linkRc;
+    RECT footer{};
+    std::vector<RECT> buttonRc;
+    // interaction
+    Hit hot = kNoHit, pressed = kNoHit, focus = kNoHit;
+    bool keyboard = false;
+    bool tracking = false;
+    bool done = false;
+    int result = IDCANCEL;
+};
+
+int Px(const State& st, float v) { return (int)std::lround(v * st.s); }
+
+COLORREF Mix(COLORREF a, COLORREF b, float t) {
+    auto m = [&](int x, int y) { return (BYTE)std::lround(x + (y - x) * t); };
+    return RGB(m(GetRValue(a), GetRValue(b)), m(GetGValue(a), GetGValue(b)), m(GetBValue(a), GetBValue(b)));
+}
+
+gp::Color Gc(COLORREF c) { return gp::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
+
+HFONT Font(const State& st, int pt10, int weight) {
+    return CreateFontW(-(int)std::lround(pt10 * st.dpi / 720.f), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+}
+
+void FreeFonts(State& st) {
+    for (HFONT* f : {&st.heading, &st.body, &st.strong, &st.small, &st.smallStrong})
+        if (*f) DeleteObject(*f), *f = nullptr;
+}
+
+void MakeFonts(State& st) {
+    FreeFonts(st);
+    st.heading = Font(st, 135, FW_SEMIBOLD);
+    st.body = Font(st, 100, FW_NORMAL);
+    st.strong = Font(st, 100, FW_SEMIBOLD);
+    st.small = Font(st, 90, FW_NORMAL);
+    st.smallStrong = Font(st, 90, FW_SEMIBOLD);
+}
+
+constexpr UINT kWrap = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
+
+// Height of wrapped text in `width` pixels.
+int Measure(HDC dc, HFONT f, const std::wstring& s, int width) {
+    SelectObject(dc, f);
+    RECT r{0, 0, width, 0};
+    DrawTextW(dc, s.c_str(), (int)s.size(), &r, kWrap | DT_CALCRECT);
+    return r.bottom;
+}
+
+int TextWidth(HDC dc, HFONT f, const std::wstring& s) {
+    SelectObject(dc, f);
+    SIZE sz{};
+    GetTextExtentPoint32W(dc, s.c_str(), (int)s.size(), &sz);
+    return sz.cx;
+}
+
+std::vector<std::wstring> Paragraphs(const std::wstring& text) {
+    std::vector<std::wstring> out;
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t end = text.find(L"\n\n", start);
+        std::wstring p = text.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start);
+        if (!p.empty()) out.push_back(p);
+        if (end == std::wstring::npos) break;
+        start = end + 2;
+    }
+    return out;
+}
+
+std::wstring Marker(const DlgSpec& d, size_t i) { return d.numbered ? std::to_wstring(i + 1) + L"." : L""; }
+
+void Layout(State& st) {
+    const DlgSpec& d = *st.spec;
+    HDC dc = CreateCompatibleDC(nullptr);
+    const int x0 = Px(st, kSide), cw = Px(st, kW) - 2 * x0;
+    int y = Px(st, kTop);
+    st.bodyLineH = Measure(dc, st.body, L"Ag", 1000);
+    st.strongLineH = Measure(dc, st.strong, L"Ag", 1000);
+    st.pillW = TextWidth(dc, st.smallStrong, L"Recommended") + Px(st, 14);
+
+    // Heading, with the icon to its left.
+    int hx = x0;
+    const int lineH = Measure(dc, st.heading, L"Ag", 1000);
+    if (d.icon != DlgIcon::None) {
+        const int is = Px(st, kIcon);
+        st.icon = {x0, y + (lineH - is) / 2, x0 + is, y + (lineH - is) / 2 + is};
+        hx = x0 + is + Px(st, 12);
+    } else {
+        st.icon = {};
+    }
+    // With an icon, everything under the heading lines up with the heading's text.
+    const int left = hx;
+    const int hh = Measure(dc, st.heading, d.heading, x0 + cw - hx);
+    st.headingRc = {hx, y, x0 + cw, y + hh};
+    y += hh;
+
+    st.paras.clear();
+    const auto paras = Paragraphs(d.text);
+    for (size_t i = 0; i < paras.size(); ++i) {
+        y += Px(st, i == 0 ? 8 : 12);
+        const int h = Measure(dc, st.body, paras[i], x0 + cw - left);
+        st.paras.push_back({{left, y, x0 + cw, y + h}, paras[i]});
+        y += h;
+    }
+
+    st.imageRc = {};
+    if (d.renderImage && d.imageW > 0 && d.imageH > 0) {
+        y += Px(st, 16);
+        const int w = std::min(Px(st, d.imageW), x0 + cw - left), h = Px(st, d.imageH);
+        st.imageRc = {left, y, left + w, y + h};
+        if (w != st.imagePxW || h != st.imagePxH) {
+            st.imagePx.clear();
+            d.renderImage(w, h, st.imagePx);
+            st.imagePxW = w, st.imagePxH = h;
+            if (st.imagePx.size() != (size_t)w * h) st.imagePx.clear();
+        }
+        y += h;
+    }
+
+    st.itemRc.clear();
+    st.listTitle = {};
+    if (!d.items.empty()) {
+        y += Px(st, 16);
+        if (!d.listTitle.empty()) {
+            const int h = Measure(dc, st.smallStrong, d.listTitle, x0 + cw - left);
+            st.listTitle = {left, y, x0 + cw, y + h};
+            y += h + Px(st, 8);
+        }
+        const int indent = Px(st, 22);
+        for (size_t i = 0; i < d.items.size(); ++i) {
+            if (i) y += Px(st, 8);
+            const int h = Measure(dc, st.body, d.items[i], x0 + cw - left - indent);
+            st.itemRc.push_back({left + indent, y, x0 + cw, y + h});
+            y += h;
+        }
+    }
+
+    st.fieldLabel.clear(), st.fieldRc.clear();
+    for (size_t i = 0; i < d.fields.size(); ++i) {
+        y += Px(st, i == 0 ? 16 : 12);
+        const int lh = Measure(dc, st.strong, L"Ag", 1000);
+        st.fieldLabel.push_back({left, y, x0 + cw, y + lh});
+        y += lh + Px(st, 6);
+        st.fieldRc.push_back({left, y, x0 + cw, y + Px(st, 32)});
+        y += Px(st, 32);
+    }
+
+    st.choiceRc.clear(), st.choiceTitle.clear(), st.choiceDetail.clear(), st.choiceTitleW.clear();
+    if (!d.choices.empty()) {
+        y += Px(st, 16);
+        const int pad = Px(st, 16), chevron = Px(st, 28);
+        for (size_t i = 0; i < d.choices.size(); ++i) {
+            if (i) y += Px(st, 8);
+            const auto& c = d.choices[i];
+            const int inner = cw - 2 * pad - chevron;
+            const int th = Measure(dc, st.strong, c.title, inner);
+            const int dh = c.detail.empty() ? 0 : Measure(dc, st.small, c.detail, inner);
+            const int h = std::max(Px(st, 56), pad + th + (dh ? Px(st, 4) + dh : 0) + pad);
+            const int top = y + (h - (th + (dh ? Px(st, 4) + dh : 0))) / 2;
+            st.choiceRc.push_back({x0, y, x0 + cw, y + h});
+            st.choiceTitle.push_back({x0 + pad, top, x0 + pad + inner, top + th});
+            st.choiceDetail.push_back({x0 + pad, top + th + Px(st, 4), x0 + pad + inner, top + th + Px(st, 4) + dh});
+            st.choiceTitleW.push_back(std::min(inner, TextWidth(dc, st.strong, c.title)));
+            y += h;
+        }
+    }
+
+    st.note = {};
+    if (!d.note.empty()) {
+        y += Px(st, 16);
+        const int h = Measure(dc, st.small, d.note, x0 + cw - left);
+        st.note = {left, y, x0 + cw, y + h};
+        y += h;
+    }
+    st.linkRc.clear();
+    if (!d.links.empty()) {
+        y += Px(st, d.note.empty() ? 16 : 8);
+        const int h = Measure(dc, st.small, L"Ag", 1000);
+        int x = left;
+        for (const auto& l : d.links) {
+            const int w = TextWidth(dc, st.small, l.label);
+            if (x > left && x + w > x0 + cw) x = left, y += h + Px(st, 8);
+            st.linkRc.push_back({x, y, x + w, y + h});
+            x += w + Px(st, 24);
+        }
+        y += h;
+    }
+    st.errorRc = {};
+    if (!d.error.empty()) {
+        y += Px(st, 12);
+        const int h = Measure(dc, st.body, d.error, x0 + cw - left);
+        st.errorRc = {left, y, x0 + cw, y + h};
+        y += h;
+    }
+    y += Px(st, kBottom);
+
+    st.footer = {0, y, Px(st, kW), y + Px(st, kFooterH)};
+    st.buttonRc.assign(d.buttons.size(), RECT{});
+    {
+        const int bh = Px(st, kButtonH), gap = Px(st, 8), by = y + (Px(st, kFooterH) - bh) / 2;
+        std::vector<int> ws;
+        int total = 0;
+        for (const auto& b : d.buttons) {
+            ws.push_back(std::max(Px(st, kButtonMinW), TextWidth(dc, st.body, b.label) + Px(st, 36)));
+            total += ws.back();
+        }
+        total += gap * (int)std::max<size_t>(0, d.buttons.size() - 1);
+        int x = Px(st, kW) - x0 - total;
+        for (size_t i = 0; i < d.buttons.size(); ++i) {
+            st.buttonRc[i] = {x, by, x + ws[i], by + bh};
+            x += ws[i] + gap;
+        }
+    }
+    st.width = Px(st, kW);
+    st.height = st.footer.bottom;
+    DeleteDC(dc);
+}
+
+// ---------------------------------------------------------------- focus and hits
+
+std::vector<Hit> FocusOrder(const State& st) {
+    std::vector<Hit> out;
+    for (size_t i = 0; i < st.fieldRc.size(); ++i) out.push_back({kField, (int)i});
+    for (size_t i = 0; i < st.choiceRc.size(); ++i) out.push_back({kChoice, (int)i});
+    for (size_t i = 0; i < st.linkRc.size(); ++i) out.push_back({kLink, (int)i});
+    for (size_t i = 0; i < st.buttonRc.size(); ++i) out.push_back({kButton, (int)i});
+    return out;
+}
+
+const RECT* RectOf(const State& st, Hit h) {
+    if (h.index < 0) return nullptr;
+    const auto& v = h.kind == kField ? st.fieldRc : h.kind == kChoice ? st.choiceRc : h.kind == kLink ? st.linkRc : st.buttonRc;
+    return h.index < (int)v.size() ? &v[h.index] : nullptr;
+}
+
+int IdOf(const State& st, Hit h) {
+    const DlgSpec& d = *st.spec;
+    if (h.index < 0) return 0;
+    if (h.kind == kField) return d.fields[h.index].id;
+    if (h.kind == kChoice) return d.choices[h.index].id;
+    if (h.kind == kLink) return d.links[h.index].id;
+    return d.buttons[h.index].id;
+}
+
+Hit HitTest(const State& st, int x, int y) {
+    POINT p{x, y};
+    for (Hit h : FocusOrder(st)) {
+        RECT r = *RectOf(st, h);
+        if (h.kind == kLink) InflateRect(&r, Px(st, 4), Px(st, 8));
+        if (PtInRect(&r, p)) return h;
+    }
+    return kNoHit;
+}
+
+Hit FindId(const State& st, int id) {
+    for (Hit h : FocusOrder(st))
+        if (IdOf(st, h) == id) return h;
+    return kNoHit;
+}
+
+void SetFocusTo(State& st, Hit h) {
+    st.focus = h;
+    if (h.kind == kField && h.index >= 0 && h.index < (int)st.edits.size()) {
+        if (GetFocus() != st.edits[h.index]) {
+            SetFocus(st.edits[h.index]);
+            SendMessageW(st.edits[h.index], EM_SETSEL, 0, -1);
+        }
+    } else if (GetFocus() != st.hwnd) {
+        SetFocus(st.hwnd);
+    }
+    InvalidateRect(st.hwnd, nullptr, FALSE);
+}
+
+// Text boxes sit inside their drawn boxes, the text centered on one line.
+void PlaceEdits(State& st) {
+    for (size_t i = 0; i < st.edits.size() && i < st.fieldRc.size(); ++i) {
+        const RECT& r = st.fieldRc[i];
+        const int pad = Px(st, 10), h = st.bodyLineH + Px(st, 2);
+        MoveWindow(st.edits[i], r.left + pad, r.top + (r.bottom - r.top - h) / 2, r.right - r.left - 2 * pad, h, TRUE);
+    }
+}
+
+void SyncFields(State& st) {
+    for (size_t i = 0; i < st.edits.size() && i < st.spec->fields.size(); ++i) {
+        const int n = GetWindowTextLengthW(st.edits[i]);
+        std::wstring t(n, L'\0');
+        if (n) GetWindowTextW(st.edits[i], t.data(), n + 1);
+        st.spec->fields[i].value = t;
+    }
+}
+
+void Resize(State& st) {
+    RECT r{0, 0, st.width, st.height};
+    AdjustWindowRectExForDpi(&r, (DWORD)GetWindowLongW(st.hwnd, GWL_STYLE), FALSE,
+                             (DWORD)GetWindowLongW(st.hwnd, GWL_EXSTYLE), st.dpi);
+    SetWindowPos(st.hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void Finish(State& st, int id) {
+    SyncFields(st);
+    st.result = id;
+    st.done = true;
+}
+
+void Relayout(State& st) {
+    Layout(st);
+    Resize(st);
+    PlaceEdits(st);
+    const auto order = FocusOrder(st);
+    if (std::find(order.begin(), order.end(), st.focus) == order.end()) st.focus = order.empty() ? kNoHit : order.back();
+    st.hot = st.pressed = kNoHit;
+    InvalidateRect(st.hwnd, nullptr, FALSE);
+}
+
+// A button or choice: onButton may keep the dialog open (and change it).
+void Press(State& st, int id) {
+    SyncFields(st);
+    if (id != st.spec->cancelId && st.spec->onButton && !st.spec->onButton(st.hwnd, id, *st.spec)) {
+        Relayout(st);
+        return;
+    }
+    Finish(st, id);
+}
+
+void Activate(State& st, Hit h) {
+    if (h.index < 0) return;
+    const int id = IdOf(st, h);
+    if (h.kind == kField) {   // Enter in a text box presses the default button
+        const DlgSpec& d = *st.spec;
+        Press(st, d.defaultId ? d.defaultId : (d.buttons.empty() ? IDOK : d.buttons[0].id));
+        return;
+    }
+    if (h.kind == kLink && st.spec->onLink) {
+        SyncFields(st);
+        if (st.spec->onLink(st.hwnd, id, *st.spec)) return Finish(st, id);
+        Relayout(st);
+        return;
+    }
+    if (h.kind == kLink) return Finish(st, id);
+    Press(st, id);
+}
+
+std::wstring AllText(const DlgSpec& d) {
+    std::wstring s = d.heading;
+    if (!d.text.empty()) s += L"\r\n\r\n" + d.text;
+    if (!d.items.empty()) {
+        s += L"\r\n";
+        if (!d.listTitle.empty()) s += L"\r\n" + d.listTitle;
+        for (size_t i = 0; i < d.items.size(); ++i) s += L"\r\n" + (d.numbered ? Marker(d, i) : L"-") + L" " + d.items[i];
+    }
+    for (const auto& f : d.fields) s += L"\r\n\r\n" + f.label + L": " + f.value;
+    if (!d.choices.empty()) {
+        s += L"\r\n";
+        for (const auto& c : d.choices) s += L"\r\n> " + c.title + (c.detail.empty() ? L"" : L": " + c.detail);
+    }
+    if (!d.note.empty()) s += L"\r\n\r\n" + d.note;
+    if (!d.error.empty()) s += L"\r\n\r\n" + d.error;
+    if (!d.links.empty()) {
+        s += L"\r\n";
+        for (const auto& l : d.links) s += L"\r\n[" + l.label + L"]";
+    }
+    if (!d.buttons.empty()) {
+        s += L"\r\n\r\n";
+        for (const auto& b : d.buttons) s += L"[" + b.label + L"] ";
+    }
+    for (wchar_t& c : s)
+        if (c == L' ') c = L' ';
+    return s;
+}
+
+void CopyText(State& st) {
+    SyncFields(st);
+    const std::wstring s = AllText(*st.spec);
+    if (!OpenClipboard(st.hwnd)) return;
+    EmptyClipboard();
+    if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (s.size() + 1) * sizeof(wchar_t))) {
+        if (void* p = GlobalLock(h)) {
+            memcpy(p, s.c_str(), (s.size() + 1) * sizeof(wchar_t));
+            GlobalUnlock(h);
+            if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h);
+        } else {
+            GlobalFree(h);
+        }
+    }
+    CloseClipboard();
+}
+
+// ---------------------------------------------------------------- painting
+
+void RoundPath(gp::GraphicsPath& path, const RECT& r, float radius) {
+    const float x = (float)r.left, y = (float)r.top, w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
+    const float dd = std::min({radius * 2, w, h});
+    path.AddArc(x, y, dd, dd, 180, 90);
+    path.AddArc(x + w - dd, y, dd, dd, 270, 90);
+    path.AddArc(x + w - dd, y + h - dd, dd, dd, 0, 90);
+    path.AddArc(x, y + h - dd, dd, dd, 90, 90);
+    path.CloseFigure();
+}
+
+void FillRound(const State& st, gp::Graphics& g, const RECT& r, float radius, COLORREF fill, COLORREF border = CLR_INVALID) {
+    gp::GraphicsPath path;
+    RoundPath(path, r, radius);
+    gp::SolidBrush brush(Gc(fill));
+    g.FillPath(&brush, &path);
+    if (border != CLR_INVALID) {
+        RECT e{r.left, r.top, r.right - 1, r.bottom - 1};
+        gp::GraphicsPath edge;
+        RoundPath(edge, e, radius - 0.5f);
+        gp::Pen pen(Gc(border), std::max(1.f, st.s));
+        g.DrawPath(&pen, &edge);
+    }
+}
+
+void FocusRing(const State& st, gp::Graphics& g, const RECT& r, float radius) {
+    if (!st.keyboard) return;
+    const int o = Px(st, 3);
+    RECT f{r.left - o, r.top - o, r.right + o, r.bottom + o};
+    gp::GraphicsPath path;
+    RoundPath(path, f, radius + 3 * st.s);
+    gp::Pen pen(Gc(g_pal.accent), 2 * st.s);
+    g.DrawPath(&pen, &path);
+}
+
+void Text(HDC dc, const std::wstring& s, RECT r, HFONT f, COLORREF c, UINT flags) {
+    SelectObject(dc, f);
+    SetTextColor(dc, c);
+    DrawTextW(dc, s.c_str(), (int)s.size(), &r, flags | DT_NOPREFIX);
+}
+
+void Paint(State& st, HDC target) {
+    const DlgSpec& d = *st.spec;
+    RECT client;
+    GetClientRect(st.hwnd, &client);
+    HDC dc = CreateCompatibleDC(target);
+    HBITMAP bmp = CreateCompatibleBitmap(target, client.right, client.bottom);
+    HGDIOBJ oldBmp = SelectObject(dc, bmp);
+    SetBkMode(dc, TRANSPARENT);
+    HGDIOBJ oldFont = SelectObject(dc, st.body);
+    {
+        gp::Graphics g(dc);
+        g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
+        gp::SolidBrush bg(Gc(g_pal.surface));
+        g.FillRectangle(&bg, 0, 0, (INT)client.right, (INT)client.bottom);
+        gp::SolidBrush foot(Gc(g_pal.page));
+        g.FillRectangle(&foot, 0, (INT)st.footer.top, (INT)client.right, (INT)(client.bottom - st.footer.top));
+        gp::SolidBrush div(Gc(g_pal.divider));
+        g.FillRectangle(&div, 0, (INT)st.footer.top, (INT)client.right, (INT)std::max(1, Px(st, 1)));
+
+        if (d.icon != DlgIcon::None) {
+            const COLORREF c = d.icon == DlgIcon::Info ? g_pal.accent
+                               : d.icon == DlgIcon::Success ? g_pal.ok
+                               : d.icon == DlgIcon::Warning ? g_pal.warn
+                                                            : g_pal.bad;
+            gp::SolidBrush b(Gc(c));
+            const RECT& r = st.icon;
+            g.FillEllipse(&b, (float)r.left, (float)r.top, (float)(r.right - r.left), (float)(r.bottom - r.top));
+            const COLORREF glyph = g_pal.dark ? g_pal.page : g_pal.onAccent;
+            gp::Pen pen(Gc(glyph), 2.4f * st.s);
+            pen.SetStartCap(gp::LineCapRound);
+            pen.SetEndCap(gp::LineCapRound);
+            pen.SetLineJoin(gp::LineJoinRound);
+            const float cx = (r.left + r.right) / 2.f, cy = (r.top + r.bottom) / 2.f, u = (r.right - r.left) / 26.f;
+            gp::SolidBrush gb(Gc(glyph));
+            if (d.icon == DlgIcon::Success) {
+                gp::PointF pts[] = {{cx - 6 * u, cy + 0.5f * u}, {cx - 1.8f * u, cy + 4.5f * u}, {cx + 6 * u, cy - 4 * u}};
+                g.DrawLines(&pen, pts, 3);
+            } else if (d.icon == DlgIcon::Info) {
+                g.DrawLine(&pen, cx, cy - 1 * u, cx, cy + 6 * u);
+                g.FillEllipse(&gb, cx - 1.6f * u, cy - 7 * u, 3.2f * u, 3.2f * u);
+            } else {
+                g.DrawLine(&pen, cx, cy - 6 * u, cx, cy + 1 * u);
+                g.FillEllipse(&gb, cx - 1.6f * u, cy + 3.5f * u, 3.2f * u, 3.2f * u);
+            }
+        }
+
+        // List markers (bullets).
+        if (!d.numbered)
+            for (const RECT& r : st.itemRc) {
+                gp::SolidBrush b(Gc(g_pal.muted));
+                const float lh = (float)st.bodyLineH;
+                const float cx = r.left - 13 * st.s, cy = r.top + lh / 2.f, rad = 2.6f * st.s;
+                g.FillEllipse(&b, cx - rad, cy - rad, rad * 2, rad * 2);
+            }
+
+        for (size_t i = 0; i < st.fieldRc.size(); ++i) {
+            const bool focused = st.focus == Hit{kField, (int)i};
+            FillRound(st, g, st.fieldRc[i], 6 * st.s, g_pal.page, focused ? g_pal.accent : g_pal.border);
+        }
+
+        for (size_t i = 0; i < st.choiceRc.size(); ++i) {
+            const Hit h{kChoice, (int)i};
+            const bool hot = st.hot == h, down = st.pressed == h && hot;
+            const bool danger = d.choices[i].danger;
+            FillRound(st, g, st.choiceRc[i], 8 * st.s, down ? g_pal.page : hot ? g_pal.hover : g_pal.surface,
+                      danger ? g_pal.bad : hot ? g_pal.text : g_pal.border);
+            if (st.focus == h) FocusRing(st, g, st.choiceRc[i], 8 * st.s);
+            // chevron
+            const RECT& r = st.choiceRc[i];
+            const float cx = r.right - 18 * st.s, cy = (r.top + r.bottom) / 2.f, a = 4 * st.s;
+            gp::Pen pen(Gc(hot ? g_pal.text : g_pal.muted), 1.8f * st.s);
+            pen.SetStartCap(gp::LineCapRound);
+            pen.SetEndCap(gp::LineCapRound);
+            gp::PointF pts[] = {{cx - a / 2, cy - a}, {cx + a / 2, cy}, {cx - a / 2, cy + a}};
+            g.DrawLines(&pen, pts, 3);
+            if (d.choices[i].recommended) {
+                const int tw = st.pillW;
+                const RECT& t = st.choiceTitle[i];
+                const int x = t.left + st.choiceTitleW[i] + Px(st, 10), th = st.strongLineH;
+                const int ph = Px(st, 20);
+                RECT pill{x, t.top + (th - ph) / 2, x + tw, t.top + (th - ph) / 2 + ph};
+                if (pill.right <= t.right + Px(st, 28))
+                    FillRound(st, g, pill, ph / 2.f, Mix(g_pal.surface, g_pal.accent, g_pal.dark ? 0.10f : 0.12f));
+            }
+        }
+
+        for (size_t i = 0; i < st.buttonRc.size(); ++i) {
+            const Hit h{kButton, (int)i};
+            const auto& b = d.buttons[i];
+            const bool hot = st.hot == h, down = st.pressed == h && hot;
+            COLORREF fill = hot ? g_pal.hover : g_pal.surface, border = g_pal.border;
+            if (b.style == kDlgPrimary) {
+                fill = down ? Mix(g_pal.accentFill, RGB(0, 0, 0), 0.15f) : hot ? Mix(g_pal.accentFill, RGB(255, 255, 255), 0.12f)
+                                                                         : g_pal.accentFill;
+                border = fill;
+            } else if (b.style == kDlgDanger) {
+                border = g_pal.bad;
+            }
+            if (down && b.style != kDlgPrimary) fill = g_pal.page;
+            FillRound(st, g, st.buttonRc[i], 6 * st.s, fill, border);
+            if (st.focus == h) FocusRing(st, g, st.buttonRc[i], 6 * st.s);
+        }
+        for (size_t i = 0; i < st.linkRc.size(); ++i)
+            if (st.focus == Hit{kLink, (int)i}) {
+                RECT r = st.linkRc[i];
+                InflateRect(&r, Px(st, 2), 0);
+                FocusRing(st, g, r, 3 * st.s);
+            }
+    }
+
+    if (!st.imagePx.empty()) {
+        const RECT& r = st.imageRc;
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+        bi.bmiHeader.biWidth = st.imagePxW;
+        bi.bmiHeader.biHeight = -st.imagePxH;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        SetDIBitsToDevice(dc, r.left, r.top, st.imagePxW, st.imagePxH, 0, 0, 0, st.imagePxH, st.imagePx.data(), &bi,
+                          DIB_RGB_COLORS);
+        HBRUSH br = CreateSolidBrush(g_pal.border);
+        FrameRect(dc, &r, br);
+        DeleteObject(br);
+    }
+
+    // Text (GDI, ClearType).
+    Text(dc, d.heading, st.headingRc, st.heading, g_pal.text, kWrap);
+    for (const auto& p : st.paras) Text(dc, p.s, p.rc, st.body, g_pal.text, kWrap);
+    if (!d.listTitle.empty() && !d.items.empty()) Text(dc, d.listTitle, st.listTitle, st.smallStrong, g_pal.muted, kWrap);
+    for (size_t i = 0; i < st.itemRc.size(); ++i) {
+        Text(dc, d.items[i], st.itemRc[i], st.body, g_pal.text, kWrap);
+        if (d.numbered) {
+            RECT m{st.itemRc[i].left - Px(st, 22), st.itemRc[i].top, st.itemRc[i].left - Px(st, 6), st.itemRc[i].bottom};
+            Text(dc, Marker(d, i), m, st.strong, g_pal.muted, DT_RIGHT | DT_SINGLELINE | DT_TOP);
+        }
+    }
+    for (size_t i = 0; i < st.choiceRc.size(); ++i) {
+        const auto& c = d.choices[i];
+        Text(dc, c.title, st.choiceTitle[i], st.strong, c.danger ? g_pal.bad : g_pal.text, kWrap);
+        if (!c.detail.empty()) Text(dc, c.detail, st.choiceDetail[i], st.small, g_pal.muted, kWrap);
+        if (c.recommended) {
+            const RECT& t = st.choiceTitle[i];
+            const int tw = st.pillW;
+            const int x = t.left + st.choiceTitleW[i] + Px(st, 10), th = st.strongLineH;
+            const int ph = Px(st, 20);
+            RECT pill{x, t.top + (th - ph) / 2, x + tw, t.top + (th - ph) / 2 + ph};
+            if (pill.right <= t.right + Px(st, 28))
+                Text(dc, L"Recommended", pill, st.smallStrong, g_pal.accent, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+    }
+    for (size_t i = 0; i < st.fieldLabel.size(); ++i) {
+        Text(dc, d.fields[i].label, st.fieldLabel[i], st.strong, g_pal.text, DT_SINGLELINE | DT_TOP);
+        if (!d.fields[i].hint.empty())
+            Text(dc, d.fields[i].hint, st.fieldLabel[i], st.small, g_pal.muted, DT_SINGLELINE | DT_RIGHT | DT_BOTTOM);
+    }
+    if (!d.note.empty()) Text(dc, d.note, st.note, st.small, g_pal.muted, kWrap);
+    if (!d.error.empty()) Text(dc, d.error, st.errorRc, st.body, g_pal.bad, kWrap);
+    for (size_t i = 0; i < st.linkRc.size(); ++i) {
+        const bool hot = st.hot == Hit{kLink, (int)i};
+        Text(dc, d.links[i].label, st.linkRc[i], st.small, g_pal.accent, DT_SINGLELINE | DT_TOP);
+        if (hot) {
+            RECT u{st.linkRc[i].left, st.linkRc[i].bottom - std::max(1, Px(st, 1)), st.linkRc[i].right, st.linkRc[i].bottom};
+            HBRUSH br = CreateSolidBrush(g_pal.accent);
+            FillRect(dc, &u, br);
+            DeleteObject(br);
+        }
+    }
+    for (size_t i = 0; i < st.buttonRc.size(); ++i) {
+        const auto& b = d.buttons[i];
+        const COLORREF c = b.style == kDlgPrimary ? g_pal.onAccent : b.style == kDlgDanger ? g_pal.bad : g_pal.text;
+        Text(dc, b.label, st.buttonRc[i], st.body, c,
+             DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+
+    BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, oldFont);
+    SelectObject(dc, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+
+void ApplyFrame(HWND hwnd) {
+    BOOL dark = g_pal.dark;
+    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+    COLORREF caption = g_pal.surface;
+    DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
+    COLORREF border = g_pal.divider;
+    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof(border));
+}
+
+void MoveFocus(State& st, int delta) {
+    const auto order = FocusOrder(st);
+    if (order.empty()) return;
+    auto it = std::find(order.begin(), order.end(), st.focus);
+    int i = it == order.end() ? 0 : (int)(it - order.begin());
+    i = (i + delta + (int)order.size()) % (int)order.size();
+    st.keyboard = true;
+    SetFocusTo(st, order[i]);
+}
+
+WNDPROC g_editProc = nullptr;
+// Text boxes hand Tab, Enter and Esc to the dialog (and don't beep on them).
+LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_KEYDOWN && (wp == VK_TAB || wp == VK_RETURN || wp == VK_ESCAPE)) {
+        SendMessageW(GetParent(hwnd), WM_KEYDOWN, wp, lp);
+        return 0;
+    }
+    if (msg == WM_CHAR && (wp == L'\t' || wp == L'\r' || wp == L'\x1b' || wp == L'\n')) return 0;
+    if (msg == WM_GETDLGCODE) return DLGC_WANTCHARS | DLGC_WANTARROWS | DLGC_HASSETSEL;
+    return CallWindowProcW(g_editProc, hwnd, msg, wp, lp);
+}
+
+LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* st = reinterpret_cast<State*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (msg == WM_NCCREATE) {
+        st = reinterpret_cast<State*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
+        st->hwnd = hwnd;
+    }
+    if (!st) return DefWindowProcW(hwnd, msg, wp, lp);
+    switch (msg) {
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        Paint(*st, dc);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        if (!st->tracking) {
+            TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, hwnd, 0};
+            st->tracking = TrackMouseEvent(&t);
+        }
+        Hit h = HitTest(*st, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        if (!(h == st->hot)) {
+            st->hot = h;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        st->tracking = false;
+        st->hot = kNoHit;
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT) {
+            POINT p;
+            GetCursorPos(&p);
+            ScreenToClient(hwnd, &p);
+            Hit h = HitTest(*st, p.x, p.y);
+            SetCursor(LoadCursorW(nullptr, h.index >= 0 && h.kind == kLink ? IDC_HAND : IDC_ARROW));
+            return TRUE;
+        }
+        break;
+    case WM_LBUTTONDOWN: {
+        Hit h = HitTest(*st, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        st->pressed = h;
+        st->hot = h;
+        if (h.index >= 0 && h.kind == kField) {   // the padding around a text box
+            st->keyboard = false;
+            SetFocusTo(*st, h);
+            return 0;
+        }
+        if (h.index >= 0) SetCapture(hwnd);
+        st->keyboard = false;
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        Hit h = HitTest(*st, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        Hit was = st->pressed;
+        st->pressed = kNoHit;
+        if (GetCapture() == hwnd) ReleaseCapture();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        if (was.index >= 0 && h == was && was.kind != kField) {
+            st->focus = h;
+            Activate(*st, h);
+        }
+        return 0;
+    }
+    case WM_KEYDOWN:
+        switch (wp) {
+        case VK_TAB: MoveFocus(*st, GetKeyState(VK_SHIFT) < 0 ? -1 : 1); return 0;
+        case VK_DOWN:
+        case VK_RIGHT: MoveFocus(*st, 1); return 0;
+        case VK_UP:
+        case VK_LEFT: MoveFocus(*st, -1); return 0;
+        case VK_RETURN: Activate(*st, st->focus); return 0;
+        case VK_SPACE:
+            if (st->focus.kind != kField) Activate(*st, st->focus);
+            return 0;
+        case VK_ESCAPE: Finish(*st, st->spec->cancelId); return 0;
+        case 'C':
+            if (GetKeyState(VK_CONTROL) < 0) CopyText(*st);
+            return 0;
+        }
+        break;
+    case WM_COPY: CopyText(*st); return 0;
+    case WM_CTLCOLOREDIT: {
+        HDC edc = (HDC)wp;
+        SetTextColor(edc, g_pal.text);
+        SetBkColor(edc, g_pal.page);
+        if (!st->editBrush) st->editBrush = CreateSolidBrush(g_pal.page);
+        return (LRESULT)st->editBrush;
+    }
+    case WM_COMMAND: {   // tests (and anyone else) can press an id
+        if (lp) {   // a text box: keep the focus ring on the one that has the keyboard
+            if (HIWORD(wp) == EN_SETFOCUS)
+                for (size_t i = 0; i < st->edits.size(); ++i)
+                    if ((HWND)lp == st->edits[i] && !(st->focus == Hit{kField, (int)i})) {
+                        st->focus = Hit{kField, (int)i};
+                        InvalidateRect(hwnd, nullptr, FALSE);
+                    }
+            return 0;
+        }
+        const int id = LOWORD(wp);
+        Hit h = FindId(*st, id);
+        if (h.index >= 0 && h.kind != kField) Activate(*st, h);
+        else if (id == st->spec->cancelId) Finish(*st, id);
+        return 0;
+    }
+    case WM_CLOSE: Finish(*st, st->spec->cancelId); return 0;
+    case WM_DPICHANGED: {
+        st->dpi = HIWORD(wp);
+        st->s = st->dpi / 96.f;
+        MakeFonts(*st);
+        for (HWND e : st->edits) SendMessageW(e, WM_SETFONT, (WPARAM)st->body, TRUE);
+        Layout(*st);
+        PlaceEdits(*st);
+        const RECT* sug = reinterpret_cast<const RECT*>(lp);
+        RECT r{0, 0, st->width, st->height};
+        AdjustWindowRectExForDpi(&r, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), FALSE, (DWORD)GetWindowLongW(hwnd, GWL_EXSTYLE),
+                                 st->dpi);
+        SetWindowPos(hwnd, nullptr, sug->left, sug->top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_SETTINGCHANGE: InvalidateRect(hwnd, nullptr, FALSE); break;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+void Register() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc{sizeof(wc)};
+    wc.lpfnWndProc = DialogProc;
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                   GetSystemMetrics(SM_CYSMICON), 0);
+    wc.lpszClassName = kDialogClass;
+    RegisterClassExW(&wc);
+}
+
+}  // namespace
+
+void SetDialogPalette(const DialogPalette& p) { g_pal = p; }
+
+int ShowDialog(HWND owner, DlgSpec& spec) {
+    Register();
+    if (spec.buttons.empty()) spec.buttons.push_back({IDOK, L"OK", kDlgPrimary});
+
+    ULONG_PTR gdiplus = 0;
+    gp::GdiplusStartupInput gsi;
+    gp::GdiplusStartup(&gdiplus, &gsi, nullptr);
+
+    if (owner) owner = GetAncestor(owner, GA_ROOT);
+    const bool ownerShown = owner && IsWindowVisible(owner) && !IsIconic(owner);
+    HMONITOR mon;
+    if (ownerShown) {
+        mon = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+    } else {
+        POINT p;
+        GetCursorPos(&p);
+        mon = MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY);
+    }
+    MONITORINFO mi{sizeof(mi)};
+    GetMonitorInfoW(mon, &mi);
+    const RECT work = mi.rcWork;
+
+    State st;
+    st.spec = &spec;
+    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    const DWORD ex = ownerShown ? 0 : WS_EX_APPWINDOW;
+    // Created hidden on the right monitor first, so it gets that monitor's scale.
+    HWND hwnd = CreateWindowExW(ex, kDialogClass, kCaption, style, (work.left + work.right) / 2, (work.top + work.bottom) / 2,
+                                100, 100, ownerShown ? owner : nullptr, nullptr, GetModuleHandleW(nullptr), &st);
+    if (!hwnd) {
+        gp::GdiplusShutdown(gdiplus);
+        return spec.cancelId;
+    }
+    st.dpi = GetDpiForWindow(hwnd);
+    st.s = st.dpi / 96.f;
+    MakeFonts(st);
+    Layout(st);
+    ApplyFrame(hwnd);
+    for (size_t i = 0; i < spec.fields.size(); ++i) {
+        HWND e = CreateWindowExW(0, L"EDIT", spec.fields[i].value.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+                                 0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)(5000 + i), GetModuleHandleW(nullptr), nullptr);
+        SendMessageW(e, WM_SETFONT, (WPARAM)st.body, FALSE);
+        SendMessageW(e, EM_LIMITTEXT, (WPARAM)std::max(1, spec.fields[i].maxChars), 0);
+        SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+        WNDPROC old = (WNDPROC)SetWindowLongPtrW(e, GWLP_WNDPROC, (LONG_PTR)EditProc);
+        if (!g_editProc) g_editProc = old;
+        st.edits.push_back(e);
+    }
+    PlaceEdits(st);
+
+    // Focus: the first text box, else the default id, else the first button.
+    st.focus = !spec.fields.empty() ? Hit{kField, 0} : spec.defaultId ? FindId(st, spec.defaultId) : Hit{kButton, 0};
+    if (st.focus.index < 0) st.focus = Hit{kButton, 0};
+    st.keyboard = true;   // show where Enter goes until the mouse is used
+
+    RECT frame{0, 0, st.width, st.height};
+    AdjustWindowRectExForDpi(&frame, style, FALSE, ex, st.dpi);
+    const int w = frame.right - frame.left, h = frame.bottom - frame.top;
+    RECT around = work;
+    if (ownerShown) GetWindowRect(owner, &around);
+    int x = (around.left + around.right) / 2 - w / 2, y = (around.top + around.bottom) / 2 - h / 2;
+    x = std::max<int>(work.left, std::min<int>(x, work.right - w));
+    y = std::max<int>(work.top, std::min<int>(y, work.bottom - h));
+    SetWindowPos(hwnd, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+
+    const bool ownerWasEnabled = ownerShown && IsWindowEnabled(owner);
+    if (ownerWasEnabled) EnableWindow(owner, FALSE);
+    ShowWindow(hwnd, SW_SHOW);
+    SetForegroundWindow(hwnd);
+    SetFocus(hwnd);
+    if (st.focus.kind == kField) SetFocusTo(st, st.focus);
+
+    MSG m;
+    bool quit = false;
+    WPARAM quitCode = 0;
+    while (!st.done) {
+        if (!GetMessageW(&m, nullptr, 0, 0)) {
+            quit = true;
+            quitCode = m.wParam;
+            break;
+        }
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+    if (ownerWasEnabled) EnableWindow(owner, TRUE);
+    if (ownerShown) SetActiveWindow(owner);
+    DestroyWindow(hwnd);
+    FreeFonts(st);
+    if (st.editBrush) DeleteObject(st.editBrush);
+    gp::GdiplusShutdown(gdiplus);
+    if (quit) PostQuitMessage((int)quitCode);
+    return quit ? spec.cancelId : st.result;
+}
+
+void ShowMessage(HWND owner, DlgIcon icon, const std::wstring& heading, const std::wstring& text, const std::wstring& note) {
+    DlgSpec d;
+    d.icon = icon;
+    d.heading = heading;
+    d.text = text;
+    d.note = note;
+    d.buttons = {{IDOK, L"OK", kDlgPrimary}};
+    d.cancelId = IDOK;
+    ShowDialog(owner, d);
+}
+
+}  // namespace phosphor
