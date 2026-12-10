@@ -390,11 +390,14 @@ std::vector<std::pair<DWORD, uint64_t>> g_playerPids;    // player processes (pi
 int g_vidScroll = 0;                                     // Videos tab list
 // 0.22: apps the screen-copy filter is on for (browsers, Store apps), by exe name; and its switch.
 GameList g_screenApps(L"screen_apps.txt");
+// 0.31: the screen copy is paused in every build (EeK's call, EXPERIMENTAL.md) while it is rebuilt with tests on real
+// Windows and a real browser. Set it to kExperimentalBuild to bring it back.
+constexpr bool kScreenCopy = false;
 // Experimental build only (EXPERIMENTAL.md): the Stable build shows none of it and keeps the list and setting as they are.
 bool g_screenOn = false;              // [app] exp.screen_filter: the Videos tab's "Filter browsers and Store apps" switch
-bool ScreenActive() { return kExperimentalBuild && g_videosOn && g_screenOn && !g_screenApps.Empty(); }
+bool ScreenActive() { return kScreenCopy && g_videosOn && g_screenOn && !g_screenApps.Empty(); }
 std::vector<GameEntry> ScreenApps() {
-    if (!kExperimentalBuild) return {};
+    if (!kScreenCopy) return {};
     return g_screenApps.Distinct();
 }
 std::wstring g_screenExe;             // phosphor_screen.exe, empty if missing
@@ -739,7 +742,7 @@ void ApplyGames() {
     ForgetSummaries();
     g_games.Save();
     g_players.Save();
-    if (kExperimentalBuild) g_screenApps.Save();   // the Stable build leaves the list as it is
+    if (kScreenCopy) g_screenApps.Save();   // the Stable build leaves the list as it is
     g_loaderError.clear();
     // Video players that use Vulkan (mpv can) get the layer the same way as games, while they are switched on.
     ApplyLoaderSettings(g_games, g_manifest, g_loaderError, PlayersActive() ? &g_players : nullptr);
@@ -1808,7 +1811,7 @@ void RefreshSuggestions() {
         }
     }
     // Browsers and Store apps, for the screen copy (Experimental build): installed browsers, then Photos and Media Player.
-    if (!kExperimentalBuild) return;
+    if (!kScreenCopy) return;
     const auto screenListed = g_screenApps.Distinct();
     auto addScreen = [&](const std::wstring& path, const KnownScreenApp& k) {
         for (const auto& e : screenListed)
@@ -1864,7 +1867,7 @@ constexpr float kVidLabelX = kVidSwitchX - 8 - kVidLabelW;
 void LayoutVideos() {
     g_widgets.push_back({W_VID_ON, kSwitch, Rc(kVidSwitchX, kCardY + 16, 44, 24)});
     AddLabel(kVidLabelX, kCardY + 12, kVidLabelW, 32, W_VID_ON);
-    if (kExperimentalBuild) {
+    if (kScreenCopy) {
         g_widgets.push_back({W_VID_SCREEN, kSwitch, Rc(kVidSwitchX, kCardY + 56, 44, 24)});
         AddLabel(kVidLabelX, kCardY + 52, kVidLabelW, 32, W_VID_SCREEN);
     }
@@ -2588,7 +2591,7 @@ void PaintVideosShapes(gp::Graphics& g) {
 void PaintVideosText(HDC dc) {
     const float x = kMargin + kPad;
     Text(dc, L"Videos", Rc(x, kCardY + 16, 300, 26), g_fontName, col::text, kLine);
-    Text(dc, kExperimentalBuild ? L"Adds the CRT filter to the players and apps listed below, with one video look for all. "
+    Text(dc, kScreenCopy ? L"Adds the CRT filter to the players and apps listed below, with one video look for all. "
                                   L"Browsers and Store apps are filtered in full screen only. Videos with copy protection "
                                   L"(DRM) stay unfiltered."
                                 : L"Adds the CRT filter to the video players listed below, with one video look for all. "
@@ -2601,7 +2604,7 @@ void PaintVideosText(HDC dc) {
                  col::muted, kLine);
     };
     switchRow(W_VID_ON, L"Filter video players", g_playersOn, kCardY + 12);
-    if (kExperimentalBuild) switchRow(W_VID_SCREEN, L"Filter browsers and Store apps", g_screenOn, kCardY + 52);
+    if (kScreenCopy) switchRow(W_VID_SCREEN, L"Filter browsers and Store apps", g_screenOn, kCardY + 52);
     if (const Widget* w = Find(W_VID_LOOK)) Text(dc, L"Edit video look", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
 
     Heading(dc, L"Your video players and apps", kMargin, kVidListLabelY - 4, 400);
@@ -2630,7 +2633,7 @@ void PaintVideosText(HDC dc) {
              Rc(kMargin, kVidListY, kWidth - 2 * kMargin, kRowH * kVisibleVidRows), g_fontBody, col::muted, kLine | DT_CENTER);
     if (const Widget* w = Find(W_VID_ADD)) Text(dc, L"Add a player\u2026", w->rc, g_fontStrong, col::onAccent, kLine | DT_CENTER);
     if (const Widget* w = Find(W_VID_MPV)) Text(dc, L"Export look for mpv\u2026", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
-    if (kExperimentalBuild && g_screenExe.empty())
+    if (kScreenCopy && g_screenExe.empty())
         Text(dc, L"Browsers and Store apps: phosphor_screen.exe is missing from Phosphor's folder.", Rc(kMargin + 296, kGameButtonsY, kWidth - 2 * kMargin - 296, kButtonH), g_fontSmall, col::muted,
          kLine | DT_RIGHT | DT_END_ELLIPSIS);
 }
@@ -3155,13 +3158,13 @@ void ApplyPlayers() {
 
 void AddScreenApp(const std::wstring& path, std::wstring name);
 void AddPlayer(const std::wstring& path, std::wstring name) {
-    if (const KnownScreenApp* k = kExperimentalBuild ? KnownScreenAppFor(path) : nullptr) {   // a browser or Store app
+    if (const KnownScreenApp* k = kScreenCopy ? KnownScreenAppFor(path) : nullptr) {   // a browser or Store app
         AddScreenApp(path, k->name);
         return;
     }
     if (NotGameCategory(path)) {
         ShowMessage(g_hwnd, DlgIcon::Info, L"Phosphor can't filter this app",
-                    kExperimentalBuild ? L"It isn't a video player, and Phosphor can't go into it. Browsers, Photos and Media "
+                    kScreenCopy ? L"It isn't a video player, and Phosphor can't go into it. Browsers, Photos and Media "
                                          L"Player are filtered by screen copy instead: they're suggested in the list."
                                        : L"It isn't a video player, and Phosphor can't go into it.");
         return;
@@ -5425,7 +5428,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         return GetFileAttributesW((dir + L"\\" + name).c_str()) != INVALID_FILE_ATTRIBUTES;
     };
     if (present(L"phosphor_dx.dll")) g_dxModule = dir + L"\\phosphor_dx.dll";
-    if (kExperimentalBuild && present(L"phosphor_screen.exe")) g_screenExe = dir + L"\\phosphor_screen.exe";
+    if (kScreenCopy && present(L"phosphor_screen.exe")) g_screenExe = dir + L"\\phosphor_screen.exe";
     if (present(L"phosphor_dx32.dll") && present(L"phosphor_load32.exe")) {
         g_dxModule32 = dir + L"\\phosphor_dx32.dll";
         g_loader32 = dir + L"\\phosphor_load32.exe";

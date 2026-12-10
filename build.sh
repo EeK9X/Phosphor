@@ -130,8 +130,8 @@ package() {
     mkdir -p "$dist"
     cp "$2" "$out/phosphor_layer.dll" "$out/phosphor_layer.json" "$dx/phosphor_dx.dll" \
         "$dx/x86/phosphor_dx32.dll" "$out/phosphor_load32.exe" "$dist/"
-    # Experimental features (EXPERIMENTAL.md): the screen-copy filter for browsers and Store apps.
-    [ "$edition" = experimental ] && cp "$out/phosphor_screen.exe" "$dist/"
+    # phosphor_screen.exe (screen copy for browsers and Store apps) is built and tested but not shipped while it is
+    # paused (0.31, EXPERIMENTAL.md); copy it into the Experimental zip again when it comes back.
     sed "s/@VERSION@/$VERSION/g" docs/README-dist.txt | sed 's/$/\r/' > "$dist/README.txt"
     sed 's/$/\r/' LICENSE.txt > "$dist/LICENSE.txt"
     sed 's/$/\r/' docs/THIRD-PARTY-NOTICES.txt > "$dist/THIRD-PARTY-NOTICES.txt"

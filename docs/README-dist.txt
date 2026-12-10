@@ -110,22 +110,11 @@ Videos tab appears:
   Phosphor then offers to add the line that loads it to mpv.conf, and copies that line to the clipboard either
   way. Export again after changing the video look. Use either the export or the filter for mpv, not both, or the
   look is drawn twice. On videos with non-square pixels (some DVDs) the mask looks a little softer.
-- Filter browsers and Store apps (screen copy, Experimental build only: see ABOUT AND UPDATES): the CRT look for browsers (Edge, Chrome, Firefox, Brave, Opera, Vivaldi)
-  and the Photos and Media Player apps. Phosphor can't go into these apps, so a separate small program
-  (phosphor_screen.exe) copies the screen and draws the video look on top. Add the app (installed browsers,
-  Photos and Media Player are suggested), then switch on "Filter browsers and Store apps".
-  How it works and its limits:
-  - Full screen only: the look shows while a listed app fills its screen (a video in full screen, or the app
-    maximized over the whole screen), and goes away as soon as it doesn't.
-  - Clicks and keys go straight to the app underneath. The mouse pointer isn't filtered.
-  - Screenshots and recordings leave the look out (they show the app as it is).
-  - Copy-protected videos (DRM, for example Netflix or Disney+ in a browser) stay unfiltered: Windows hides
-    them from screen copies. Phosphor shows a short notice and never tries to get around it.
-  - Windows HDR on: the screen copy stays off (notice on screen). Turn off "Use HDR" in Windows Settings >
-    System > Display to use it.
-  - Needs Windows 10 version 2004 or later. Adds a small delay (about one frame) to the picture.
-  - The program runs only while the switch is on and an app is listed, and quits with Phosphor.
-- Not filtered: videos with copy protection (DRM, for example streaming services).
+- Browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player): not filtered for now. The screen copy that
+  filtered them in the Experimental build is paused while it is rebuilt and tested on real Windows with a real
+  browser. Phosphor can't go into these apps, so it can't filter them any other way.
+- Not filtered: videos with copy protection (DRM, for example Netflix, Disney+ or paid YouTube movies). Windows
+  hides them from other programs on purpose ("copy protected"), and Phosphor never tries to get around it.
 Switching "Videos and other apps" off hides the tab and turns the filter off in players; your list is kept.
 
 OPTIONS TAB
