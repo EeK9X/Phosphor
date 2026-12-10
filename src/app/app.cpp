@@ -170,7 +170,8 @@ constexpr float kSetRowsY = 168, kSetRowH = 50;
 constexpr float kSetLabelX = kSetX + kPad, kSetCtrlX = kSetX + 156, kSetCtrlW = kSetX + kSetW - kPad - kSetCtrlX;   // 292, 432, 248
 constexpr float kSliderW = kSetCtrlW - 52;   // value text in the last 44
 constexpr float kSetActionsY = 500;
-constexpr float kModelShapeY = 496;   // the model card's "Use the model's tube and bezel" switch row
+constexpr float kModelShapeY = 496;
+constexpr float kPageResetW = 120;   // "Reset page" link (0.31)   // the model card's "Use the model's tube and bezel" switch row
 
 // Options and About: two columns of cards
 constexpr float kColW = (kWidth - 2 * kMargin - 16) / 2;   // 328
@@ -260,6 +261,7 @@ enum WidgetId : int {
     W_HDR,             // 0.25: "HDR (experimental)" (Experimental build only); Picture page since 0.31
     W_NOT_GAME,        // 0.31: Games tab, "Not a game" for the program shown
     W_BEZEL_COLOR,     // 0.31: Bezel page, black or dark gray plastic
+    W_PAGE_RESET,      // 0.31: "Reset page" under each settings page
     W_ROW = 100,      // + row index (0 = defaults)
     W_REMOVE = 300,   // + row index
     W_MODEL_ROW = 400,   // + model (CRT model list)
@@ -1671,13 +1673,18 @@ void LayoutFilter() {
         AddLabel(kSetLabelX, y, kSetCtrlX - kSetLabelX - 8, kSetRowH, r.id);
         y += kSetRowH;
     }
-    // Card footer: a note on the left, actions on the right.
+    // 0.31: "Reset page", right-aligned under the last row (above the footer's line).
     const float right = kSetX + kSetW - kPad;
+    g_widgets.push_back({W_PAGE_RESET, kLink, Rc(right - kPageResetW, kSetRowsY + kPageRows * kSetRowH - 2, kPageResetW, 22)});
+    // Card footer: a note on the left, actions on the right. A game without its own settings always shows Discard
+    // next to Save (0.31; dimmed while there is nothing to discard).
     if (IsShared() || g_hasProfile) {
         g_widgets.push_back({W_RESET, kButton, Rc(right - 156, kSetActionsY, 156, kButtonH)});
     } else {
         g_widgets.push_back({W_SAVE, kButton, Rc(right - 150, kSetActionsY, 150, kButtonH)});
-        if (Pending(g_section)) g_widgets.push_back({W_RESET, kButton, Rc(right - 150 - 10 - 92, kSetActionsY, 92, kButtonH)});
+        Widget discard{W_RESET, kButton, Rc(right - 150 - 10 - 92, kSetActionsY, 92, kButtonH)};
+        discard.enabled = Pending(g_section) != nullptr;
+        g_widgets.push_back(discard);
     }
 }
 
@@ -2443,7 +2450,11 @@ void PaintFilterText(HDC dc) {
          Pending(g_section) && !IsDefaults() ? col::warn : col::muted, DT_WORDBREAK);
     if (const Widget* w = Find(W_RESET))
         Text(dc, IsShared() ? L"Factory reset\u2026" : g_hasProfile ? L"Use defaults\u2026" : L"Discard", w->rc, g_fontBody,
-             col::text, kLine | DT_CENTER);
+             w->enabled ? col::text : col::disabled, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_PAGE_RESET)) {
+        const std::wstring link = std::wstring(L"Reset ") + kPageLabels[g_page];
+        Text(dc, link, w->rc, g_fontSmall, col::accent, kLine | DT_RIGHT);
+    }
     if (const Widget* w = Find(W_SAVE)) Text(dc, L"Save for this game", w->rc, g_fontStrong, col::onAccent, kLine | DT_CENTER);
 }
 
@@ -4156,6 +4167,26 @@ void ResetSettings() {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
+// "Reset <page>" (0.31): the open page's values go back to the default settings (a game), or to how Phosphor came
+// (the default settings, the video look). Undo (on the model card) brings them back.
+void ResetPage() {
+    const Settings base = IsDefaults() ? FactorySettings() : IsVideoSection() ? VideoFactorySettings() : LoadSettings("");
+    const Settings prev = g_edit;
+    CopyPageValues(g_page, base, g_edit);
+    if (!SameLook(prev, g_edit)) g_edit.model = SameLook(g_edit, base) ? base.model : kModelCustom;
+    if (SameSettings(prev, g_edit, true) && prev.sourceLines == g_edit.sourceLines && prev.aspect == g_edit.aspect &&
+        prev.evenLines == g_edit.evenLines && prev.decimateX == g_edit.decimateX && prev.hdrOutput == g_edit.hdrOutput &&
+        prev.verticalGame == g_edit.verticalGame && prev.videoLevels == g_edit.videoLevels && prev.blackLevel == g_edit.blackLevel &&
+        prev.composite == g_edit.composite && prev.bezelColor == g_edit.bezelColor && prev.bezelFit == g_edit.bezelFit &&
+        prev.bezelExtended == g_edit.bezelExtended && prev.bezelSize == g_edit.bezelSize &&
+        prev.bezelReflect == g_edit.bezelReflect && prev.bezelGlow == g_edit.bezelGlow)
+        return;   // nothing to reset
+    g_undo.on = true;
+    g_undo.section = g_section;
+    g_undo.before = prev;
+    ChangedEdit(true);
+}
+
 void SaveHotkeys() {
     WriteAppValue(L"hotkeys", L"toggle", Utf8ToWide(HotkeyName(g_hotkeys.toggle)));
     WriteAppValue(L"hotkeys", L"mask", Utf8ToWide(HotkeyName(g_hotkeys.mask)));
@@ -4314,7 +4345,9 @@ void Activate(int id, int x) {
         int index = (int)((x - w->rc.left) * w->segments / std::max(1L, w->rc.right - w->rc.left));
         SetSegment(id, std::clamp(index, 0, w->segments - 1));
     } else if (id == W_ADD) AddGameDialog();
-    else if (id == W_RESET) ResetSettings();
+    else if (id == W_RESET) {
+        if (w->enabled) ResetSettings();
+    } else if (id == W_PAGE_RESET) ResetPage();
     else if (id == W_UNINSTALL) UninstallFromApp();
     else if (id == W_WIN_RESET) ResetWindowSize();
     else if (w->kind == kRow) {
@@ -4583,6 +4616,9 @@ const wchar_t* TipText(int id) {
                          : g_hasProfile ? L"Deletes this game's own settings, so it uses the default settings again."
                                         : L"Drops the unsaved changes for this game.";
     case W_SAVE: return L"Keeps these settings for this game only. Later changes save by themselves.";
+    case W_PAGE_RESET:
+        return IsDefaults() || IsVideoSection() ? L"Puts this page's settings back to how Phosphor came. Undo on the CRT model card brings them back."
+                                                : L"Puts this page's settings back to the default settings. Undo on the CRT model card brings them back.";
     case W_OPT_CLOSE: return L"Keep in tray: closing the window leaves Phosphor in the tray, ready for your games. Quit: closing the window ends Phosphor and switches the filter off in running games.";
     case W_OPT_STARTUP: return L"Starts Phosphor when you sign in to Windows. Portable: turn this off before you delete Phosphor's folder.";
     case W_OPT_VIDEOS: return L"Off: Phosphor is for games only, as before. On: a Videos tab appears, where you can add video players (VLC, mpv, MPC and others) that get the filter with their own look. Games are not affected either way.";

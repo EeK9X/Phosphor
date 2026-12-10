@@ -95,6 +95,10 @@ int ResolutionIndex(const Settings& s, bool video);       // -1 when the values 
 std::wstring ResolutionText(const Settings& s, bool video);   // the choice's label, else "<lines>p"
 void ApplyResolution(Settings& s, bool video, int index);
 
+// The CRT filter tab's pages (0.31, each has a "Reset page" link): copies the values one page shows from `from`.
+enum SettingsPage { kPagePicture = 0, kPageScreen, kPageSignal, kPageColor, kPageTube, kPageBezel, kSettingsPages };
+void CopyPageValues(int page, const Settings& from, Settings& to);
+
 // Sets one value from a settings file (key in lower case), clamped to its range. Unknown keys and values that are not
 // plain numbers are ignored.
 void ApplySettingValue(Settings& s, const std::string& key, const std::string& value);

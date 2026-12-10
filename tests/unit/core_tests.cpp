@@ -1311,6 +1311,24 @@ TEST("changed model values (Custom) still know their model's tube") {
     CHECK_EQ(ShapeModel(old), (int)kModelArcade);
 }
 
+TEST("Reset page: each page puts back only its own values, and all pages together put back everything") {
+    const Settings base = FactorySettings();
+    Settings changed = base;
+    changed.sourceLines = 224; changed.aspect = 1; changed.mask = 3; changed.cable = 4; changed.gamma = 2.7f;
+    changed.curve = 0.6f; changed.bezel = 4; changed.bezelColor = 1; changed.hdrOutput = true;
+    Settings t = changed;
+    CopyPageValues(kPagePicture, base, t);
+    CHECK_EQ(t.sourceLines, base.sourceLines);
+    CHECK_EQ(t.aspect, base.aspect);
+    CHECK(!t.hdrOutput);
+    CHECK_EQ(t.mask, 3);   // other pages untouched
+    CHECK_EQ(t.bezel, 4);
+    for (int page = 0; page < kSettingsPages; ++page) CopyPageValues(page, base, t);
+    CHECK(PresetLookEquals(t, base, true));
+    CHECK_EQ(t.bezelColor, base.bezelColor);
+    CHECK_EQ(t.sourceLines, base.sourceLines);
+}
+
 int main() {
     g_dir = fs::temp_directory_path() / ("phosphor-unit-" + std::to_string(::getpid()));
     std::error_code ec;

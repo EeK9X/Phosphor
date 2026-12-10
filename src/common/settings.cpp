@@ -590,6 +590,35 @@ void ApplyModelShape(Settings& s, int model) {
     s.curve = m.curve; s.curveType = m.type; s.convergence = m.convergence; s.bezel = m.bezel;
 }
 
+void CopyPageValues(int page, const Settings& f, Settings& t) {
+    switch (page) {
+    case kPagePicture:
+        t.sourceLines = f.sourceLines; t.sourceWidth = f.sourceWidth; t.decimateX = f.decimateX; t.lineAverage = f.lineAverage;
+        t.aspect = f.aspect; t.evenLines = f.evenLines; t.scanStrength = f.scanStrength; t.hdrOutput = f.hdrOutput;
+        break;
+    case kPageScreen:
+        t.mask = f.mask; t.maskSize = f.maskSize; t.maskBgr = f.maskBgr; t.maskStrength = f.maskStrength;
+        t.maskHighlights = f.maskHighlights; t.verticalGame = f.verticalGame;
+        break;
+    case kPageSignal:
+        t.cable = f.cable; t.ringing = f.ringing; t.blur = f.blur; t.glow = f.glow; t.videoLevels = f.videoLevels;
+        t.composite = f.composite;
+        break;
+    case kPageColor:
+        t.gamma = f.gamma; t.temperature = f.temperature; t.saturation = f.saturation; t.phosphors = f.phosphors;
+        t.brightness = f.brightness;
+        break;
+    case kPageTube:
+        t.curve = f.curve; t.curveType = f.curveType; t.convergence = f.convergence; t.blackLevel = f.blackLevel;
+        break;
+    case kPageBezel:
+        t.bezel = f.bezel; t.bezelColor = f.bezelColor; t.bezelFit = f.bezelFit; t.bezelExtended = f.bezelExtended;
+        t.bezelSize = f.bezelSize; t.bezelReflect = f.bezelReflect; t.bezelGlow = f.bezelGlow;
+        break;
+    default: break;
+    }
+}
+
 int ShapeModel(const Settings& s) {
     if (s.model > kModelCustom && s.model < kModelCount) return s.model;
     if (s.baseModel > kModelCustom && s.baseModel < kModelCount) return s.baseModel;
