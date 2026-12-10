@@ -58,6 +58,7 @@ struct GlobalState {
     bool appOpen = false;                       // the app's window exists (control block open and guiWindow live)
     uint64_t deadWindow = 0;                    // guiWindow of an app that ended without clearing it (a crash)
     bool offForQuit = false;                    // the filter is off because the app is closed (quit, or never opened)
+    uint32_t hdr = 0;                           // status block: Phosphor's HDR output state (kHdrOff...)
     bool filterWhenClosed = false;              // phosphor.ini [app] test.filter_without_app: automated tests only
     bool started = false;                       // first present seen
     std::atomic<uint32_t> output{0};            // status.h: 0 no swapchain yet, 1 filtered, 2 not supported
@@ -386,7 +387,7 @@ void NoteFrameImpl(bool drawing, double gpuMs) {
     float shown = gState.gpuSamples ? (float)(gState.gpuMsSum / (double)gState.gpuSamples) : gState.lastAverage;
     if (gState.status)
         phosphor::WriteStatus(gState.status, drawing, drawing ? shown : -1.0f, lines, gState.frames, gState.enabled,
-                              mask, gState.output);
+                              mask, gState.output, gState.hdr);
 #ifdef _WIN32
     if (now - gState.lastTick >= std::chrono::seconds(1)) {
         // Once a second: find the app if it opened after the game, and let it refresh its status line.
@@ -450,9 +451,16 @@ bool HdrOutputOn() {
     std::lock_guard<std::mutex> lock(gState.mutex);
     return gState.settings.hdrOutput;
 }
-void PollHotkeys(uint32_t api) { PollHotkeysImpl(api); }
+void PollHotkeys(uint32_t api) {
+    PollHotkeysImpl(api);
+    // HDR output works in Direct3D 11 and 12 games only (hdr_output.cpp, which sets the state for those after this):
+    // other APIs report it as not possible while the switch is on.
+    if (api != phosphor::kApiD3D11 && api != phosphor::kApiD3D12)
+        gState.hdr = kExperimentalBuild && gState.settings.hdrOutput ? phosphor::kHdrUnsupported : phosphor::kHdrOff;
+}
 void NoteFrame(bool drawing, double gpuMs) { NoteFrameImpl(drawing, gpuMs); }
 void SetOutput(uint32_t output) { gState.output = output; }
+void SetHdrState(uint32_t hdr) { gState.hdr = hdr; }
 
 void NoteFailure(RetryGate& gate, const char* what) {
     gate.epoch = gState.rebuildEpoch;

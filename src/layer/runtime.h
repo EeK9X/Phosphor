@@ -77,6 +77,8 @@ void PollHotkeys(uint32_t api);
 void NoteFrame(bool drawing, double gpuMs);
 // What the status block reports as output: 0 no swapchain yet, 1 filtered, 2 not supported.
 void SetOutput(uint32_t output);
+// Phosphor's HDR output state for the status block (status.h kHdrOff...), once per present.
+void SetHdrState(uint32_t hdr);
 
 // Recovery for a pass that failed to set up or submit (a swapchain rebuilt while the game was in the background,
 // video memory short for a moment). The pass calls NoteFailure when it gives up and asks ShouldRetry once per

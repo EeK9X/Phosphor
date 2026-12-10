@@ -41,6 +41,7 @@
 #include "../layer/status.h"
 #include "anticheat.h"
 #include "detect.h"
+#include "windows_hdr.h"
 #include "games.h"
 #include "inject.h"
 #include "install.h"
@@ -256,7 +257,7 @@ enum WidgetId : int {
     W_BLACK,
     W_COMPOSITE,       // 0.26, Experimental build: real composite (Signal page, composite and RF cables)
     W_PRESETS,         // 0.20: "Presets" menu on the CRT model card
-    W_HDR,             // 0.25: Tube page, "HDR (experimental)" (Experimental build only)
+    W_HDR,             // 0.25: "HDR (experimental)" (Experimental build only); Picture page since 0.31
     W_NOT_GAME,        // 0.31: Games tab, "Not a game" for the program shown
     W_BEZEL_COLOR,     // 0.31: Bezel page, black or dark gray plastic
     W_ROW = 100,      // + row index (0 = defaults)
@@ -349,7 +350,8 @@ struct RowDef {
 };
 const RowDef kPages[kPageCount][kPageRows] = {
     {{W_LINES, kDropdown, 0, L"Resolution"}, {W_CONTENT, kSegmented, 2, L"Game type"}, {W_SHAPE, kSegmented, 4, L"Shape"},
-     {W_EVEN, kSwitch, 0, L"Integer scaling"}, {W_SCAN, kSlider, 0, L"Scanlines"}},
+     {W_EVEN, kSwitch, 0, L"Integer scaling"}, {W_SCAN, kSlider, 0, L"Scanlines"},
+     {W_HDR, kSwitch, 0, L"HDR (experimental)"}},   // 0.31: was on the Tube page
     {{W_MASK, kSegmented, 4, L"Mask"}, {W_MASKSIZE, kSegmented, 4, L"Mask size"}, {W_MASKSTR, kSlider, 0, L"Mask strength"},
      {W_HIGHLIGHT, kSlider, 0, L"Mask in highlights"}, {W_TATE, kSwitch, 0, L"Vertical game"}},
     {{W_CABLE, kDropdown, 0, L"Cable"}, {W_RING, kSlider, 0, L"Edge ringing"}, {W_BLUR, kSlider, 0, L"Blur"},
@@ -359,8 +361,7 @@ const RowDef kPages[kPageCount][kPageRows] = {
      {W_PHOS, kDropdown, 0, L"Phosphors"}, {W_BRIGHT, kSlider, 0, L"Brightness"}},
     // Tube and Bezel (0.14): off until switched on, and kept apart from the look values above.
     {{W_CURVE, kSlider, 0, L"Screen curve"}, {W_CURVETYPE, kSegmented, 2, L"Curve shape"},
-     {W_CONVERGE, kSlider, 0, L"Color fringing"}, {W_BLACK, kSlider, 0, L"Black level"},
-     {W_HDR, kSwitch, 0, L"HDR (experimental)"}},
+     {W_CONVERGE, kSlider, 0, L"Color fringing"}, {W_BLACK, kSlider, 0, L"Black level"}},
     {{W_BEZEL, kDropdown, 0, L"Bezel"}, {W_BEZEL_COLOR, kSegmented, 2, L"Bezel color"},
      {W_BEZEL_EXT, kSegmented, 3, L"Picture size"}, {W_BEZEL_SIZE, kSlider, 0, L"Bezel width"},
      {W_BEZEL_REFL, kSlider, 0, L"Reflection"}, {W_BEZEL_GLOW, kSlider, 0, L"Edge glow"}},
@@ -786,9 +787,43 @@ void ReadStatus() {
                 g_lastStatus.mask = -1;
                 g_lastStatus.output = g_lastStatus.enabled ? 1 : 0;
             }
+            if (g_lastStatus.version < 4) g_lastStatus.hdr = kHdrOff;
             g_statusValid = true;
             return;
         }
+    }
+}
+
+// ---- Windows HDR (0.31, Experimental build; windows_hdr.h): on while a filtered game with HDR output on runs.
+std::wstring g_hdrTurnedOn;   // the screen Phosphor turned HDR on for (GDI device name), empty if none
+bool g_hdrWanted = false;     // the last state SyncWindowsHdr acted on
+
+HWND MainWindowOf(DWORD pid);
+void RestoreWindowsHdr() {
+    if (g_hdrTurnedOn.empty()) return;
+    SetWindowsHdrByName(g_hdrTurnedOn, false);
+    g_hdrTurnedOn.clear();
+    WriteAppValue(L"app", L"exp.hdr_restore", L"");
+}
+
+// Called when the game's status changes and when the game shown goes away. Acts only when "wanted" changes, so a
+// game that runs costs nothing here.
+void SyncWindowsHdr() {
+    if (!kExperimentalBuild) return;
+    const bool wanted = g_hasCurrent && g_statusValid && g_lastStatus.filterOn &&
+                        (g_lastStatus.hdr == kHdrActive || g_lastStatus.hdr == kHdrWaiting);
+    if (wanted == g_hdrWanted) return;
+    g_hdrWanted = wanted;
+    if (!wanted) {
+        RestoreWindowsHdr();
+        return;
+    }
+    HWND w = g_current.window ? g_current.window : MainWindowOf(g_current.pid);
+    HMONITOR m = MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY);
+    if (!g_hdrTurnedOn.empty() || WindowsHdrOn(m) || !WindowsHdrSupported(m)) return;   // on already, or can't
+    if (SetWindowsHdr(m, true)) {
+        g_hdrTurnedOn = MonitorDeviceName(m);
+        WriteAppValue(L"app", L"exp.hdr_restore", g_hdrTurnedOn);   // undone at the next start after a crash
     }
 }
 
@@ -802,6 +837,8 @@ void ClearCurrent() {
     CloseStatus();
     g_hasCurrent = false;
     g_current = ProcInfo{};
+    g_statusValid = false;
+    SyncWindowsHdr();
 }
 
 // A game started with a case variant of a listed path: list that variant too, so the loader matches it next time.
@@ -1059,6 +1096,7 @@ void OnGameEvent(DWORD pid, int event) {
             if (g_lastStatus.mask >= 0 && g_lastStatus.mask <= 3) g_edit.mask = g_lastStatus.mask;
             CommitEdit();
         }
+        SyncWindowsHdr();
         InvalidateRect(g_hwnd, nullptr, FALSE);
         return;
     }
@@ -1176,6 +1214,10 @@ CardView BuildCard() {
             v.status = L"Filter on.";
             v.statusColor = col::ok;
             if (st.output == 1 && st.gpuMs >= 0) v.status = L"Filter on (" + Ms(st.gpuMs) + L").";
+            if (st.hdr == kHdrActive) v.status += L" HDR on.";
+            else if (st.hdr == kHdrWaiting)
+                v.status += L" HDR starts when the game resizes its picture: press Alt+Enter twice if it doesn't.";
+            else if (st.hdr == kHdrUnsupported) v.status += L" HDR works in DirectX 11 and 12 games only.";
             if (dx) v.status += L" Keep Phosphor open while you play.";
             const std::wstring note = ScreenTextFixNote(ScreenTextFixRunning(), p.fullscreen);
             if (!note.empty()) {
@@ -1267,7 +1309,7 @@ int ShownMask() {
 bool RowShown(int id) {
     // Real composite: Experimental build only, and only for the cables that carried composite video (0.26).
     if (id == W_COMPOSITE) return kExperimentalBuild && (g_edit.cable == 3 || g_edit.cable == 4);
-    if (id == W_HDR) return kExperimentalBuild && !IsVideoSection();   // per game; Experimental build only
+    if (id == W_HDR) return kExperimentalBuild;   // Experimental build only; games and the video look (0.31)
     return !(IsVideoSection() && (id == W_CONTENT || id == W_EVEN || id == W_TATE || id == W_LEVELS));
 }
 
@@ -4499,9 +4541,10 @@ const wchar_t* TipText(int id) {
     case W_SCAN: return L"How dark the gaps between lines are. Bright areas glow wider, like a real tube.";
     case W_MASKSTR: return L"How visible the color pattern is. Higher looks more like a CRT, but darker.";
     case W_HIGHLIGHT: return L"At 0% the pattern stays visible in bright colors but fades in near-white areas, so nothing clips. Higher keeps it in highlights too, like a real tube, fading gently near white.";
-    case W_HDR: return L"HDR (experimental)\nShows the picture in HDR, so the mask and scanlines no longer make it darker. "
-                       L"DirectX 11 and 12 games. Needs HDR turned on in Windows display settings. Starts when the game next "
-                       L"changes resolution or window mode, or press Alt+Enter twice. Stays off if the game is already HDR "
+    case W_HDR: return L"HDR (experimental)\nShows the picture in HDR, so the mask and scanlines no longer make it darker: "
+                       L"highlights get brighter instead. DirectX 11 and 12 games and video players. While a game with this on "
+                       L"runs, Phosphor turns Windows HDR on for its screen and back off afterwards (video players: turn it on "
+                       L"with Win+Alt+B). The Games tab says when HDR is showing. Stays off if the game is already HDR "
                        L"(for example through Flatline's SDR to HDR, RenoDX, Luma or Special K).";
     case W_TATE: return L"For vertical arcade games (shoot 'em ups) shown upright on a wide screen. The scanlines run top to bottom, as on an arcade monitor turned on its side.";
     case W_COMPOSITE: return L"Experimental. Mixes color into the picture the way a composite cable did, then separates it "
@@ -5273,6 +5316,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_quitting = true;
             SetControlWindow(nullptr);
             if (!g_uninstalled) UnregisterAll();
+            RestoreWindowsHdr();
         }
         return 0;
     case WM_DESTROY:
@@ -5361,6 +5405,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     // 0.31 removed "Filter after Phosphor quits": its value goes, and the Vulkan loader setting is always removed on exit.
     if (!ReadAppValue(L"filter_when_closed", L"").empty()) WriteAppValue(L"app", L"filter_when_closed", L"");
     g_notGames = ReadAppValue(L"not_games", L"");
+    // Windows HDR that Phosphor turned on before it ended without turning it off again (a crash): off now.
+    g_hdrTurnedOn = ReadAppValue(L"exp.hdr_restore", L"");
+    RestoreWindowsHdr();
     SetNotGameList(g_notGames);
     g_videosOn = ReadAppValue(L"videos", L"0") == L"1";
     g_playersOn = ReadAppValue(L"video_players", L"1") != L"0";
@@ -5433,6 +5480,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     gp::GdiplusShutdown(g_gdiplusToken);
     // The Vulkan loader setting lives only while the app is open.
     if (!g_uninstalled) UnregisterAll();
+    RestoreWindowsHdr();   // Windows HDR goes back off if Phosphor turned it on
     if (g_control) UnmapViewOfFile(g_control);
     if (g_controlMap) CloseHandle(g_controlMap);
     CloseHandle(single);
