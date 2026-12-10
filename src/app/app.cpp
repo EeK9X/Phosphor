@@ -1516,6 +1516,16 @@ bool SameSettings(const Settings& a, const Settings& b, bool shape) {
     if (!SameLook(a, b)) return false;
     return !shape || (a.curve == b.curve && a.curveType == b.curveType && a.convergence == b.convergence && a.bezel == b.bezel);
 }
+
+// Every value the settings pages show: a model pick, preset or page reset that changes none of them does nothing.
+bool SamePageValues(const Settings& a, const Settings& b) {
+    return SameSettings(a, b, true) && a.sourceLines == b.sourceLines && a.sourceWidth == b.sourceWidth &&
+           a.aspect == b.aspect && a.evenLines == b.evenLines && a.decimateX == b.decimateX && a.hdrOutput == b.hdrOutput &&
+           a.verticalGame == b.verticalGame && a.videoLevels == b.videoLevels && a.blackLevel == b.blackLevel &&
+           a.composite == b.composite && a.bezelColor == b.bezelColor && a.bezelFit == b.bezelFit &&
+           a.bezelExtended == b.bezelExtended && a.bezelSize == b.bezelSize && a.bezelReflect == b.bezelReflect &&
+           a.bezelGlow == b.bezelGlow;
+}
 void CopyLook(const Settings& from, Settings& to) {
     to.mask = from.mask; to.maskSize = from.maskSize; to.maskBgr = from.maskBgr; to.maskStrength = from.maskStrength;
     to.maskHighlights = from.maskHighlights; to.scanStrength = from.scanStrength; to.beamMin = from.beamMin;
@@ -2937,8 +2947,7 @@ void PickModel(int m) {
         g_edit.model = kModelCustom;
     } else ApplyModel(g_edit, m);
     ModelResolution(g_edit, m);   // Undo puts the old Resolution back with the old model
-    if (SameSettings(prev, g_edit, true) && prev.sourceLines == g_edit.sourceLines && prev.sourceWidth == g_edit.sourceWidth &&
-        prev.decimateX == g_edit.decimateX)
+    if (SamePageValues(prev, g_edit))
         return;   // picked the model already in use
     if (!g_undo.on || g_undo.section != g_section) {
         g_undo.on = true;
@@ -3416,9 +3425,7 @@ void UsePreset(const Preset& p) {
     Preset use = p;
     if (IsVideoSection()) use.gameType = -1;   // videos have no Game type (its row is hidden there)
     UsePresetOn(g_edit, use, g_edit.modelShape);
-    if (SameSettings(prev, g_edit, true) && prev.bezelSize == g_edit.bezelSize && prev.bezelReflect == g_edit.bezelReflect &&
-        prev.bezelGlow == g_edit.bezelGlow && prev.bezelExtended == g_edit.bezelExtended && prev.decimateX == g_edit.decimateX &&
-        prev.bezelColor == g_edit.bezelColor && prev.bezelFit == g_edit.bezelFit)
+    if (SamePageValues(prev, g_edit))
         return;
     if (!g_undo.on || g_undo.section != g_section) {
         g_undo.on = true;
@@ -4185,12 +4192,7 @@ void ResetPage() {
     const Settings prev = g_edit;
     CopyPageValues(g_page, base, g_edit);
     if (!SameLook(prev, g_edit)) g_edit.model = SameLook(g_edit, base) ? base.model : kModelCustom;
-    if (SameSettings(prev, g_edit, true) && prev.sourceLines == g_edit.sourceLines && prev.aspect == g_edit.aspect &&
-        prev.evenLines == g_edit.evenLines && prev.decimateX == g_edit.decimateX && prev.hdrOutput == g_edit.hdrOutput &&
-        prev.verticalGame == g_edit.verticalGame && prev.videoLevels == g_edit.videoLevels && prev.blackLevel == g_edit.blackLevel &&
-        prev.composite == g_edit.composite && prev.bezelColor == g_edit.bezelColor && prev.bezelFit == g_edit.bezelFit &&
-        prev.bezelExtended == g_edit.bezelExtended && prev.bezelSize == g_edit.bezelSize &&
-        prev.bezelReflect == g_edit.bezelReflect && prev.bezelGlow == g_edit.bezelGlow)
+    if (SamePageValues(prev, g_edit))
         return;   // nothing to reset
     g_undo.on = true;
     g_undo.section = g_section;
