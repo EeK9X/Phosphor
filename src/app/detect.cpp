@@ -6,29 +6,20 @@
 #include <tlhelp32.h>
 
 #include "anticheat.h"
+#include "game_filter.h"
 #include "games.h"
 
 namespace phosphor {
 
 namespace {
 
-const wchar_t* kIgnored[] = {
-    L"explorer.exe", L"applicationframehost.exe", L"textinputhost.exe", L"searchhost.exe", L"searchapp.exe",
-    L"startmenuexperiencehost.exe", L"shellexperiencehost.exe", L"systemsettings.exe", L"lockapp.exe",
-    L"phosphor.exe", L"flatline.exe", L"steamwebhelper.exe", L"msiafterburner.exe", L"rtss.exe",
-    L"nvidia app.exe", L"nvcontainer.exe", L"nvidia overlay.exe", L"taskmgr.exe", L"gamebar.exe",
-    L"gamebarftserver.exe", L"xboxpcapp.exe", L"widgets.exe", L"cmd.exe", L"windowsterminal.exe",
-    L"conhost.exe", L"powershell.exe", L"pwsh.exe",
-    // Browsers and chat or launcher apps draw with Direct3D 11 or OpenGL too, but are never the game
-    L"chrome.exe", L"msedge.exe", L"msedgewebview2.exe", L"firefox.exe", L"brave.exe", L"opera.exe", L"vivaldi.exe",
-    L"discord.exe", L"slack.exe", L"ms-teams.exe", L"teams.exe", L"spotify.exe", L"code.exe", L"steam.exe",
-    L"epicgameslauncher.exe", L"galaxyclient.exe", L"eadesktop.exe", L"ubisoftconnect.exe", L"battle.net.exe",
-    L"obs64.exe", L"claude.exe",
-    // Phosphor's screen-copy filter, and Store apps it filters by copying the screen (0.22)
-    L"phosphor_screen.exe", L"photos.exe", L"microsoft.media.player.exe",
-    // OLED text-fringing fixes: their windows are never the game
-    L"oledtextfix.exe", L"puretype.exe", L"puretypeui.exe", L"mactray.exe", L"macloader.exe", L"macloader64.exe",
-};
+std::vector<std::wstring> g_notGames;   // the person's "Not a game" list (lower-case file names)
+
+std::wstring WindowsFolder() {
+    wchar_t dir[MAX_PATH] = {};
+    const UINT n = GetWindowsDirectoryW(dir, MAX_PATH);
+    return n && n < MAX_PATH ? std::wstring(dir, n) : std::wstring();
+}
 
 struct EnumCtx {
     std::vector<ProcInfo>* out;
@@ -45,19 +36,18 @@ BOOL CALLBACK EnumProc(HWND w, LPARAM lp) {
         if (p.pid == pid) return TRUE;
     ProcInfo info;
     if (!InspectProcess(pid, w, info)) return TRUE;
-    if (IsIgnoredProcess(FileName(info.path))) return TRUE;
     ctx->out->push_back(info);
     return TRUE;
 }
 
 }  // namespace
 
-bool IsIgnoredProcess(const std::wstring& exeName) {
-    const std::wstring n = Lower(exeName);
-    for (const wchar_t* i : kIgnored)
-        if (n == i) return true;
-    return false;
+bool IsIgnoredProcess(const std::wstring& exePath) {
+    static const std::wstring windows = WindowsFolder();
+    return IsNotGame(exePath, windows, g_notGames);
 }
+
+void SetNotGameList(const std::wstring& list) { g_notGames = SplitNameList(list); }
 
 bool IsScreenTextFix(const std::wstring& exeName) { return Lower(exeName) == L"oledtextfix.exe"; }
 
@@ -193,6 +183,7 @@ bool InspectProcess(DWORD pid, HWND window, ProcInfo& out) {
         else if (_wcsicmp(n, L"phosphor_dx.dll") == 0 || _wcsicmp(n, L"phosphor_dx32.dll") == 0) out.dxModule = true;
     }
     if (!out.path.empty()) out.antiCheat = DetectAntiCheat(out.path, modules, NearbyEntries(out.path));
+    out.evidence = FindGameEvidence(out.path, modules);
     return !out.path.empty();
 }
 

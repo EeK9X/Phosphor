@@ -8,9 +8,7 @@ SETUP
    - Portable (recommended): everything stays in this folder, in a "Data" folder next to Phosphor.exe.
      Nothing is installed. Deleting the folder removes Phosphor completely.
    - Standard: settings go in %LOCALAPPDATA%\Phosphor and Phosphor shows in Windows' Apps list.
-   Either way, the filter runs only while Phosphor is open (in the tray or its window). To filter Vulkan
-   games with Phosphor closed, turn on Options > General > "Filter after Phosphor quits" (off by default).
-   Direct3D and OpenGL games always need Phosphor open.
+   Either way, the filter runs only while Phosphor is open (in the tray or its window).
    Then it asks whether to keep a copy of your settings outside this folder: no copy (everything stays
    here), AppData\Roaming\Phosphor Settings, or a folder you choose. Phosphor updates the copy whenever you
    change a setting, and a later Phosphor offers it back on its first start. Settings from Phosphor 0.5 or older come along by themselves.
@@ -133,7 +131,8 @@ Switching "Videos and other apps" off hides the tab and turns the filter off in 
 OPTIONS TAB
 - When I close the window: keep Phosphor running in the tray (default), or quit (the filter goes off in running games).
 - Start with Windows, and start minimized to the tray.
-- Filter after Phosphor quits (Vulkan games), and Videos and other apps (see above).
+- Programs that aren't games: the list of programs you marked "Not a game" on the Games tab.
+- Videos and other apps (see above).
 - In-game shortcuts: click a box, then press the new keys.
 - Appearance: Dark (default), Light, or Match Windows (follows Windows' app color setting).
 - Profiles folder: where game profiles are kept. "Change..." lets you pick a folder of your own, for
@@ -184,8 +183,7 @@ LIMITS OF THIS VERSION
 DXVK
 - Games already running on DXVK (DirectX 8 to 11 turned into Vulkan) work too, including through Steam
   or Lutris-style setups on Windows.
-- 64-bit games on DXVK get the Vulkan filter: restart the game once after switching Phosphor on (with
-  "Filter after Phosphor quits" on, it then works even with Phosphor closed).
+- 64-bit games on DXVK get the Vulkan filter: restart the game once after switching Phosphor on.
 - 32-bit games on DXVK get the DirectX filter (the Vulkan filter is 64-bit only): it starts straight away,
   and Phosphor must stay open.
 - Only one filter ever runs in a game: if the Vulkan filter is there, the DirectX one stands aside.

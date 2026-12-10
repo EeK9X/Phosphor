@@ -174,9 +174,9 @@ settings in `%LOCALAPPDATA%\Phosphor` and adds an entry to Windows' Apps list.
 
 The filter runs only while the app is open, in both modes. A Vulkan game that loads the layer with the app closed (a
 registration left by a crash or by Phosphor 0.12 and older) starts with the filter waiting, logs
-"Filter waiting: Phosphor isn't running", and switches it on when the app opens. Options > General > "Filter after
-Phosphor quits" (`phosphor.ini` `[app] filter_when_closed = 1`, off by default) is the opt-in: the loader value stays
-registered after the app ends, Vulkan games are filtered without it, and running games keep the filter when it quits.
+"Filter waiting: Phosphor isn't running", and switches it on when the app opens. 0.31 removed the opt-in "Filter after
+Phosphor quits" (it kept a registry value after the app ended); the app deletes its old `[app] filter_when_closed`
+value. The automated tests run games without the app through `[app] test.filter_without_app = 1`.
 Direct3D and OpenGL games always need the app, since it starts their filter. Every module finds the
 data folder from its own file's location (`AppFolder()` in `src/common/settings.cpp`). An optional backup copy of
 `phosphor.ini`, `games.txt`, the profiles and presets is mirrored to a folder outside (default `%APPDATA%\Phosphor Settings`)

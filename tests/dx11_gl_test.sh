@@ -20,7 +20,7 @@ mask = 1
 mask_strength = 0.5
 # 0.13: these tests load the module with no app running; without this the filter waits for the app.
 [app]
-filter_when_closed = 1
+test.filter_without_app = 1
 INI
 # Z: is Wine's view of the Linux root
 WINCONFIG="Z:$(echo "$OUT/phosphor.ini" | tr '/' '\\')"

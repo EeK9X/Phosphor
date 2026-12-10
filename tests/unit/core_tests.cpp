@@ -1,6 +1,7 @@
 // Backend unit tests that build and run on Linux: settings (defaults, CRT models, reading phosphor.ini and per-game
 // profiles, old keys, clamping), shortcuts, anti-cheat detection, and where the filter draws the picture.
 #include "../../src/app/anticheat.h"
+#include "../../src/app/game_filter.h"
 #include "../../src/common/sample.h"
 #include "../../src/common/library.h"
 #include "../../src/common/control.h"
@@ -855,17 +856,6 @@ TEST("preset: safe file names") {
     CHECK_EQ(NumberedPresetName(std::string(40, 'y'), 12).size(), (size_t)kPresetNameMax);
 }
 
-int main() {
-    g_dir = fs::temp_directory_path() / ("phosphor-unit-" + std::to_string(::getpid()));
-    std::error_code ec;
-    fs::remove_all(g_dir, ec);
-    fs::create_directories(g_dir);
-    setenv("PHOSPHOR_CONFIG", (g_dir / "phosphor.ini").c_str(), 1);
-    unsetenv("PHOSPHOR_TARGET");
-    const int failed = check::RunAll();
-    fs::remove_all(g_dir, ec);
-    return failed ? 1 : 0;
-}
 
 TEST("sample picture: black level lifts the black step, 0 keeps it black") {
     Settings s = PlainLook();
@@ -1207,4 +1197,73 @@ TEST("property: preset version order is a total order that compares numbers part
         const int expect = std::lexicographical_compare(pa, pa + 3, pb, pb + 3) ? -1 : std::lexicographical_compare(pb, pb + 3, pa, pa + 3) ? 1 : 0;
         CHECK_EQ(sign(ComparePresetVersions(a, b)), expect);
     }
+}
+
+// ---------------------------------------------------------------- which programs are games (0.31)
+
+TEST("an Xbox PC game (Game Pass) is a game: installed in XboxGames") {
+    // EeK 0.30: Marvel Cosmic Invasion (G:\XboxGames\...\Content\Game.exe) wasn't found, the Xbox app was.
+    CHECK(FindGameEvidence(L"G:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\Game.exe", {}) == GameEvidence::Strong);
+    CHECK(NotGameCategory(L"XboxPcApp.exe") != nullptr);
+    CHECK(NotGameCategory(L"G:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\Game.exe") == nullptr);
+    GameFacts game;
+    game.otherApi = true;
+    game.evidence = GameEvidence::Strong;
+    CHECK_EQ(GameScore(game), 2);
+}
+
+TEST("game signs: engines, SDKs and two different weak signs") {
+    CHECK(FindGameEvidence(L"C:\\Games\\x.exe", {L"UnityPlayer.dll"}) == GameEvidence::Strong);
+    CHECK(FindGameEvidence(L"C:\\Games\\Foo-Win64-Shipping.exe", {}) == GameEvidence::Strong);
+    CHECK(FindGameEvidence(L"C:\\Games\\x.exe", {L"xinput1_4.dll", L"XINPUT1_3.dll"}) == GameEvidence::None);   // one family
+    CHECK(FindGameEvidence(L"C:\\Games\\x.exe", {L"xinput1_4.dll", L"C:\\Games\\fmod.dll"}) == GameEvidence::Weak);
+    CHECK(FindGameEvidence(L"C:\\Tools\\x.exe", {}) == GameEvidence::None);
+}
+
+TEST("Notepad, browsers and the person's own list are never games; listed games always are") {
+    const std::vector<std::wstring> none, mine{L"mytool.exe"};
+    CHECK(IsNotGame(L"C:\\Program Files\\WindowsApps\\Notepad\\Notepad.exe", L"", none));
+    CHECK(IsNotGame(L"firefox.exe", L"", none));
+    CHECK(IsNotGame(L"C:\\Windows\\System32\\anything.exe", L"C:\\Windows", none));
+    CHECK(!IsNotGame(L"C:\\WindowsGames\\x.exe", L"C:\\Windows", none));   // only inside the folder itself
+    CHECK(IsNotGame(L"D:\\Tools\\MyTool.exe", L"", mine));
+    CHECK(!IsNotGame(L"D:\\Games\\Game.exe", L"", mine));
+    GameFacts f;
+    f.notGame = true;
+    f.otherApi = f.fullscreen = true;
+    CHECK_EQ(GameScore(f), 0);
+    f.listed = true;   // switched on on purpose
+    CHECK_EQ(GameScore(f), 3);
+    f.filtered = true;
+    CHECK_EQ(GameScore(f), 4);
+}
+
+TEST("the game shown follows the program in front unless a game Phosphor is on runs") {
+    // EeK 0.30: the Xbox app stayed shown after its game came to the front.
+    CHECK(FollowForeground(2, 1));    // an unlisted program shown: the one in front wins
+    CHECK(FollowForeground(1, 2));
+    CHECK(FollowForeground(0, 1));
+    CHECK(!FollowForeground(3, 2));   // a listed game stays shown
+    CHECK(!FollowForeground(4, 3));
+    CHECK(FollowForeground(3, 3));    // another listed game comes up
+    CHECK(!FollowForeground(1, 0));   // never a non-game
+}
+
+TEST("Not a game list: names only, any case, no repeats, removable") {
+    CHECK_EQ(WithName(L"", L"C:\\a\\Tool.EXE", true), std::wstring(L"tool.exe"));
+    CHECK_EQ(WithName(L"tool.exe", L"TOOL.exe", true), std::wstring(L"tool.exe"));
+    CHECK_EQ(WithName(L"a.exe, tool.exe; b.exe", L"tool.exe", false), std::wstring(L"a.exe, b.exe"));
+    CHECK_EQ(SplitNameList(L" a.exe ,\n,A.EXE").size(), (size_t)1);
+}
+
+int main() {
+    g_dir = fs::temp_directory_path() / ("phosphor-unit-" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(g_dir, ec);
+    fs::create_directories(g_dir);
+    setenv("PHOSPHOR_CONFIG", (g_dir / "phosphor.ini").c_str(), 1);
+    unsetenv("PHOSPHOR_TARGET");
+    const int failed = check::RunAll();
+    fs::remove_all(g_dir, ec);
+    return failed ? 1 : 0;
 }

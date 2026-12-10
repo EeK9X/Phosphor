@@ -233,7 +233,7 @@ enum WidgetId : int {
     W_OPT_OLED,
     W_OPT_TEXTSIZE,    // 0.11: text size (the window's size when Phosphor opens)
     W_WIN_RESET,       // 0.12: Options > Appearance, puts the window back to its default size
-    W_OPT_CLOSED,      // 0.13: Options > General, filter Vulkan games with Phosphor closed (off by default)
+    W_OPT_NOTGAMES,    // 0.31: Options > General, the "Not a game" list (was 0.13's "Filter after Phosphor quits")
     W_CURVETYPE,       // 0.14: Tube and Bezel pages, the model's tube and bezel switch
     W_CONVERGE,
     W_BEZEL,
@@ -257,6 +257,7 @@ enum WidgetId : int {
     W_COMPOSITE,       // 0.26, Experimental build: real composite (Signal page, composite and RF cables)
     W_PRESETS,         // 0.20: "Presets" menu on the CRT model card
     W_HDR,             // 0.25: Tube page, "HDR (experimental)" (Experimental build only)
+    W_NOT_GAME,        // 0.31: Games tab, "Not a game" for the program shown
     W_ROW = 100,      // + row index (0 = defaults)
     W_REMOVE = 300,   // + row index
     W_MODEL_ROW = 400,   // + model (CRT model list)
@@ -491,7 +492,7 @@ int g_page = 0;                        // settings page: 0 Picture, 1 Screen, 2 
 // Changes to a game that has no profile yet: live in the game, not saved. Kept until the game or the app closes.
 std::vector<std::pair<std::wstring, Settings>> g_pending;
 bool g_closeToTray = true;
-bool g_filterClosed = false;           // [app] filter_when_closed: Vulkan games filtered with Phosphor closed (opt-in)
+std::wstring g_notGames;               // [app] not_games: programs the person marked "Not a game" (0.31)
 bool g_oledCare = true;                // [app] oled_care: games shift the picture a pixel a minute
 bool g_trayStart = true;               // started with Windows: go straight to the tray
 bool g_trayAdded = false;
@@ -634,9 +635,6 @@ void PushLive() {
 // ---------------------------------------------------------------- settings being edited
 
 bool SelectedIsLive();
-// "Filter after Phosphor quits" (Options) keeps the Vulkan loader setting registered after Phosphor ends, in portable
-// and standard mode alike. Off (the default): it is registered only while Phosphor runs.
-bool KeepLoaderAfterExit() { return g_filterClosed; }
 
 bool IsDefaults() { return g_section == L"default"; }
 bool IsVideoSection() { return g_section == L"video"; }   // 0.16: the video look, shared by every listed player
@@ -973,21 +971,19 @@ void SetCurrent(const ProcInfo& p) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-// How likely a process is the game the user means. 0 = not a game.
+// How likely a process is the game the user means. 0 = not a game (game_filter.h).
 int Score(const ProcInfo& p) {
     if (IsPlayerApp(p.path)) return 0;
-    wchar_t name[64];
-    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)p.pid);
-    HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
-    if (h) {
-        CloseHandle(h);
-        return 4;
-    }
-    if (g_games.Contains(p.path)) return 3;
-    if (p.vulkan || p.d3d12) return 2;
-    // Direct3D 11/10 and OpenGL are also used by ordinary apps (the common ones are ignored, detect.cpp)
-    if (p.fullscreen || p.d3d11 || p.d3d10 || p.opengl || p.d3d9 || p.legacy) return 1;
-    return 0;
+    GameFacts f;
+    f.filtered = HasStatus(p.pid);
+    f.listed = g_games.Contains(p.path);
+    f.notGame = IsIgnoredProcess(p.path);
+    f.vulkanOrD3D12 = p.vulkan || p.d3d12;
+    f.otherApi = p.d3d11 || p.d3d10 || p.opengl || p.d3d9 || p.legacy;
+    f.fullscreen = p.fullscreen;
+    f.emulator = IsEmulator(p.path);
+    f.evidence = p.evidence;
+    return GameScore(f);
 }
 
 HWND MainWindowOf(DWORD pid) {
@@ -1010,11 +1006,11 @@ HWND MainWindowOf(DWORD pid) {
 void Rescan() {
     if (g_hasCurrent) {
         ProcInfo fresh;
-        if (InspectProcess(g_current.pid, MainWindowOf(g_current.pid), fresh)) {
+        if (InspectProcess(g_current.pid, MainWindowOf(g_current.pid), fresh) && Score(fresh) > 0) {
             SetCurrent(fresh);
             return;
         }
-        ClearCurrent();
+        ClearCurrent();   // gone, or marked "Not a game"
     }
     int best = 0;
     ProcInfo pick;
@@ -1041,10 +1037,10 @@ void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND w, LONG idObject, LONG, DW
         else if (!g_players.Contains(p.path)) NoteSeenPlayer(p.path);
         return;
     }
-    if (IsIgnoredProcess(FileName(p.path))) return;
     const int score = Score(p);
-    // A live game stays shown unless something more clearly a game comes up (a browser on F11 never wins).
-    if (score > 0 && (!g_hasCurrent || score > Score(g_current))) SetCurrent(p);
+    // A game Phosphor is on for stays shown unless another one comes up; any other program shown gives way to the
+    // program in front (Alt+Tab from the Xbox app to its game). Never-games (Notepad, browsers) never come up.
+    if (FollowForeground(g_hasCurrent ? Score(g_current) : 0, score)) SetCurrent(p);
 }
 
 void OnGameEvent(DWORD pid, int event) {
@@ -1131,7 +1127,6 @@ CardView BuildCard() {
     if (!g_hasCurrent) {
         v.name = L"No game running";
         v.detail = L"Start a game and Phosphor finds it. Keep Phosphor open while you play.";
-        v.status = g_filterClosed ? L"Vulkan games you've added are also filtered when Phosphor isn't running (Options)." : L"";
         return v;
     }
     const ProcInfo& p = g_current;
@@ -1434,6 +1429,8 @@ void LayoutGames() {
         AddLabel(kWidth - kMargin - kPad - 44 - 200, kCardY + 12, 192, 32, W_GAME_TOGGLE);
         if (g_hasCurrent && g_games.Contains(g_current.path))
             g_widgets.push_back({W_OPEN_CRT, kButton, Rc(kWidth - kMargin - kPad - 140, kCardY + kCardH - 16 - kButtonH, 140, kButtonH)});
+        else if (g_hasCurrent)   // 0.31: the program shown isn't a game: never show it again
+            g_widgets.push_back({W_NOT_GAME, kButton, Rc(kWidth - kMargin - kPad - 140, kCardY + kCardH - 16 - kButtonH, 140, kButtonH)});
     }
     const auto rows = Rows();
     const int maxScroll = std::max(0, (int)rows.size() - kVisibleRows);
@@ -1648,8 +1645,8 @@ void LayoutOptions() {
     tray.enabled = StartsWithWindows();
     g_widgets.push_back(tray);
     AddLabel(kLeftX + kPad + 24, 220, 152, 40, W_OPT_TRAYSTART);
-    g_widgets.push_back({W_OPT_CLOSED, kSwitch, Rc(kSwitchX, 268, 44, 24)});
-    AddLabel(kLeftX + kPad, 260, 176, 40, W_OPT_CLOSED);
+    g_widgets.push_back({W_OPT_NOTGAMES, kButton, Rc(kSwitchX, 266, kLeftX + kColW - kPad - kSwitchX, kButtonH)});
+    AddLabel(kLeftX + kPad, 260, 176, 40, W_OPT_NOTGAMES);
     g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kSwitchX, 308, 44, 24)});
     AddLabel(kLeftX + kPad, 300, 176, 40, W_OPT_VIDEOS);
 
@@ -2090,6 +2087,7 @@ void PaintGamesShapes(gp::Graphics& g, const CardView& card) {
     if (card.dot != CLR_INVALID) FillCircle(g, Px(kMargin + kPad + 5), Px(kCardY + 16 + 13), 5 * g_scale, card.dot);
     if (const Widget* w = Find(W_GAME_TOGGLE)) DrawSwitch(g, *w, card.toggleOn);
     if (const Widget* w = Find(W_OPEN_CRT)) DrawButtonShape(g, *w, false);
+    if (const Widget* w = Find(W_NOT_GAME)) DrawButtonShape(g, *w, false);
 
     const auto rows = Rows();
     const int sel = SelectedRow();
@@ -2128,13 +2126,14 @@ void PaintGamesText(HDC dc, const CardView& card) {
     const float rightEdge = Find(W_GAME_TOGGLE) ? kWidth - kMargin - kPad - 260 : kWidth - kMargin - kPad;
     Text(dc, card.name, Rc(textX, kCardY + 16, rightEdge - textX, 26), g_fontName, col::text, kLine);
     Text(dc, card.detail, Rc(textX, kCardY + 42, rightEdge - textX, 20), g_fontBody, col::muted, kLine);
-    const float statusRight = Find(W_OPEN_CRT) ? kWidth - kMargin - kPad - 156 : kWidth - kMargin - kPad;
+    const float statusRight = Find(W_OPEN_CRT) || Find(W_NOT_GAME) ? kWidth - kMargin - kPad - 156 : kWidth - kMargin - kPad;
     Text(dc, card.status, Rc(kMargin + kPad, kCardY + 66, statusRight - kMargin - kPad, 36), g_fontBody, card.statusColor,
          DT_WORDBREAK | DT_END_ELLIPSIS);
     if (Find(W_GAME_TOGGLE))
         Text(dc, L"Use Phosphor in this game", Rc(kWidth - kMargin - kPad - 44 - 200, kCardY + 12, 192, 32), g_fontStrong,
              card.toggleEnabled ? col::text : col::disabled, kLine | DT_RIGHT);
     if (const Widget* w = Find(W_OPEN_CRT)) Text(dc, L"CRT settings", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_NOT_GAME)) Text(dc, L"Not a game", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
 
     Heading(dc, L"Your games", kMargin, kListLabelY - 4, 300);
     const auto rows = Rows();
@@ -2407,7 +2406,6 @@ void PaintOptionsShapes(gp::Graphics& g) {
         case W_OPT_STARTUP: DrawSwitch(g, w, StartsWithWindows()); break;
         case W_OPT_TRAYSTART: DrawSwitch(g, w, g_trayStart && w.enabled); break;
         case W_OPT_OLED: DrawSwitch(g, w, g_oledCare); break;
-        case W_OPT_CLOSED: DrawSwitch(g, w, g_filterClosed); break;
         case W_OPT_VIDEOS: DrawSwitch(g, w, g_videosOn); break;
         case W_OPT_THEME: DrawSegmentedShapes(g, w, g_theme); break;
         case W_OPT_TEXTSIZE: DrawSegmentedShapes(g, w, TextSizeIndex()); break;
@@ -2432,7 +2430,8 @@ void PaintOptionsText(HDC dc) {
     }
     Text(dc, L"OLED pixel shift", Rc(lx, 140, 176, 40), g_fontBody, col::text, kLine);
     Text(dc, L"Start with Windows", Rc(lx, 180, 176, 40), g_fontBody, col::text, kLine);
-    Text(dc, L"Filter after Phosphor quits", Rc(lx, 260, 176, 40), g_fontBody, col::text, kLine);
+    Text(dc, L"Programs that aren't games", Rc(lx, 260, 176, 40), g_fontBody, col::text, kLine);
+    if (const Widget* w = Find(W_OPT_NOTGAMES)) Text(dc, L"Edit list\u2026", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
     Text(dc, L"Videos and other apps", Rc(lx, 300, 176, 40), g_fontBody, col::text, kLine);
     Text(dc, L"Start in the tray", Rc(lx + 24, 220, 152, 40), g_fontBody, StartsWithWindows() ? col::text : col::disabled, kLine);
     if (const Widget* w = Find(W_OPT_VIDEOS))
@@ -2444,9 +2443,6 @@ void PaintOptionsText(HDC dc) {
     if (const Widget* w = Find(W_OPT_TRAYSTART))
         Text(dc, g_trayStart && w->enabled ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
              g_fontBody, w->enabled ? col::muted : col::disabled, kLine);
-    if (const Widget* w = Find(W_OPT_CLOSED))
-        Text(dc, g_filterClosed ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
-             g_fontBody, col::muted, kLine);
     if (const Widget* w = Find(W_OPT_OLED))
         Text(dc, g_oledCare ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
              g_fontBody, col::muted, kLine);
@@ -2956,6 +2952,7 @@ void OpenDropdown(int id) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
+void SetNotGame(const std::wstring& path, bool notGame);
 void ToggleCurrentGame() {
     if (!g_hasCurrent) return;
     if (g_games.Contains(g_current.path)) {
@@ -2970,6 +2967,48 @@ void ToggleCurrentGame() {
     }
     ApplyGames();
     InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+// 0.31: "Not a game" (Games tab) and Options > "Programs that aren't games": phosphor.ini [app] not_games.
+void SetNotGame(const std::wstring& path, bool notGame) {
+    g_notGames = WithName(g_notGames, path, notGame);
+    WriteAppValue(L"app", L"not_games", g_notGames);
+    SetNotGameList(g_notGames);
+}
+
+void MarkCurrentNotGame() {
+    if (!g_hasCurrent || g_games.Contains(g_current.path)) return;
+    SetNotGame(g_current.path, true);
+    ClearCurrent();
+    Rescan();   // the next most likely game, if any
+}
+
+void NotGamesDialog() {
+    DlgSpec spec;
+    spec.heading = L"Programs that aren't games";
+    auto fill = [](DlgSpec& sp) {
+        const auto names = SplitNameList(g_notGames);
+        sp.text = names.empty() ? L"None yet. When the Games tab shows a program that isn't a game, click \u201cNot a game\u201d "
+                                  L"on its card and Phosphor won't show it again."
+                                : L"Phosphor never shows these as the game. Click one to show it again.";
+        sp.choices.clear();
+        for (size_t i = 0; i < names.size() && i < 12; ++i)
+            sp.choices.push_back({1000 + (int)i, names[i], L"Show it on the Games tab again"});
+        sp.note = L"Browsers, game launchers, chat apps, Windows' own apps (Notepad, Photos, the Xbox app) and other common "
+                  L"programs are never games already.";
+    };
+    fill(spec);
+    spec.buttons = {{IDOK, L"Close", kDlgPrimary}};
+    spec.cancelId = IDOK;
+    spec.onButton = [&fill](HWND, int id, DlgSpec& sp) {
+        const auto names = SplitNameList(g_notGames);
+        if (id < 1000 || id - 1000 >= (int)names.size()) return true;
+        SetNotGame(names[id - 1000], false);
+        fill(sp);
+        Rescan();
+        return false;
+    };
+    ShowDialog(g_hwnd, spec);
 }
 
 void AddGameDialog() {
@@ -2999,6 +3038,7 @@ void AddGameDialog() {
     }
     std::wstring name = FileDescription(path);
     g_games.Add(path, name.empty() ? Stem(path) : name);
+    SetNotGame(path, false);   // added on purpose: it is a game
     ApplyGames();
     Select(SectionFor(path), path);
     const auto rows = Rows();
@@ -3045,7 +3085,7 @@ void AddPlayer(const std::wstring& path, std::wstring name) {
         AddScreenApp(path, k->name);
         return;
     }
-    if (IsIgnoredProcess(FileName(path))) {
+    if (NotGameCategory(path)) {
         ShowMessage(g_hwnd, DlgIcon::Info, L"Phosphor can't filter this app",
                     kExperimentalBuild ? L"It isn't a video player, and Phosphor can't go into it. Browsers, Photos and Media "
                                          L"Player are filtered by screen copy instead: they're suggested in the list."
@@ -4136,6 +4176,8 @@ void Activate(int id, int x) {
         WriteAppValue(L"app", L"videos", g_videosOn ? L"1" : L"0");
         if (!g_videosOn && IsVideoSection()) Select(L"default", L"");
         ApplyPlayers();
+    } else if (id == W_NOT_GAME) {
+        MarkCurrentNotGame();
     } else if (id == W_OPEN_CRT) {
         Select(SectionFor(g_current.path), g_current.path);
         SetTab(1);
@@ -4166,9 +4208,8 @@ void Activate(int id, int x) {
     else if (id == W_OPT_TRAYSTART) {
         g_trayStart = !g_trayStart;
         WriteAppValue(L"app", L"start_in_tray", g_trayStart ? L"1" : L"0");
-    } else if (id == W_OPT_CLOSED) {
-        g_filterClosed = !g_filterClosed;
-        WriteAppValue(L"app", L"filter_when_closed", g_filterClosed ? L"1" : L"0");
+    } else if (id == W_OPT_NOTGAMES) {
+        NotGamesDialog();
     } else if (id == W_OPT_OLED) {
         g_oledCare = !g_oledCare;
         WriteAppValue(L"app", L"oled_care", g_oledCare ? L"1" : L"0");
@@ -4469,6 +4510,7 @@ const wchar_t* TipText(int id) {
     case W_PHOS: return L"The colors of the tube's phosphors. US TVs (SMPTE-C) look a little softer in reds and greens than a modern screen. Japanese TVs (NTSC-J) add a bluish 9300 K white: picking them sets White point to 9300 K. European TVs (EBU) are close to modern colors.";
     case W_GAME_TOGGLE: return L"On: the filter loads every time this game starts. Off: the game runs untouched.";
     case W_OPEN_CRT: return L"Change how the filter looks in this game.";
+    case W_NOT_GAME: return L"Not a game\nThis program isn't a game: Phosphor won't show it here again. Options > General > Programs that aren't games brings it back.";
     case W_EDIT: return L"Change the CRT settings of the selected game.";
     case W_REMOVE_SEL: return L"Stops Phosphor loading in the selected game and deletes its settings.";
     case W_RESET:
@@ -4491,7 +4533,7 @@ const wchar_t* TipText(int id) {
     case W_OPT_OLED: return L"Moves the picture by 1 pixel a minute (2 at most) so an OLED screen wears evenly under scanlines and the mask. You won't see it. Turn it off if your screen already shifts pixels.";
     case W_CURVE: return L"Curved glass: the picture bulges a little and its corners round off, as on most CRT TVs. 0% is a flat screen (the default).";
     case W_OPT_TRAYSTART: return L"Needs Start with Windows. When Phosphor starts with Windows, it goes straight to the tray instead of opening its window.";
-    case W_OPT_CLOSED: return L"Off: games are filtered only while Phosphor is running (window or tray). On: Vulkan games you've added stay filtered after you quit Phosphor or restart Windows. Direct3D and OpenGL games always need Phosphor running. Keeps one registry value until you turn this off or uninstall.";
+    case W_OPT_NOTGAMES: return L"Programs that aren't games\nPrograms you marked \u201cNot a game\u201d on the Games tab. Phosphor never shows them as the game. Browsers, launchers, chat, Windows' own apps and other common programs are never games already.";
     case W_OPT_THEME: return L"Phosphor's colors. Match Windows follows your Windows app mode (Settings, Personalization, Colors).";
     case W_PRESETS: return L"Presets\nSave the settings shown here as a preset, use one on this game, or import and share presets "
                            L"as small .phosphor files. You can also drop a .phosphor file on this window.";
@@ -5209,7 +5251,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp) {
             g_quitting = true;
             SetControlWindow(nullptr);
-            if (!g_uninstalled && !KeepLoaderAfterExit()) UnregisterAll();
+            if (!g_uninstalled) UnregisterAll();
         }
         return 0;
     case WM_DESTROY:
@@ -5295,7 +5337,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     g_closeToTray = ReadAppValue(L"close_to_tray", L"1") != L"0";
     g_trayStart = ReadAppValue(L"start_in_tray", L"1") != L"0";
     g_oledCare = ReadAppValue(L"oled_care", L"1") != L"0";
-    g_filterClosed = ReadAppValue(L"filter_when_closed", L"0") == L"1";
+    // 0.31 removed "Filter after Phosphor quits": its value goes, and the Vulkan loader setting is always removed on exit.
+    if (!ReadAppValue(L"filter_when_closed", L"").empty()) WriteAppValue(L"app", L"filter_when_closed", L"");
+    g_notGames = ReadAppValue(L"not_games", L"");
+    SetNotGameList(g_notGames);
     g_videosOn = ReadAppValue(L"videos", L"0") == L"1";
     g_playersOn = ReadAppValue(L"video_players", L"1") != L"0";
     g_screenOn = ReadAppValue(L"exp.screen_filter", L"0") == L"1";
@@ -5365,8 +5410,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         DispatchMessageW(&m);
     }
     gp::GdiplusShutdown(g_gdiplusToken);
-    // The Vulkan loader setting lives only while the app is open, unless "Filter after Phosphor quits" is on.
-    if (!g_uninstalled && !KeepLoaderAfterExit()) UnregisterAll();
+    // The Vulkan loader setting lives only while the app is open.
+    if (!g_uninstalled) UnregisterAll();
     if (g_control) UnmapViewOfFile(g_control);
     if (g_controlMap) CloseHandle(g_controlMap);
     CloseHandle(single);

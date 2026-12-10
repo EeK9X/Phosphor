@@ -5,8 +5,6 @@
 //   settings value, which is registered only while the app is open (see wWinMain).
 // Standard: settings in %LOCALAPPDATA%\Phosphor and an entry in Windows' Apps list. The Vulkan loader settings are
 //   registered only while the app is open, as in portable mode.
-// Either mode: Options > "Filter after Phosphor quits" (off by default) keeps the loader settings registered after
-//   the app ends, so Vulkan games are filtered without it.
 // Either way, a copy of phosphor.ini and games.txt can be kept in a folder outside (default
 //   %APPDATA%\Phosphor). A later Phosphor finds it there, or in Documents\Phosphor Backup, and offers it back.
 //

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Truer CRT under Wine, in two parts.
-#  Filter (with [app] filter_when_closed, so it runs without the app): the Direct3D 11 stand-in game (1280 x 720, color
+#  Filter (with [app] test.filter_without_app, so it runs without the app): the Direct3D 11 stand-in game (1280 x 720, color
 #  bars on top, a white box below). Checks: "Vertical game" turns the scanlines to run top to bottom (no mask, so only
 #  the lines show); the black level lifts the dark background; limited-range video makes the bars' white no brighter
 #  and the dark background darker (16..235 stretched to full range).
@@ -27,7 +27,7 @@ XPID=$!
 sleep 1
 WINCONFIG="Z:$(echo "$OUT/game/phosphor.ini" | tr '/' '\\')"
 shot() {  # $1 name, $2 extra settings lines
-    printf '[app]\nfilter_when_closed = 1\noled_care = 0\n[default]\nsource_lines = 240\nscanline_strength = 1\nblur = 0\nglow = 0\n%b\n' "$2" > "$OUT/game/phosphor.ini"
+    printf '[app]\ntest.filter_without_app = 1\noled_care = 0\n[default]\nsource_lines = 240\nscanline_strength = 1\nblur = 0\nglow = 0\n%b\n' "$2" > "$OUT/game/phosphor.ini"
     (cd "$OUT/game" && DISPLAY=:92 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine dx11game.exe --frames 100000 --hold-at 5 \
         --load phosphor_dx.dll --load-at 2 --status-out "$1.txt" >/dev/null 2>&1 &)
     # Wait for the game to load the filter (a cold Wine start on CI can take longer than a fixed wait), then let the

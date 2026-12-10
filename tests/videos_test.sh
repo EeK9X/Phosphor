@@ -43,7 +43,7 @@ source_lines = 120
 picture_shape = 3
 enabled_at_start = 1
 [app]
-filter_when_closed = 1
+test.filter_without_app = 1
 oled_care = 0
 videos = $1
 INI

@@ -58,7 +58,7 @@ struct GlobalState {
     bool appOpen = false;                       // the app's window exists (control block open and guiWindow live)
     uint64_t deadWindow = 0;                    // guiWindow of an app that ended without clearing it (a crash)
     bool offForQuit = false;                    // the filter is off because the app is closed (quit, or never opened)
-    bool filterWhenClosed = false;              // phosphor.ini [app] filter_when_closed: filter without the app (opt-in)
+    bool filterWhenClosed = false;              // phosphor.ini [app] test.filter_without_app: automated tests only
     bool started = false;                       // first present seen
     std::atomic<uint32_t> output{0};            // status.h: 0 no swapchain yet, 1 filtered, 2 not supported
     std::atomic<uint32_t> rebuildEpoch{1};      // bumped by Ctrl+F9 and by the app switching the filter on
@@ -123,7 +123,7 @@ void EnsureSettingsImpl() {
     gState.settings = phosphor::LoadSettings(gState.exe);
     gState.enabled = gState.settings.enabledAtStart;
     gState.oledCare = phosphor::ReadIniValue("app", "oled_care") != "0";
-    gState.filterWhenClosed = phosphor::ReadIniValue("app", "filter_when_closed") == "1";
+    gState.filterWhenClosed = phosphor::ReadIniValue("app", "test.filter_without_app") == "1";
 
     Log("Phosphor %s loaded. Filter %s. Source %d lines. Settings: %s", PHOSPHOR_VERSION_STRING,
         gState.enabled ? "on" : "off", gState.settings.sourceLines, phosphor::SettingsPath().c_str());
@@ -168,9 +168,9 @@ bool AppRunning() {
     return w != 0 && IsWindow((HWND)(uintptr_t)w);
 }
 
-// The filter runs only while the app is open, unless [app] filter_when_closed = 1 (Options, off by default).
-// A Vulkan game can load the layer with the app closed: the loader setting stays registered in standard mode with
-// that option on, and an older Phosphor (or a crash, or Windows shutting down) could leave it behind. Such a game
+// The filter runs only while the app is open ([app] test.filter_without_app = 1 lets the automated tests run games
+// without it; 0.31 removed the "Filter after Phosphor quits" option). A Vulkan game can load the layer with the app
+// closed: an older Phosphor (or a crash) could leave the loader setting behind. Such a game
 // starts with the filter waiting, and opening the app switches it on.
 // Quitting Phosphor switches the filter off in running games, and opening it again restores it.
 // Every present: one memory read (the app clears guiWindow as it quits). Once a second (`full`): IsWindow,
@@ -184,10 +184,10 @@ void CheckApp(bool full) {
     if (open == gState.appOpen) return;
     gState.appOpen = open;
     if (!open) {
-        // Read now, not at load: the option may have changed while the app was open. Once per quit.
-        gState.filterWhenClosed = phosphor::ReadIniValue("app", "filter_when_closed") == "1";
+        // Read now, not at load (tests change it). Once per quit.
+        gState.filterWhenClosed = phosphor::ReadIniValue("app", "test.filter_without_app") == "1";
         if (gState.filterWhenClosed) {
-            Log("Phosphor was closed; the filter stays (Options: Filter after Phosphor quits).");
+            Log("Phosphor was closed; the filter stays (test setting).");
         } else if (gState.enabled) {
             gState.enabled = false;
             gState.offForQuit = true;

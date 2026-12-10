@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tube and bezel (0.14) under Wine, in two parts.
-#  Filter (with [app] filter_when_closed, so it runs without the app): the Direct3D 11 stand-in game (1280 x 720, color bars on top, a white box below) with the default settings,
+#  Filter (with [app] test.filter_without_app, so it runs without the app): the Direct3D 11 stand-in game (1280 x 720, color bars on top, a white box below) with the default settings,
 #  a bezel, a 4:3 picture with the side bars filled, and a cylindrical curve with misconvergence. Checks: with all of it
 #  off the picture still fills the frame (nothing new is drawn); a bezel shrinks the picture and draws a dark frame
 #  with the picture's reflection on its bevel; the frame stays dark (OLED care); "Fill side bars" lights the bars a little.
@@ -27,7 +27,7 @@ XPID=$!
 sleep 1
 WINCONFIG="Z:$(echo "$OUT/game/phosphor.ini" | tr '/' '\\')"
 shot() {  # $1 name, $2 extra settings lines
-    printf '[app]\nfilter_when_closed = 1\n[default]\nsource_lines = 240\nmask_type = 1\nmask_strength = 0.4\n%b\n' "$2" > "$OUT/game/phosphor.ini"
+    printf '[app]\ntest.filter_without_app = 1\n[default]\nsource_lines = 240\nmask_type = 1\nmask_strength = 0.4\n%b\n' "$2" > "$OUT/game/phosphor.ini"
     (cd "$OUT/game" && DISPLAY=:97 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine dx11game.exe --frames 100000 --hold-at 5 \
         --load phosphor_dx.dll --load-at 2 --status-out "$1.txt" >/dev/null 2>&1 &)
     # Wait for the game to load the filter (a cold Wine start on CI can take longer than a fixed wait), then let the

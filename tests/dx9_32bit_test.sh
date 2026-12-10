@@ -25,7 +25,7 @@ mask = 1
 mask_strength = 0.5
 # 0.13: these tests load the module with no app running; without this the filter waits for the app.
 [app]
-filter_when_closed = 1
+test.filter_without_app = 1
 INI
 WINCONFIG="Z:$(echo "$OUT/phosphor.ini" | tr '/' '\\')"
 # Wine's Direct3D 9 needs its OpenGL renderer; Direct3D 10/11 runs on its Vulkan one.

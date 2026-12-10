@@ -34,7 +34,7 @@ shot() {
     [ "$game" = dx11game ] && flip="--flip"
     [ "$3" = 1 ] && hdr="PHOSPHOR_TEST_HDR_DISPLAY=1"
     rm -f "$dir/phosphor.log"
-    printf '[app]\nfilter_when_closed = 1\noled_care = 0\n[default]\nsource_lines = 240\nmask_type = 1\n%b\n' "$4" > "$dir/phosphor.ini"
+    printf '[app]\ntest.filter_without_app = 1\noled_care = 0\n[default]\nsource_lines = 240\nmask_type = 1\n%b\n' "$4" > "$dir/phosphor.ini"
     local cfg="Z:$(echo "$dir/phosphor.ini" | tr '/' '\\')"
     (cd "$dir" && env DISPLAY=:93 PHOSPHOR_CONFIG="$cfg" $hdr timeout 60 wine $game.exe $flip --frames 100000 \
         --hold-at 5 --resize-at 240 --load phosphor_dx.dll --load-at 2 --status-out "$1.txt" >/dev/null 2>&1 &)

@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "game_filter.h"
+
 namespace phosphor {
 
 struct ProcInfo {
@@ -34,16 +36,20 @@ struct ProcInfo {
     bool fullscreen = false;     // window covers its whole monitor
     uint64_t created = 0;        // process start, FILETIME
     std::wstring antiCheat;      // anti-cheat found, or empty
+    GameEvidence evidence = GameEvidence::None;   // signs of a game (game_filter.h)
 };
 
 // Looks at one process. window may be null. Returns false if the process is gone or can't be opened at all.
 bool InspectProcess(DWORD pid, HWND window, ProcInfo& out);
 
-// Processes with a visible top-level app window (one per process), skipping Windows' own shell and Phosphor.
+// Processes with a visible top-level app window (one per process), except Phosphor itself. Callers rank them (Score).
 std::vector<ProcInfo> ListWindowProcesses();
 
-// True for processes that are never games (shell, overlays, launchers' web views).
-bool IsIgnoredProcess(const std::wstring& exeName);
+// True for programs that are never games (game_filter.h): the person's "Not a game" list, the built-in list (Windows
+// apps, browsers, launchers, chat, tools, office apps) and programs in the Windows folder. exePath may be a bare name.
+bool IsIgnoredProcess(const std::wstring& exePath);
+// The person's "Not a game" list, phosphor.ini [app] not_games ("a.exe, b.exe").
+void SetNotGameList(const std::wstring& list);
 
 // File and folder names next to an exe and up to three folders above it (for anti-cheat signs).
 std::vector<std::wstring> NearbyEntries(const std::wstring& exePath);
