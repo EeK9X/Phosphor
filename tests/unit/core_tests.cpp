@@ -1256,6 +1256,61 @@ TEST("Not a game list: names only, any case, no repeats, removable") {
     CHECK_EQ(SplitNameList(L" a.exe ,\n,A.EXE").size(), (size_t)1);
 }
 
+// ---------------------------------------------------------------- presets and the model's tube and bezel (0.31)
+
+TEST("a preset made without a tube gets its model's tube and bezel when the switch is on") {
+    // EeK 0.30: "Use the model's tube and bezel" did nothing for presets (every starter preset is flat, model_shape=0).
+    const PresetRead r = ReadPreset("[preset]\nformat=1\nname=P\n[look]\ncrt_model=2\nmodel_shape=0\nbezel=0\n", "0.31.0");
+    CHECK(r.ok());
+    Settings s = FactorySettings();
+    UsePresetOn(s, r.preset, true);
+    Settings bvm;
+    ApplyModelShape(bvm, kModelBvm);
+    CHECK_EQ(s.bezel, bvm.bezel);
+    CHECK(s.curve == bvm.curve);
+    CHECK_EQ(s.model, (int)kModelCustom);
+    CHECK_EQ(s.baseModel, (int)kModelBvm);
+    Settings off = FactorySettings();
+    UsePresetOn(off, r.preset, false);
+    CHECK_EQ(off.bezel, 0);
+}
+
+TEST("a preset's own tube and bezel win over its model's") {
+    const PresetRead r = ReadPreset("[preset]\nformat=1\nname=P\n[look]\ncrt_model=1\nmodel_shape=1\nbezel=3\nscreen_curve=0.5\n", "0.31.0");
+    Settings s = FactorySettings();
+    UsePresetOn(s, r.preset, true);
+    CHECK_EQ(s.bezel, 3);
+    CHECK(std::fabs(s.curve - 0.5f) < 1e-6f);
+}
+
+TEST("a preset's game type is used when it has one, kept when it doesn't") {
+    // EeK 0.30: "Pixel art, clean" left Game type on 3D.
+    const PresetRead pixel = ReadPreset("[preset]\nformat=1\nname=P\n[look]\ngame_type=1\n", "0.31.0");
+    CHECK_EQ(pixel.preset.gameType, 1);
+    Settings s = FactorySettings();
+    UsePresetOn(s, pixel.preset, false);
+    CHECK(s.decimateX);
+    CHECK(!s.lineAverage);
+    const PresetRead none = ReadPreset("[preset]\nformat=1\nname=P\n[look]\nmask_type=2\n", "0.31.0");
+    CHECK_EQ(none.preset.gameType, -1);
+    UsePresetOn(s, none.preset, false);
+    CHECK(s.decimateX);   // kept
+    CHECK(WritePreset(pixel.preset).find("game_type=1\n") != std::string::npos);
+    CHECK(WritePreset(none.preset).find("game_type") == std::string::npos);
+}
+
+TEST("changed model values (Custom) still know their model's tube") {
+    Settings s = FactorySettings();
+    ApplyModel(s, kModelConsumer);
+    CHECK_EQ(s.baseModel, (int)kModelConsumer);
+    s.model = kModelCustom;   // a value changed by hand
+    CHECK_EQ(ShapeModel(s), (int)kModelConsumer);
+    Settings old;             // a Custom profile from before 0.31: no base_model
+    CHECK_EQ(ShapeModel(old), (int)kModelPvm);
+    ApplySettingValue(old, "base_model", "5");
+    CHECK_EQ(ShapeModel(old), (int)kModelArcade);
+}
+
 int main() {
     g_dir = fs::temp_directory_path() / ("phosphor-unit-" + std::to_string(::getpid()));
     std::error_code ec;

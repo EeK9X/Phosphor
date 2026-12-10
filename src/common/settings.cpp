@@ -73,6 +73,7 @@ int ParseInt(const std::string& v, int fallback, int lo, int hi) {
 void ApplySettingValue(Settings& s, const std::string& key, const std::string& value) {
     if (key == "enabled_at_start") s.enabledAtStart = ParseBool(value, s.enabledAtStart);
     else if (key == "crt_model") s.model = ParseInt(value, s.model, 0, kModelCount - 1);
+    else if (key == "base_model") s.baseModel = ParseInt(value, s.baseModel, 0, kModelCount - 1);
     else if (key == "source_lines") s.sourceLines = ParseInt(value, s.sourceLines, 120, 2160);
     else if (key == "source_width") s.sourceWidth = ParseInt(value, s.sourceWidth, 0, 3840);
     else if (key == "picture_shape") s.aspect = ParseInt(value, s.aspect, 0, 3);
@@ -560,6 +561,7 @@ void ApplyModel(Settings& s, int model) {
     if (model <= kModelCustom || model >= kModelCount) { s.model = kModelCustom; return; }
     const M& m = models[model];
     s.model = model;
+    s.baseModel = model;
     s.mask = m.mask; s.maskSize = m.size; s.maskBgr = false; s.maskStrength = m.strength; s.maskHighlights = m.highlights;
     s.scanStrength = 1.0f; s.beamMin = m.beamMin; s.beamMax = m.beamMax; s.blur = m.blur; s.glow = m.glow;
     s.cable = m.cable; s.ringing = m.ringing; s.gamma = m.gamma; s.temperature = m.temperature;
@@ -582,6 +584,12 @@ void ApplyModelShape(Settings& s, int model) {
     };
     const Shape& m = shapes[(model > kModelCustom && model < kModelCount) ? model : kModelCustom];
     s.curve = m.curve; s.curveType = m.type; s.convergence = m.convergence; s.bezel = m.bezel;
+}
+
+int ShapeModel(const Settings& s) {
+    if (s.model > kModelCustom && s.model < kModelCount) return s.model;
+    if (s.baseModel > kModelCustom && s.baseModel < kModelCount) return s.baseModel;
+    return kModelPvm;
 }
 
 const ResolutionChoice* ResolutionChoices(bool video, int* count) {

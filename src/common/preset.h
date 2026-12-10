@@ -16,6 +16,7 @@
 //   [look]
 //   crt_model=1 ...           the keys profiles use (see kPresetLookKeys); missing keys take Phosphor's factory
 //                             values (the Sony PVM model). crt_model and model_shape only say what it was made from.
+//   game_type=1               optional (0.31): 0 3D, 1 pixel art; the game's own Game type stays when it is missing
 //
 // Reading never trusts the file: it is parsed in memory (16 KB, 256 lines, 1 KB per line at most), every value is
 // clamped to its setting's range, NaN and infinity are refused, and unknown keys are skipped. Nothing in a preset is
@@ -45,6 +46,7 @@ struct Preset {
     std::string madeWith, minVersion;        // "0.20.0"; minVersion empty when any version can use it
     int format = kPresetFormat;
     Settings look;                           // look values; everything else stays at the factory values
+    int gameType = -1;                       // 0.31, game_type: 0 3D, 1 pixel art; -1 not in the file (kept as it is)
 };
 
 enum class PresetError {
@@ -84,6 +86,12 @@ std::string NumberedPresetName(const std::string& name, int n);
 // Puts a preset's look into s: the look values always; the tube and bezel values only when withShape ("Use the
 // model's tube and bezel" is on). s.model becomes Custom. Line count, picture shape and on/off are kept.
 void ApplyPresetLook(Settings& s, const Settings& look, bool withShape);
+// Using a preset (0.31): its look, its game type when it has one, and with withShape the tube and bezel it carries,
+// or, for a preset made without them (model_shape=0 and a flat screen), the tube and bezel of the model it was made
+// from (crt_model). s.baseModel becomes that model.
+void UsePresetOn(Settings& s, const Preset& p, bool withShape);
+// The preset's file sets the tube and bezel itself (made with "Use the model's tube and bezel" on, or a curve or bezel).
+bool PresetCarriesShape(const Settings& look);
 // The look of s equals the preset's, as written in a file (two decimals). withShape: the tube and bezel values too.
 bool PresetLookEquals(const Settings& s, const Settings& look, bool withShape);
 // The preset's tube or bezel differ from a flat screen without a bezel.

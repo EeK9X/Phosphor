@@ -1474,7 +1474,9 @@ float UndoLinkW() { return 48; }
 // The settings a model's sample shows: the values in use for the selected model; for another model, the values
 // A PC monitor shows a PC mode: picking it for a game still on a TV line count moves the game to VGA 320 x 200, the
 // usual DOS mode, drawn as pixel art. Picking a TV model for a game on a PC mode moves it back to 240p (0.23). Both are
-// part of the pick, so Undo reverts them. The video look keeps its TV line counts.
+// part of the pick, so Undo reverts them. The video look keeps its TV line counts. Leaving the PC monitor for a TV
+// model puts the Game type back as it was before (3D if Phosphor doesn't know: 0.31, it used to stay Pixel art).
+std::map<std::wstring, bool> g_pixelArtBeforePc;   // per section: Game type before the PC monitor model was picked
 void ModelResolution(Settings& s, int m) {
     if (m == kModelCustom || IsVideoSection()) return;
     int n = 0;
@@ -1484,11 +1486,15 @@ void ModelResolution(Settings& s, int m) {
     if (m == kModelPc && !pcNow) {
         for (int i = 0; i < n; ++i)
             if (c[i].pc) { ApplyResolution(s, false, i); break; }
+        g_pixelArtBeforePc[g_section] = s.decimateX;
         s.decimateX = true;   // Game type: Pixel art
         s.lineAverage = false;
     } else if (m != kModelPc && pcNow) {
         for (int i = 0; i < n; ++i)
             if (!c[i].pc && c[i].lines == 240) { ApplyResolution(s, false, i); break; }
+        const auto it = g_pixelArtBeforePc.find(g_section);
+        s.decimateX = it != g_pixelArtBeforePc.end() && it->second;
+        s.lineAverage = !s.decimateX;
     }
 }
 
@@ -3330,9 +3336,9 @@ const Preset& PresetAt(int i) { return Presets()[i].p; }
 void UsePreset(const Preset& p) {
     const Settings prev = g_edit;
     if (g_edit.model == kModelCustom && ActivePreset() < 0) g_customLook[g_section] = g_edit;
-    ApplyPresetLook(g_edit, p.look, g_edit.modelShape);
+    UsePresetOn(g_edit, p, g_edit.modelShape);
     if (SameSettings(prev, g_edit, true) && prev.bezelSize == g_edit.bezelSize && prev.bezelReflect == g_edit.bezelReflect &&
-        prev.bezelGlow == g_edit.bezelGlow && prev.bezelExtended == g_edit.bezelExtended)
+        prev.bezelGlow == g_edit.bezelGlow && prev.bezelExtended == g_edit.bezelExtended && prev.decimateX == g_edit.decimateX)
         return;
     if (!g_undo.on || g_undo.section != g_section) {
         g_undo.on = true;
@@ -4245,8 +4251,9 @@ void Activate(int id, int x) {
         ChangedEdit(true);
     } else if (id == W_MODEL_SHAPE) {
         // On: the selected model's curve, misconvergence and bezel come in now. Off: they go (flat, no bezel).
+        // A model's values changed by hand (Custom) still bring the tube of the model they came from (0.31).
         g_edit.modelShape = !g_edit.modelShape;
-        ApplyModelShape(g_edit, g_edit.modelShape ? g_edit.model : kModelCustom);
+        ApplyModelShape(g_edit, g_edit.modelShape ? ShapeModel(g_edit) : kModelCustom);
         ChangedEdit(true);
     } else if (w->kind == kSegmented) {
         int index = (int)((x - w->rc.left) * w->segments / std::max(1L, w->rc.right - w->rc.left));
@@ -4501,7 +4508,7 @@ const wchar_t* TipText(int id) {
     case W_BEZEL_GLOW: return L"Light from the picture's edge on the dark border between the picture and the bezel.";
     case W_MODEL_SHAPE: return L"Use the model's tube and bezel\nA model always sets the mask, signal and color; resolution and shape stay as they are. On: picking a CRT model also sets its screen curve, misconvergence and bezel. Off: models leave them alone, so they stay off unless you set them on the Tube and Bezel pages.";
     case W_SHAPE: return L"Fill: the picture fills the frame. 4:3 or 16:9: the game draws that shape with black bars (most emulators), and the lines follow the picture, not the bars. Auto: Phosphor finds the black bars itself (videos, games that change shape). Works in DirectX 9 and 11, OpenGL and Vulkan.";
-    case W_EVEN: return L"Every scanline gets the same number of screen rows. The picture may shrink a little, with black borders.";
+    case W_EVEN: return L"Integer scaling\nEvery scanline gets the same number of screen rows, so all lines look alike. The picture shrinks to the nearest whole number, with black borders. When the lines already fit exactly, nothing changes: on a 4K screen (2160 rows) that is 240p (9 rows each) and 720p (3 rows each).";
     case W_CABLE: return L"How the console was connected\nRGB is sharpest. Composite and RF blur color and soften detail like a home TV; RF adds a faint echo and snow.";
     case W_RING: return L"Light and dark halos beside sharp edges, as analog video showed them.";
     case W_GAMMA: return L"Contrast of the tube. 2.20 keeps the game as it is. Real CRTs were about 2.40–2.50, which gives deeper shadows.";

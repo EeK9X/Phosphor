@@ -324,6 +324,7 @@ void WriteSettings(const std::wstring& ini, const std::wstring& section, const S
     };
     put(L"enabled_at_start", s.enabledAtStart ? L"1" : L"0");
     put(L"crt_model", std::to_wstring(s.model));
+    put(L"base_model", std::to_wstring(s.baseModel));
     put(L"source_lines", std::to_wstring(s.sourceLines));
     put(L"source_width", std::to_wstring(s.sourceWidth));
     put(L"picture_shape", std::to_wstring(s.aspect));

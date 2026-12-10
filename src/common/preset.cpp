@@ -295,6 +295,10 @@ PresetRead ReadPreset(const std::string& raw, const std::string& appVersion, con
                 ApplySettingValue(p.look, key, value);
                 continue;
             }
+            if (key == "game_type") {
+                if (value == "0" || value == "1") p.gameType = value[0] - '0';
+                continue;
+            }
             for (const LookKey& k : kKeys)
                 if (key == k.key) ApplySettingValue(p.look, key, value);
         }
@@ -324,6 +328,7 @@ std::string WritePreset(const Preset& p) {
     out += "crt_model=" + std::to_string(p.look.model) + "\n";
     out += std::string("model_shape=") + (p.look.modelShape ? "1" : "0") + "\n";
     for (const LookKey& k : kKeys) out += std::string(k.key) + "=" + ValueText(p.look, k) + "\n";
+    if (p.gameType == 0 || p.gameType == 1) out += "game_type=" + std::to_string(p.gameType) + "\n";   // 0.31
     return out;
 }
 
@@ -337,8 +342,9 @@ Preset MakePreset(const Settings& look, const std::string& name, const std::stri
     p.madeWith = appVersion;
     p.look = FactorySettings();
     ApplyPresetLook(p.look, look, true);
-    p.look.model = look.model;
+    p.look.model = look.model != kModelCustom ? look.model : look.baseModel;
     p.look.modelShape = look.modelShape;
+    p.gameType = look.decimateX ? 1 : 0;
     // What the file will hold: the same numbers as reading it back gives.
     return ReadPreset(WritePreset(p), appVersion).preset;
 }
@@ -355,7 +361,21 @@ void ApplyPresetLook(Settings& s, const Settings& look, bool withShape) {
     s.model = kModelCustom;
 }
 
+void UsePresetOn(Settings& s, const Preset& p, bool withShape) {
+    const bool own = PresetCarriesShape(p.look);
+    ApplyPresetLook(s, p.look, withShape && own);
+    if (p.look.model > kModelCustom && p.look.model < kModelCount) s.baseModel = p.look.model;
+    if (withShape && !own) ApplyModelShape(s, ShapeModel(s));
+    if (p.gameType >= 0) {
+        s.decimateX = p.gameType == 1;
+        s.lineAverage = p.gameType == 0;
+    }
+}
+
+bool PresetCarriesShape(const Settings& look) { return look.modelShape || PresetHasShape(look); }
+
 bool PresetLookEquals(const Settings& s, const Settings& look, bool withShape) {
+    withShape = withShape && PresetCarriesShape(look);
     for (const LookKey& k : kKeys) {
         if (k.shape && !withShape) continue;
         if (ValueText(s, k) != ValueText(look, k)) return false;
