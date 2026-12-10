@@ -1,6 +1,6 @@
 {
-  "version": "0.30.1",
-  "notes": "- Switching from Stable to Experimental now says it installs the Experimental build of the version you have, instead of only \"You have 0.30.0\".\n",
-  "zip": "Phosphor-0.30.1-portable.zip",
-  "sha256": "1d844d061a13ce7c20e27b4afb36c9d4d664bedf15aa616de9b60d6f5734503c"
+  "version": "0.31.0",
+  "notes": "- Games: Game Pass games are found; Notepad, browsers and other apps are never taken for games, and \"Not a game\" hides any program.\n- Presets use the model's tube and bezel, set Game type (Pixel art, clean), and PC monitor gives Game type back.\n- Bezel: black by default (Dark gray option), and the picture keeps its full size unless you pick \"Fit bezel\".\n- Discard sits next to Save, and every settings page has its own Reset. \"Filter after Phosphor quits\" is gone.\n- Videos: the picture size no longer jumps in dark scenes or with subtitles. Experimental: HDR has its own switch and turns Windows HDR on; browser filtering is paused.\n",
+  "zip": "Phosphor-0.31.0-portable.zip",
+  "sha256": "2c9ac77f04d0236498e8bc4f22e9a690f9935bd8c84722100c8bdb96bff90eee"
 }
