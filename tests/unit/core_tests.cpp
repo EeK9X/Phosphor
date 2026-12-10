@@ -1257,6 +1257,9 @@ TEST("Notepad, browsers and the person's own list are never games; listed games 
     f.notGame = true;
     f.otherApi = f.fullscreen = true;
     CHECK_EQ(GameScore(f), 0);
+    f.filtered = true;   // marked "Not a game" while the filter is in it (0.31 review): still hidden
+    CHECK_EQ(GameScore(f), 0);
+    f.filtered = false;
     f.listed = true;   // switched on on purpose
     CHECK_EQ(GameScore(f), 3);
     f.filtered = true;
@@ -1339,6 +1342,7 @@ TEST("changed model values (Custom) still know their model's tube") {
 TEST("Reset page: each page puts back only its own values, and all pages together put back everything") {
     const Settings base = FactorySettings();
     Settings changed = base;
+    ApplyModel(changed, kModelArcade);   // every value a model sets, beam widths included
     changed.sourceLines = 224; changed.aspect = 1; changed.mask = 3; changed.cable = 4; changed.gamma = 2.7f;
     changed.curve = 0.6f; changed.bezel = 4; changed.bezelColor = 1; changed.hdrOutput = true;
     Settings t = changed;
@@ -1352,6 +1356,23 @@ TEST("Reset page: each page puts back only its own values, and all pages togethe
     CHECK(PresetLookEquals(t, base, true));
     CHECK_EQ(t.bezelColor, base.bezelColor);
     CHECK_EQ(t.sourceLines, base.sourceLines);
+}
+
+TEST("video players: music and video apps can be added as players, browsers and Notepad can't (0.31 review)") {
+    CHECK(!NeverAPlayer(L"C:\\Program Files\\Plex\\Plex HTPC.exe"));
+    CHECK(!NeverAPlayer(L"C:\\foobar2000\\foobar2000.exe"));
+    CHECK(!NeverAPlayer(L"C:\\mpv\\mpv.exe"));
+    CHECK(NeverAPlayer(L"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"));
+    CHECK(NeverAPlayer(L"C:\\Windows\\notepad.exe"));
+}
+
+TEST("mpv export: a bezel always gets room around the picture, whatever Picture size says (0.31 review)") {
+    Settings s;
+    s.bezel = 1;
+    s.bezelFit = false;
+    CHECK(MpvShader(s, "1").find("r.zw *= f;") != std::string::npos);
+    s.bezel = 0;
+    CHECK(MpvShader(s, "1").find("r.zw *= f;") == std::string::npos);
 }
 
 // ---- Golden pictures (0.31): each CRT model's sample picture against a saved reference in tests/golden/. A change

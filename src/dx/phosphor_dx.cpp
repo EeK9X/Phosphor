@@ -801,9 +801,9 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
         if (wanted && hdrApi && !converted && c->hdrNudges < 3 && now >= c->hdrNudgeAt) {
             // Most games resize their swap chain on WM_SIZE; the same size is enough for Phosphor's hook to switch it.
             DXGI_SWAP_CHAIN_DESC d{};
-            if (SUCCEEDED(swap->GetDesc(&d)) && d.OutputWindow && IsWindow(d.OutputWindow)) {
-                RECT r{};
-                GetClientRect(d.OutputWindow, &r);
+            RECT r{};
+            if (SUCCEEDED(swap->GetDesc(&d)) && d.OutputWindow && IsWindow(d.OutputWindow) && !IsIconic(d.OutputWindow) &&
+                GetClientRect(d.OutputWindow, &r) && r.right > r.left && r.bottom > r.top) {   // never while minimized
                 PostMessageW(d.OutputWindow, WM_SIZE, SIZE_RESTORED, MAKELPARAM(r.right - r.left, r.bottom - r.top));
                 rt::Log("HDR output: asked the game to resize its swap chain (%d).", c->hdrNudges + 1);
             }

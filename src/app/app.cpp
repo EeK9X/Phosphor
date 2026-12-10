@@ -815,7 +815,7 @@ void RestoreWindowsHdr() {
 // game that runs costs nothing here.
 void SyncWindowsHdr() {
     if (!kExperimentalBuild) return;
-    const bool wanted = g_hasCurrent && g_statusValid && g_lastStatus.filterOn &&
+    const bool wanted = g_hasCurrent && g_statusValid &&
                         (g_lastStatus.hdr == kHdrActive || g_lastStatus.hdr == kHdrWaiting);
     if (wanted == g_hdrWanted) return;
     g_hdrWanted = wanted;
@@ -1532,9 +1532,10 @@ float UndoLinkW() { return 48; }
 // A PC monitor shows a PC mode: picking it for a game still on a TV line count moves the game to VGA 320 x 200, the
 // usual DOS mode, drawn as pixel art. Picking a TV model for a game on a PC mode moves it back to 240p (0.23). Both are
 // part of the pick, so Undo reverts them. The video look keeps its TV line counts. Leaving the PC monitor for a TV
-// model puts the Game type back as it was before (3D if Phosphor doesn't know: 0.31, it used to stay Pixel art).
+// model puts the Game type back as it was before it (0.31, it used to stay Pixel art; unchanged if Phosphor doesn't know,
+// as after a restart). remember: false for the model samples, which only look.
 std::map<std::wstring, bool> g_pixelArtBeforePc;   // per section: Game type before the PC monitor model was picked
-void ModelResolution(Settings& s, int m) {
+void ModelResolution(Settings& s, int m, bool remember = true) {
     if (m == kModelCustom || IsVideoSection()) return;
     int n = 0;
     const ResolutionChoice* c = ResolutionChoices(false, &n);
@@ -1543,15 +1544,17 @@ void ModelResolution(Settings& s, int m) {
     if (m == kModelPc && !pcNow) {
         for (int i = 0; i < n; ++i)
             if (c[i].pc) { ApplyResolution(s, false, i); break; }
-        g_pixelArtBeforePc[g_section] = s.decimateX;
+        if (remember) g_pixelArtBeforePc[g_section] = s.decimateX;
         s.decimateX = true;   // Game type: Pixel art
         s.lineAverage = false;
     } else if (m != kModelPc && pcNow) {
         for (int i = 0; i < n; ++i)
             if (!c[i].pc && c[i].lines == 240) { ApplyResolution(s, false, i); break; }
         const auto it = g_pixelArtBeforePc.find(g_section);
-        s.decimateX = it != g_pixelArtBeforePc.end() && it->second;
-        s.lineAverage = !s.decimateX;
+        if (it != g_pixelArtBeforePc.end()) {
+            s.decimateX = it->second;
+            s.lineAverage = !s.decimateX;
+        }
     }
 }
 
@@ -1565,7 +1568,7 @@ Settings SampleSettings(int m) {
         if (it != g_customLook.end()) CopyLook(it->second, s);
         s.model = kModelCustom;
     } else ApplyModel(s, m);
-    ModelResolution(s, m);
+    ModelResolution(s, m, false);
     return s;
 }
 
@@ -3068,6 +3071,8 @@ void NotGamesDialog() {
         sp.text = names.empty() ? L"None yet. When the Games tab shows a program that isn't a game, click \u201cNot a game\u201d "
                                   L"on its card and Phosphor won't show it again."
                                 : L"Phosphor never shows these as the game. Click one to show it again.";
+        if (names.size() > 12)   // the dialog has room for 12: the rest come up as these are removed
+            sp.text += L" Showing 12 of " + std::to_wstring(names.size()) + L"; the others show as you remove these.";
         sp.choices.clear();
         for (size_t i = 0; i < names.size() && i < 12; ++i)
             sp.choices.push_back({1000 + (int)i, names[i], L"Show it on the Games tab again"});
@@ -3162,7 +3167,7 @@ void AddPlayer(const std::wstring& path, std::wstring name) {
         AddScreenApp(path, k->name);
         return;
     }
-    if (NotGameCategory(path)) {
+    if (NeverAPlayer(path)) {
         ShowMessage(g_hwnd, DlgIcon::Info, L"Phosphor can't filter this app",
                     kScreenCopy ? L"It isn't a video player, and Phosphor can't go into it. Browsers, Photos and Media "
                                          L"Player are filtered by screen copy instead: they're suggested in the list."
@@ -3408,7 +3413,9 @@ const Preset& PresetAt(int i) { return Presets()[i].p; }
 void UsePreset(const Preset& p) {
     const Settings prev = g_edit;
     if (g_edit.model == kModelCustom && ActivePreset() < 0) g_customLook[g_section] = g_edit;
-    UsePresetOn(g_edit, p, g_edit.modelShape);
+    Preset use = p;
+    if (IsVideoSection()) use.gameType = -1;   // videos have no Game type (its row is hidden there)
+    UsePresetOn(g_edit, use, g_edit.modelShape);
     if (SameSettings(prev, g_edit, true) && prev.bezelSize == g_edit.bezelSize && prev.bezelReflect == g_edit.bezelReflect &&
         prev.bezelGlow == g_edit.bezelGlow && prev.bezelExtended == g_edit.bezelExtended && prev.decimateX == g_edit.decimateX &&
         prev.bezelColor == g_edit.bezelColor && prev.bezelFit == g_edit.bezelFit)
@@ -3547,6 +3554,7 @@ void SavePresetDialog() {
     if (ShowDialog(g_hwnd, d) != kSaveOk) return;
     Preset p = MakePreset(g_edit, WideToUtf8(d.fields[0].value), WideToUtf8(d.fields[2].value), WideToUtf8(d.fields[1].value),
                           PHOSPHOR_VERSION_STRING);
+    if (IsVideoSection()) p.gameType = -1;   // a preset from the video look leaves games' Game type alone
     g_presetAuthor = Utf8ToWide(p.author);
     WriteAppValue(L"app", L"preset_author", g_presetAuthor);
     std::wstring replace;
@@ -4187,7 +4195,9 @@ void ResetPage() {
     g_undo.on = true;
     g_undo.section = g_section;
     g_undo.before = prev;
+    g_picking = true;   // as a model or preset pick: ChangedEdit keeps Undo
     ChangedEdit(true);
+    g_picking = false;
 }
 
 void SaveHotkeys() {

@@ -37,6 +37,8 @@ drive - click 2010 1431                    # Reset Picture
 appshot reset-2-after
 check "Reset Picture puts Game type back to 3D" "[ \"$(ini decimate_x)\" = 0 ]"
 check "Reset Picture leaves the Screen page alone" "[ \"$(ini mask_type)\" = 3 ]"
+drive - click 700 1067                     # Undo, on the CRT model card
+check "Undo brings the Picture page back (Pixel art)" "[ \"$(ini decimate_x)\" = 1 ]"
 DISPLAY=:93 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

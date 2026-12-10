@@ -1,6 +1,7 @@
 #include "game_filter.h"
 
 #include <algorithm>
+#include <cwchar>
 #include <cwctype>
 #include <set>
 #include <unordered_map>
@@ -94,6 +95,11 @@ const std::vector<BlockCategory>& BuiltInNotGames() {
 const wchar_t* NotGameCategory(const std::wstring& exe) {
     const auto it = Index().find(FileNameOf(exe));
     return it == Index().end() ? nullptr : it->second;
+}
+
+bool NeverAPlayer(const std::wstring& exe) {
+    const wchar_t* c = NotGameCategory(exe);
+    return c && wcscmp(c, L"Music and video") != 0;
 }
 
 bool IsEmulator(const std::wstring& exe) {
@@ -191,9 +197,9 @@ bool IsNotGame(const std::wstring& exePath, const std::wstring& windowsFolder, c
 }
 
 int GameScore(const GameFacts& f) {
+    if (f.notGame && !f.listed) return 0;   // "Not a game" wins unless it was switched on on purpose
     if (f.filtered) return 4;
     if (f.listed) return 3;
-    if (f.notGame) return 0;
     if (f.vulkanOrD3D12 || f.fullscreen || f.emulator || f.evidence == GameEvidence::Strong) return 2;
     if (f.otherApi) return 1;   // Direct3D 9-11 and OpenGL draw ordinary apps too: the "Not a game" button is for those
     return 0;

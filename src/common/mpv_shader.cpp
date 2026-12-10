@@ -100,7 +100,7 @@ std::string MpvShader(const Settings& in, const char* version) {
     out += Adapt(crt_frag_glsl, "uSignal", "PHOSPHOR_SIGNAL_raw");
     out += "\nvec4 hook()\n{\n";
     out += "    vec2 outSize = target_size;\n    vec2 src = PHOSPHOR_SIGNAL_size;\n    vec4 r = vec4(0.0, 0.0, outSize);\n";
-    if (bezel && st.bezelFit) {
+    if (bezel) {   // mpv draws this pass at the video's own size: the frame needs the room (always "Fit bezel")
         out += "    float f = min(1.0, min(outSize.x / (r.z + " + F(2.0 * bezelK) + " * r.w), outSize.y / (r.w * " +
                F(1.0 + 2.0 * bezelK) + ")));\n";
         out += "    vec2 c = r.xy + r.zw * 0.5;\n    r.zw *= f;\n    r.xy = c - r.zw * 0.5;\n";

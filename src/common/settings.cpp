@@ -594,7 +594,7 @@ void CopyPageValues(int page, const Settings& f, Settings& t) {
     switch (page) {
     case kPagePicture:
         t.sourceLines = f.sourceLines; t.sourceWidth = f.sourceWidth; t.decimateX = f.decimateX; t.lineAverage = f.lineAverage;
-        t.aspect = f.aspect; t.evenLines = f.evenLines; t.scanStrength = f.scanStrength; t.hdrOutput = f.hdrOutput;
+        t.aspect = f.aspect; t.evenLines = f.evenLines; t.scanStrength = f.scanStrength; t.beamMin = f.beamMin; t.beamMax = f.beamMax; t.hdrOutput = f.hdrOutput;
         break;
     case kPageScreen:
         t.mask = f.mask; t.maskSize = f.maskSize; t.maskBgr = f.maskBgr; t.maskStrength = f.maskStrength;

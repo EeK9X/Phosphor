@@ -21,6 +21,8 @@ struct BlockCategory {
 const std::vector<BlockCategory>& BuiltInNotGames();
 // The category of a built-in entry ("Browsers"), or null. exe may be a path; case is ignored.
 const wchar_t* NotGameCategory(const std::wstring& exe);
+// A built-in not-game that can't be a video player either (music and video apps can be: Plex HTPC, foobar2000).
+bool NeverAPlayer(const std::wstring& exe);
 
 // Emulators: always look like games, although they load no game library.
 bool IsEmulator(const std::wstring& exe);
