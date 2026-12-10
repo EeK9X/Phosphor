@@ -54,7 +54,7 @@ layout(push_constant) uniform Params {
     float bezelReflect;   // reflection of the picture on the bezel, 0..2 (1 = 100 %)
     float bezelGlow;      // inner glow 0..1
     int   curveType;      // 0 spherical, 1 cylindrical
-    int   bezelStyle;     // 0 none, 1 home TV, 2 PVM, 3 slim, 4 rounded
+    int   bezelStyle;     // 0 none, 1 home TV, 2 PVM, 3 slim, 4 rounded; + 16 = dark gray plastic (0.31; else black)
     int   bezelExtended;  // 1 = the bezel reaches the screen's edges (side bars filled)
     int   transpose;      // 1 = vertical game: the rectangles above are given for the transposed screen (x <-> y)
     float ditherStep;     // one step of the output format (1/255 for 8 bits), 0 = no dither; HDR output: the headroom
@@ -271,6 +271,10 @@ vec4 bezelShape(int style) {
 
 // Light of the bezel at screen pixel s. rel: position from the picture's center (pixels); dOpen: distance outside the
 // glass opening (pixels); dPic: distance outside the picture itself.
+int bezelKind() { return P.bezelStyle & 15; }
+// 0.31: the plastic is black (default; pure black on OLED away from the picture's light) or dark gray.
+float bezelGray() { return float((P.bezelStyle >> 4) & 1); }
+
 vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, out float cover) {
     vec2 half_ = 0.5 * P.outRect.zw;
     float T = P.bezelSize;
@@ -299,14 +303,17 @@ vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, out float cover) {
     // Corner dimming: where two sides of the bevel meet, each sees less of the picture.
     float corner = smoothstep(0.0, 0.35 * T, min(o.x, o.y));
     k *= 1.0 - 0.55 * corner;
-    vec3 b = vec3(shape.z) + 0.012 * edgeLight * exp(-dOpen / (0.4 * T)) + k * refl;
+    // Black plastic: the picture's light and reflection end within the inner half, so the outer half is pure black.
+    float lit = mix(1.0 - smoothstep(0.3, 0.6, t), 1.0, bezelGray());
+    vec3 b = vec3(shape.z * bezelGray()) + (0.012 * edgeLight * exp(-dOpen / (0.4 * T)) + k * refl) * lit;
     // Mitre: the bevel's corner seam catches a thin line of light.
     float seam = (1.0 - smoothstep(0.0, 1.5, abs(o.x - o.y))) * smoothstep(0.5, 1.5, min(o.x, o.y)) * bevel;
     b += seam * 0.06 * P.bezelReflect * refl;
     // PVM: a thin highlight along the top and bottom inner edges.
-    if (P.bezelStyle == 2 && o.x <= 0.0) b += (smoothstep(0.5, 1.5, o.y) - smoothstep(2.0, 3.5, o.y)) * 0.08 * edgeLight;
+    if (bezelKind() == 2 && o.x <= 0.0) b += (smoothstep(0.5, 1.5, o.y) - smoothstep(2.0, 3.5, o.y)) * 0.08 * edgeLight;
     // Outer rim: the frame's outer edge catches a little room light.
-    if (P.bezelExtended == 0) b += (smoothstep(-3.0, -1.0, dOuter) - smoothstep(-1.0, 0.0, dOuter)) * (shape.z + 0.006 * edgeLight);
+    if (P.bezelExtended == 0)
+        b += (smoothstep(-3.0, -1.0, dOuter) - smoothstep(-1.0, 0.0, dOuter)) * (shape.z * bezelGray() + 0.006 * edgeLight);
     return mix(col, b, onBezel);
 }
 
@@ -329,9 +336,9 @@ void main() {
     float inside = clamp(0.5 - edgeDist, 0.0, 1.0);
     // The bezel's glass opening covers the picture's corners (its tube corner is rounder than the picture's).
     vec2 rel = s - P.outRect.xy - 0.5 * P.outRect.zw;
-    vec4 shape = bezelShape(P.bezelStyle);
+    vec4 shape = bezelShape(bezelKind());
     float dOpen = 0.0;
-    if (P.bezelStyle != 0) {
+    if (bezelKind() != 0) {
         dOpen = roundRect(rel, 0.5 * P.outRect.zw, max(shape.x * P.outRect.w, radius));
         inside = min(inside, clamp(0.5 - dOpen, 0.0, 1.0));
     }
@@ -383,7 +390,7 @@ void main() {
         }
         outEnc = toEncoded(clamp(col, 0.0, H)) * inside;
     }
-    if (P.bezelStyle != 0 && inside < 1.0) {
+    if (bezelKind() != 0 && inside < 1.0) {
         float cover;
         vec3 b = bezelAt(rel, dOpen, edgeDist, shape, cover);
         outEnc += toEncoded(clamp(b, 0.0, 1.0)) * (1.0 - inside) * cover;

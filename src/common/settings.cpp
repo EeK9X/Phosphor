@@ -120,6 +120,8 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "bezel_reflection") s.bezelReflect = ParseFloat(value, s.bezelReflect, 0.f, 2.f);
     else if (key == "bezel_glow") s.bezelGlow = ParseFloat(value, s.bezelGlow, 0.f, 1.f);
     else if (key == "bezel_extended") s.bezelExtended = ParseBool(value, s.bezelExtended);
+    else if (key == "bezel_color") s.bezelColor = ParseInt(value, s.bezelColor, 0, 1);
+    else if (key == "bezel_fit") s.bezelFit = ParseBool(value, s.bezelFit);
     else if (key == "model_shape") s.modelShape = ParseBool(value, s.modelShape);
 }
 
@@ -496,6 +498,8 @@ const char* DefaultSettingsText() {
         "bezel_reflection = 1.0    ; 0..2, the picture reflected on the bezel\n"
         "bezel_glow = 0.3          ; 0..1, the picture's edge lighting the border inside the bezel\n"
         "bezel_extended = 0        ; 1 = the bezel reaches the screen's edges (fills the side bars)\n"
+        "bezel_color = 0           ; 0 black, 1 dark gray\n"
+        "bezel_fit = 0             ; 1 = the picture shrinks so the whole bezel shows\n"
         "model_shape = 0           ; 1 = choosing a CRT model also sets its curve, misconvergence and bezel\n"
         "\n"
         "[hotkeys]\n"

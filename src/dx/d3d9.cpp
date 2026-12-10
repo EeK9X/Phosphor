@@ -59,7 +59,7 @@ uint32_t CrtKey(const rt::CrtParams& cp) {
            ((cp.maskSize & 16) ? 16u : 0u) | ((uint32_t)(cp.maskType & 3) << 5) | (size << 7) |
            (cp.curveType ? 1u << 11 : 0u) | (cp.convergence > 0.0f ? 1u << 12 : 0u) |
            ((uint32_t)(cp.bezelStyle & 7) << 13) | (cp.bezelExtended ? 1u << 16 : 0u) | (cp.transpose ? 1u << 17 : 0u) |
-           (cp.encodeSrgb && cp.ditherStep > 0.0f ? 1u << 18 : 0u);
+           (cp.encodeSrgb && cp.ditherStep > 0.0f ? 1u << 18 : 0u) | ((cp.bezelStyle & 16) ? 1u << 19 : 0u);
 }
 
 std::string Defines(uint32_t key) {
@@ -71,9 +71,9 @@ std::string Defines(uint32_t key) {
     else
         std::snprintf(d, sizeof(d), "#define ENCODE %u\n#define SPOT %u\n#define DECIMATE_X %u\n#define GLOW %u\n"
                       "#define BGR %u\n#define MASK %u\n#define MASK_W %u\n#define CYL %u\n#define CONV %u\n"
-                      "#define BEZEL %u\n#define BEZEL_EXT %u\n#define TATE %u\n#define DITHER %u\n", key & 1, (key >> 1) & 1,
+                      "#define BEZEL %u\n#define BEZEL_EXT %u\n#define TATE %u\n#define DITHER %u\n#define BEZEL_GRAY %u\n", key & 1, (key >> 1) & 1,
                       (key >> 2) & 1, (key >> 3) & 1, (key >> 4) & 1, (key >> 5) & 3, (key >> 7) & 15, (key >> 11) & 1,
-                      (key >> 12) & 1, (key >> 13) & 7, (key >> 16) & 1, (key >> 17) & 1, (key >> 18) & 1);
+                      (key >> 12) & 1, (key >> 13) & 7, (key >> 16) & 1, (key >> 17) & 1, (key >> 18) & 1, (key >> 19) & 1);
     return d;
 }
 

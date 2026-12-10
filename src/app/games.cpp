@@ -364,6 +364,8 @@ void WriteSettings(const std::wstring& ini, const std::wstring& section, const S
     put(L"bezel_reflection", num(s.bezelReflect));
     put(L"bezel_glow", num(s.bezelGlow));
     put(L"bezel_extended", s.bezelExtended ? L"1" : L"0");
+    put(L"bezel_color", std::to_wstring(s.bezelColor));
+    put(L"bezel_fit", s.bezelFit ? L"1" : L"0");
     put(L"model_shape", s.modelShape ? L"1" : L"0");
 }
 }  // namespace

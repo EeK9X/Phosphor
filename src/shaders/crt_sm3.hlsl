@@ -8,7 +8,7 @@
 //   or nearest pixel for pixel art)
 //   MASK: 0 off, 1 aperture grille, 2 slot mask, 3 shadow mask;  MASK_W: 2, 3, 4 or 6 pixels per color group
 //   CYL: 1 = cylindrical screen curve;  CONV: 1 = corner misconvergence;  BEZEL: 0 none, 1..4 the bezel style;
-//   BEZEL_EXT: 1 = the bezel reaches the screen's edges;  TATE: 1 = vertical game (positions transposed, see crt.frag)
+//   BEZEL_EXT: 1 = the bezel reaches the screen's edges;  BEZEL_GRAY: 1 = dark gray plastic (0.31; else black);  TATE: 1 = vertical game (positions transposed, see crt.frag)
 //   DITHER: 1 = dither the encoded output (only with ENCODE; c7.w is the output step)
 // Keep it in step with crt.frag: tests compare the two pictures.
 // Registers (crt.frag's push constants, in order): c0 outRect, c1 outSize.xy srcSize.xy, c2 texSize.xy scanStrength
@@ -58,6 +58,9 @@ sampler2D uSignal : register(s0);
 #endif
 #ifndef BEZEL
 #define BEZEL 0
+#endif
+#ifndef BEZEL_GRAY
+#define BEZEL_GRAY 0
 #endif
 #ifndef BEZEL_EXT
 #define BEZEL_EXT 0
@@ -264,14 +267,19 @@ float3 bezelAt(float2 rel, float dOpen, float dPic, out float cover) {
     float k = BEZEL_REFLECT * lerp(0.010, 0.06, bevel) * exp(-max(0.0, dOpen - BZ.y * T) / (0.3 * T));
     float corner = sstep(0.0, 0.35 * T, min(o.x, o.y));
     k *= 1.0 - 0.55 * corner;
-    float3 b = BZ.z + 0.012 * edgeLight * exp(-dOpen / (0.4 * T)) + k * refl;
+#if BEZEL_GRAY
+    float lit = 1.0;
+#else
+    float lit = 1.0 - sstep(0.3, 0.6, t);   // black plastic: pure black in its outer half
+#endif
+    float3 b = BZ.z * BEZEL_GRAY + (0.012 * edgeLight * exp(-dOpen / (0.4 * T)) + k * refl) * lit;
     float seam = (1.0 - sstep(0.0, 1.5, abs(o.x - o.y))) * sstep(0.5, 1.5, min(o.x, o.y)) * bevel;
     b += seam * 0.06 * BEZEL_REFLECT * refl;
 #if BEZEL == 2
     b += (1.0 - out_.x) * (sstep(0.5, 1.5, o.y) - sstep(2.0, 3.5, o.y)) * 0.08 * edgeLight;
 #endif
 #if !BEZEL_EXT
-    b += (sstep(-3.0, -1.0, dOuter) - sstep(-1.0, 0.0, dOuter)) * (BZ.z + 0.006 * edgeLight);
+    b += (sstep(-3.0, -1.0, dOuter) - sstep(-1.0, 0.0, dOuter)) * (BZ.z * BEZEL_GRAY + 0.006 * edgeLight);
 #endif
     return lerp(col, b, onBezel);
 }

@@ -52,6 +52,8 @@ const LookKey kKeys[] = {
     B("bezel_extended", bezelExtended, true),
     {"black_level", kFloat3, false, &Settings::blackLevel, nullptr, nullptr},   // 0.19 keys: new ones go at the end
     I("video_levels", videoLevels, false),
+    I("bezel_color", bezelColor, true),   // 0.31
+    B("bezel_fit", bezelFit, true),
 };
 #undef F
 #undef I

@@ -584,13 +584,14 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
 
     // Where it is drawn on screen: the same place, or (even lines) a whole number of screen rows per line.
     double ox = ix * W, oy = iy * H, ow = picW, oh = picH;
-    // Bezel: a frame bezelK x the picture's height wide on every side. Where the screen has no room for it (above and
-    // below a picture that fills the height) the picture shrinks, around its center, until the frame fits. The width
+    // Bezel: a frame bezelK x the picture's height wide on every side. With "Fit bezel" (bezelFit; always before 0.31)
+    // the picture shrinks, around its center, until the whole frame fits on the screen; otherwise the picture keeps its
+    // size and the frame shows only where there is room (side bars, a picture smaller than the screen). The width
     // follows the picture shape setting only, so the bezel keeps its size when a game changes resolution.
     static const double kBezelWidth[5] = {0.0, 0.085, 0.05, 0.03, 0.10};   // off, home TV, PVM, slim, rounded
     const int bezel = std::clamp(st.bezel, 0, 4);
     const double bezelK = kBezelWidth[bezel] * std::clamp((double)st.bezelSize, 0.5, 1.5);
-    if (bezel) {
+    if (bezel && st.bezelFit) {
         const double f = std::min({1.0, W / (ow + 2.0 * bezelK * oh), H / (oh * (1.0 + 2.0 * bezelK))});
         const double cx = ox + ow * 0.5, cy = oy + oh * 0.5;
         ow *= f; oh *= f;
@@ -665,7 +666,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     c.encodeSrgb = encodeSrgb ? 1 : 0;
     c.curveType = st.curveType == 1 ? 1 : 0;
     c.convergence = std::clamp(st.convergence, 0.0f, 1.0f);
-    c.bezelStyle = bezel;
+    c.bezelStyle = bezel | (bezel && st.bezelColor == 1 ? 16 : 0);
     c.bezelSize = (float)(bezelK * oh);
     c.bezelReflect = std::clamp(st.bezelReflect, 0.0f, 2.0f);
     c.bezelGlow = std::clamp(st.bezelGlow, 0.0f, 1.0f);

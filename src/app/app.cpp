@@ -258,6 +258,7 @@ enum WidgetId : int {
     W_PRESETS,         // 0.20: "Presets" menu on the CRT model card
     W_HDR,             // 0.25: Tube page, "HDR (experimental)" (Experimental build only)
     W_NOT_GAME,        // 0.31: Games tab, "Not a game" for the program shown
+    W_BEZEL_COLOR,     // 0.31: Bezel page, black or dark gray plastic
     W_ROW = 100,      // + row index (0 = defaults)
     W_REMOVE = 300,   // + row index
     W_MODEL_ROW = 400,   // + model (CRT model list)
@@ -288,6 +289,10 @@ const wchar_t* kShapeLabels[] = {L"Fill", L"4:3", L"16:9", L"Auto"};
 const wchar_t* kPageLabels[] = {L"Picture", L"Screen", L"Signal", L"Color", L"Tube", L"Bezel"};
 constexpr int kPageCount = 6;
 const wchar_t* kCurveTypeLabels[] = {L"Round", L"Flat top"};
+const wchar_t* kBezelColorLabels[] = {L"Black", L"Dark gray"};
+// Bezel page, "Picture size" (0.31): the picture keeps its size, shrinks so the whole bezel shows, or keeps its size
+// with the bezel filling the side bars (settings bezelFit, bezelExtended).
+const wchar_t* kBezelFitLabels[] = {L"Full", L"Fit bezel", L"Fill bars"};
 const wchar_t* kLevelLabels[] = {L"Full", L"Limited"};
 const wchar_t* kCableNames[] = {L"RGB", L"Component", L"S-Video", L"Composite", L"RF (aerial)"};
 // The Phosphors list in the order shown; kPhosphorOrder maps a list position to the saved value (0.24 added
@@ -356,7 +361,8 @@ const RowDef kPages[kPageCount][kPageRows] = {
     {{W_CURVE, kSlider, 0, L"Screen curve"}, {W_CURVETYPE, kSegmented, 2, L"Curve shape"},
      {W_CONVERGE, kSlider, 0, L"Color fringing"}, {W_BLACK, kSlider, 0, L"Black level"},
      {W_HDR, kSwitch, 0, L"HDR (experimental)"}},
-    {{W_BEZEL, kDropdown, 0, L"Bezel"}, {W_BEZEL_EXT, kSwitch, 0, L"Fill side bars"}, {W_BEZEL_SIZE, kSlider, 0, L"Bezel width"},
+    {{W_BEZEL, kDropdown, 0, L"Bezel"}, {W_BEZEL_COLOR, kSegmented, 2, L"Bezel color"},
+     {W_BEZEL_EXT, kSegmented, 3, L"Picture size"}, {W_BEZEL_SIZE, kSlider, 0, L"Bezel width"},
      {W_BEZEL_REFL, kSlider, 0, L"Reflection"}, {W_BEZEL_GLOW, kSlider, 0, L"Edge glow"}},
 };
 
@@ -1269,7 +1275,7 @@ bool RowShown(int id) {
 // The same for the bezel's own settings while the bezel is off, and the curve shape while the screen is flat.
 bool RowEnabled(int id) {
     if (id == W_MASKSIZE || id == W_MASKSTR || id == W_HIGHLIGHT) return g_edit.mask != 0;
-    if (id == W_BEZEL_EXT || id == W_BEZEL_SIZE || id == W_BEZEL_REFL || id == W_BEZEL_GLOW) return g_edit.bezel != 0;
+    if (id == W_BEZEL_EXT || id == W_BEZEL_COLOR || id == W_BEZEL_SIZE || id == W_BEZEL_REFL || id == W_BEZEL_GLOW) return g_edit.bezel != 0;
     if (id == W_CURVETYPE) return g_edit.curve > 0.0f;
     return true;
 }
@@ -1300,6 +1306,8 @@ int SegmentIndex(int id) {
     case W_MASKSIZE: return MaskSizeIndex();
     case W_SHAPE: return std::clamp(g_edit.aspect, 0, 3);
     case W_CURVETYPE: return g_edit.curveType == 1 ? 1 : 0;
+    case W_BEZEL_COLOR: return g_edit.bezelColor == 1 ? 1 : 0;
+    case W_BEZEL_EXT: return g_edit.bezelExtended ? 2 : g_edit.bezelFit ? 1 : 0;
     case W_LEVELS: return g_edit.videoLevels == 1 ? 1 : 0;
     case W_PAGE: return g_page;
     case W_OPT_THEME: return g_theme;
@@ -1316,6 +1324,8 @@ const wchar_t* const* SegmentLabels(int id) {
     case W_MASKSIZE: return kMaskSizeLabels;
     case W_SHAPE: return kShapeLabels;
     case W_CURVETYPE: return kCurveTypeLabels;
+    case W_BEZEL_COLOR: return kBezelColorLabels;
+    case W_BEZEL_EXT: return kBezelFitLabels;
     case W_LEVELS: return kLevelLabels;
     case W_PAGE: return kPageLabels;
     case W_OPT_THEME: return kThemeLabels;
@@ -2256,7 +2266,6 @@ void PaintFilterShapes(gp::Graphics& g) {
             }
     for (const auto& w : g_widgets) {
         if (w.id == W_EVEN) DrawSwitch(g, w, g_edit.evenLines);
-        else if (w.id == W_BEZEL_EXT) DrawSwitch(g, w, g_edit.bezelExtended);
         else if (w.id == W_TATE) DrawSwitch(g, w, g_edit.verticalGame);
         else if (w.id == W_HDR) DrawSwitch(g, w, g_edit.hdrOutput);
         else if (w.id == W_MODEL_SHAPE) DrawSwitch(g, w, g_edit.modelShape);
@@ -2374,12 +2383,9 @@ void PaintFilterText(HDC dc) {
         if (w.kind == kSegmented && w.id != W_PAGE && SegmentLabels(w.id)) DrawSegmentedText(dc, w, SegmentLabels(w.id), SegmentIndex(w.id));
         else if (w.kind == kDropdown && w.id != W_GAME_PICK) DrawDropdownText(dc, w);
     }
-    for (int id : {W_EVEN, W_BEZEL_EXT, W_TATE, W_HDR})
+    for (int id : {W_EVEN, W_TATE, W_HDR})
         if (const Widget* w = Find(id)) {
-            const bool on = id == W_EVEN   ? g_edit.evenLines
-                            : id == W_TATE ? g_edit.verticalGame
-                            : id == W_HDR  ? g_edit.hdrOutput
-                                           : g_edit.bezelExtended;
+            const bool on = id == W_EVEN ? g_edit.evenLines : id == W_TATE ? g_edit.verticalGame : g_edit.hdrOutput;
             RECT hint{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom};
             Text(dc, on ? L"On" : L"Off", hint, g_fontBody, w->enabled ? col::muted : col::disabled, kLine);
         }
@@ -2795,6 +2801,15 @@ void SetSegment(int id, int index) {
         g_edit.lineAverage = index == 0;
         break;
     case W_SHAPE: g_edit.aspect = index; break;
+    case W_BEZEL_COLOR:
+        if (!RowEnabled(id)) return;
+        g_edit.bezelColor = index;
+        break;
+    case W_BEZEL_EXT:
+        if (!RowEnabled(id)) return;
+        g_edit.bezelFit = index == 1;
+        g_edit.bezelExtended = index == 2;
+        break;
     case W_CURVETYPE:
         if (!RowEnabled(id)) return;
         g_edit.curveType = index;
@@ -3320,6 +3335,7 @@ int ActivePreset() {
     if (g_activePreset.valid && SameSettings(g_activePreset.look, g_edit, true) &&
         g_activePreset.look.bezelSize == g_edit.bezelSize && g_activePreset.look.bezelReflect == g_edit.bezelReflect &&
         g_activePreset.look.bezelGlow == g_edit.bezelGlow && g_activePreset.look.bezelExtended == g_edit.bezelExtended &&
+        g_activePreset.look.bezelColor == g_edit.bezelColor && g_activePreset.look.bezelFit == g_edit.bezelFit &&
         g_activePreset.look.modelShape == g_edit.modelShape)
         return g_activePreset.index;
     int found = -1;
@@ -3338,7 +3354,8 @@ void UsePreset(const Preset& p) {
     if (g_edit.model == kModelCustom && ActivePreset() < 0) g_customLook[g_section] = g_edit;
     UsePresetOn(g_edit, p, g_edit.modelShape);
     if (SameSettings(prev, g_edit, true) && prev.bezelSize == g_edit.bezelSize && prev.bezelReflect == g_edit.bezelReflect &&
-        prev.bezelGlow == g_edit.bezelGlow && prev.bezelExtended == g_edit.bezelExtended && prev.decimateX == g_edit.decimateX)
+        prev.bezelGlow == g_edit.bezelGlow && prev.bezelExtended == g_edit.bezelExtended && prev.decimateX == g_edit.decimateX &&
+        prev.bezelColor == g_edit.bezelColor && prev.bezelFit == g_edit.bezelFit)
         return;
     if (!g_undo.on || g_undo.section != g_section) {
         g_undo.on = true;
@@ -4245,10 +4262,6 @@ void Activate(int id, int x) {
     } else if (id == W_HDR) {
         g_edit.hdrOutput = !g_edit.hdrOutput;
         ChangedEdit(true);
-    } else if (id == W_BEZEL_EXT) {
-        if (!RowEnabled(id)) return;
-        g_edit.bezelExtended = !g_edit.bezelExtended;
-        ChangedEdit(true);
     } else if (id == W_MODEL_SHAPE) {
         // On: the selected model's curve, misconvergence and bezel come in now. Off: they go (flat, no bezel).
         // A model's values changed by hand (Custom) still bring the tube of the model they came from (0.31).
@@ -4501,8 +4514,9 @@ const wchar_t* TipText(int id) {
     case W_PAGE: return L"The filter's settings, in six groups. Tube and Bezel are off until you switch them on.";
     case W_CURVETYPE: return L"Round: bulges both ways, like most TVs. Flat top: curved side to side only, flat from top to bottom, like Sony Trinitron, PVM and BVM tubes.";
     case W_CONVERGE: return L"Misconvergence\nRed and blue drift a little apart toward the corners, as on real tubes. Costs some GPU time. 0% is perfect.";
-    case W_BEZEL: return L"A plastic frame around the picture that reflects it on its bevel. The picture shrinks a little to make room above and below. Off by default.";
-    case W_BEZEL_EXT: return L"The bezel reaches the screen's edges, filling the black side bars of 4:3 games with dark plastic and a soft reflection.";
+    case W_BEZEL: return L"A plastic frame around the picture that reflects it on its bevel. It uses the room around the picture; Picture size can shrink the picture so all of it shows. Off by default.";
+    case W_BEZEL_COLOR: return L"Bezel color\nBlack: the plastic is black, so on an OLED screen it stays fully off away from the picture's reflection. Dark gray: the plastic catches a little room light, like a real TV.";
+    case W_BEZEL_EXT: return L"Picture size\nFull: the picture keeps its size and the bezel shows where there is room (around a 4:3 game). Fit bezel: the picture shrinks so the whole bezel shows. Fill bars: the bezel reaches the screen's edges, filling the side bars of 4:3 games.";
     case W_BEZEL_SIZE: return L"How wide the frame is. 100% (the tick) is the style's own width.";
     case W_BEZEL_REFL: return L"How strongly the bezel reflects the picture. 100% (the tick) is a glossy plastic bezel; up to 200%.";
     case W_BEZEL_GLOW: return L"Light from the picture's edge on the dark border between the picture and the bezel.";

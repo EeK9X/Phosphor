@@ -60,6 +60,9 @@ struct Settings {
     float bezelReflect = 1.0f;   // 0..2, reflection of the picture on the bezel
     float bezelGlow = 0.3f;      // 0..1, the picture's edge lighting the border inside the bezel
     bool  bezelExtended = false; // the bezel reaches the screen's edges and fills the side bars
+    int   bezelColor = 0;        // 0.31: 0 black plastic (pure black away from the picture's light), 1 dark gray (before 0.31)
+    bool  bezelFit = false;      // 0.31: the picture shrinks so the whole bezel shows (before 0.31 always); off: the
+                                 // picture keeps its size and the bezel uses the room around it
     bool  modelShape = false;    // choosing a CRT model also sets its curve, misconvergence and bezel
 };
 
