@@ -1354,6 +1354,43 @@ TEST("Reset page: each page puts back only its own values, and all pages togethe
     CHECK_EQ(t.sourceLines, base.sourceLines);
 }
 
+// ---- Golden pictures (0.31): each CRT model's sample picture against a saved reference in tests/golden/. A change
+// to the look shows up here; when it is meant, run PHOSPHOR_UPDATE_GOLDEN=1 tests/unit/run.sh and look at the new
+// .ppm files before committing them.
+TEST("golden: every CRT model's sample picture matches its reference") {
+    const bool update = std::getenv("PHOSPHOR_UPDATE_GOLDEN") != nullptr;
+    fs::create_directories("tests/golden");
+    for (int m = kModelPvm; m < kModelCount; ++m) {
+        Settings s;
+        ApplyModel(s, m);
+        const int w = 160, h = 60;
+        const auto px = Sample(s, w, h, 9.0);
+        const std::string path = "tests/golden/model-" + std::to_string(m) + ".ppm";
+        if (update) {
+            std::ofstream f(path, std::ios::binary);
+            f << "P6\n" << w << " " << h << "\n255\n";
+            for (uint32_t p : px) for (int c = 0; c < 3; ++c) f.put((char)Chan(p, c));
+            continue;
+        }
+        std::ifstream f(path, std::ios::binary);
+        std::string magic;
+        int fw = 0, fh = 0, maxv = 0;
+        f >> magic >> fw >> fh >> maxv;
+        f.get();
+        CHECK(f.good() && magic == "P6" && fw == w && fh == h);
+        if (!f.good() || fw != w || fh != h) continue;
+        int worst = 0, off = 0;
+        for (uint32_t p : px)
+            for (int c = 0; c < 3; ++c) {
+                const int d = std::abs(Chan(p, c) - (int)(uint8_t)f.get());
+                worst = std::max(worst, d);
+                if (d > 2) ++off;
+            }
+        if (off) std::printf("  model %d: %d values differ, by up to %d\n", m, off, worst);
+        CHECK_EQ(off, 0);
+    }
+}
+
 int main() {
     g_dir = fs::temp_directory_path() / ("phosphor-unit-" + std::to_string(::getpid()));
     std::error_code ec;

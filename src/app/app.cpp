@@ -1213,7 +1213,7 @@ CardView BuildCard() {
             v.statusColor = col::warn;
         } else if (!st.filterOn) {
             v.dot = col::muted;
-            v.status = L"Filter off. Switch it on on the right, or press " + Utf8ToWide(HotkeyName(g_hotkeys.toggle)) + L" in game.";
+            v.status = L"Filter off. Turn it on with the switch on the right, or press " + Utf8ToWide(HotkeyName(g_hotkeys.toggle)) + L" in game.";
         } else {
             v.dot = col::ok;
             v.status = L"Filter on.";
