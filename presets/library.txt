@@ -1,0 +1,10 @@
+; Phosphor preset library
+[library]
+format=1
+version=3
+[presets]
+arcade-bold-lines.phosphor=8ad93e6d8f24b91351bfabea51491c54db011cab82b095d1329d4142202408e9
+consumer-tv-s-video.phosphor=6a0f4852c3030c33e93b4519c2e4a3ff5aa42fda4dd1363f563ef42cc9d3ff19
+pixel-art-clean.phosphor=9a33389fbc1ab108c5fd44bddb191a3781323f0245a3246faa76b0672bcf1438
+soft-blend-3d.phosphor=0255d9ef73ba3353b46e683975bb3b064c3a3011823b2adf73b1c03164d0cb81
+studio-monitor-sharp.phosphor=31fb6de6da38d854788e270738e8743fc6118fc63893dad42a92887e832d9884

@@ -1,0 +1,38 @@
+; Phosphor preset. To use it: Phosphor > CRT filter > Presets > Import preset from file.
+[preset]
+format=1
+name=Arcade, bold lines
+author=Phosphor
+description=Coarse slot mask with bold scanlines and glow, like a 15 kHz arcade monitor.
+made_with=0.21.0
+
+[look]
+crt_model=5
+model_shape=0
+scanline_strength=1.00
+beam_min=0.14
+beam_max=0.52
+mask_type=2
+mask_size=6
+mask_bgr=0
+mask_strength=0.40
+mask_highlights=0.40
+blur=0.10
+glow=0.22
+cable=0
+ringing=0.05
+gamma=2.50
+color_temperature=6500
+saturation=1.10
+phosphors=1
+brightness=1.20
+screen_curve=0.00
+curve_type=0
+convergence=0.00
+bezel=0
+bezel_size=1.00
+bezel_reflection=1.00
+bezel_glow=0.30
+bezel_extended=0
+black_level=0.000
+video_levels=0

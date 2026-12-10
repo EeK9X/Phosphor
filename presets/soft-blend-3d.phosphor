@@ -1,0 +1,38 @@
+; Phosphor preset. To use it: Phosphor > CRT filter > Presets > Import preset from file.
+[preset]
+format=1
+name=Soft blend for early 3D
+author=Phosphor
+description=Composite blur that blends dithering and pre-rendered backgrounds, as on PS1 and N64-era TVs.
+made_with=0.21.0
+
+[look]
+crt_model=4
+model_shape=0
+scanline_strength=1.00
+beam_min=0.20
+beam_max=0.50
+mask_type=3
+mask_size=6
+mask_bgr=0
+mask_strength=0.35
+mask_highlights=0.30
+blur=0.35
+glow=0.15
+cable=3
+ringing=0.20
+gamma=2.40
+color_temperature=6500
+saturation=1.00
+phosphors=1
+brightness=1.20
+screen_curve=0.00
+curve_type=0
+convergence=0.00
+bezel=0
+bezel_size=1.00
+bezel_reflection=1.00
+bezel_glow=0.30
+bezel_extended=0
+black_level=0.000
+video_levels=0

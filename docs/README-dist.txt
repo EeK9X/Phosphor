@@ -17,8 +17,7 @@ TURN IT ON FOR A GAME
 Start the game, then open Phosphor (or open Phosphor first; it finds the game when it starts).
 Switch on "Use Phosphor in this game".
 - Vulkan games: restart the game once. From then on the game loads the filter by itself, however you
-  start it (Steam, a shortcut, a frontend). Standard: even when Phosphor is closed. Portable: while
-  Phosphor is open.
+  start it (Steam, a shortcut, a frontend), while Phosphor is open.
 - Quitting Phosphor switches the filter off in games that are running, straight away. Open Phosphor
   again and it comes back. (Closing the window while it is set to keep running in the tray is not
   quitting: use Quit Phosphor in the tray icon's menu.)
@@ -41,6 +40,8 @@ On the CRT filter tab, pick the game under "Settings for" (the running game is p
 show in the running game straight away. Hover over a setting's name to see what it does.
 - A game starts on "Default settings". Changes show in the game at once but are not saved until you
   press "Save for this game". That creates the game's profile; after that, changes save by themselves.
+- Discard (next to "Save for this game") undoes the changes you haven't saved.
+- "Reset <page>" (bottom right of each settings page) puts only that page's settings back to the defaults.
 - "Reset to defaults" drops a game's profile, so it uses the default settings again.
 - "Default settings" (top of the list) is the starting point for every game without a profile. Its
   changes save by themselves; "Reset to factory settings" puts it back to how Phosphor came.
@@ -161,9 +162,11 @@ LIMITS OF THIS VERSION
     d3d8to9 (DirectX 8 -> DirectX 9): copy its d3d8.dll next to the game's exe.
   DirectDraw and Glide games need dgVoodoo2; DXVK doesn't cover them. Then add the game in Phosphor as usual.
 - SDR only. If a game runs in its own HDR mode, the filter stays off for it and the app says so.
-- HDR output (Experimental build only, "HDR (experimental)" on the Tube page, off by default): shows a DirectX 11 or 12 SDR game in HDR so the mask
-  and scanlines don't darken it. Needs Windows HDR on (Settings > System > Display > Use HDR). It starts the next
-  time the game changes resolution or window mode; press Alt+Enter twice if it doesn't. It stays off when Flatline's
+- HDR output (Experimental build only, "HDR (experimental)" on the Picture page, off by default; for video players
+  too): shows a DirectX 11 or 12 SDR game in HDR so the mask and scanlines don't darken it. It turns Windows HDR on
+  for that screen while the game runs (if the screen supports HDR) and back off when the game closes. It starts the
+  next time the game changes resolution or window mode; press Alt+Enter twice if it doesn't. The Games tab says
+  "HDR on." when it works. It stays off when Flatline's
   SDR to HDR, RenoDX, Luma or Special K already make the game HDR. DirectX 10, 9, OpenGL and Vulkan games stay SDR
   for now.
 - Phosphor refuses games with anti-cheat. Don't use it with online games.
@@ -196,8 +199,7 @@ Update channel (About tab): Stable, the default, or Experimental. Experimental b
 are widely tested, and something may not work. They say "Experimental" after the version in the title bar. Pick
 Experimental, then press "Check for updates" to install that build. To go back, pick Stable and press "Check for
 updates": Phosphor offers the Stable build even if its version is the same or lower, and keeps your settings.
-Only in the Experimental build now: Filter browsers and Store apps (Videos tab), HDR output (CRT filter tab >
-Tube) and Real composite (Signal page, for the Composite and RF cables: Off; PlayStation, Saturn, N64; NES and SNES;
+Only in the Experimental build now: HDR output (CRT filter tab > Picture) and Real composite (Signal page, for the Composite and RF cables: Off; PlayStation, Saturn, N64; NES and SNES;
 Mega Drive / Genesis). Real composite sends the color on a carrier wave like a composite cable and decodes it like a
 TV: rainbows, crawling dots at color edges, and dithering that blends into see-through or new colors. It works while
 the Experimental app is open; Direct3D 9 games keep the plain composite look.
