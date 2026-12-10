@@ -226,6 +226,28 @@ vec3 blurAt(vec2 cellPos, float scale) {
     return sum / wsum;
 }
 
+// The bezel's reflection of the picture (0.31): a Gaussian blur with sigma about 2.45 * scale cells, from 32 taps on
+// a spiral disk turned a different way at every screen pixel. A fixed grid of taps showed bright details (white text)
+// as blocky copies; the turned disk spreads them into a smooth blur with fine grain at most.
+vec3 reflBlurAt(vec2 cellPos, float scale, vec2 px) {
+    const int N = 32;
+    float sigma = 2.45 * scale;
+    float R = 2.0 * sigma;
+    float a0 = 6.2831853 * pixelHash(px);
+    vec3 sum = vec3(0.0);
+    float wsum = 0.0;
+    for (int i = 0; i < N; ++i) {
+        float r = R * sqrt((float(i) + 0.5) / float(N));
+        float a = a0 + float(i) * 2.3999632;   // golden angle
+        vec2 off = r * vec2(cos(a), sin(a));
+        float w = exp(-0.5 * dot(off, off) / (sigma * sigma));
+        vec2 t = clamp(cellPos + off, vec2(0.5), P.srcSize - 0.5);
+        sum += w * textureLod(uSignal, t / P.texSize, 0.0).rgb;
+        wsum += w;
+    }
+    return sum / wsum;
+}
+
 // Curved glass: screen position (0..1 across the picture) -> position on the picture. Positions are pushed
 // outward more toward the edges, so the picture bulges. Spherical: both ways, the corners most. Cylindrical (a
 // Trinitron tube, curved across and flat top to bottom): the sides stay straight and only the top and bottom edges bow.
@@ -275,7 +297,7 @@ int bezelKind() { return P.bezelStyle & 15; }
 // 0.31: the plastic is black (default; pure black on OLED away from the picture's light) or dark gray.
 float bezelGray() { return float((P.bezelStyle >> 4) & 1); }
 
-vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, out float cover) {
+vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, vec2 px, out float cover) {
     vec2 half_ = 0.5 * P.outRect.zw;
     float T = P.bezelSize;
     float tubeR = max(shape.x * P.outRect.w, 0.06 * P.curve * P.outRect.w);
@@ -296,24 +318,28 @@ vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, out float cover) {
     if (o.x > 0.0) m.x = sign(rel.x) * max(half_.x - 1.6 * o.x, -half_.x);
     if (o.y > 0.0) m.y = sign(rel.y) * max(half_.y - 1.6 * o.y, -half_.y);
     float spreadCells = 1.5 + 0.8 * length(o) * toCell.y;
-    vec3 refl = blurAt((m + half_) * toCell, min(spreadCells, 3.0)) * P.brightness;
+    vec3 refl = reflBlurAt((m + half_) * toCell, clamp(spreadCells, 2.0, 3.0), px) * P.brightness;
     // Glossy bevel (steep, toward the glass) reflects most; the flat face a little, fading out across it.
     float bevel = 1.0 - smoothstep(shape.y * 0.6, shape.y, t);
     float k = P.bezelReflect * mix(0.010, 0.06, bevel) * exp(-max(0.0, dOpen - shape.y * T) / (0.3 * T));
     // Corner dimming: where two sides of the bevel meet, each sees less of the picture.
     float corner = smoothstep(0.0, 0.35 * T, min(o.x, o.y));
     k *= 1.0 - 0.55 * corner;
-    // Black plastic: the picture's light and reflection end within the inner half, so the outer half is pure black.
-    float lit = mix(1.0 - smoothstep(0.3, 0.6, t), 1.0, bezelGray());
-    vec3 b = vec3(shape.z * bezelGray()) + (0.012 * edgeLight * exp(-dOpen / (0.4 * T)) + k * refl) * lit;
+    // Black plastic: only the glossy bevel's inner edge reflects, a thin band ending by 1 % of the picture height (or
+    // 45 % of the bezel width); the plastic itself catches no light, so everything past it, the corners of the screen
+    // included, is pure black (0.31.1, EeK: gray corners showed on an OLED).
+    float gray = bezelGray();
+    float band = (1.0 - smoothstep(0.2, 0.45, t)) * (1.0 - smoothstep(0.004, 0.010, dOpen / P.outRect.w));
+    float lit = mix(band, 1.0, gray);
+    vec3 b = vec3(shape.z * gray) + (0.012 * gray * edgeLight * exp(-dOpen / (0.4 * T)) + k * refl) * lit;
     // Mitre: the bevel's corner seam catches a thin line of light.
     float seam = (1.0 - smoothstep(0.0, 1.5, abs(o.x - o.y))) * smoothstep(0.5, 1.5, min(o.x, o.y)) * bevel;
-    b += seam * 0.06 * P.bezelReflect * refl;
+    b += seam * 0.06 * P.bezelReflect * refl * lit;
     // PVM: a thin highlight along the top and bottom inner edges.
     if (bezelKind() == 2 && o.x <= 0.0) b += (smoothstep(0.5, 1.5, o.y) - smoothstep(2.0, 3.5, o.y)) * 0.08 * edgeLight;
     // Outer rim: the frame's outer edge catches a little room light.
     if (P.bezelExtended == 0)
-        b += (smoothstep(-3.0, -1.0, dOuter) - smoothstep(-1.0, 0.0, dOuter)) * (shape.z * bezelGray() + 0.006 * edgeLight);
+        b += (smoothstep(-3.0, -1.0, dOuter) - smoothstep(-1.0, 0.0, dOuter)) * gray * (shape.z + 0.006 * edgeLight);
     return mix(col, b, onBezel);
 }
 
@@ -392,7 +418,7 @@ void main() {
     }
     if (bezelKind() != 0 && inside < 1.0) {
         float cover;
-        vec3 b = bezelAt(rel, dOpen, edgeDist, shape, cover);
+        vec3 b = bezelAt(rel, dOpen, edgeDist, shape, frag, cover);
         outEnc += toEncoded(clamp(b, 0.0, 1.0)) * (1.0 - inside) * cover;
     }
     if (P.ditherStep > 0.0 && !hdrOut()) {

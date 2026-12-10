@@ -49,6 +49,7 @@ shot extended 'bezel = 1\npicture_shape = 1\nbezel_extended = 1\nbezel_color = 1
 shot tube 'screen_curve = 0.5\ncurve_type = 1\nconvergence = 1'
 shot full 'bezel = 1'
 shot black 'bezel = 1\nbezel_fit = 1'
+shot corner 'screen_curve = 1.0\nbezel = 3'
 shot blackbars 'bezel = 1\npicture_shape = 1\nbezel_extended = 1'
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 
@@ -70,7 +71,10 @@ check "bezel default: the picture keeps its full size" "gt $(mean full 300 4 100
 check "bezel default: the frame's outer part is pure black" "gt 0.004 $(mean black 600 2 80 6)"
 check "bezel: dark gray is lighter than black" "gt $(mean bezel 600 2 80 6) $(mean black 600 2 80 6)"
 check "black bezel: the side bars stay black far from the picture" "gt 0.004 $(mean blackbars 4 300 30 100)"
-for n in off bezel extended tube full black blackbars; do check "$n: the filter loaded" "grep -q 'load phosphor_dx.dll at frame 2: ok' '$OUT/game/$n.txt'"; done
+# 0.31.1 (EeK, OLED): past the thin reflection at the glass's edge, the screen's corners are pure black (max 0).
+maxv() { convert "$OUT/$1.png" -crop "$4x$5+$2+$3" +repage -format "%[fx:maxima]" info: 2>/dev/null || echo 1; }
+check "black bezel, curved tube: the screen's corners are pure black" "[ \"$(maxv corner 1274 0 6 4)\" = 0 ] && [ \"$(maxv corner 0 0 6 4)\" = 0 ]"
+for n in off bezel extended tube full black corner blackbars; do check "$n: the filter loaded" "grep -q 'load phosphor_dx.dll at frame 2: ok' '$OUT/game/$n.txt'"; done
 check "filter: every run filtered its swap chain, nothing failed" \
     "[ \$(grep -c 'swap chain 1280x720 ready' '$OUT/game/phosphor.log') -ge 7 ] && ! grep -qi 'fail\\|could not' '$OUT/game/phosphor.log'"
 
