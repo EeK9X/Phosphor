@@ -504,6 +504,31 @@ TEST("bar finder: dark frames, one-sided dark areas and tiny bars change nothing
     CHECK_NEAR(r[3], 1.0, 1e-9);
 }
 
+TEST("bar finder: a found picture size holds through dark scenes, subtitles and player controls (0.31)") {
+    rt::BarFinder f;
+    double r[4];
+    const Probe film(1920, 1080, 0, 140);
+    for (int i = 0; i < 6; ++i) f.Feed(1920, 1080, film.cols.data(), film.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[1], 140.0 / 1080, 1e-9);
+    // Subtitles or a player's control bar in the bottom bar only: the size stays.
+    Probe subs(1920, 1080, 0, 140);
+    for (uint32_t i = 0; i < rt::kProbeLines; ++i)
+        for (uint32_t k = 1080 - 100; k < 1080 - 60; ++k) subs.cols[(size_t)i * 1080 + k] = 230;
+    for (int i = 0; i < 30; ++i) f.Feed(1920, 1080, subs.cols.data(), subs.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[1], 140.0 / 1080, 1e-9);
+    // A dark scene whose picture edges are dark too (looks like bigger bars) for 2 seconds: the size stays.
+    const Probe dark(1920, 1080, 0, 260);
+    for (int i = 0; i < 30; ++i) f.Feed(1920, 1080, dark.cols.data(), dark.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[1], 140.0 / 1080, 1e-9);
+    // The film itself changes shape and stays so (about 3 seconds): then the new size is used.
+    for (int i = 0; i < 45; ++i) f.Feed(1920, 1080, dark.cols.data(), dark.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[1], 260.0 / 1080, 1e-9);
+}
+
 TEST("Auto shape: MakeParams uses the whole frame until bars are found") {
     UseIni("[default]\npicture_shape=3\n[app]\noled_care=0\n");
     // The runtime loaded its settings in an earlier test; this checks the frame rect for an unseen size only.

@@ -482,10 +482,11 @@ bool ShouldRetry(RetryGate& gate) {
     return false;
 }
 
-int BarFinder::Bar(const uint8_t* lines, uint32_t n) {
+int BarFinder::Bar(const uint8_t* lines, uint32_t n, int* both) {
     constexpr uint8_t kDark = 24;   // brighter than this is picture (video black is 0; compression noise stays below)
     if (n < 16) return -1;
     int bar = -1;
+    if (both) *both = -1;
     for (uint32_t l = 0; l < kProbeLines; ++l) {
         const uint8_t* v = lines + (size_t)l * n;
         uint32_t a = 0;
@@ -493,8 +494,9 @@ int BarFinder::Bar(const uint8_t* lines, uint32_t n) {
         if (a == n) continue;   // all dark: says nothing
         uint32_t b = 0;
         while (b < n && v[n - 1 - b] <= kDark) ++b;
-        const int lineBar = (int)std::min(a, b);
+        const int lineBar = (int)std::min(a, b), wider = (int)std::max(a, b);
         bar = bar < 0 ? lineBar : std::min(bar, lineBar);
+        if (both) *both = *both < 0 ? wider : std::min(*both, wider);
     }
     if (bar < 0) return -1;
     if ((uint32_t)bar * 100 < n) return 0;          // under 1 %: no bars
@@ -504,17 +506,24 @@ int BarFinder::Bar(const uint8_t* lines, uint32_t n) {
 
 void BarFinder::Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t* rows) {
     if (w != width || h != height) *this = BarFinder{w, h};
-    auto step = [](int seen, uint32_t& inUse, uint32_t& cand, int& count) {
+    auto step = [](const uint8_t* lines, uint32_t n, uint32_t& inUse, uint32_t& cand, int& count) {
+        int both = -1;
+        const int seen = Bar(lines, n, &both);
         if (seen < 0) return;
         const uint32_t s = (uint32_t)seen;
         auto alike = [](uint32_t a, uint32_t b) { return (a > b ? a - b : b - a) <= 2; };
         if (alike(s, inUse)) { count = 0; return; }
+        // 0.31: a smaller bar counts only when picture shows on both sides: subtitles or a player's controls in one
+        // bar don't grow the picture.
+        if (s < inUse && both >= 0 && (uint32_t)both + 2 >= inUse) return;
         if (count > 0 && alike(s, cand)) ++count;
         else { cand = s; count = 1; }
-        if (count >= (s < inUse ? 2 : 6)) { inUse = cand; count = 0; }
+        // Growing picture: 2 probes. Shrinking picture: 6 for the first bars found, then 45 (about 3 seconds at 60
+        // frames per second) once bars are in use, so a dark scene never shrinks a picture that has been found (0.31).
+        if (count >= (s < inUse ? 2 : inUse == 0 ? 6 : 45)) { inUse = cand; count = 0; }
     };
-    step(Bar(cols, h), barY, candY, countY);
-    step(Bar(rows, w), barX, candX, countX);
+    step(cols, h, barY, candY, countY);
+    step(rows, w, barX, candX, countX);
 }
 
 void BarFinder::Rect(uint32_t w, uint32_t h, double out[4]) const {
