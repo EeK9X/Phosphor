@@ -35,7 +35,7 @@ app() {  # $1 exp or stable: opens that build of the app (it makes the control b
     (cd "$OUT/$1" && DISPLAY=:95 wine Phosphor.exe >/dev/null 2>&1 &); sleep 8
 }
 shot() {  # $1 name, $2 extra settings lines
-    printf '[app]\nfilter_when_closed = 1\noled_care = 0\n[default]\nsource_lines = 240\nmask_type = 0\nscanline_strength = 0\nblur = 0\nglow = 0\ncable = 3\n%b\n' "$2" > "$OUT/game/phosphor.ini"
+    printf '[app]\ntest.filter_without_app = 1\noled_care = 0\n[default]\nsource_lines = 240\nmask_type = 0\nscanline_strength = 0\nblur = 0\nglow = 0\ncable = 3\n%b\n' "$2" > "$OUT/game/phosphor.ini"
     (cd "$OUT/game" && DISPLAY=:92 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine dx11game.exe --frames 100000 --hold-at 5 \
         --load phosphor_dx.dll --load-at 2 --status-out "$1.txt" >/dev/null 2>&1 &)
     for _ in $(seq 1 45); do grep -q 'at frame 2: ok' "$OUT/game/$1.txt" 2>/dev/null && break; sleep 1; done

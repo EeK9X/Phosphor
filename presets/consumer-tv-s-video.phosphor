@@ -1,0 +1,38 @@
+; Phosphor preset. To use it: Phosphor > CRT filter > Presets > Import preset from file.
+[preset]
+format=1
+name=Home TV, S-Video
+author=Phosphor
+description=Slot mask TV on S-Video: soft color without composite artifacts, after RetroTink's Y/C mode.
+made_with=0.21.0
+
+[look]
+crt_model=3
+model_shape=0
+scanline_strength=1.00
+beam_min=0.16
+beam_max=0.42
+mask_type=2
+mask_size=4
+mask_bgr=0
+mask_strength=0.40
+mask_highlights=0.40
+blur=0.18
+glow=0.12
+cable=2
+ringing=0.00
+gamma=2.40
+color_temperature=8000
+saturation=1.05
+phosphors=1
+brightness=1.15
+screen_curve=0.00
+curve_type=0
+convergence=0.00
+bezel=0
+bezel_size=1.00
+bezel_reflection=1.00
+bezel_glow=0.30
+bezel_extended=0
+black_level=0.000
+video_levels=0

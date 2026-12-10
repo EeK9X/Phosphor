@@ -27,7 +27,12 @@ struct StatusBlock {
     // version 3
     uint32_t api;           // graphics API the filter runs in: 1 Vulkan, 2 Direct3D 12, 3 Direct3D 11, 4 Direct3D 10, 5 OpenGL,
                             // 6 Direct3D 9
+    // version 4 (0.31)
+    uint32_t hdr;           // Phosphor's HDR output: kHdrOff, kHdrActive, kHdrWaiting (until the swap chain resizes),
+                            // kHdrUnsupported (not a Direct3D 11 or 12 game)
 };
+
+constexpr uint32_t kHdrOff = 0, kHdrActive = 1, kHdrWaiting = 2, kHdrUnsupported = 3;
 
 constexpr uint32_t kApiVulkan = 1;
 constexpr uint32_t kApiD3D12 = 2;
@@ -38,6 +43,6 @@ constexpr uint32_t kApiD3D9 = 6;
 
 StatusBlock* OpenStatusBlock(uint32_t api);
 void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uint64_t frames, bool filterOn, int mask,
-                 uint32_t output);
+                 uint32_t output, uint32_t hdr = kHdrOff);
 
 }  // namespace phosphor

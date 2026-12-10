@@ -324,6 +324,7 @@ void WriteSettings(const std::wstring& ini, const std::wstring& section, const S
     };
     put(L"enabled_at_start", s.enabledAtStart ? L"1" : L"0");
     put(L"crt_model", std::to_wstring(s.model));
+    put(L"base_model", std::to_wstring(s.baseModel));
     put(L"source_lines", std::to_wstring(s.sourceLines));
     put(L"source_width", std::to_wstring(s.sourceWidth));
     put(L"picture_shape", std::to_wstring(s.aspect));
@@ -363,6 +364,8 @@ void WriteSettings(const std::wstring& ini, const std::wstring& section, const S
     put(L"bezel_reflection", num(s.bezelReflect));
     put(L"bezel_glow", num(s.bezelGlow));
     put(L"bezel_extended", s.bezelExtended ? L"1" : L"0");
+    put(L"bezel_color", std::to_wstring(s.bezelColor));
+    put(L"bezel_fit", s.bezelFit ? L"1" : L"0");
     put(L"model_shape", s.modelShape ? L"1" : L"0");
 }
 }  // namespace

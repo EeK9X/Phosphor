@@ -177,6 +177,25 @@ TEST("Windows' own programs are never offered as games") {
     CHECK(!IsIgnoredProcess(L"retroarch.exe"));
     CHECK(IsIgnoredProcess(L"OLEDTextFix.exe"));   // OLED text-fringing fixes are never games
     CHECK(IsIgnoredProcess(L"PureType.exe"));
+    // 0.31: EeK's testing found Notepad shown as the game, and Edge/Firefox expected
+    CHECK(IsIgnoredProcess(L"C:\\Program Files\\WindowsApps\\Microsoft.WindowsNotepad\\Notepad\\Notepad.exe"));
+    CHECK(IsIgnoredProcess(L"msedge.exe"));
+    CHECK(IsIgnoredProcess(L"XboxPcApp.exe"));
+    wchar_t windir[MAX_PATH] = {};
+    GetWindowsDirectoryW(windir, MAX_PATH);
+    CHECK(IsIgnoredProcess(std::wstring(windir) + L"\\System32\\mspaint2.exe"));   // anything in the Windows folder
+    CHECK(!IsIgnoredProcess(L"G:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\Game.exe"));
+}
+
+TEST("the Not a game list hides a program until it is removed again") {
+    const std::wstring game = L"D:\\Tools\\SomeTool.exe";
+    CHECK(!IsIgnoredProcess(game));
+    SetNotGameList(WithName(L"", game, true));
+    CHECK(IsIgnoredProcess(game));
+    CHECK(IsIgnoredProcess(L"sometool.EXE"));
+    SetNotGameList(WithName(L"sometool.exe", game, false));
+    CHECK(!IsIgnoredProcess(game));
+    SetNotGameList(L"");
 }
 
 TEST("OLEDTextFix note shows only over windowed games") {

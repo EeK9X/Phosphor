@@ -121,6 +121,11 @@ jobs:
         timeout-minutes: 15
         run: bash tests/truer_crt_test.sh
 
+      - name: "UI test: Discard and Reset on each settings page"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/page_reset_test.sh
+
       - name: "UI test: PC monitor model and Resolution list"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15

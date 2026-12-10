@@ -8,9 +8,7 @@ SETUP
    - Portable (recommended): everything stays in this folder, in a "Data" folder next to Phosphor.exe.
      Nothing is installed. Deleting the folder removes Phosphor completely.
    - Standard: settings go in %LOCALAPPDATA%\Phosphor and Phosphor shows in Windows' Apps list.
-   Either way, the filter runs only while Phosphor is open (in the tray or its window). To filter Vulkan
-   games with Phosphor closed, turn on Options > General > "Filter after Phosphor quits" (off by default).
-   Direct3D and OpenGL games always need Phosphor open.
+   Either way, the filter runs only while Phosphor is open (in the tray or its window).
    Then it asks whether to keep a copy of your settings outside this folder: no copy (everything stays
    here), AppData\Roaming\Phosphor Settings, or a folder you choose. Phosphor updates the copy whenever you
    change a setting, and a later Phosphor offers it back on its first start. Settings from Phosphor 0.5 or older come along by themselves.
@@ -19,8 +17,7 @@ TURN IT ON FOR A GAME
 Start the game, then open Phosphor (or open Phosphor first; it finds the game when it starts).
 Switch on "Use Phosphor in this game".
 - Vulkan games: restart the game once. From then on the game loads the filter by itself, however you
-  start it (Steam, a shortcut, a frontend). Standard: even when Phosphor is closed. Portable: while
-  Phosphor is open.
+  start it (Steam, a shortcut, a frontend), while Phosphor is open.
 - Quitting Phosphor switches the filter off in games that are running, straight away. Open Phosphor
   again and it comes back. (Closing the window while it is set to keep running in the tray is not
   quitting: use Quit Phosphor in the tray icon's menu.)
@@ -43,6 +40,8 @@ On the CRT filter tab, pick the game under "Settings for" (the running game is p
 show in the running game straight away. Hover over a setting's name to see what it does.
 - A game starts on "Default settings". Changes show in the game at once but are not saved until you
   press "Save for this game". That creates the game's profile; after that, changes save by themselves.
+- Discard (next to "Save for this game") undoes the changes you haven't saved.
+- "Reset <page>" (bottom right of each settings page) puts only that page's settings back to the defaults.
 - "Reset to defaults" drops a game's profile, so it uses the default settings again.
 - "Default settings" (top of the list) is the starting point for every game without a profile. Its
   changes save by themselves; "Reset to factory settings" puts it back to how Phosphor came.
@@ -112,28 +111,18 @@ Videos tab appears:
   Phosphor then offers to add the line that loads it to mpv.conf, and copies that line to the clipboard either
   way. Export again after changing the video look. Use either the export or the filter for mpv, not both, or the
   look is drawn twice. On videos with non-square pixels (some DVDs) the mask looks a little softer.
-- Filter browsers and Store apps (screen copy, Experimental build only: see ABOUT AND UPDATES): the CRT look for browsers (Edge, Chrome, Firefox, Brave, Opera, Vivaldi)
-  and the Photos and Media Player apps. Phosphor can't go into these apps, so a separate small program
-  (phosphor_screen.exe) copies the screen and draws the video look on top. Add the app (installed browsers,
-  Photos and Media Player are suggested), then switch on "Filter browsers and Store apps".
-  How it works and its limits:
-  - Full screen only: the look shows while a listed app fills its screen (a video in full screen, or the app
-    maximized over the whole screen), and goes away as soon as it doesn't.
-  - Clicks and keys go straight to the app underneath. The mouse pointer isn't filtered.
-  - Screenshots and recordings leave the look out (they show the app as it is).
-  - Copy-protected videos (DRM, for example Netflix or Disney+ in a browser) stay unfiltered: Windows hides
-    them from screen copies. Phosphor shows a short notice and never tries to get around it.
-  - Windows HDR on: the screen copy stays off (notice on screen). Turn off "Use HDR" in Windows Settings >
-    System > Display to use it.
-  - Needs Windows 10 version 2004 or later. Adds a small delay (about one frame) to the picture.
-  - The program runs only while the switch is on and an app is listed, and quits with Phosphor.
-- Not filtered: videos with copy protection (DRM, for example streaming services).
+- Browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player): not filtered for now. The screen copy that
+  filtered them in the Experimental build is paused while it is rebuilt and tested on real Windows with a real
+  browser. Phosphor can't go into these apps, so it can't filter them any other way.
+- Not filtered: videos with copy protection (DRM, for example Netflix, Disney+ or paid YouTube movies). Windows
+  hides them from other programs on purpose ("copy protected"), and Phosphor never tries to get around it.
 Switching "Videos and other apps" off hides the tab and turns the filter off in players; your list is kept.
 
 OPTIONS TAB
 - When I close the window: keep Phosphor running in the tray (default), or quit (the filter goes off in running games).
 - Start with Windows, and start minimized to the tray.
-- Filter after Phosphor quits (Vulkan games), and Videos and other apps (see above).
+- Programs that aren't games: the list of programs you marked "Not a game" on the Games tab.
+- Videos and other apps (see above).
 - In-game shortcuts: click a box, then press the new keys.
 - Appearance: Dark (default), Light, or Match Windows (follows Windows' app color setting).
 - Profiles folder: where game profiles are kept. "Change..." lets you pick a folder of your own, for
@@ -173,9 +162,11 @@ LIMITS OF THIS VERSION
     d3d8to9 (DirectX 8 -> DirectX 9): copy its d3d8.dll next to the game's exe.
   DirectDraw and Glide games need dgVoodoo2; DXVK doesn't cover them. Then add the game in Phosphor as usual.
 - SDR only. If a game runs in its own HDR mode, the filter stays off for it and the app says so.
-- HDR output (Experimental build only, "HDR (experimental)" on the Tube page, off by default): shows a DirectX 11 or 12 SDR game in HDR so the mask
-  and scanlines don't darken it. Needs Windows HDR on (Settings > System > Display > Use HDR). It starts the next
-  time the game changes resolution or window mode; press Alt+Enter twice if it doesn't. It stays off when Flatline's
+- HDR output (Experimental build only, "HDR (experimental)" on the Picture page, off by default; for video players
+  too): shows a DirectX 11 or 12 SDR game in HDR so the mask and scanlines don't darken it. It turns Windows HDR on
+  for that screen while the game runs (if the screen supports HDR) and back off when the game closes. It starts the
+  next time the game changes resolution or window mode; press Alt+Enter twice if it doesn't. The Games tab says
+  "HDR on." when it works. It stays off when Flatline's
   SDR to HDR, RenoDX, Luma or Special K already make the game HDR. DirectX 10, 9, OpenGL and Vulkan games stay SDR
   for now.
 - Phosphor refuses games with anti-cheat. Don't use it with online games.
@@ -184,8 +175,7 @@ LIMITS OF THIS VERSION
 DXVK
 - Games already running on DXVK (DirectX 8 to 11 turned into Vulkan) work too, including through Steam
   or Lutris-style setups on Windows.
-- 64-bit games on DXVK get the Vulkan filter: restart the game once after switching Phosphor on (with
-  "Filter after Phosphor quits" on, it then works even with Phosphor closed).
+- 64-bit games on DXVK get the Vulkan filter: restart the game once after switching Phosphor on.
 - 32-bit games on DXVK get the DirectX filter (the Vulkan filter is 64-bit only): it starts straight away,
   and Phosphor must stay open.
 - Only one filter ever runs in a game: if the Vulkan filter is there, the DirectX one stands aside.
@@ -209,8 +199,7 @@ Update channel (About tab): Stable, the default, or Experimental. Experimental b
 are widely tested, and something may not work. They say "Experimental" after the version in the title bar. Pick
 Experimental, then press "Check for updates" to install that build. To go back, pick Stable and press "Check for
 updates": Phosphor offers the Stable build even if its version is the same or lower, and keeps your settings.
-Only in the Experimental build now: Filter browsers and Store apps (Videos tab), HDR output (CRT filter tab >
-Tube) and Real composite (Signal page, for the Composite and RF cables: Off; PlayStation, Saturn, N64; NES and SNES;
+Only in the Experimental build now: HDR output (CRT filter tab > Picture) and Real composite (Signal page, for the Composite and RF cables: Off; PlayStation, Saturn, N64; NES and SNES;
 Mega Drive / Genesis). Real composite sends the color on a carrier wave like a composite cable and decodes it like a
 TV: rainbows, crawling dots at color edges, and dithering that blends into see-through or new colors. It works while
 the Experimental app is open; Direct3D 9 games keep the plain composite look.

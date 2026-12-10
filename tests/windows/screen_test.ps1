@@ -34,7 +34,7 @@ function RowStep([System.Drawing.Bitmap]$b) {
 
 $data = Join-Path $Dir "Data"
 New-Item -ItemType Directory -Force $data | Out-Null
-Set-Content -Path (Join-Path $data "phosphor.ini") -Value "[video]`r`nsource_lines = 120`r`npicture_shape = 0`r`nenabled_at_start = 1`r`n[app]`r`nvideos = 1`r`nexp.screen_filter = 1`r`nfilter_when_closed = 1`r`noled_care = 0`r`n" -NoNewline
+Set-Content -Path (Join-Path $data "phosphor.ini") -Value "[video]`r`nsource_lines = 120`r`npicture_shape = 0`r`nenabled_at_start = 1`r`n[app]`r`nvideos = 1`r`nexp.screen_filter = 1`r`ntest.filter_without_app = 1`r`noled_care = 0`r`n" -NoNewline
 Set-Content -Path (Join-Path $data "screen_apps.txt") -Value "# apps`r`n133000000000000000`tC:\Apps\msedge.exe`tStand-in browser`r`n" -NoNewline
 $env:PHOSPHOR_CONFIG = Join-Path $data "phosphor.ini"
 $env:PHOSPHOR_SCREEN_DUMP = Join-Path $Dir "screen.bmp"

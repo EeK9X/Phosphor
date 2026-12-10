@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Tube and bezel (0.14) under Wine, in two parts.
-#  Filter (with [app] filter_when_closed, so it runs without the app): the Direct3D 11 stand-in game (1280 x 720, color bars on top, a white box below) with the default settings,
+#  Filter (with [app] test.filter_without_app, so it runs without the app): the Direct3D 11 stand-in game (1280 x 720, color bars on top, a white box below) with the default settings,
 #  a bezel, a 4:3 picture with the side bars filled, and a cylindrical curve with misconvergence. Checks: with all of it
-#  off the picture still fills the frame (nothing new is drawn); a bezel shrinks the picture and draws a dark frame
-#  with the picture's reflection on its bevel; the frame stays dark (OLED care); "Fill side bars" lights the bars a little.
+#  off the picture still fills the frame (nothing new is drawn); with "Fit bezel" a bezel shrinks the picture and draws
+#  a dark frame with the picture's reflection on its bevel; the frame stays dark (OLED care); "Fill bars" lights the bars
+#  a little. 0.31 (EeK: a big gray area wasted the screen): by default the picture keeps its full size, and the plastic
+#  is black (pure black away from the picture), dark gray only when chosen.
 #  App: on a 4K screen at 300%, the model card's "Use the model's tube and bezel" switch is off on first start, switching it on
 #  writes the model's curve, misconvergence and bezel, and switching it off takes them away again.
 # Screenshots go to the output folder (default build/test/bezel).
@@ -27,7 +29,7 @@ XPID=$!
 sleep 1
 WINCONFIG="Z:$(echo "$OUT/game/phosphor.ini" | tr '/' '\\')"
 shot() {  # $1 name, $2 extra settings lines
-    printf '[app]\nfilter_when_closed = 1\n[default]\nsource_lines = 240\nmask_type = 1\nmask_strength = 0.4\n%b\n' "$2" > "$OUT/game/phosphor.ini"
+    printf '[app]\ntest.filter_without_app = 1\n[default]\nsource_lines = 240\nmask_type = 1\nmask_strength = 0.4\n%b\n' "$2" > "$OUT/game/phosphor.ini"
     (cd "$OUT/game" && DISPLAY=:97 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine dx11game.exe --frames 100000 --hold-at 5 \
         --load phosphor_dx.dll --load-at 2 --status-out "$1.txt" >/dev/null 2>&1 &)
     # Wait for the game to load the filter (a cold Wine start on CI can take longer than a fixed wait), then let the
@@ -42,9 +44,12 @@ mean() { convert "$OUT/$1.png" -crop "$4x$5+$2+$3" +repage -colorspace gray -for
 gt() { awk "BEGIN{exit !($1 > $2)}"; }
 
 shot off ""
-shot bezel 'bezel = 1'
-shot extended 'bezel = 1\npicture_shape = 1\nbezel_extended = 1'
+shot bezel 'bezel = 1\nbezel_fit = 1\nbezel_color = 1'
+shot extended 'bezel = 1\npicture_shape = 1\nbezel_extended = 1\nbezel_color = 1'
 shot tube 'screen_curve = 0.5\ncurve_type = 1\nconvergence = 1'
+shot full 'bezel = 1'
+shot black 'bezel = 1\nbezel_fit = 1'
+shot blackbars 'bezel = 1\npicture_shape = 1\nbezel_extended = 1'
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 
 # off: the white bar reaches the top-left corner and the gray bar the top-right one, as before 0.14.
@@ -60,9 +65,14 @@ check "fill side bars: the bars hold dark plastic, not black" "gt $(mean extende
 # tube: flat top (cylinder) keeps the top edge's middle lit, and the corners are cut by the curve.
 check "cylinder curve: corners curve away" "gt 0.3 $(mean tube 0 0 6 6)"
 check "cylinder curve: the middle of the top edge is still picture" "gt $(mean tube 620 2 40 4) 0.2"
-for n in off bezel extended tube; do check "$n: the filter loaded" "grep -q 'load phosphor_dx.dll at frame 2: ok' '$OUT/game/$n.txt'"; done
+# 0.31 defaults: full-size picture (the top edge's middle is picture, as with no bezel), black plastic.
+check "bezel default: the picture keeps its full size" "gt $(mean full 300 4 100 12) 0.5 && gt $(mean full 1250 300 20 20) 0.1"
+check "bezel default: the frame's outer part is pure black" "gt 0.004 $(mean black 600 2 80 6)"
+check "bezel: dark gray is lighter than black" "gt $(mean bezel 600 2 80 6) $(mean black 600 2 80 6)"
+check "black bezel: the side bars stay black far from the picture" "gt 0.004 $(mean blackbars 4 300 30 100)"
+for n in off bezel extended tube full black blackbars; do check "$n: the filter loaded" "grep -q 'load phosphor_dx.dll at frame 2: ok' '$OUT/game/$n.txt'"; done
 check "filter: every run filtered its swap chain, nothing failed" \
-    "[ \$(grep -c 'swap chain 1280x720 ready' '$OUT/game/phosphor.log') -ge 4 ] && ! grep -qi 'fail\\|could not' '$OUT/game/phosphor.log'"
+    "[ \$(grep -c 'swap chain 1280x720 ready' '$OUT/game/phosphor.log') -ge 7 ] && ! grep -qi 'fail\\|could not' '$OUT/game/phosphor.log'"
 
 # ---- app
 cp dist/Phosphor-$VERSION/* "$OUT/app/"

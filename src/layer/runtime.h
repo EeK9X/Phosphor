@@ -77,6 +77,8 @@ void PollHotkeys(uint32_t api);
 void NoteFrame(bool drawing, double gpuMs);
 // What the status block reports as output: 0 no swapchain yet, 1 filtered, 2 not supported.
 void SetOutput(uint32_t output);
+// Phosphor's HDR output state for the status block (status.h kHdrOff...), once per present.
+void SetHdrState(uint32_t hdr);
 
 // Recovery for a pass that failed to set up or submit (a swapchain rebuilt while the game was in the background,
 // video memory short for a moment). The pass calls NoteFailure when it gives up and asks ShouldRetry once per
@@ -120,9 +122,9 @@ void ProbeStarted(const char* api);
 void NoProbe(const char* api);
 
 // The bar finder behind FeedProbe, kept apart for the tests. Bars are taken as equal on both sides (letterbox and
-// pillarbox are centered), using the narrower side, so a dark scene or subtitles in one bar never crop the
-// picture. A new size must repeat before it is used: 2 probes when the picture grows, 6 when it shrinks, so the
-// grid doesn't jump during dark scenes or while a player's controls show and hide.
+// pillarbox are centered), using the narrower side, so a dark scene in one bar never crops the picture; the picture
+// grows only when it shows on both sides, so subtitles or controls in one bar don't grow it. A new size must repeat before it is used: 2 probes when the picture grows; when it shrinks, 6 for
+// the first bars and 45 (about 3 s) once bars are in use, so the picture doesn't jump in dark scenes (0.31).
 struct BarFinder {
     uint32_t width = 0, height = 0;
     uint32_t barX = 0, barY = 0;         // bar width at the left and right / height above and below, in use
@@ -132,7 +134,8 @@ struct BarFinder {
     // The picture in the frame, uv: x, y, w, h (the whole frame until bars are found, or for another size).
     void Rect(uint32_t w, uint32_t h, double out[4]) const;
     // Bar size along one axis from kProbeLines lines of n levels each, or -1 when every line is dark (no answer).
-    static int Bar(const uint8_t* lines, uint32_t n);
+    // both: the smallest wider side of a line (how far picture reaches into both bars), -1 if none.
+    static int Bar(const uint8_t* lines, uint32_t n, int* both = nullptr);
 };
 
 // Parameters of both passes for a frame of width x height. encodeSrgb / decodeSrgb: the shader encodes on write /

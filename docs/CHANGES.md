@@ -4,6 +4,13 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.31.0
+- Games: Game Pass games are found; Notepad, browsers and other apps are never taken for games, and "Not a game" hides any program.
+- Presets use the model's tube and bezel, set Game type (Pixel art, clean), and PC monitor gives Game type back.
+- Bezel: black by default (Dark gray option), and the picture keeps its full size unless you pick "Fit bezel".
+- Discard sits next to Save, and every settings page has its own Reset. "Filter after Phosphor quits" is gone.
+- Videos: the picture size no longer jumps in dark scenes or with subtitles. Experimental: HDR has its own switch and turns Windows HDR on; browser filtering is paused.
+
 ## 0.30.1
 - Switching from Stable to Experimental now says it installs the Experimental build of the version you have, instead of only "You have 0.30.0".
 

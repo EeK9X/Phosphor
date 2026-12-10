@@ -58,7 +58,8 @@ struct GlobalState {
     bool appOpen = false;                       // the app's window exists (control block open and guiWindow live)
     uint64_t deadWindow = 0;                    // guiWindow of an app that ended without clearing it (a crash)
     bool offForQuit = false;                    // the filter is off because the app is closed (quit, or never opened)
-    bool filterWhenClosed = false;              // phosphor.ini [app] filter_when_closed: filter without the app (opt-in)
+    uint32_t hdr = 0;                           // status block: Phosphor's HDR output state (kHdrOff...)
+    bool filterWhenClosed = false;              // phosphor.ini [app] test.filter_without_app: automated tests only
     bool started = false;                       // first present seen
     std::atomic<uint32_t> output{0};            // status.h: 0 no swapchain yet, 1 filtered, 2 not supported
     std::atomic<uint32_t> rebuildEpoch{1};      // bumped by Ctrl+F9 and by the app switching the filter on
@@ -123,7 +124,7 @@ void EnsureSettingsImpl() {
     gState.settings = phosphor::LoadSettings(gState.exe);
     gState.enabled = gState.settings.enabledAtStart;
     gState.oledCare = phosphor::ReadIniValue("app", "oled_care") != "0";
-    gState.filterWhenClosed = phosphor::ReadIniValue("app", "filter_when_closed") == "1";
+    gState.filterWhenClosed = phosphor::ReadIniValue("app", "test.filter_without_app") == "1";
 
     Log("Phosphor %s loaded. Filter %s. Source %d lines. Settings: %s", PHOSPHOR_VERSION_STRING,
         gState.enabled ? "on" : "off", gState.settings.sourceLines, phosphor::SettingsPath().c_str());
@@ -168,9 +169,9 @@ bool AppRunning() {
     return w != 0 && IsWindow((HWND)(uintptr_t)w);
 }
 
-// The filter runs only while the app is open, unless [app] filter_when_closed = 1 (Options, off by default).
-// A Vulkan game can load the layer with the app closed: the loader setting stays registered in standard mode with
-// that option on, and an older Phosphor (or a crash, or Windows shutting down) could leave it behind. Such a game
+// The filter runs only while the app is open ([app] test.filter_without_app = 1 lets the automated tests run games
+// without it; 0.31 removed the "Filter after Phosphor quits" option). A Vulkan game can load the layer with the app
+// closed: an older Phosphor (or a crash) could leave the loader setting behind. Such a game
 // starts with the filter waiting, and opening the app switches it on.
 // Quitting Phosphor switches the filter off in running games, and opening it again restores it.
 // Every present: one memory read (the app clears guiWindow as it quits). Once a second (`full`): IsWindow,
@@ -184,10 +185,10 @@ void CheckApp(bool full) {
     if (open == gState.appOpen) return;
     gState.appOpen = open;
     if (!open) {
-        // Read now, not at load: the option may have changed while the app was open. Once per quit.
-        gState.filterWhenClosed = phosphor::ReadIniValue("app", "filter_when_closed") == "1";
+        // Read now, not at load (tests change it). Once per quit.
+        gState.filterWhenClosed = phosphor::ReadIniValue("app", "test.filter_without_app") == "1";
         if (gState.filterWhenClosed) {
-            Log("Phosphor was closed; the filter stays (Options: Filter after Phosphor quits).");
+            Log("Phosphor was closed; the filter stays (test setting).");
         } else if (gState.enabled) {
             gState.enabled = false;
             gState.offForQuit = true;
@@ -386,7 +387,7 @@ void NoteFrameImpl(bool drawing, double gpuMs) {
     float shown = gState.gpuSamples ? (float)(gState.gpuMsSum / (double)gState.gpuSamples) : gState.lastAverage;
     if (gState.status)
         phosphor::WriteStatus(gState.status, drawing, drawing ? shown : -1.0f, lines, gState.frames, gState.enabled,
-                              mask, gState.output);
+                              mask, gState.output, gState.hdr);
 #ifdef _WIN32
     if (now - gState.lastTick >= std::chrono::seconds(1)) {
         // Once a second: find the app if it opened after the game, and let it refresh its status line.
@@ -450,9 +451,16 @@ bool HdrOutputOn() {
     std::lock_guard<std::mutex> lock(gState.mutex);
     return gState.settings.hdrOutput;
 }
-void PollHotkeys(uint32_t api) { PollHotkeysImpl(api); }
+void PollHotkeys(uint32_t api) {
+    PollHotkeysImpl(api);
+    // HDR output works in Direct3D 11 and 12 games only (hdr_output.cpp, which sets the state for those after this):
+    // other APIs report it as not possible while the switch is on.
+    if (api != phosphor::kApiD3D11 && api != phosphor::kApiD3D12)
+        gState.hdr = kExperimentalBuild && gState.settings.hdrOutput ? phosphor::kHdrUnsupported : phosphor::kHdrOff;
+}
 void NoteFrame(bool drawing, double gpuMs) { NoteFrameImpl(drawing, gpuMs); }
 void SetOutput(uint32_t output) { gState.output = output; }
+void SetHdrState(uint32_t hdr) { gState.hdr = hdr; }
 
 void NoteFailure(RetryGate& gate, const char* what) {
     gate.epoch = gState.rebuildEpoch;
@@ -474,10 +482,11 @@ bool ShouldRetry(RetryGate& gate) {
     return false;
 }
 
-int BarFinder::Bar(const uint8_t* lines, uint32_t n) {
+int BarFinder::Bar(const uint8_t* lines, uint32_t n, int* both) {
     constexpr uint8_t kDark = 24;   // brighter than this is picture (video black is 0; compression noise stays below)
     if (n < 16) return -1;
     int bar = -1;
+    if (both) *both = -1;
     for (uint32_t l = 0; l < kProbeLines; ++l) {
         const uint8_t* v = lines + (size_t)l * n;
         uint32_t a = 0;
@@ -485,8 +494,9 @@ int BarFinder::Bar(const uint8_t* lines, uint32_t n) {
         if (a == n) continue;   // all dark: says nothing
         uint32_t b = 0;
         while (b < n && v[n - 1 - b] <= kDark) ++b;
-        const int lineBar = (int)std::min(a, b);
+        const int lineBar = (int)std::min(a, b), wider = (int)std::max(a, b);
         bar = bar < 0 ? lineBar : std::min(bar, lineBar);
+        if (both) *both = *both < 0 ? wider : std::min(*both, wider);
     }
     if (bar < 0) return -1;
     if ((uint32_t)bar * 100 < n) return 0;          // under 1 %: no bars
@@ -496,17 +506,24 @@ int BarFinder::Bar(const uint8_t* lines, uint32_t n) {
 
 void BarFinder::Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t* rows) {
     if (w != width || h != height) *this = BarFinder{w, h};
-    auto step = [](int seen, uint32_t& inUse, uint32_t& cand, int& count) {
+    auto step = [](const uint8_t* lines, uint32_t n, uint32_t& inUse, uint32_t& cand, int& count) {
+        int both = -1;
+        const int seen = Bar(lines, n, &both);
         if (seen < 0) return;
         const uint32_t s = (uint32_t)seen;
         auto alike = [](uint32_t a, uint32_t b) { return (a > b ? a - b : b - a) <= 2; };
         if (alike(s, inUse)) { count = 0; return; }
+        // 0.31: a smaller bar counts only when picture shows on both sides: subtitles or a player's controls in one
+        // bar don't grow the picture.
+        if (s < inUse && both >= 0 && (uint32_t)both + 2 >= inUse) return;
         if (count > 0 && alike(s, cand)) ++count;
         else { cand = s; count = 1; }
-        if (count >= (s < inUse ? 2 : 6)) { inUse = cand; count = 0; }
+        // Growing picture: 2 probes. Shrinking picture: 6 for the first bars found, then 45 (about 3 seconds at 60
+        // frames per second) once bars are in use, so a dark scene never shrinks a picture that has been found (0.31).
+        if (count >= (s < inUse ? 2 : inUse == 0 ? 6 : 45)) { inUse = cand; count = 0; }
     };
-    step(Bar(cols, h), barY, candY, countY);
-    step(Bar(rows, w), barX, candX, countX);
+    step(cols, h, barY, candY, countY);
+    step(rows, w, barX, candX, countX);
 }
 
 void BarFinder::Rect(uint32_t w, uint32_t h, double out[4]) const {
@@ -584,13 +601,14 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
 
     // Where it is drawn on screen: the same place, or (even lines) a whole number of screen rows per line.
     double ox = ix * W, oy = iy * H, ow = picW, oh = picH;
-    // Bezel: a frame bezelK x the picture's height wide on every side. Where the screen has no room for it (above and
-    // below a picture that fills the height) the picture shrinks, around its center, until the frame fits. The width
+    // Bezel: a frame bezelK x the picture's height wide on every side. With "Fit bezel" (bezelFit; always before 0.31)
+    // the picture shrinks, around its center, until the whole frame fits on the screen; otherwise the picture keeps its
+    // size and the frame shows only where there is room (side bars, a picture smaller than the screen). The width
     // follows the picture shape setting only, so the bezel keeps its size when a game changes resolution.
     static const double kBezelWidth[5] = {0.0, 0.085, 0.05, 0.03, 0.10};   // off, home TV, PVM, slim, rounded
     const int bezel = std::clamp(st.bezel, 0, 4);
     const double bezelK = kBezelWidth[bezel] * std::clamp((double)st.bezelSize, 0.5, 1.5);
-    if (bezel) {
+    if (bezel && st.bezelFit) {
         const double f = std::min({1.0, W / (ow + 2.0 * bezelK * oh), H / (oh * (1.0 + 2.0 * bezelK))});
         const double cx = ox + ow * 0.5, cy = oy + oh * 0.5;
         ow *= f; oh *= f;
@@ -665,7 +683,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     c.encodeSrgb = encodeSrgb ? 1 : 0;
     c.curveType = st.curveType == 1 ? 1 : 0;
     c.convergence = std::clamp(st.convergence, 0.0f, 1.0f);
-    c.bezelStyle = bezel;
+    c.bezelStyle = bezel | (bezel && st.bezelColor == 1 ? 16 : 0);
     c.bezelSize = (float)(bezelK * oh);
     c.bezelReflect = std::clamp(st.bezelReflect, 0.0f, 2.0f);
     c.bezelGlow = std::clamp(st.bezelGlow, 0.0f, 1.0f);

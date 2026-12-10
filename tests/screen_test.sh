@@ -26,7 +26,7 @@ enabled_at_start = 1
 [app]
 videos = 1
 exp.screen_filter = 1
-filter_when_closed = 1
+test.filter_without_app = 1
 oled_care = 0
 INI
 listed() { printf '# apps\r\n133000000000000000\tC:\\Apps\\msedge.exe\tStand-in browser\r\n' > "$OUT/screen_apps.txt"; }

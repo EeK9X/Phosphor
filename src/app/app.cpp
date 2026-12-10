@@ -41,6 +41,7 @@
 #include "../layer/status.h"
 #include "anticheat.h"
 #include "detect.h"
+#include "windows_hdr.h"
 #include "games.h"
 #include "inject.h"
 #include "install.h"
@@ -169,7 +170,8 @@ constexpr float kSetRowsY = 168, kSetRowH = 50;
 constexpr float kSetLabelX = kSetX + kPad, kSetCtrlX = kSetX + 156, kSetCtrlW = kSetX + kSetW - kPad - kSetCtrlX;   // 292, 432, 248
 constexpr float kSliderW = kSetCtrlW - 52;   // value text in the last 44
 constexpr float kSetActionsY = 500;
-constexpr float kModelShapeY = 496;   // the model card's "Use the model's tube and bezel" switch row
+constexpr float kModelShapeY = 496;
+constexpr float kPageResetW = 120;   // "Reset page" link (0.31)   // the model card's "Use the model's tube and bezel" switch row
 
 // Options and About: two columns of cards
 constexpr float kColW = (kWidth - 2 * kMargin - 16) / 2;   // 328
@@ -233,7 +235,7 @@ enum WidgetId : int {
     W_OPT_OLED,
     W_OPT_TEXTSIZE,    // 0.11: text size (the window's size when Phosphor opens)
     W_WIN_RESET,       // 0.12: Options > Appearance, puts the window back to its default size
-    W_OPT_CLOSED,      // 0.13: Options > General, filter Vulkan games with Phosphor closed (off by default)
+    W_OPT_NOTGAMES,    // 0.31: Options > General, the "Not a game" list (was 0.13's "Filter after Phosphor quits")
     W_CURVETYPE,       // 0.14: Tube and Bezel pages, the model's tube and bezel switch
     W_CONVERGE,
     W_BEZEL,
@@ -256,7 +258,10 @@ enum WidgetId : int {
     W_BLACK,
     W_COMPOSITE,       // 0.26, Experimental build: real composite (Signal page, composite and RF cables)
     W_PRESETS,         // 0.20: "Presets" menu on the CRT model card
-    W_HDR,             // 0.25: Tube page, "HDR (experimental)" (Experimental build only)
+    W_HDR,             // 0.25: "HDR (experimental)" (Experimental build only); Picture page since 0.31
+    W_NOT_GAME,        // 0.31: Games tab, "Not a game" for the program shown
+    W_BEZEL_COLOR,     // 0.31: Bezel page, black or dark gray plastic
+    W_PAGE_RESET,      // 0.31: "Reset page" under each settings page
     W_ROW = 100,      // + row index (0 = defaults)
     W_REMOVE = 300,   // + row index
     W_MODEL_ROW = 400,   // + model (CRT model list)
@@ -287,6 +292,10 @@ const wchar_t* kShapeLabels[] = {L"Fill", L"4:3", L"16:9", L"Auto"};
 const wchar_t* kPageLabels[] = {L"Picture", L"Screen", L"Signal", L"Color", L"Tube", L"Bezel"};
 constexpr int kPageCount = 6;
 const wchar_t* kCurveTypeLabels[] = {L"Round", L"Flat top"};
+const wchar_t* kBezelColorLabels[] = {L"Black", L"Dark gray"};
+// Bezel page, "Picture size" (0.31): the picture keeps its size, shrinks so the whole bezel shows, or keeps its size
+// with the bezel filling the side bars (settings bezelFit, bezelExtended).
+const wchar_t* kBezelFitLabels[] = {L"Full", L"Fit bezel", L"Fill bars"};
 const wchar_t* kLevelLabels[] = {L"Full", L"Limited"};
 const wchar_t* kCableNames[] = {L"RGB", L"Component", L"S-Video", L"Composite", L"RF (aerial)"};
 // The Phosphors list in the order shown; kPhosphorOrder maps a list position to the saved value (0.24 added
@@ -343,7 +352,8 @@ struct RowDef {
 };
 const RowDef kPages[kPageCount][kPageRows] = {
     {{W_LINES, kDropdown, 0, L"Resolution"}, {W_CONTENT, kSegmented, 2, L"Game type"}, {W_SHAPE, kSegmented, 4, L"Shape"},
-     {W_EVEN, kSwitch, 0, L"Integer scaling"}, {W_SCAN, kSlider, 0, L"Scanlines"}},
+     {W_EVEN, kSwitch, 0, L"Integer scaling"}, {W_SCAN, kSlider, 0, L"Scanlines"},
+     {W_HDR, kSwitch, 0, L"HDR (experimental)"}},   // 0.31: was on the Tube page
     {{W_MASK, kSegmented, 4, L"Mask"}, {W_MASKSIZE, kSegmented, 4, L"Mask size"}, {W_MASKSTR, kSlider, 0, L"Mask strength"},
      {W_HIGHLIGHT, kSlider, 0, L"Mask in highlights"}, {W_TATE, kSwitch, 0, L"Vertical game"}},
     {{W_CABLE, kDropdown, 0, L"Cable"}, {W_RING, kSlider, 0, L"Edge ringing"}, {W_BLUR, kSlider, 0, L"Blur"},
@@ -353,9 +363,9 @@ const RowDef kPages[kPageCount][kPageRows] = {
      {W_PHOS, kDropdown, 0, L"Phosphors"}, {W_BRIGHT, kSlider, 0, L"Brightness"}},
     // Tube and Bezel (0.14): off until switched on, and kept apart from the look values above.
     {{W_CURVE, kSlider, 0, L"Screen curve"}, {W_CURVETYPE, kSegmented, 2, L"Curve shape"},
-     {W_CONVERGE, kSlider, 0, L"Color fringing"}, {W_BLACK, kSlider, 0, L"Black level"},
-     {W_HDR, kSwitch, 0, L"HDR (experimental)"}},
-    {{W_BEZEL, kDropdown, 0, L"Bezel"}, {W_BEZEL_EXT, kSwitch, 0, L"Fill side bars"}, {W_BEZEL_SIZE, kSlider, 0, L"Bezel width"},
+     {W_CONVERGE, kSlider, 0, L"Color fringing"}, {W_BLACK, kSlider, 0, L"Black level"}},
+    {{W_BEZEL, kDropdown, 0, L"Bezel"}, {W_BEZEL_COLOR, kSegmented, 2, L"Bezel color"},
+     {W_BEZEL_EXT, kSegmented, 3, L"Picture size"}, {W_BEZEL_SIZE, kSlider, 0, L"Bezel width"},
      {W_BEZEL_REFL, kSlider, 0, L"Reflection"}, {W_BEZEL_GLOW, kSlider, 0, L"Edge glow"}},
 };
 
@@ -380,11 +390,14 @@ std::vector<std::pair<DWORD, uint64_t>> g_playerPids;    // player processes (pi
 int g_vidScroll = 0;                                     // Videos tab list
 // 0.22: apps the screen-copy filter is on for (browsers, Store apps), by exe name; and its switch.
 GameList g_screenApps(L"screen_apps.txt");
+// 0.31: the screen copy is paused in every build (EeK's call, EXPERIMENTAL.md) while it is rebuilt with tests on real
+// Windows and a real browser. Set it to kExperimentalBuild to bring it back.
+constexpr bool kScreenCopy = false;
 // Experimental build only (EXPERIMENTAL.md): the Stable build shows none of it and keeps the list and setting as they are.
 bool g_screenOn = false;              // [app] exp.screen_filter: the Videos tab's "Filter browsers and Store apps" switch
-bool ScreenActive() { return kExperimentalBuild && g_videosOn && g_screenOn && !g_screenApps.Empty(); }
+bool ScreenActive() { return kScreenCopy && g_videosOn && g_screenOn && !g_screenApps.Empty(); }
 std::vector<GameEntry> ScreenApps() {
-    if (!kExperimentalBuild) return {};
+    if (!kScreenCopy) return {};
     return g_screenApps.Distinct();
 }
 std::wstring g_screenExe;             // phosphor_screen.exe, empty if missing
@@ -491,7 +504,7 @@ int g_page = 0;                        // settings page: 0 Picture, 1 Screen, 2 
 // Changes to a game that has no profile yet: live in the game, not saved. Kept until the game or the app closes.
 std::vector<std::pair<std::wstring, Settings>> g_pending;
 bool g_closeToTray = true;
-bool g_filterClosed = false;           // [app] filter_when_closed: Vulkan games filtered with Phosphor closed (opt-in)
+std::wstring g_notGames;               // [app] not_games: programs the person marked "Not a game" (0.31)
 bool g_oledCare = true;                // [app] oled_care: games shift the picture a pixel a minute
 bool g_trayStart = true;               // started with Windows: go straight to the tray
 bool g_trayAdded = false;
@@ -634,9 +647,6 @@ void PushLive() {
 // ---------------------------------------------------------------- settings being edited
 
 bool SelectedIsLive();
-// "Filter after Phosphor quits" (Options) keeps the Vulkan loader setting registered after Phosphor ends, in portable
-// and standard mode alike. Off (the default): it is registered only while Phosphor runs.
-bool KeepLoaderAfterExit() { return g_filterClosed; }
 
 bool IsDefaults() { return g_section == L"default"; }
 bool IsVideoSection() { return g_section == L"video"; }   // 0.16: the video look, shared by every listed player
@@ -732,7 +742,7 @@ void ApplyGames() {
     ForgetSummaries();
     g_games.Save();
     g_players.Save();
-    if (kExperimentalBuild) g_screenApps.Save();   // the Stable build leaves the list as it is
+    if (kScreenCopy) g_screenApps.Save();   // the Stable build leaves the list as it is
     g_loaderError.clear();
     // Video players that use Vulkan (mpv can) get the layer the same way as games, while they are switched on.
     ApplyLoaderSettings(g_games, g_manifest, g_loaderError, PlayersActive() ? &g_players : nullptr);
@@ -782,9 +792,43 @@ void ReadStatus() {
                 g_lastStatus.mask = -1;
                 g_lastStatus.output = g_lastStatus.enabled ? 1 : 0;
             }
+            if (g_lastStatus.version < 4) g_lastStatus.hdr = kHdrOff;
             g_statusValid = true;
             return;
         }
+    }
+}
+
+// ---- Windows HDR (0.31, Experimental build; windows_hdr.h): on while a filtered game with HDR output on runs.
+std::wstring g_hdrTurnedOn;   // the screen Phosphor turned HDR on for (GDI device name), empty if none
+bool g_hdrWanted = false;     // the last state SyncWindowsHdr acted on
+
+HWND MainWindowOf(DWORD pid);
+void RestoreWindowsHdr() {
+    if (g_hdrTurnedOn.empty()) return;
+    SetWindowsHdrByName(g_hdrTurnedOn, false);
+    g_hdrTurnedOn.clear();
+    WriteAppValue(L"app", L"exp.hdr_restore", L"");
+}
+
+// Called when the game's status changes and when the game shown goes away. Acts only when "wanted" changes, so a
+// game that runs costs nothing here.
+void SyncWindowsHdr() {
+    if (!kExperimentalBuild) return;
+    const bool wanted = g_hasCurrent && g_statusValid &&
+                        (g_lastStatus.hdr == kHdrActive || g_lastStatus.hdr == kHdrWaiting);
+    if (wanted == g_hdrWanted) return;
+    g_hdrWanted = wanted;
+    if (!wanted) {
+        RestoreWindowsHdr();
+        return;
+    }
+    HWND w = g_current.window ? g_current.window : MainWindowOf(g_current.pid);
+    HMONITOR m = MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY);
+    if (!g_hdrTurnedOn.empty() || WindowsHdrOn(m) || !WindowsHdrSupported(m)) return;   // on already, or can't
+    if (SetWindowsHdr(m, true)) {
+        g_hdrTurnedOn = MonitorDeviceName(m);
+        WriteAppValue(L"app", L"exp.hdr_restore", g_hdrTurnedOn);   // undone at the next start after a crash
     }
 }
 
@@ -798,6 +842,8 @@ void ClearCurrent() {
     CloseStatus();
     g_hasCurrent = false;
     g_current = ProcInfo{};
+    g_statusValid = false;
+    SyncWindowsHdr();
 }
 
 // A game started with a case variant of a listed path: list that variant too, so the loader matches it next time.
@@ -973,21 +1019,19 @@ void SetCurrent(const ProcInfo& p) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-// How likely a process is the game the user means. 0 = not a game.
+// How likely a process is the game the user means. 0 = not a game (game_filter.h).
 int Score(const ProcInfo& p) {
     if (IsPlayerApp(p.path)) return 0;
-    wchar_t name[64];
-    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)p.pid);
-    HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
-    if (h) {
-        CloseHandle(h);
-        return 4;
-    }
-    if (g_games.Contains(p.path)) return 3;
-    if (p.vulkan || p.d3d12) return 2;
-    // Direct3D 11/10 and OpenGL are also used by ordinary apps (the common ones are ignored, detect.cpp)
-    if (p.fullscreen || p.d3d11 || p.d3d10 || p.opengl || p.d3d9 || p.legacy) return 1;
-    return 0;
+    GameFacts f;
+    f.filtered = HasStatus(p.pid);
+    f.listed = g_games.Contains(p.path);
+    f.notGame = IsIgnoredProcess(p.path);
+    f.vulkanOrD3D12 = p.vulkan || p.d3d12;
+    f.otherApi = p.d3d11 || p.d3d10 || p.opengl || p.d3d9 || p.legacy;
+    f.fullscreen = p.fullscreen;
+    f.emulator = IsEmulator(p.path);
+    f.evidence = p.evidence;
+    return GameScore(f);
 }
 
 HWND MainWindowOf(DWORD pid) {
@@ -1010,11 +1054,11 @@ HWND MainWindowOf(DWORD pid) {
 void Rescan() {
     if (g_hasCurrent) {
         ProcInfo fresh;
-        if (InspectProcess(g_current.pid, MainWindowOf(g_current.pid), fresh)) {
+        if (InspectProcess(g_current.pid, MainWindowOf(g_current.pid), fresh) && Score(fresh) > 0) {
             SetCurrent(fresh);
             return;
         }
-        ClearCurrent();
+        ClearCurrent();   // gone, or marked "Not a game"
     }
     int best = 0;
     ProcInfo pick;
@@ -1041,10 +1085,10 @@ void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND w, LONG idObject, LONG, DW
         else if (!g_players.Contains(p.path)) NoteSeenPlayer(p.path);
         return;
     }
-    if (IsIgnoredProcess(FileName(p.path))) return;
     const int score = Score(p);
-    // A live game stays shown unless something more clearly a game comes up (a browser on F11 never wins).
-    if (score > 0 && (!g_hasCurrent || score > Score(g_current))) SetCurrent(p);
+    // A game Phosphor is on for stays shown unless another one comes up; any other program shown gives way to the
+    // program in front (Alt+Tab from the Xbox app to its game). Never-games (Notepad, browsers) never come up.
+    if (FollowForeground(g_hasCurrent ? Score(g_current) : 0, score)) SetCurrent(p);
 }
 
 void OnGameEvent(DWORD pid, int event) {
@@ -1057,6 +1101,7 @@ void OnGameEvent(DWORD pid, int event) {
             if (g_lastStatus.mask >= 0 && g_lastStatus.mask <= 3) g_edit.mask = g_lastStatus.mask;
             CommitEdit();
         }
+        SyncWindowsHdr();
         InvalidateRect(g_hwnd, nullptr, FALSE);
         return;
     }
@@ -1131,7 +1176,6 @@ CardView BuildCard() {
     if (!g_hasCurrent) {
         v.name = L"No game running";
         v.detail = L"Start a game and Phosphor finds it. Keep Phosphor open while you play.";
-        v.status = g_filterClosed ? L"Vulkan games you've added are also filtered when Phosphor isn't running (Options)." : L"";
         return v;
     }
     const ProcInfo& p = g_current;
@@ -1169,12 +1213,16 @@ CardView BuildCard() {
             v.statusColor = col::warn;
         } else if (!st.filterOn) {
             v.dot = col::muted;
-            v.status = L"Filter off. Switch it on on the right, or press " + Utf8ToWide(HotkeyName(g_hotkeys.toggle)) + L" in game.";
+            v.status = L"Filter off. Turn it on with the switch on the right, or press " + Utf8ToWide(HotkeyName(g_hotkeys.toggle)) + L" in game.";
         } else {
             v.dot = col::ok;
             v.status = L"Filter on.";
             v.statusColor = col::ok;
             if (st.output == 1 && st.gpuMs >= 0) v.status = L"Filter on (" + Ms(st.gpuMs) + L").";
+            if (st.hdr == kHdrActive) v.status += L" HDR on.";
+            else if (st.hdr == kHdrWaiting)
+                v.status += L" HDR starts when the game resizes its picture: press Alt+Enter twice if it doesn't.";
+            else if (st.hdr == kHdrUnsupported) v.status += L" HDR works in DirectX 11 and 12 games only.";
             if (dx) v.status += L" Keep Phosphor open while you play.";
             const std::wstring note = ScreenTextFixNote(ScreenTextFixRunning(), p.fullscreen);
             if (!note.empty()) {
@@ -1266,7 +1314,7 @@ int ShownMask() {
 bool RowShown(int id) {
     // Real composite: Experimental build only, and only for the cables that carried composite video (0.26).
     if (id == W_COMPOSITE) return kExperimentalBuild && (g_edit.cable == 3 || g_edit.cable == 4);
-    if (id == W_HDR) return kExperimentalBuild && !IsVideoSection();   // per game; Experimental build only
+    if (id == W_HDR) return kExperimentalBuild;   // Experimental build only; games and the video look (0.31)
     return !(IsVideoSection() && (id == W_CONTENT || id == W_EVEN || id == W_TATE || id == W_LEVELS));
 }
 
@@ -1274,7 +1322,7 @@ bool RowShown(int id) {
 // The same for the bezel's own settings while the bezel is off, and the curve shape while the screen is flat.
 bool RowEnabled(int id) {
     if (id == W_MASKSIZE || id == W_MASKSTR || id == W_HIGHLIGHT) return g_edit.mask != 0;
-    if (id == W_BEZEL_EXT || id == W_BEZEL_SIZE || id == W_BEZEL_REFL || id == W_BEZEL_GLOW) return g_edit.bezel != 0;
+    if (id == W_BEZEL_EXT || id == W_BEZEL_COLOR || id == W_BEZEL_SIZE || id == W_BEZEL_REFL || id == W_BEZEL_GLOW) return g_edit.bezel != 0;
     if (id == W_CURVETYPE) return g_edit.curve > 0.0f;
     return true;
 }
@@ -1305,6 +1353,8 @@ int SegmentIndex(int id) {
     case W_MASKSIZE: return MaskSizeIndex();
     case W_SHAPE: return std::clamp(g_edit.aspect, 0, 3);
     case W_CURVETYPE: return g_edit.curveType == 1 ? 1 : 0;
+    case W_BEZEL_COLOR: return g_edit.bezelColor == 1 ? 1 : 0;
+    case W_BEZEL_EXT: return g_edit.bezelExtended ? 2 : g_edit.bezelFit ? 1 : 0;
     case W_LEVELS: return g_edit.videoLevels == 1 ? 1 : 0;
     case W_PAGE: return g_page;
     case W_OPT_THEME: return g_theme;
@@ -1321,6 +1371,8 @@ const wchar_t* const* SegmentLabels(int id) {
     case W_MASKSIZE: return kMaskSizeLabels;
     case W_SHAPE: return kShapeLabels;
     case W_CURVETYPE: return kCurveTypeLabels;
+    case W_BEZEL_COLOR: return kBezelColorLabels;
+    case W_BEZEL_EXT: return kBezelFitLabels;
     case W_LEVELS: return kLevelLabels;
     case W_PAGE: return kPageLabels;
     case W_OPT_THEME: return kThemeLabels;
@@ -1434,6 +1486,8 @@ void LayoutGames() {
         AddLabel(kWidth - kMargin - kPad - 44 - 200, kCardY + 12, 192, 32, W_GAME_TOGGLE);
         if (g_hasCurrent && g_games.Contains(g_current.path))
             g_widgets.push_back({W_OPEN_CRT, kButton, Rc(kWidth - kMargin - kPad - 140, kCardY + kCardH - 16 - kButtonH, 140, kButtonH)});
+        else if (g_hasCurrent)   // 0.31: the program shown isn't a game: never show it again
+            g_widgets.push_back({W_NOT_GAME, kButton, Rc(kWidth - kMargin - kPad - 140, kCardY + kCardH - 16 - kButtonH, 140, kButtonH)});
     }
     const auto rows = Rows();
     const int maxScroll = std::max(0, (int)rows.size() - kVisibleRows);
@@ -1462,6 +1516,16 @@ bool SameSettings(const Settings& a, const Settings& b, bool shape) {
     if (!SameLook(a, b)) return false;
     return !shape || (a.curve == b.curve && a.curveType == b.curveType && a.convergence == b.convergence && a.bezel == b.bezel);
 }
+
+// Every value the settings pages show: a model pick, preset or page reset that changes none of them does nothing.
+bool SamePageValues(const Settings& a, const Settings& b) {
+    return SameSettings(a, b, true) && a.sourceLines == b.sourceLines && a.sourceWidth == b.sourceWidth &&
+           a.aspect == b.aspect && a.evenLines == b.evenLines && a.decimateX == b.decimateX && a.hdrOutput == b.hdrOutput &&
+           a.verticalGame == b.verticalGame && a.videoLevels == b.videoLevels && a.blackLevel == b.blackLevel &&
+           a.composite == b.composite && a.bezelColor == b.bezelColor && a.bezelFit == b.bezelFit &&
+           a.bezelExtended == b.bezelExtended && a.bezelSize == b.bezelSize && a.bezelReflect == b.bezelReflect &&
+           a.bezelGlow == b.bezelGlow;
+}
 void CopyLook(const Settings& from, Settings& to) {
     to.mask = from.mask; to.maskSize = from.maskSize; to.maskBgr = from.maskBgr; to.maskStrength = from.maskStrength;
     to.maskHighlights = from.maskHighlights; to.scanStrength = from.scanStrength; to.beamMin = from.beamMin;
@@ -1477,8 +1541,11 @@ float UndoLinkW() { return 48; }
 // The settings a model's sample shows: the values in use for the selected model; for another model, the values
 // A PC monitor shows a PC mode: picking it for a game still on a TV line count moves the game to VGA 320 x 200, the
 // usual DOS mode, drawn as pixel art. Picking a TV model for a game on a PC mode moves it back to 240p (0.23). Both are
-// part of the pick, so Undo reverts them. The video look keeps its TV line counts.
-void ModelResolution(Settings& s, int m) {
+// part of the pick, so Undo reverts them. The video look keeps its TV line counts. Leaving the PC monitor for a TV
+// model puts the Game type back as it was before it (0.31, it used to stay Pixel art; unchanged if Phosphor doesn't know,
+// as after a restart). remember: false for the model samples, which only look.
+std::map<std::wstring, bool> g_pixelArtBeforePc;   // per section: Game type before the PC monitor model was picked
+void ModelResolution(Settings& s, int m, bool remember = true) {
     if (m == kModelCustom || IsVideoSection()) return;
     int n = 0;
     const ResolutionChoice* c = ResolutionChoices(false, &n);
@@ -1487,11 +1554,17 @@ void ModelResolution(Settings& s, int m) {
     if (m == kModelPc && !pcNow) {
         for (int i = 0; i < n; ++i)
             if (c[i].pc) { ApplyResolution(s, false, i); break; }
+        if (remember) g_pixelArtBeforePc[g_section] = s.decimateX;
         s.decimateX = true;   // Game type: Pixel art
         s.lineAverage = false;
     } else if (m != kModelPc && pcNow) {
         for (int i = 0; i < n; ++i)
             if (!c[i].pc && c[i].lines == 240) { ApplyResolution(s, false, i); break; }
+        const auto it = g_pixelArtBeforePc.find(g_section);
+        if (it != g_pixelArtBeforePc.end()) {
+            s.decimateX = it->second;
+            s.lineAverage = !s.decimateX;
+        }
     }
 }
 
@@ -1505,7 +1578,7 @@ Settings SampleSettings(int m) {
         if (it != g_customLook.end()) CopyLook(it->second, s);
         s.model = kModelCustom;
     } else ApplyModel(s, m);
-    ModelResolution(s, m);
+    ModelResolution(s, m, false);
     return s;
 }
 
@@ -1616,13 +1689,18 @@ void LayoutFilter() {
         AddLabel(kSetLabelX, y, kSetCtrlX - kSetLabelX - 8, kSetRowH, r.id);
         y += kSetRowH;
     }
-    // Card footer: a note on the left, actions on the right.
+    // 0.31: "Reset page", right-aligned under the last row (above the footer's line).
     const float right = kSetX + kSetW - kPad;
+    g_widgets.push_back({W_PAGE_RESET, kLink, Rc(right - kPageResetW, kSetRowsY + kPageRows * kSetRowH - 2, kPageResetW, 22)});
+    // Card footer: a note on the left, actions on the right. A game without its own settings always shows Discard
+    // next to Save (0.31; dimmed while there is nothing to discard).
     if (IsShared() || g_hasProfile) {
         g_widgets.push_back({W_RESET, kButton, Rc(right - 156, kSetActionsY, 156, kButtonH)});
     } else {
         g_widgets.push_back({W_SAVE, kButton, Rc(right - 150, kSetActionsY, 150, kButtonH)});
-        if (Pending(g_section)) g_widgets.push_back({W_RESET, kButton, Rc(right - 150 - 10 - 92, kSetActionsY, 92, kButtonH)});
+        Widget discard{W_RESET, kButton, Rc(right - 150 - 10 - 92, kSetActionsY, 92, kButtonH)};
+        discard.enabled = Pending(g_section) != nullptr;
+        g_widgets.push_back(discard);
     }
 }
 
@@ -1648,8 +1726,8 @@ void LayoutOptions() {
     tray.enabled = StartsWithWindows();
     g_widgets.push_back(tray);
     AddLabel(kLeftX + kPad + 24, 220, 152, 40, W_OPT_TRAYSTART);
-    g_widgets.push_back({W_OPT_CLOSED, kSwitch, Rc(kSwitchX, 268, 44, 24)});
-    AddLabel(kLeftX + kPad, 260, 176, 40, W_OPT_CLOSED);
+    g_widgets.push_back({W_OPT_NOTGAMES, kButton, Rc(kSwitchX, 266, kLeftX + kColW - kPad - kSwitchX, kButtonH)});
+    AddLabel(kLeftX + kPad, 260, 176, 40, W_OPT_NOTGAMES);
     g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kSwitchX, 308, 44, 24)});
     AddLabel(kLeftX + kPad, 300, 176, 40, W_OPT_VIDEOS);
 
@@ -1746,7 +1824,7 @@ void RefreshSuggestions() {
         }
     }
     // Browsers and Store apps, for the screen copy (Experimental build): installed browsers, then Photos and Media Player.
-    if (!kExperimentalBuild) return;
+    if (!kScreenCopy) return;
     const auto screenListed = g_screenApps.Distinct();
     auto addScreen = [&](const std::wstring& path, const KnownScreenApp& k) {
         for (const auto& e : screenListed)
@@ -1802,7 +1880,7 @@ constexpr float kVidLabelX = kVidSwitchX - 8 - kVidLabelW;
 void LayoutVideos() {
     g_widgets.push_back({W_VID_ON, kSwitch, Rc(kVidSwitchX, kCardY + 16, 44, 24)});
     AddLabel(kVidLabelX, kCardY + 12, kVidLabelW, 32, W_VID_ON);
-    if (kExperimentalBuild) {
+    if (kScreenCopy) {
         g_widgets.push_back({W_VID_SCREEN, kSwitch, Rc(kVidSwitchX, kCardY + 56, 44, 24)});
         AddLabel(kVidLabelX, kCardY + 52, kVidLabelW, 32, W_VID_SCREEN);
     }
@@ -2090,6 +2168,7 @@ void PaintGamesShapes(gp::Graphics& g, const CardView& card) {
     if (card.dot != CLR_INVALID) FillCircle(g, Px(kMargin + kPad + 5), Px(kCardY + 16 + 13), 5 * g_scale, card.dot);
     if (const Widget* w = Find(W_GAME_TOGGLE)) DrawSwitch(g, *w, card.toggleOn);
     if (const Widget* w = Find(W_OPEN_CRT)) DrawButtonShape(g, *w, false);
+    if (const Widget* w = Find(W_NOT_GAME)) DrawButtonShape(g, *w, false);
 
     const auto rows = Rows();
     const int sel = SelectedRow();
@@ -2128,13 +2207,14 @@ void PaintGamesText(HDC dc, const CardView& card) {
     const float rightEdge = Find(W_GAME_TOGGLE) ? kWidth - kMargin - kPad - 260 : kWidth - kMargin - kPad;
     Text(dc, card.name, Rc(textX, kCardY + 16, rightEdge - textX, 26), g_fontName, col::text, kLine);
     Text(dc, card.detail, Rc(textX, kCardY + 42, rightEdge - textX, 20), g_fontBody, col::muted, kLine);
-    const float statusRight = Find(W_OPEN_CRT) ? kWidth - kMargin - kPad - 156 : kWidth - kMargin - kPad;
+    const float statusRight = Find(W_OPEN_CRT) || Find(W_NOT_GAME) ? kWidth - kMargin - kPad - 156 : kWidth - kMargin - kPad;
     Text(dc, card.status, Rc(kMargin + kPad, kCardY + 66, statusRight - kMargin - kPad, 36), g_fontBody, card.statusColor,
          DT_WORDBREAK | DT_END_ELLIPSIS);
     if (Find(W_GAME_TOGGLE))
         Text(dc, L"Use Phosphor in this game", Rc(kWidth - kMargin - kPad - 44 - 200, kCardY + 12, 192, 32), g_fontStrong,
              card.toggleEnabled ? col::text : col::disabled, kLine | DT_RIGHT);
     if (const Widget* w = Find(W_OPEN_CRT)) Text(dc, L"CRT settings", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_NOT_GAME)) Text(dc, L"Not a game", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
 
     Heading(dc, L"Your games", kMargin, kListLabelY - 4, 300);
     const auto rows = Rows();
@@ -2251,7 +2331,6 @@ void PaintFilterShapes(gp::Graphics& g) {
             }
     for (const auto& w : g_widgets) {
         if (w.id == W_EVEN) DrawSwitch(g, w, g_edit.evenLines);
-        else if (w.id == W_BEZEL_EXT) DrawSwitch(g, w, g_edit.bezelExtended);
         else if (w.id == W_TATE) DrawSwitch(g, w, g_edit.verticalGame);
         else if (w.id == W_HDR) DrawSwitch(g, w, g_edit.hdrOutput);
         else if (w.id == W_MODEL_SHAPE) DrawSwitch(g, w, g_edit.modelShape);
@@ -2369,12 +2448,9 @@ void PaintFilterText(HDC dc) {
         if (w.kind == kSegmented && w.id != W_PAGE && SegmentLabels(w.id)) DrawSegmentedText(dc, w, SegmentLabels(w.id), SegmentIndex(w.id));
         else if (w.kind == kDropdown && w.id != W_GAME_PICK) DrawDropdownText(dc, w);
     }
-    for (int id : {W_EVEN, W_BEZEL_EXT, W_TATE, W_HDR})
+    for (int id : {W_EVEN, W_TATE, W_HDR})
         if (const Widget* w = Find(id)) {
-            const bool on = id == W_EVEN   ? g_edit.evenLines
-                            : id == W_TATE ? g_edit.verticalGame
-                            : id == W_HDR  ? g_edit.hdrOutput
-                                           : g_edit.bezelExtended;
+            const bool on = id == W_EVEN ? g_edit.evenLines : id == W_TATE ? g_edit.verticalGame : g_edit.hdrOutput;
             RECT hint{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom};
             Text(dc, on ? L"On" : L"Off", hint, g_fontBody, w->enabled ? col::muted : col::disabled, kLine);
         }
@@ -2390,7 +2466,11 @@ void PaintFilterText(HDC dc) {
          Pending(g_section) && !IsDefaults() ? col::warn : col::muted, DT_WORDBREAK);
     if (const Widget* w = Find(W_RESET))
         Text(dc, IsShared() ? L"Factory reset\u2026" : g_hasProfile ? L"Use defaults\u2026" : L"Discard", w->rc, g_fontBody,
-             col::text, kLine | DT_CENTER);
+             w->enabled ? col::text : col::disabled, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_PAGE_RESET)) {
+        const std::wstring link = std::wstring(L"Reset ") + kPageLabels[g_page];
+        Text(dc, link, w->rc, g_fontSmall, col::accent, kLine | DT_RIGHT);
+    }
     if (const Widget* w = Find(W_SAVE)) Text(dc, L"Save for this game", w->rc, g_fontStrong, col::onAccent, kLine | DT_CENTER);
 }
 
@@ -2407,7 +2487,6 @@ void PaintOptionsShapes(gp::Graphics& g) {
         case W_OPT_STARTUP: DrawSwitch(g, w, StartsWithWindows()); break;
         case W_OPT_TRAYSTART: DrawSwitch(g, w, g_trayStart && w.enabled); break;
         case W_OPT_OLED: DrawSwitch(g, w, g_oledCare); break;
-        case W_OPT_CLOSED: DrawSwitch(g, w, g_filterClosed); break;
         case W_OPT_VIDEOS: DrawSwitch(g, w, g_videosOn); break;
         case W_OPT_THEME: DrawSegmentedShapes(g, w, g_theme); break;
         case W_OPT_TEXTSIZE: DrawSegmentedShapes(g, w, TextSizeIndex()); break;
@@ -2432,7 +2511,8 @@ void PaintOptionsText(HDC dc) {
     }
     Text(dc, L"OLED pixel shift", Rc(lx, 140, 176, 40), g_fontBody, col::text, kLine);
     Text(dc, L"Start with Windows", Rc(lx, 180, 176, 40), g_fontBody, col::text, kLine);
-    Text(dc, L"Filter after Phosphor quits", Rc(lx, 260, 176, 40), g_fontBody, col::text, kLine);
+    Text(dc, L"Programs that aren't games", Rc(lx, 260, 176, 40), g_fontBody, col::text, kLine);
+    if (const Widget* w = Find(W_OPT_NOTGAMES)) Text(dc, L"Edit list\u2026", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
     Text(dc, L"Videos and other apps", Rc(lx, 300, 176, 40), g_fontBody, col::text, kLine);
     Text(dc, L"Start in the tray", Rc(lx + 24, 220, 152, 40), g_fontBody, StartsWithWindows() ? col::text : col::disabled, kLine);
     if (const Widget* w = Find(W_OPT_VIDEOS))
@@ -2444,9 +2524,6 @@ void PaintOptionsText(HDC dc) {
     if (const Widget* w = Find(W_OPT_TRAYSTART))
         Text(dc, g_trayStart && w->enabled ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
              g_fontBody, w->enabled ? col::muted : col::disabled, kLine);
-    if (const Widget* w = Find(W_OPT_CLOSED))
-        Text(dc, g_filterClosed ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
-             g_fontBody, col::muted, kLine);
     if (const Widget* w = Find(W_OPT_OLED))
         Text(dc, g_oledCare ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
              g_fontBody, col::muted, kLine);
@@ -2527,7 +2604,7 @@ void PaintVideosShapes(gp::Graphics& g) {
 void PaintVideosText(HDC dc) {
     const float x = kMargin + kPad;
     Text(dc, L"Videos", Rc(x, kCardY + 16, 300, 26), g_fontName, col::text, kLine);
-    Text(dc, kExperimentalBuild ? L"Adds the CRT filter to the players and apps listed below, with one video look for all. "
+    Text(dc, kScreenCopy ? L"Adds the CRT filter to the players and apps listed below, with one video look for all. "
                                   L"Browsers and Store apps are filtered in full screen only. Videos with copy protection "
                                   L"(DRM) stay unfiltered."
                                 : L"Adds the CRT filter to the video players listed below, with one video look for all. "
@@ -2540,7 +2617,7 @@ void PaintVideosText(HDC dc) {
                  col::muted, kLine);
     };
     switchRow(W_VID_ON, L"Filter video players", g_playersOn, kCardY + 12);
-    if (kExperimentalBuild) switchRow(W_VID_SCREEN, L"Filter browsers and Store apps", g_screenOn, kCardY + 52);
+    if (kScreenCopy) switchRow(W_VID_SCREEN, L"Filter browsers and Store apps", g_screenOn, kCardY + 52);
     if (const Widget* w = Find(W_VID_LOOK)) Text(dc, L"Edit video look", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
 
     Heading(dc, L"Your video players and apps", kMargin, kVidListLabelY - 4, 400);
@@ -2569,7 +2646,7 @@ void PaintVideosText(HDC dc) {
              Rc(kMargin, kVidListY, kWidth - 2 * kMargin, kRowH * kVisibleVidRows), g_fontBody, col::muted, kLine | DT_CENTER);
     if (const Widget* w = Find(W_VID_ADD)) Text(dc, L"Add a player\u2026", w->rc, g_fontStrong, col::onAccent, kLine | DT_CENTER);
     if (const Widget* w = Find(W_VID_MPV)) Text(dc, L"Export look for mpv\u2026", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
-    if (kExperimentalBuild && g_screenExe.empty())
+    if (kScreenCopy && g_screenExe.empty())
         Text(dc, L"Browsers and Store apps: phosphor_screen.exe is missing from Phosphor's folder.", Rc(kMargin + 296, kGameButtonsY, kWidth - 2 * kMargin - 296, kButtonH), g_fontSmall, col::muted,
          kLine | DT_RIGHT | DT_END_ELLIPSIS);
 }
@@ -2793,6 +2870,15 @@ void SetSegment(int id, int index) {
         g_edit.lineAverage = index == 0;
         break;
     case W_SHAPE: g_edit.aspect = index; break;
+    case W_BEZEL_COLOR:
+        if (!RowEnabled(id)) return;
+        g_edit.bezelColor = index;
+        break;
+    case W_BEZEL_EXT:
+        if (!RowEnabled(id)) return;
+        g_edit.bezelFit = index == 1;
+        g_edit.bezelExtended = index == 2;
+        break;
     case W_CURVETYPE:
         if (!RowEnabled(id)) return;
         g_edit.curveType = index;
@@ -2861,8 +2947,7 @@ void PickModel(int m) {
         g_edit.model = kModelCustom;
     } else ApplyModel(g_edit, m);
     ModelResolution(g_edit, m);   // Undo puts the old Resolution back with the old model
-    if (SameSettings(prev, g_edit, true) && prev.sourceLines == g_edit.sourceLines && prev.sourceWidth == g_edit.sourceWidth &&
-        prev.decimateX == g_edit.decimateX)
+    if (SamePageValues(prev, g_edit))
         return;   // picked the model already in use
     if (!g_undo.on || g_undo.section != g_section) {
         g_undo.on = true;
@@ -2956,6 +3041,7 @@ void OpenDropdown(int id) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
+void SetNotGame(const std::wstring& path, bool notGame);
 void ToggleCurrentGame() {
     if (!g_hasCurrent) return;
     if (g_games.Contains(g_current.path)) {
@@ -2970,6 +3056,50 @@ void ToggleCurrentGame() {
     }
     ApplyGames();
     InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+// 0.31: "Not a game" (Games tab) and Options > "Programs that aren't games": phosphor.ini [app] not_games.
+void SetNotGame(const std::wstring& path, bool notGame) {
+    g_notGames = WithName(g_notGames, path, notGame);
+    WriteAppValue(L"app", L"not_games", g_notGames);
+    SetNotGameList(g_notGames);
+}
+
+void MarkCurrentNotGame() {
+    if (!g_hasCurrent || g_games.Contains(g_current.path)) return;
+    SetNotGame(g_current.path, true);
+    ClearCurrent();
+    Rescan();   // the next most likely game, if any
+}
+
+void NotGamesDialog() {
+    DlgSpec spec;
+    spec.heading = L"Programs that aren't games";
+    auto fill = [](DlgSpec& sp) {
+        const auto names = SplitNameList(g_notGames);
+        sp.text = names.empty() ? L"None yet. When the Games tab shows a program that isn't a game, click \u201cNot a game\u201d "
+                                  L"on its card and Phosphor won't show it again."
+                                : L"Phosphor never shows these as the game. Click one to show it again.";
+        if (names.size() > 12)   // the dialog has room for 12: the rest come up as these are removed
+            sp.text += L" Showing 12 of " + std::to_wstring(names.size()) + L"; the others show as you remove these.";
+        sp.choices.clear();
+        for (size_t i = 0; i < names.size() && i < 12; ++i)
+            sp.choices.push_back({1000 + (int)i, names[i], L"Show it on the Games tab again"});
+        sp.note = L"Browsers, game launchers, chat apps, Windows' own apps (Notepad, Photos, the Xbox app) and other common "
+                  L"programs are never games already.";
+    };
+    fill(spec);
+    spec.buttons = {{IDOK, L"Close", kDlgPrimary}};
+    spec.cancelId = IDOK;
+    spec.onButton = [&fill](HWND, int id, DlgSpec& sp) {
+        const auto names = SplitNameList(g_notGames);
+        if (id < 1000 || id - 1000 >= (int)names.size()) return true;
+        SetNotGame(names[id - 1000], false);
+        fill(sp);
+        Rescan();
+        return false;
+    };
+    ShowDialog(g_hwnd, spec);
 }
 
 void AddGameDialog() {
@@ -2999,6 +3129,7 @@ void AddGameDialog() {
     }
     std::wstring name = FileDescription(path);
     g_games.Add(path, name.empty() ? Stem(path) : name);
+    SetNotGame(path, false);   // added on purpose: it is a game
     ApplyGames();
     Select(SectionFor(path), path);
     const auto rows = Rows();
@@ -3041,13 +3172,13 @@ void ApplyPlayers() {
 
 void AddScreenApp(const std::wstring& path, std::wstring name);
 void AddPlayer(const std::wstring& path, std::wstring name) {
-    if (const KnownScreenApp* k = kExperimentalBuild ? KnownScreenAppFor(path) : nullptr) {   // a browser or Store app
+    if (const KnownScreenApp* k = kScreenCopy ? KnownScreenAppFor(path) : nullptr) {   // a browser or Store app
         AddScreenApp(path, k->name);
         return;
     }
-    if (IsIgnoredProcess(FileName(path))) {
+    if (NeverAPlayer(path)) {
         ShowMessage(g_hwnd, DlgIcon::Info, L"Phosphor can't filter this app",
-                    kExperimentalBuild ? L"It isn't a video player, and Phosphor can't go into it. Browsers, Photos and Media "
+                    kScreenCopy ? L"It isn't a video player, and Phosphor can't go into it. Browsers, Photos and Media "
                                          L"Player are filtered by screen copy instead: they're suggested in the list."
                                        : L"It isn't a video player, and Phosphor can't go into it.");
         return;
@@ -3274,6 +3405,7 @@ int ActivePreset() {
     if (g_activePreset.valid && SameSettings(g_activePreset.look, g_edit, true) &&
         g_activePreset.look.bezelSize == g_edit.bezelSize && g_activePreset.look.bezelReflect == g_edit.bezelReflect &&
         g_activePreset.look.bezelGlow == g_edit.bezelGlow && g_activePreset.look.bezelExtended == g_edit.bezelExtended &&
+        g_activePreset.look.bezelColor == g_edit.bezelColor && g_activePreset.look.bezelFit == g_edit.bezelFit &&
         g_activePreset.look.modelShape == g_edit.modelShape)
         return g_activePreset.index;
     int found = -1;
@@ -3290,9 +3422,10 @@ const Preset& PresetAt(int i) { return Presets()[i].p; }
 void UsePreset(const Preset& p) {
     const Settings prev = g_edit;
     if (g_edit.model == kModelCustom && ActivePreset() < 0) g_customLook[g_section] = g_edit;
-    ApplyPresetLook(g_edit, p.look, g_edit.modelShape);
-    if (SameSettings(prev, g_edit, true) && prev.bezelSize == g_edit.bezelSize && prev.bezelReflect == g_edit.bezelReflect &&
-        prev.bezelGlow == g_edit.bezelGlow && prev.bezelExtended == g_edit.bezelExtended)
+    Preset use = p;
+    if (IsVideoSection()) use.gameType = -1;   // videos have no Game type (its row is hidden there)
+    UsePresetOn(g_edit, use, g_edit.modelShape);
+    if (SamePageValues(prev, g_edit))
         return;
     if (!g_undo.on || g_undo.section != g_section) {
         g_undo.on = true;
@@ -3428,6 +3561,7 @@ void SavePresetDialog() {
     if (ShowDialog(g_hwnd, d) != kSaveOk) return;
     Preset p = MakePreset(g_edit, WideToUtf8(d.fields[0].value), WideToUtf8(d.fields[2].value), WideToUtf8(d.fields[1].value),
                           PHOSPHOR_VERSION_STRING);
+    if (IsVideoSection()) p.gameType = -1;   // a preset from the video look leaves games' Game type alone
     g_presetAuthor = Utf8ToWide(p.author);
     WriteAppValue(L"app", L"preset_author", g_presetAuthor);
     std::wstring replace;
@@ -4051,6 +4185,23 @@ void ResetSettings() {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
+// "Reset <page>" (0.31): the open page's values go back to the default settings (a game), or to how Phosphor came
+// (the default settings, the video look). Undo (on the model card) brings them back.
+void ResetPage() {
+    const Settings base = IsDefaults() ? FactorySettings() : IsVideoSection() ? VideoFactorySettings() : LoadSettings("");
+    const Settings prev = g_edit;
+    CopyPageValues(g_page, base, g_edit);
+    if (!SameLook(prev, g_edit)) g_edit.model = SameLook(g_edit, base) ? base.model : kModelCustom;
+    if (SamePageValues(prev, g_edit))
+        return;   // nothing to reset
+    g_undo.on = true;
+    g_undo.section = g_section;
+    g_undo.before = prev;
+    g_picking = true;   // as a model or preset pick: ChangedEdit keeps Undo
+    ChangedEdit(true);
+    g_picking = false;
+}
+
 void SaveHotkeys() {
     WriteAppValue(L"hotkeys", L"toggle", Utf8ToWide(HotkeyName(g_hotkeys.toggle)));
     WriteAppValue(L"hotkeys", L"mask", Utf8ToWide(HotkeyName(g_hotkeys.mask)));
@@ -4136,6 +4287,8 @@ void Activate(int id, int x) {
         WriteAppValue(L"app", L"videos", g_videosOn ? L"1" : L"0");
         if (!g_videosOn && IsVideoSection()) Select(L"default", L"");
         ApplyPlayers();
+    } else if (id == W_NOT_GAME) {
+        MarkCurrentNotGame();
     } else if (id == W_OPEN_CRT) {
         Select(SectionFor(g_current.path), g_current.path);
         SetTab(1);
@@ -4166,9 +4319,8 @@ void Activate(int id, int x) {
     else if (id == W_OPT_TRAYSTART) {
         g_trayStart = !g_trayStart;
         WriteAppValue(L"app", L"start_in_tray", g_trayStart ? L"1" : L"0");
-    } else if (id == W_OPT_CLOSED) {
-        g_filterClosed = !g_filterClosed;
-        WriteAppValue(L"app", L"filter_when_closed", g_filterClosed ? L"1" : L"0");
+    } else if (id == W_OPT_NOTGAMES) {
+        NotGamesDialog();
     } else if (id == W_OPT_OLED) {
         g_oledCare = !g_oledCare;
         WriteAppValue(L"app", L"oled_care", g_oledCare ? L"1" : L"0");
@@ -4198,20 +4350,19 @@ void Activate(int id, int x) {
     } else if (id == W_HDR) {
         g_edit.hdrOutput = !g_edit.hdrOutput;
         ChangedEdit(true);
-    } else if (id == W_BEZEL_EXT) {
-        if (!RowEnabled(id)) return;
-        g_edit.bezelExtended = !g_edit.bezelExtended;
-        ChangedEdit(true);
     } else if (id == W_MODEL_SHAPE) {
         // On: the selected model's curve, misconvergence and bezel come in now. Off: they go (flat, no bezel).
+        // A model's values changed by hand (Custom) still bring the tube of the model they came from (0.31).
         g_edit.modelShape = !g_edit.modelShape;
-        ApplyModelShape(g_edit, g_edit.modelShape ? g_edit.model : kModelCustom);
+        ApplyModelShape(g_edit, g_edit.modelShape ? ShapeModel(g_edit) : kModelCustom);
         ChangedEdit(true);
     } else if (w->kind == kSegmented) {
         int index = (int)((x - w->rc.left) * w->segments / std::max(1L, w->rc.right - w->rc.left));
         SetSegment(id, std::clamp(index, 0, w->segments - 1));
     } else if (id == W_ADD) AddGameDialog();
-    else if (id == W_RESET) ResetSettings();
+    else if (id == W_RESET) {
+        if (w->enabled) ResetSettings();
+    } else if (id == W_PAGE_RESET) ResetPage();
     else if (id == W_UNINSTALL) UninstallFromApp();
     else if (id == W_WIN_RESET) ResetWindowSize();
     else if (w->kind == kRow) {
@@ -4438,9 +4589,10 @@ const wchar_t* TipText(int id) {
     case W_SCAN: return L"How dark the gaps between lines are. Bright areas glow wider, like a real tube.";
     case W_MASKSTR: return L"How visible the color pattern is. Higher looks more like a CRT, but darker.";
     case W_HIGHLIGHT: return L"At 0% the pattern stays visible in bright colors but fades in near-white areas, so nothing clips. Higher keeps it in highlights too, like a real tube, fading gently near white.";
-    case W_HDR: return L"HDR (experimental)\nShows the picture in HDR, so the mask and scanlines no longer make it darker. "
-                       L"DirectX 11 and 12 games. Needs HDR turned on in Windows display settings. Starts when the game next "
-                       L"changes resolution or window mode, or press Alt+Enter twice. Stays off if the game is already HDR "
+    case W_HDR: return L"HDR (experimental)\nShows the picture in HDR, so the mask and scanlines no longer make it darker: "
+                       L"highlights get brighter instead. DirectX 11 and 12 games and video players. While a game with this on "
+                       L"runs, Phosphor turns Windows HDR on for its screen and back off afterwards (video players: turn it on "
+                       L"with Win+Alt+B). The Games tab says when HDR is showing. Stays off if the game is already HDR "
                        L"(for example through Flatline's SDR to HDR, RenoDX, Luma or Special K).";
     case W_TATE: return L"For vertical arcade games (shoot 'em ups) shown upright on a wide screen. The scanlines run top to bottom, as on an arcade monitor turned on its side.";
     case W_COMPOSITE: return L"Experimental. Mixes color into the picture the way a composite cable did, then separates it "
@@ -4453,14 +4605,15 @@ const wchar_t* TipText(int id) {
     case W_PAGE: return L"The filter's settings, in six groups. Tube and Bezel are off until you switch them on.";
     case W_CURVETYPE: return L"Round: bulges both ways, like most TVs. Flat top: curved side to side only, flat from top to bottom, like Sony Trinitron, PVM and BVM tubes.";
     case W_CONVERGE: return L"Misconvergence\nRed and blue drift a little apart toward the corners, as on real tubes. Costs some GPU time. 0% is perfect.";
-    case W_BEZEL: return L"A plastic frame around the picture that reflects it on its bevel. The picture shrinks a little to make room above and below. Off by default.";
-    case W_BEZEL_EXT: return L"The bezel reaches the screen's edges, filling the black side bars of 4:3 games with dark plastic and a soft reflection.";
+    case W_BEZEL: return L"A plastic frame around the picture that reflects it on its bevel. It uses the room around the picture; Picture size can shrink the picture so all of it shows. Off by default.";
+    case W_BEZEL_COLOR: return L"Bezel color\nBlack: the plastic is black, so on an OLED screen it stays fully off away from the picture's reflection. Dark gray: the plastic catches a little room light, like a real TV.";
+    case W_BEZEL_EXT: return L"Picture size\nFull: the picture keeps its size and the bezel shows where there is room (around a 4:3 game). Fit bezel: the picture shrinks so the whole bezel shows. Fill bars: the bezel reaches the screen's edges, filling the side bars of 4:3 games.";
     case W_BEZEL_SIZE: return L"How wide the frame is. 100% (the tick) is the style's own width.";
     case W_BEZEL_REFL: return L"How strongly the bezel reflects the picture. 100% (the tick) is a glossy plastic bezel; up to 200%.";
     case W_BEZEL_GLOW: return L"Light from the picture's edge on the dark border between the picture and the bezel.";
     case W_MODEL_SHAPE: return L"Use the model's tube and bezel\nA model always sets the mask, signal and color; resolution and shape stay as they are. On: picking a CRT model also sets its screen curve, misconvergence and bezel. Off: models leave them alone, so they stay off unless you set them on the Tube and Bezel pages.";
     case W_SHAPE: return L"Fill: the picture fills the frame. 4:3 or 16:9: the game draws that shape with black bars (most emulators), and the lines follow the picture, not the bars. Auto: Phosphor finds the black bars itself (videos, games that change shape). Works in DirectX 9 and 11, OpenGL and Vulkan.";
-    case W_EVEN: return L"Every scanline gets the same number of screen rows. The picture may shrink a little, with black borders.";
+    case W_EVEN: return L"Integer scaling\nEvery scanline gets the same number of screen rows, so all lines look alike. The picture shrinks to the nearest whole number, with black borders. When the lines already fit exactly, nothing changes: on a 4K screen (2160 rows) that is 240p (9 rows each) and 720p (3 rows each).";
     case W_CABLE: return L"How the console was connected\nRGB is sharpest. Composite and RF blur color and soften detail like a home TV; RF adds a faint echo and snow.";
     case W_RING: return L"Light and dark halos beside sharp edges, as analog video showed them.";
     case W_GAMMA: return L"Contrast of the tube. 2.20 keeps the game as it is. Real CRTs were about 2.40–2.50, which gives deeper shadows.";
@@ -4469,6 +4622,7 @@ const wchar_t* TipText(int id) {
     case W_PHOS: return L"The colors of the tube's phosphors. US TVs (SMPTE-C) look a little softer in reds and greens than a modern screen. Japanese TVs (NTSC-J) add a bluish 9300 K white: picking them sets White point to 9300 K. European TVs (EBU) are close to modern colors.";
     case W_GAME_TOGGLE: return L"On: the filter loads every time this game starts. Off: the game runs untouched.";
     case W_OPEN_CRT: return L"Change how the filter looks in this game.";
+    case W_NOT_GAME: return L"Not a game\nThis program isn't a game: Phosphor won't show it here again. Options > General > Programs that aren't games brings it back.";
     case W_EDIT: return L"Change the CRT settings of the selected game.";
     case W_REMOVE_SEL: return L"Stops Phosphor loading in the selected game and deletes its settings.";
     case W_RESET:
@@ -4477,6 +4631,9 @@ const wchar_t* TipText(int id) {
                          : g_hasProfile ? L"Deletes this game's own settings, so it uses the default settings again."
                                         : L"Drops the unsaved changes for this game.";
     case W_SAVE: return L"Keeps these settings for this game only. Later changes save by themselves.";
+    case W_PAGE_RESET:
+        return IsDefaults() || IsVideoSection() ? L"Puts this page's settings back to how Phosphor came. Undo on the CRT model card brings them back."
+                                                : L"Puts this page's settings back to the default settings. Undo on the CRT model card brings them back.";
     case W_OPT_CLOSE: return L"Keep in tray: closing the window leaves Phosphor in the tray, ready for your games. Quit: closing the window ends Phosphor and switches the filter off in running games.";
     case W_OPT_STARTUP: return L"Starts Phosphor when you sign in to Windows. Portable: turn this off before you delete Phosphor's folder.";
     case W_OPT_VIDEOS: return L"Off: Phosphor is for games only, as before. On: a Videos tab appears, where you can add video players (VLC, mpv, MPC and others) that get the filter with their own look. Games are not affected either way.";
@@ -4491,7 +4648,7 @@ const wchar_t* TipText(int id) {
     case W_OPT_OLED: return L"Moves the picture by 1 pixel a minute (2 at most) so an OLED screen wears evenly under scanlines and the mask. You won't see it. Turn it off if your screen already shifts pixels.";
     case W_CURVE: return L"Curved glass: the picture bulges a little and its corners round off, as on most CRT TVs. 0% is a flat screen (the default).";
     case W_OPT_TRAYSTART: return L"Needs Start with Windows. When Phosphor starts with Windows, it goes straight to the tray instead of opening its window.";
-    case W_OPT_CLOSED: return L"Off: games are filtered only while Phosphor is running (window or tray). On: Vulkan games you've added stay filtered after you quit Phosphor or restart Windows. Direct3D and OpenGL games always need Phosphor running. Keeps one registry value until you turn this off or uninstall.";
+    case W_OPT_NOTGAMES: return L"Programs that aren't games\nPrograms you marked \u201cNot a game\u201d on the Games tab. Phosphor never shows them as the game. Browsers, launchers, chat, Windows' own apps and other common programs are never games already.";
     case W_OPT_THEME: return L"Phosphor's colors. Match Windows follows your Windows app mode (Settings, Personalization, Colors).";
     case W_PRESETS: return L"Presets\nSave the settings shown here as a preset, use one on this game, or import and share presets "
                            L"as small .phosphor files. You can also drop a .phosphor file on this window.";
@@ -5209,7 +5366,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp) {
             g_quitting = true;
             SetControlWindow(nullptr);
-            if (!g_uninstalled && !KeepLoaderAfterExit()) UnregisterAll();
+            if (!g_uninstalled) UnregisterAll();
+            RestoreWindowsHdr();
         }
         return 0;
     case WM_DESTROY:
@@ -5282,7 +5440,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         return GetFileAttributesW((dir + L"\\" + name).c_str()) != INVALID_FILE_ATTRIBUTES;
     };
     if (present(L"phosphor_dx.dll")) g_dxModule = dir + L"\\phosphor_dx.dll";
-    if (kExperimentalBuild && present(L"phosphor_screen.exe")) g_screenExe = dir + L"\\phosphor_screen.exe";
+    if (kScreenCopy && present(L"phosphor_screen.exe")) g_screenExe = dir + L"\\phosphor_screen.exe";
     if (present(L"phosphor_dx32.dll") && present(L"phosphor_load32.exe")) {
         g_dxModule32 = dir + L"\\phosphor_dx32.dll";
         g_loader32 = dir + L"\\phosphor_load32.exe";
@@ -5295,7 +5453,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     g_closeToTray = ReadAppValue(L"close_to_tray", L"1") != L"0";
     g_trayStart = ReadAppValue(L"start_in_tray", L"1") != L"0";
     g_oledCare = ReadAppValue(L"oled_care", L"1") != L"0";
-    g_filterClosed = ReadAppValue(L"filter_when_closed", L"0") == L"1";
+    // 0.31 removed "Filter after Phosphor quits": its value goes, and the Vulkan loader setting is always removed on exit.
+    if (!ReadAppValue(L"filter_when_closed", L"").empty()) WriteAppValue(L"app", L"filter_when_closed", L"");
+    g_notGames = ReadAppValue(L"not_games", L"");
+    // Windows HDR that Phosphor turned on before it ended without turning it off again (a crash): off now.
+    g_hdrTurnedOn = ReadAppValue(L"exp.hdr_restore", L"");
+    RestoreWindowsHdr();
+    SetNotGameList(g_notGames);
     g_videosOn = ReadAppValue(L"videos", L"0") == L"1";
     g_playersOn = ReadAppValue(L"video_players", L"1") != L"0";
     g_screenOn = ReadAppValue(L"exp.screen_filter", L"0") == L"1";
@@ -5365,8 +5529,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         DispatchMessageW(&m);
     }
     gp::GdiplusShutdown(g_gdiplusToken);
-    // The Vulkan loader setting lives only while the app is open, unless "Filter after Phosphor quits" is on.
-    if (!g_uninstalled && !KeepLoaderAfterExit()) UnregisterAll();
+    // The Vulkan loader setting lives only while the app is open.
+    if (!g_uninstalled) UnregisterAll();
+    RestoreWindowsHdr();   // Windows HDR goes back off if Phosphor turned it on
     if (g_control) UnmapViewOfFile(g_control);
     if (g_controlMap) CloseHandle(g_controlMap);
     CloseHandle(single);

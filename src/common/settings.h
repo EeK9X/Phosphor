@@ -14,6 +14,8 @@ namespace phosphor {
 struct Settings {
     bool  enabledAtStart = true;
     int   model = 0;             // CRT model preset the values came from (shown by the app): 0 custom, see kModels
+    int   baseModel = 0;         // 0.31: the last CRT model picked, kept when the values are changed (model becomes
+                                 // Custom): "Use the model's tube and bezel" uses its tube. 0 = unknown
     int   sourceLines = 480;     // the game's original line count (240, 480, ...)
     int   sourceWidth = 0;       // 0 = derive from the picture's aspect ratio
     int   aspect = 0;            // picture shape: 0 fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9,
@@ -58,6 +60,9 @@ struct Settings {
     float bezelReflect = 1.0f;   // 0..2, reflection of the picture on the bezel
     float bezelGlow = 0.3f;      // 0..1, the picture's edge lighting the border inside the bezel
     bool  bezelExtended = false; // the bezel reaches the screen's edges and fills the side bars
+    int   bezelColor = 0;        // 0.31: 0 black plastic (pure black away from the picture's light), 1 dark gray (before 0.31)
+    bool  bezelFit = false;      // 0.31: the picture shrinks so the whole bezel shows (before 0.31 always); off: the
+                                 // picture keeps its size and the bezel uses the room around it
     bool  modelShape = false;    // choosing a CRT model also sets its curve, misconvergence and bezel
 };
 
@@ -71,6 +76,9 @@ const wchar_t* ModelDescription(int model);
 Settings FactorySettings();
 void ApplyModel(Settings& s, int model);
 void ApplyModelShape(Settings& s, int model);   // the model's curve, misconvergence and bezel; Custom: all off
+// The model whose tube and bezel "Use the model's tube and bezel" brings: the model, else the last one picked, else the
+// factory model (settings from before 0.31 changed to Custom).
+int ShapeModel(const Settings& s);
 const wchar_t* BezelName(int bezel);
 
 // The Resolution choices (0.23): TV line counts, then PC monitor modes. A PC mode also fixes the width, so pixel art
@@ -86,6 +94,10 @@ const ResolutionChoice* ResolutionChoices(bool video, int* count);
 int ResolutionIndex(const Settings& s, bool video);       // -1 when the values match no choice
 std::wstring ResolutionText(const Settings& s, bool video);   // the choice's label, else "<lines>p"
 void ApplyResolution(Settings& s, bool video, int index);
+
+// The CRT filter tab's pages (0.31, each has a "Reset page" link): copies the values one page shows from `from`.
+enum SettingsPage { kPagePicture = 0, kPageScreen, kPageSignal, kPageColor, kPageTube, kPageBezel, kSettingsPages };
+void CopyPageValues(int page, const Settings& from, Settings& to);
 
 // Sets one value from a settings file (key in lower case), clamped to its range. Unknown keys and values that are not
 // plain numbers are ignored.

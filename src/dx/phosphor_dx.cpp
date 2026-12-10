@@ -148,6 +148,10 @@ struct Chain final : IUnknown {
     bool failed = false;              // set-up failed: frames pass through until the retry gate opens
     rt::RetryGate retry;
     bool loggedUnsupported = false;
+    // HDR output (0.31): nudges sent to the game (a WM_SIZE) so it resizes its swap chain and HDR starts without
+    // Alt+Enter; a few at most, a few seconds apart (Windows HDR may still be switching on).
+    int hdrNudges = 0;
+    ULONGLONG hdrNudgeAt = 0;
     ColorInfo color;                  // color.known is false for swap chains made before Phosphor loaded
     Backend* other = nullptr;         // Direct3D 11 / 10 pass
     // Direct3D 12
@@ -786,7 +790,27 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
     // its next resize (hdr_output.cpp).
     if (kExperimentalBuild && (c->api == Api::D3D11 || c->api == Api::D3D12) && rt::HdrOutputOn())
         hdr::Install(swap, c->api == Api::D3D12);
-    const bool converted = (c->api == Api::D3D11 || c->api == Api::D3D12) && hdr::Converted(swap);
+    const bool hdrApi = c->api == Api::D3D11 || c->api == Api::D3D12;
+    const bool converted = hdrApi && hdr::Converted(swap);
+    if (kExperimentalBuild) {
+        const bool wanted = rt::HdrOutputOn();
+        rt::SetHdrState(!wanted ? phosphor::kHdrOff : converted ? phosphor::kHdrActive : hdrApi ? phosphor::kHdrWaiting
+                                                                                                : phosphor::kHdrUnsupported);
+        if (!wanted) c->hdrNudges = 0;
+        const ULONGLONG now = GetTickCount64();
+        if (wanted && hdrApi && !converted && c->hdrNudges < 3 && now >= c->hdrNudgeAt) {
+            // Most games resize their swap chain on WM_SIZE; the same size is enough for Phosphor's hook to switch it.
+            DXGI_SWAP_CHAIN_DESC d{};
+            RECT r{};
+            if (SUCCEEDED(swap->GetDesc(&d)) && d.OutputWindow && IsWindow(d.OutputWindow) && !IsIconic(d.OutputWindow) &&
+                GetClientRect(d.OutputWindow, &r) && r.right > r.left && r.bottom > r.top) {   // never while minimized
+                PostMessageW(d.OutputWindow, WM_SIZE, SIZE_RESTORED, MAKELPARAM(r.right - r.left, r.bottom - r.top));
+                rt::Log("HDR output: asked the game to resize its swap chain (%d).", c->hdrNudges + 1);
+            }
+            c->hdrNudges++;
+            c->hdrNudgeAt = now + 4000;
+        }
+    }
     if (!rt::Enabled() || c->failed) {
         // A converted swap chain shows only what Phosphor draws into it: the game's picture, unfiltered.
         if (converted && c->api == Api::D3D11) c->other->PassThrough(swap);

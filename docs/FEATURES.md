@@ -1,0 +1,28 @@
+# Feature map
+
+Every feature and the tests that guard it. "Unit" is `tests/unit/run.sh` (core_tests on Linux, app_tests under
+Wine); the `.sh` files are Wine tests in `tests/` (a 4K screen at 300% for the app). The last column is what only a
+real Windows PC can show. Add a row with every new feature.
+
+| Feature | Tests | Only on a real PC |
+| --- | --- | --- |
+| First start, Portable/Standard, themes, uninstall | firstrun_uninstall_test | Windows 11 look of the title bar |
+| Text size, window size, fits at 4K/300% | textsize_test | Other DPI and monitor mixes |
+| Games tab: finds the game in front, Your games, Not a game list | Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
+| Filter in Vulkan games (layer) | vkcube_test | Real games, anti-cheat |
+| Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test | Real games and drivers |
+| Quit turns the filter off; games started before the app | quit_test | |
+| CRT look: models, mask, scanlines, signal, color | Unit (golden model pictures in `tests/golden/`), truer_crt_test, model_preview_test | How it looks to the eye |
+| PC monitor model and Resolution list | pc_monitor_test, Unit | |
+| Tube and bezel: curve, bezel color, picture size | bezel_test (measured pixels), Unit | OLED black level |
+| Presets and the preset library | presets_test, preset_library_test, Unit | GitHub itself (the test uses a local stand-in) |
+| Discard and Reset on each settings page | page_reset_test, Unit | |
+| Video players, Videos tab, Auto shape | videos_test, auto_shape_test, Unit (bar finder) | Real players and videos |
+| Export look for mpv | mpv_test | |
+| Update check, channels | update_test | GitHub itself |
+| Real composite (Experimental) | composite_test | |
+| HDR output (Experimental), Windows HDR switching | hdr_output_test, Unit | An HDR screen; Windows HDR on and off (Wine has no display settings) |
+| Browser screen copy (paused since 0.31) | screen_test, tests/windows/screen_test.ps1 | Real browsers |
+
+Golden pictures: `tests/golden/model-<n>.ppm` are each CRT model's sample picture. When a look change is meant, run
+`PHOSPHOR_UPDATE_GOLDEN=1 tests/unit/run.sh`, look at the new pictures, and commit them with the change.

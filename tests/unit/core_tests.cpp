@@ -1,6 +1,7 @@
 // Backend unit tests that build and run on Linux: settings (defaults, CRT models, reading phosphor.ini and per-game
 // profiles, old keys, clamping), shortcuts, anti-cheat detection, and where the filter draws the picture.
 #include "../../src/app/anticheat.h"
+#include "../../src/app/game_filter.h"
 #include "../../src/common/sample.h"
 #include "../../src/common/library.h"
 #include "../../src/common/control.h"
@@ -503,6 +504,31 @@ TEST("bar finder: dark frames, one-sided dark areas and tiny bars change nothing
     CHECK_NEAR(r[3], 1.0, 1e-9);
 }
 
+TEST("bar finder: a found picture size holds through dark scenes, subtitles and player controls (0.31)") {
+    rt::BarFinder f;
+    double r[4];
+    const Probe film(1920, 1080, 0, 140);
+    for (int i = 0; i < 6; ++i) f.Feed(1920, 1080, film.cols.data(), film.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[1], 140.0 / 1080, 1e-9);
+    // Subtitles or a player's control bar in the bottom bar only: the size stays.
+    Probe subs(1920, 1080, 0, 140);
+    for (uint32_t i = 0; i < rt::kProbeLines; ++i)
+        for (uint32_t k = 1080 - 100; k < 1080 - 60; ++k) subs.cols[(size_t)i * 1080 + k] = 230;
+    for (int i = 0; i < 30; ++i) f.Feed(1920, 1080, subs.cols.data(), subs.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[1], 140.0 / 1080, 1e-9);
+    // A dark scene whose picture edges are dark too (looks like bigger bars) for 2 seconds: the size stays.
+    const Probe dark(1920, 1080, 0, 260);
+    for (int i = 0; i < 30; ++i) f.Feed(1920, 1080, dark.cols.data(), dark.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[1], 140.0 / 1080, 1e-9);
+    // The film itself changes shape and stays so (about 3 seconds): then the new size is used.
+    for (int i = 0; i < 45; ++i) f.Feed(1920, 1080, dark.cols.data(), dark.rows.data());
+    f.Rect(1920, 1080, r);
+    CHECK_NEAR(r[1], 260.0 / 1080, 1e-9);
+}
+
 TEST("Auto shape: MakeParams uses the whole frame until bars are found") {
     UseIni("[default]\npicture_shape=3\n[app]\noled_care=0\n");
     // The runtime loaded its settings in an earlier test; this checks the frame rect for an unseen size only.
@@ -855,17 +881,6 @@ TEST("preset: safe file names") {
     CHECK_EQ(NumberedPresetName(std::string(40, 'y'), 12).size(), (size_t)kPresetNameMax);
 }
 
-int main() {
-    g_dir = fs::temp_directory_path() / ("phosphor-unit-" + std::to_string(::getpid()));
-    std::error_code ec;
-    fs::remove_all(g_dir, ec);
-    fs::create_directories(g_dir);
-    setenv("PHOSPHOR_CONFIG", (g_dir / "phosphor.ini").c_str(), 1);
-    unsetenv("PHOSPHOR_TARGET");
-    const int failed = check::RunAll();
-    fs::remove_all(g_dir, ec);
-    return failed ? 1 : 0;
-}
 
 TEST("sample picture: black level lifts the black step, 0 keeps it black") {
     Settings s = PlainLook();
@@ -1207,4 +1222,204 @@ TEST("property: preset version order is a total order that compares numbers part
         const int expect = std::lexicographical_compare(pa, pa + 3, pb, pb + 3) ? -1 : std::lexicographical_compare(pb, pb + 3, pa, pa + 3) ? 1 : 0;
         CHECK_EQ(sign(ComparePresetVersions(a, b)), expect);
     }
+}
+
+// ---------------------------------------------------------------- which programs are games (0.31)
+
+TEST("an Xbox PC game (Game Pass) is a game: installed in XboxGames") {
+    // EeK 0.30: Marvel Cosmic Invasion (G:\XboxGames\...\Content\Game.exe) wasn't found, the Xbox app was.
+    CHECK(FindGameEvidence(L"G:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\Game.exe", {}) == GameEvidence::Strong);
+    CHECK(NotGameCategory(L"XboxPcApp.exe") != nullptr);
+    CHECK(NotGameCategory(L"G:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\Game.exe") == nullptr);
+    GameFacts game;
+    game.otherApi = true;
+    game.evidence = GameEvidence::Strong;
+    CHECK_EQ(GameScore(game), 2);
+}
+
+TEST("game signs: engines, SDKs and two different weak signs") {
+    CHECK(FindGameEvidence(L"C:\\Games\\x.exe", {L"UnityPlayer.dll"}) == GameEvidence::Strong);
+    CHECK(FindGameEvidence(L"C:\\Games\\Foo-Win64-Shipping.exe", {}) == GameEvidence::Strong);
+    CHECK(FindGameEvidence(L"C:\\Games\\x.exe", {L"xinput1_4.dll", L"XINPUT1_3.dll"}) == GameEvidence::None);   // one family
+    CHECK(FindGameEvidence(L"C:\\Games\\x.exe", {L"xinput1_4.dll", L"C:\\Games\\fmod.dll"}) == GameEvidence::Weak);
+    CHECK(FindGameEvidence(L"C:\\Tools\\x.exe", {}) == GameEvidence::None);
+}
+
+TEST("Notepad, browsers and the person's own list are never games; listed games always are") {
+    const std::vector<std::wstring> none, mine{L"mytool.exe"};
+    CHECK(IsNotGame(L"C:\\Program Files\\WindowsApps\\Notepad\\Notepad.exe", L"", none));
+    CHECK(IsNotGame(L"firefox.exe", L"", none));
+    CHECK(IsNotGame(L"C:\\Windows\\System32\\anything.exe", L"C:\\Windows", none));
+    CHECK(!IsNotGame(L"C:\\WindowsGames\\x.exe", L"C:\\Windows", none));   // only inside the folder itself
+    CHECK(IsNotGame(L"D:\\Tools\\MyTool.exe", L"", mine));
+    CHECK(!IsNotGame(L"D:\\Games\\Game.exe", L"", mine));
+    GameFacts f;
+    f.notGame = true;
+    f.otherApi = f.fullscreen = true;
+    CHECK_EQ(GameScore(f), 0);
+    f.filtered = true;   // marked "Not a game" while the filter is in it (0.31 review): still hidden
+    CHECK_EQ(GameScore(f), 0);
+    f.filtered = false;
+    f.listed = true;   // switched on on purpose
+    CHECK_EQ(GameScore(f), 3);
+    f.filtered = true;
+    CHECK_EQ(GameScore(f), 4);
+}
+
+TEST("the game shown follows the program in front unless a game Phosphor is on runs") {
+    // EeK 0.30: the Xbox app stayed shown after its game came to the front.
+    CHECK(FollowForeground(2, 1));    // an unlisted program shown: the one in front wins
+    CHECK(FollowForeground(1, 2));
+    CHECK(FollowForeground(0, 1));
+    CHECK(!FollowForeground(3, 2));   // a listed game stays shown
+    CHECK(!FollowForeground(4, 3));
+    CHECK(FollowForeground(3, 3));    // another listed game comes up
+    CHECK(!FollowForeground(1, 0));   // never a non-game
+}
+
+TEST("Not a game list: names only, any case, no repeats, removable") {
+    CHECK_EQ(WithName(L"", L"C:\\a\\Tool.EXE", true), std::wstring(L"tool.exe"));
+    CHECK_EQ(WithName(L"tool.exe", L"TOOL.exe", true), std::wstring(L"tool.exe"));
+    CHECK_EQ(WithName(L"a.exe, tool.exe; b.exe", L"tool.exe", false), std::wstring(L"a.exe, b.exe"));
+    CHECK_EQ(SplitNameList(L" a.exe ,\n,A.EXE").size(), (size_t)1);
+}
+
+// ---------------------------------------------------------------- presets and the model's tube and bezel (0.31)
+
+TEST("a preset made without a tube gets its model's tube and bezel when the switch is on") {
+    // EeK 0.30: "Use the model's tube and bezel" did nothing for presets (every starter preset is flat, model_shape=0).
+    const PresetRead r = ReadPreset("[preset]\nformat=1\nname=P\n[look]\ncrt_model=2\nmodel_shape=0\nbezel=0\n", "0.31.0");
+    CHECK(r.ok());
+    Settings s = FactorySettings();
+    UsePresetOn(s, r.preset, true);
+    Settings bvm;
+    ApplyModelShape(bvm, kModelBvm);
+    CHECK_EQ(s.bezel, bvm.bezel);
+    CHECK(s.curve == bvm.curve);
+    CHECK_EQ(s.model, (int)kModelCustom);
+    CHECK_EQ(s.baseModel, (int)kModelBvm);
+    Settings off = FactorySettings();
+    UsePresetOn(off, r.preset, false);
+    CHECK_EQ(off.bezel, 0);
+}
+
+TEST("a preset's own tube and bezel win over its model's") {
+    const PresetRead r = ReadPreset("[preset]\nformat=1\nname=P\n[look]\ncrt_model=1\nmodel_shape=1\nbezel=3\nscreen_curve=0.5\n", "0.31.0");
+    Settings s = FactorySettings();
+    UsePresetOn(s, r.preset, true);
+    CHECK_EQ(s.bezel, 3);
+    CHECK(std::fabs(s.curve - 0.5f) < 1e-6f);
+}
+
+TEST("a preset's game type is used when it has one, kept when it doesn't") {
+    // EeK 0.30: "Pixel art, clean" left Game type on 3D.
+    const PresetRead pixel = ReadPreset("[preset]\nformat=1\nname=P\n[look]\ngame_type=1\n", "0.31.0");
+    CHECK_EQ(pixel.preset.gameType, 1);
+    Settings s = FactorySettings();
+    UsePresetOn(s, pixel.preset, false);
+    CHECK(s.decimateX);
+    CHECK(!s.lineAverage);
+    const PresetRead none = ReadPreset("[preset]\nformat=1\nname=P\n[look]\nmask_type=2\n", "0.31.0");
+    CHECK_EQ(none.preset.gameType, -1);
+    UsePresetOn(s, none.preset, false);
+    CHECK(s.decimateX);   // kept
+    CHECK(WritePreset(pixel.preset).find("game_type=1\n") != std::string::npos);
+    CHECK(WritePreset(none.preset).find("game_type") == std::string::npos);
+}
+
+TEST("changed model values (Custom) still know their model's tube") {
+    Settings s = FactorySettings();
+    ApplyModel(s, kModelConsumer);
+    CHECK_EQ(s.baseModel, (int)kModelConsumer);
+    s.model = kModelCustom;   // a value changed by hand
+    CHECK_EQ(ShapeModel(s), (int)kModelConsumer);
+    Settings old;             // a Custom profile from before 0.31: no base_model
+    CHECK_EQ(ShapeModel(old), (int)kModelPvm);
+    ApplySettingValue(old, "base_model", "5");
+    CHECK_EQ(ShapeModel(old), (int)kModelArcade);
+}
+
+TEST("Reset page: each page puts back only its own values, and all pages together put back everything") {
+    const Settings base = FactorySettings();
+    Settings changed = base;
+    ApplyModel(changed, kModelArcade);   // every value a model sets, beam widths included
+    changed.sourceLines = 224; changed.aspect = 1; changed.mask = 3; changed.cable = 4; changed.gamma = 2.7f;
+    changed.curve = 0.6f; changed.bezel = 4; changed.bezelColor = 1; changed.hdrOutput = true;
+    Settings t = changed;
+    CopyPageValues(kPagePicture, base, t);
+    CHECK_EQ(t.sourceLines, base.sourceLines);
+    CHECK_EQ(t.aspect, base.aspect);
+    CHECK(!t.hdrOutput);
+    CHECK_EQ(t.mask, 3);   // other pages untouched
+    CHECK_EQ(t.bezel, 4);
+    for (int page = 0; page < kSettingsPages; ++page) CopyPageValues(page, base, t);
+    CHECK(PresetLookEquals(t, base, true));
+    CHECK_EQ(t.bezelColor, base.bezelColor);
+    CHECK_EQ(t.sourceLines, base.sourceLines);
+}
+
+TEST("video players: music and video apps can be added as players, browsers and Notepad can't (0.31 review)") {
+    CHECK(!NeverAPlayer(L"C:\\Program Files\\Plex\\Plex HTPC.exe"));
+    CHECK(!NeverAPlayer(L"C:\\foobar2000\\foobar2000.exe"));
+    CHECK(!NeverAPlayer(L"C:\\mpv\\mpv.exe"));
+    CHECK(NeverAPlayer(L"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"));
+    CHECK(NeverAPlayer(L"C:\\Windows\\notepad.exe"));
+}
+
+TEST("mpv export: a bezel always gets room around the picture, whatever Picture size says (0.31 review)") {
+    Settings s;
+    s.bezel = 1;
+    s.bezelFit = false;
+    CHECK(MpvShader(s, "1").find("r.zw *= f;") != std::string::npos);
+    s.bezel = 0;
+    CHECK(MpvShader(s, "1").find("r.zw *= f;") == std::string::npos);
+}
+
+// ---- Golden pictures (0.31): each CRT model's sample picture against a saved reference in tests/golden/. A change
+// to the look shows up here; when it is meant, run PHOSPHOR_UPDATE_GOLDEN=1 tests/unit/run.sh and look at the new
+// .ppm files before committing them.
+TEST("golden: every CRT model's sample picture matches its reference") {
+    const bool update = std::getenv("PHOSPHOR_UPDATE_GOLDEN") != nullptr;
+    fs::create_directories("tests/golden");
+    for (int m = kModelPvm; m < kModelCount; ++m) {
+        Settings s;
+        ApplyModel(s, m);
+        const int w = 160, h = 60;
+        const auto px = Sample(s, w, h, 9.0);
+        const std::string path = "tests/golden/model-" + std::to_string(m) + ".ppm";
+        if (update) {
+            std::ofstream f(path, std::ios::binary);
+            f << "P6\n" << w << " " << h << "\n255\n";
+            for (uint32_t p : px) for (int c = 0; c < 3; ++c) f.put((char)Chan(p, c));
+            continue;
+        }
+        std::ifstream f(path, std::ios::binary);
+        std::string magic;
+        int fw = 0, fh = 0, maxv = 0;
+        f >> magic >> fw >> fh >> maxv;
+        f.get();
+        CHECK(f.good() && magic == "P6" && fw == w && fh == h);
+        if (!f.good() || fw != w || fh != h) continue;
+        int worst = 0, off = 0;
+        for (uint32_t p : px)
+            for (int c = 0; c < 3; ++c) {
+                const int d = std::abs(Chan(p, c) - (int)(uint8_t)f.get());
+                worst = std::max(worst, d);
+                if (d > 2) ++off;
+            }
+        if (off) std::printf("  model %d: %d values differ, by up to %d\n", m, off, worst);
+        CHECK_EQ(off, 0);
+    }
+}
+
+int main() {
+    g_dir = fs::temp_directory_path() / ("phosphor-unit-" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(g_dir, ec);
+    fs::create_directories(g_dir);
+    setenv("PHOSPHOR_CONFIG", (g_dir / "phosphor.ini").c_str(), 1);
+    unsetenv("PHOSPHOR_TARGET");
+    const int failed = check::RunAll();
+    fs::remove_all(g_dir, ec);
+    return failed ? 1 : 0;
 }

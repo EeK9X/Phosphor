@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Quitting Phosphor switches the filter off in a running game, and opening it again brings it back.
-# 0.13: a game started with the app closed waits for it, unless [app] filter_when_closed = 1.
+# 0.13: a game started with the app closed waits for it. 0.31 removed "Filter after Phosphor quits": an old
+# [app] filter_when_closed = 1 no longer keeps the filter without the app.
 # A stand-in app (fakeapp.exe) opens the control block; the Direct3D 11 stand-in game loads phosphor_dx.dll.
 # Checks the log and the picture (scanlines or flat bars) for a clean quit, a reopen and a crash.
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
@@ -50,7 +51,7 @@ game; sleep 8; snap noapp3
 app 30; sleep 5; snap appopen3
 pkill -f dx11game.exe; pkill -f fakeapp.exe; sleep 2
 cp "$OUT/phosphor.log" "$OUT/noapp.log" 2>/dev/null; rm -f "$OUT/phosphor.log"
-# 4. Opt-in "Filter after Phosphor quits": filtered with no app, and kept when the app quits
+# 4. An old "Filter after Phosphor quits" value (removed in 0.31): still no filter without the app, off after a quit
 printf '[app]\nfilter_when_closed = 1\n' >> "$OUT/phosphor.ini"
 game; sleep 8; snap optin4
 app 5; sleep 9; snap optquit4
@@ -67,7 +68,7 @@ check "filter on before the crash" "awk 'BEGIN{exit !($(spread open2) > 0.15)}'"
 check "filter off after the app crashed" "awk 'BEGIN{exit !($(spread crash2) < 0.05)}' && grep -q 'Filter off: Phosphor was closed' '$OUT/crash.log'"
 check "no filter in a game started with the app closed" "awk 'BEGIN{exit !($(spread noapp3) < 0.05)}' && grep -q 'Filter waiting' '$OUT/noapp.log'"
 check "filter switches on when the app opens" "awk 'BEGIN{exit !($(spread appopen3) > 0.15)}' && grep -q 'Filter back on' '$OUT/noapp.log'"
-check "opt-in: filter with the app closed" "awk 'BEGIN{exit !($(spread optin4) > 0.15)}'"
-check "opt-in: filter kept after the app quits" "awk 'BEGIN{exit !($(spread optquit4) > 0.15)}' && grep -q 'the filter stays' '$OUT/optin.log'"
+check "old filter_when_closed: no filter with the app closed" "awk 'BEGIN{exit !($(spread optin4) < 0.05)}'"
+check "old filter_when_closed: filter off after the app quits" "awk 'BEGIN{exit !($(spread optquit4) < 0.05)}' && ! grep -q 'the filter stays' '$OUT/optin.log'"
 echo "--- logs"; cat "$OUT/clean.log" "$OUT/crash.log" "$OUT/noapp.log" "$OUT/optin.log" 2>/dev/null | grep -v "Filter cost"
 exit $fail

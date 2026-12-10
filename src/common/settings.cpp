@@ -73,6 +73,7 @@ int ParseInt(const std::string& v, int fallback, int lo, int hi) {
 void ApplySettingValue(Settings& s, const std::string& key, const std::string& value) {
     if (key == "enabled_at_start") s.enabledAtStart = ParseBool(value, s.enabledAtStart);
     else if (key == "crt_model") s.model = ParseInt(value, s.model, 0, kModelCount - 1);
+    else if (key == "base_model") s.baseModel = ParseInt(value, s.baseModel, 0, kModelCount - 1);
     else if (key == "source_lines") s.sourceLines = ParseInt(value, s.sourceLines, 120, 2160);
     else if (key == "source_width") s.sourceWidth = ParseInt(value, s.sourceWidth, 0, 3840);
     else if (key == "picture_shape") s.aspect = ParseInt(value, s.aspect, 0, 3);
@@ -119,6 +120,8 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "bezel_reflection") s.bezelReflect = ParseFloat(value, s.bezelReflect, 0.f, 2.f);
     else if (key == "bezel_glow") s.bezelGlow = ParseFloat(value, s.bezelGlow, 0.f, 1.f);
     else if (key == "bezel_extended") s.bezelExtended = ParseBool(value, s.bezelExtended);
+    else if (key == "bezel_color") s.bezelColor = ParseInt(value, s.bezelColor, 0, 1);
+    else if (key == "bezel_fit") s.bezelFit = ParseBool(value, s.bezelFit);
     else if (key == "model_shape") s.modelShape = ParseBool(value, s.modelShape);
 }
 
@@ -495,6 +498,8 @@ const char* DefaultSettingsText() {
         "bezel_reflection = 1.0    ; 0..2, the picture reflected on the bezel\n"
         "bezel_glow = 0.3          ; 0..1, the picture's edge lighting the border inside the bezel\n"
         "bezel_extended = 0        ; 1 = the bezel reaches the screen's edges (fills the side bars)\n"
+        "bezel_color = 0           ; 0 black, 1 dark gray\n"
+        "bezel_fit = 0             ; 1 = the picture shrinks so the whole bezel shows\n"
         "model_shape = 0           ; 1 = choosing a CRT model also sets its curve, misconvergence and bezel\n"
         "\n"
         "[hotkeys]\n"
@@ -560,6 +565,7 @@ void ApplyModel(Settings& s, int model) {
     if (model <= kModelCustom || model >= kModelCount) { s.model = kModelCustom; return; }
     const M& m = models[model];
     s.model = model;
+    s.baseModel = model;
     s.mask = m.mask; s.maskSize = m.size; s.maskBgr = false; s.maskStrength = m.strength; s.maskHighlights = m.highlights;
     s.scanStrength = 1.0f; s.beamMin = m.beamMin; s.beamMax = m.beamMax; s.blur = m.blur; s.glow = m.glow;
     s.cable = m.cable; s.ringing = m.ringing; s.gamma = m.gamma; s.temperature = m.temperature;
@@ -582,6 +588,41 @@ void ApplyModelShape(Settings& s, int model) {
     };
     const Shape& m = shapes[(model > kModelCustom && model < kModelCount) ? model : kModelCustom];
     s.curve = m.curve; s.curveType = m.type; s.convergence = m.convergence; s.bezel = m.bezel;
+}
+
+void CopyPageValues(int page, const Settings& f, Settings& t) {
+    switch (page) {
+    case kPagePicture:
+        t.sourceLines = f.sourceLines; t.sourceWidth = f.sourceWidth; t.decimateX = f.decimateX; t.lineAverage = f.lineAverage;
+        t.aspect = f.aspect; t.evenLines = f.evenLines; t.scanStrength = f.scanStrength; t.beamMin = f.beamMin; t.beamMax = f.beamMax; t.hdrOutput = f.hdrOutput;
+        break;
+    case kPageScreen:
+        t.mask = f.mask; t.maskSize = f.maskSize; t.maskBgr = f.maskBgr; t.maskStrength = f.maskStrength;
+        t.maskHighlights = f.maskHighlights; t.verticalGame = f.verticalGame;
+        break;
+    case kPageSignal:
+        t.cable = f.cable; t.ringing = f.ringing; t.blur = f.blur; t.glow = f.glow; t.videoLevels = f.videoLevels;
+        t.composite = f.composite;
+        break;
+    case kPageColor:
+        t.gamma = f.gamma; t.temperature = f.temperature; t.saturation = f.saturation; t.phosphors = f.phosphors;
+        t.brightness = f.brightness;
+        break;
+    case kPageTube:
+        t.curve = f.curve; t.curveType = f.curveType; t.convergence = f.convergence; t.blackLevel = f.blackLevel;
+        break;
+    case kPageBezel:
+        t.bezel = f.bezel; t.bezelColor = f.bezelColor; t.bezelFit = f.bezelFit; t.bezelExtended = f.bezelExtended;
+        t.bezelSize = f.bezelSize; t.bezelReflect = f.bezelReflect; t.bezelGlow = f.bezelGlow;
+        break;
+    default: break;
+    }
+}
+
+int ShapeModel(const Settings& s) {
+    if (s.model > kModelCustom && s.model < kModelCount) return s.model;
+    if (s.baseModel > kModelCustom && s.baseModel < kModelCount) return s.baseModel;
+    return kModelPvm;
 }
 
 const ResolutionChoice* ResolutionChoices(bool video, int* count) {

@@ -15,7 +15,7 @@
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 8;
+constexpr uint32_t kControlVersion = 9;
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 
 enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventSwapchain = 4 };
@@ -60,6 +60,9 @@ struct LiveSettings {             // fixed-size copy of phosphor::Settings
     uint32_t verticalGame;
     uint32_t hdrOutput;           // version 7: HDR output (Experimental build)
     int32_t  composite;           // version 8: real composite (Experimental build)
+    int32_t  baseModel;           // version 9: model the values came from, bezel color, picture fits the bezel
+    int32_t  bezelColor;
+    uint32_t bezelFit;
 };
 
 // Settings <-> LiveSettings (the app writes, the game reads).
@@ -76,6 +79,7 @@ inline LiveSettings ToLive(const Settings& s) {
     l.bezelExtended = s.bezelExtended; l.modelShape = s.modelShape;
     l.blackLevel = s.blackLevel; l.videoLevels = s.videoLevels; l.verticalGame = s.verticalGame; l.hdrOutput = s.hdrOutput;
     l.composite = s.composite;
+    l.baseModel = s.baseModel; l.bezelColor = s.bezelColor; l.bezelFit = s.bezelFit;
     return l;
 }
 inline Settings FromLive(const LiveSettings& l) {
@@ -91,6 +95,7 @@ inline Settings FromLive(const LiveSettings& l) {
     s.bezelExtended = l.bezelExtended != 0; s.modelShape = l.modelShape != 0;
     s.blackLevel = l.blackLevel; s.videoLevels = l.videoLevels; s.verticalGame = l.verticalGame != 0; s.hdrOutput = l.hdrOutput != 0;
     s.composite = l.composite;
+    s.baseModel = l.baseModel; s.bezelColor = l.bezelColor; s.bezelFit = l.bezelFit != 0;
     return s;
 }
 

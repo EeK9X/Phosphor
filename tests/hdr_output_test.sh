@@ -4,7 +4,7 @@
 # Wine has no HDR displays, so PHOSPHOR_TEST_HDR_DISPLAY=1 stands in for Windows HDR being on (Windows never sets it).
 # Checks: with "HDR output" on, the game's next resize makes the swap chain HDR and the game keeps drawing into its
 # stand-in without errors (filter on, and filter off with the pass-through); with Windows HDR off, HDR output off, or
-# the Stable module, nothing changes; the app shows the switch on the Tube page and saves it (Experimental only).
+# the Stable module, nothing changes; the app shows the switch on the Picture page (0.31) and saves it (Experimental only).
 # Screenshots go to the output folder (default build/test/hdr-output).
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows && ./build.sh experimental
 set -uo pipefail
@@ -34,7 +34,7 @@ shot() {
     [ "$game" = dx11game ] && flip="--flip"
     [ "$3" = 1 ] && hdr="PHOSPHOR_TEST_HDR_DISPLAY=1"
     rm -f "$dir/phosphor.log"
-    printf '[app]\nfilter_when_closed = 1\noled_care = 0\n[default]\nsource_lines = 240\nmask_type = 1\n%b\n' "$4" > "$dir/phosphor.ini"
+    printf '[app]\ntest.filter_without_app = 1\noled_care = 0\n[default]\nsource_lines = 240\nmask_type = 1\n%b\n' "$4" > "$dir/phosphor.ini"
     local cfg="Z:$(echo "$dir/phosphor.ini" | tr '/' '\\')"
     (cd "$dir" && env DISPLAY=:93 PHOSPHOR_CONFIG="$cfg" $hdr timeout 60 wine $game.exe $flip --frames 100000 \
         --hold-at 5 --resize-at 240 --load phosphor_dx.dll --load-at 2 --status-out "$1.txt" >/dev/null 2>&1 &)
@@ -76,7 +76,7 @@ check "Direct3D 12, Windows HDR off: stays SDR and says so" \
 check "switch off: nothing changes" "! grep -q 'HDR output' '$OUT/switch-off.log'"
 check "Stable module: nothing changes" "! grep -q 'HDR output' '$OUT/stable.log'"
 
-# ---- app: the switch on the Tube page (Experimental build only)
+# ---- app: the switch on the Picture page (Experimental build only)
 cp dist/Phosphor-$VERSION-experimental/* "$OUT/app/"
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32
 Xvfb :94 -screen 0 3840x2160x24 >/dev/null 2>&1 &
@@ -88,14 +88,14 @@ ini() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" 2>/dev/null | awk -F' *= *' -v
 appshot() { DISPLAY=:94 import -window root -crop 2200x1700+840+212 "$OUT/$1.png" 2>/dev/null; }
 (cd "$OUT/app" && DISPLAY=:94 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
 drive - click 450 66                       # CRT filter tab
-drive - click 1748 408                     # Tube page
-appshot app-1-tube-off
+drive - click 972 408                      # Picture page (0.31: HDR moved there from the Tube page)
+appshot app-1-picture-off
 check "app: HDR output starts off" "[ \"$(ini hdr_output)\" != 1 ]"
-drive - click 1360 1180                    # HDR output (experimental): on
-appshot app-2-tube-on
+drive - click 1360 1330                    # HDR (experimental), the Picture page's sixth row: on
+appshot app-2-picture-on
 check "app: HDR output switches on and is saved" "[ \"$(ini hdr_output)\" = 1 ]"
-drive - click 1748 408                     # Tube page again (closes the tooltip over the row)
-drive - click 1360 1180                    # and off again
+drive - click 972 408                      # Picture page again (closes the tooltip over the row)
+drive - click 1360 1330                    # and off again
 check "app: HDR output switches off" "[ \"$(ini hdr_output)\" != 1 ]"
 DISPLAY=:94 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null

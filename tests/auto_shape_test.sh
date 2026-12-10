@@ -19,7 +19,7 @@ source_lines = 120
 picture_shape = 3
 # The module is loaded with no app running; without this the filter waits for the app.
 [app]
-filter_when_closed = 1
+test.filter_without_app = 1
 oled_care = 0
 INI
 WINCONFIG="Z:$(echo "$OUT/phosphor.ini" | tr '/' '\\')"
