@@ -78,8 +78,6 @@ You may use, change and share Phosphor. Any copy or changed version you share mu
 source code available and this copyright notice kept. If Phosphor helped or inspired your own work, please credit
 EeK9X and link here as well.
 
-Versions up to 0.29 were released under the MIT License; from 0.30 on, Phosphor is GPL-3.0.
-
 ## Credits
 
 Developed by EeK9X. If you like Phosphor, you can [support me on Ko-fi](https://ko-fi.com/eek9x).

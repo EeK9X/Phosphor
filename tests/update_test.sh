@@ -104,6 +104,7 @@ press_check
 shot 4b-experimental-offered
 drive Phosphor button 2 > "$OUT/dialog-experimental.txt"   # Not now
 check "the Experimental build is offered at the same version" "grep -q 'Switch to Phosphor $VERSION Experimental' '$OUT/dialog-experimental.txt' && grep -q 'latest-experimental.json?ref=builds auth=no' '$OUT/server.log'"
+check "the switch says it is the Experimental build of the same version" "grep -q 'This installs the Experimental build of the same version' '$OUT/dialog-experimental.txt'"
 channel 572
 check "Stable again: no question, the channel line goes" "! grep -q '^Channel=' '$OUT/app/Data/update.ini' 2>/dev/null"
 check "no request ever carried a token" "! grep -q 'auth=yes' '$OUT/server.log'"
