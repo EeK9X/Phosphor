@@ -1,7 +1,7 @@
 {
-  "version": "0.31.0",
-  "notes": "- Games: Game Pass games are found; Notepad, browsers and other apps are never taken for games, and \"Not a game\" hides any program.\n- Presets use the model's tube and bezel, set Game type (Pixel art, clean), and PC monitor gives Game type back.\n- Bezel: black by default (Dark gray option), and the picture keeps its full size unless you pick \"Fit bezel\".\n- Discard sits next to Save, and every settings page has its own Reset. \"Filter after Phosphor quits\" is gone.\n- Videos: the picture size no longer jumps in dark scenes or with subtitles. Experimental: HDR has its own switch and turns Windows HDR on; browser filtering is paused.\n",
-  "zip": "Phosphor-0.31.0-experimental-portable.zip",
-  "sha256": "cd16e213c0e3e8b2b04434e1f3c3416df4b2ff849b386e88b6061bcb00cbcfa7",
+  "version": "0.31.1",
+  "notes": "- Black bezel: the corners of the screen are pure black now, for OLED screens; only a thin reflection shows at the glass's edge.\n- The bezel's reflection of the picture is smooth instead of blocky (bright text no longer shows as blocks).\n",
+  "zip": "Phosphor-0.31.1-experimental-portable.zip",
+  "sha256": "4ed4377b095edde88190e5bd40a9c88fc38412c9fd1a425bb8b5c2df20cf97f6",
   "channel": "experimental"
 }
