@@ -32,6 +32,13 @@ Phosphor refuses games with anti-cheat. Don't use it with online multiplayer gam
 Get `Phosphor-<version>-portable.zip` from [Releases](https://github.com/EeK9X/Phosphor/releases/latest).
 Check it against `SHA256SUMS.txt` in the same release if you want to verify the download.
 
+## First run on Windows
+
+Phosphor isn't code-signed yet, so Windows may warn you the first time you run it.
+
+- **"Windows protected your PC"** (Microsoft Defender SmartScreen): click **More info**, then **Run anyway**.
+- **Smart App Control** (Windows 11): when it's on, Windows blocks apps that aren't signed. There's no Run anyway button and no way to allow a single app, so Phosphor can't run on a PC with Smart App Control on.
+
 ## Install
 
 1. Unzip the folder anywhere you can write to (for example `Documents\Phosphor`, not `Program Files`). Keep the files
