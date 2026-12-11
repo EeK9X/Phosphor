@@ -213,6 +213,15 @@ float3 scanAt(float2 p, float h) {
     return lerp(base, scan, SCAN_STRENGTH);
 }
 
+#if DITHER || BEZEL
+// Fixed per-pixel noise 0..1 (see crt.frag's pixelHash): the dither, and the turn of the bezel reflection's taps.
+float pixelHash(float2 p) {
+    float3 q = frac(p.xyx * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return frac((q.x + q.y) * q.z);
+}
+#endif
+
 #if GLOW || BEZEL
 // A wide soft blur of the picture: 4 x 4 taps, written out (see crt.frag's blurAt).
 float3 blurAt(float2 cp, float scale) {
@@ -230,6 +239,28 @@ float3 blurAt(float2 cp, float scale) {
 #endif
 
 #if BEZEL
+// The bezel's reflection (crt.frag's reflBlurAt): 32 taps on a spiral disk turned a different way at every screen
+// pixel, so bright details blur smoothly instead of showing as blocky copies.
+float3 reflBlurAt(float2 cp, float scale, float2 px) {
+    float sigma = 2.45 * scale;
+    float R = 2.0 * sigma;
+    float a0 = 6.2831853 * pixelHash(px);
+    float3 g = 0.0;
+    float gw = 0.0;
+    [loop] for (int i = 0; i < 32; ++i) {
+        float r = R * sqrt((float(i) + 0.5) / 32.0);
+        float a = a0 + float(i) * 2.3999632;
+        float2 off = r * float2(cos(a), sin(a));
+        float w = exp(-0.5 * dot(off, off) / (sigma * sigma));
+        float2 t = clamp(cp + off, 0.5, SRC_SIZE - 0.5);
+        g += w * tex2Dlod(uSignal, float4(t / TEX_SIZE, 0.0, 0.0)).rgb;
+        gw += w;
+    }
+    return g / gw;
+}
+#endif
+
+#if BEZEL
 // Bezel styles (crt.frag's bezelShape): tube corner radius, bevel, plastic light, outer corner radius.
 #if BEZEL == 2
 #define BZ float4(0.012, 0.18, 0.0016, 0.15)
@@ -242,7 +273,7 @@ float3 blurAt(float2 cp, float scale) {
 #endif
 
 // Light of the bezel (crt.frag's bezelAt); cover: how much of the pixel the frame covers.
-float3 bezelAt(float2 rel, float dOpen, float dPic, out float cover) {
+float3 bezelAt(float2 rel, float dOpen, float dPic, float2 px, out float cover) {
     float2 hf = 0.5 * OUT_RECT.zw;
     float T = BEZEL_SIZE;
     float tubeR = max(BZ.x * OUT_RECT.w, 0.06 * CURVE * OUT_RECT.w);
@@ -262,7 +293,7 @@ float3 bezelAt(float2 rel, float dOpen, float dPic, out float cover) {
     float2 out_ = saturate(o * 1e8);
     float2 m = lerp(rel, sg * max(hf - 1.6 * o, -hf), out_);
     float spreadCells = 1.5 + 0.8 * length(o) * toCell.y;
-    float3 refl = blurAt((m + hf) * toCell, min(spreadCells, 3.0)) * BRIGHTNESS;
+    float3 refl = reflBlurAt((m + hf) * toCell, clamp(spreadCells, 2.0, 3.0), px) * BRIGHTNESS;
     float bevel = 1.0 - sstep(BZ.y * 0.6, BZ.y, t);
     float k = BEZEL_REFLECT * lerp(0.010, 0.06, bevel) * exp(-max(0.0, dOpen - BZ.y * T) / (0.3 * T));
     float corner = sstep(0.0, 0.35 * T, min(o.x, o.y));
@@ -270,29 +301,22 @@ float3 bezelAt(float2 rel, float dOpen, float dPic, out float cover) {
 #if BEZEL_GRAY
     float lit = 1.0;
 #else
-    float lit = 1.0 - sstep(0.3, 0.6, t);   // black plastic: pure black in its outer half
+    // black plastic: only a thin band at the bevel's inner edge reflects; the rest is pure black (crt.frag)
+    float lit = (1.0 - sstep(0.2, 0.45, t)) * (1.0 - sstep(0.004, 0.010, dOpen / OUT_RECT.w));
 #endif
-    float3 b = BZ.z * BEZEL_GRAY + (0.012 * edgeLight * exp(-dOpen / (0.4 * T)) + k * refl) * lit;
+    float3 b = BZ.z * BEZEL_GRAY + (0.012 * BEZEL_GRAY * edgeLight * exp(-dOpen / (0.4 * T)) + k * refl) * lit;
     float seam = (1.0 - sstep(0.0, 1.5, abs(o.x - o.y))) * sstep(0.5, 1.5, min(o.x, o.y)) * bevel;
-    b += seam * 0.06 * BEZEL_REFLECT * refl;
+    b += seam * 0.06 * BEZEL_REFLECT * refl * lit;
 #if BEZEL == 2
     b += (1.0 - out_.x) * (sstep(0.5, 1.5, o.y) - sstep(2.0, 3.5, o.y)) * 0.08 * edgeLight;
 #endif
 #if !BEZEL_EXT
-    b += (sstep(-3.0, -1.0, dOuter) - sstep(-1.0, 0.0, dOuter)) * (BZ.z * BEZEL_GRAY + 0.006 * edgeLight);
+    b += (sstep(-3.0, -1.0, dOuter) - sstep(-1.0, 0.0, dOuter)) * BEZEL_GRAY * (BZ.z + 0.006 * edgeLight);
 #endif
     return lerp(col, b, onBezel);
 }
 #endif
 
-#if DITHER
-// Fixed per-pixel noise -1..1 with a triangle-shaped spread (see crt.frag's dither).
-float pixelHash(float2 p) {
-    float3 q = frac(p.xyx * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return frac((q.x + q.y) * q.z);
-}
-#endif
 
 float4 main(float2 uvIn : TEXCOORD0, PIXEL_POS_TYPE vposIn : PIXEL_POS) : PIXEL_OUT {
 #if TATE
@@ -379,7 +403,7 @@ float4 main(float2 uvIn : TEXCOORD0, PIXEL_POS_TYPE vposIn : PIXEL_POS) : PIXEL_
     float3 enc = toEncoded(saturate(col)) * inside;
 #if BEZEL
     float cover;
-    float3 bz = bezelAt(rel, dOpen, edgeDist, cover);
+    float3 bz = bezelAt(rel, dOpen, edgeDist, vpos, cover);
     enc += toEncoded(saturate(bz)) * (1.0 - inside) * cover;
 #endif
 #if DITHER && ENCODE
