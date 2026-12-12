@@ -28,6 +28,7 @@
 
 #include "../common/control.h"
 #include "../common/settings.h"
+#include "../common/uifont.h"
 #include "../common/version.h"
 #include "../dx/dx_common.h"
 #include "../layer/runtime.h"
@@ -444,8 +445,7 @@ LRESULT CALLBACK NoticeProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         FillRect(dc, &rc, bg);
         DeleteObject(bg);
         const int dpi = (int)GetDpiForWindow(h);
-        HFONT font = CreateFontW(-MulDiv(10, dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, DEFAULT_QUALITY, 0,
-                                 L"Segoe UI");
+        HFONT font = MakeUiFont(MulDiv(14, dpi, 96), FW_NORMAL);
         HGDIOBJ old = SelectObject(dc, font);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(236, 236, 240));

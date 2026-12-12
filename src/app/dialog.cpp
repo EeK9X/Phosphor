@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../common/uifont.h"
+
 namespace phosphor {
 
 namespace {
@@ -87,10 +89,8 @@ COLORREF Mix(COLORREF a, COLORREF b, float t) {
 
 gp::Color Gc(COLORREF c) { return gp::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
 
-HFONT Font(const State& st, int pt10, int weight) {
-    return CreateFontW(-(int)std::lround(pt10 * st.dpi / 720.f), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-}
+// px: the size at 100%, in pixels (Windows 11 type ramp).
+HFONT Font(const State& st, int px, int weight) { return MakeUiFont((int)std::lround(px * st.dpi / 96.f), weight); }
 
 void FreeFonts(State& st) {
     for (HFONT* f : {&st.heading, &st.body, &st.strong, &st.small, &st.smallStrong})
@@ -99,11 +99,11 @@ void FreeFonts(State& st) {
 
 void MakeFonts(State& st) {
     FreeFonts(st);
-    st.heading = Font(st, 135, FW_SEMIBOLD);
-    st.body = Font(st, 100, FW_NORMAL);
-    st.strong = Font(st, 100, FW_SEMIBOLD);
-    st.small = Font(st, 90, FW_NORMAL);
-    st.smallStrong = Font(st, 90, FW_SEMIBOLD);
+    st.heading = Font(st, 18, FW_SEMIBOLD);
+    st.body = Font(st, 14, FW_NORMAL);
+    st.strong = Font(st, 14, FW_SEMIBOLD);
+    st.small = Font(st, 12, FW_NORMAL);
+    st.smallStrong = Font(st, 14, FW_SEMIBOLD);
 }
 
 constexpr UINT kWrap = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
@@ -895,7 +895,7 @@ int ShowDialog(HWND owner, DlgSpec& spec) {
         return spec.cancelId;
     }
     st.dpi = GetDpiForWindow(hwnd);
-    st.s = st.dpi / 96.f;
+    st.s = st.dpi / 96.f * (14.f / 12.f);   // the layout was drawn for 12 px body text
     MakeFonts(st);
     Layout(st);
     ApplyFrame(hwnd);

@@ -65,6 +65,10 @@ static void PrintText(HWND dlg) {
     CloseClipboard();
 }
 
+// Click, move and wheel positions in the tests are written for the layout at 12 px body text (3 px per DIP at 300%).
+// The layout is 14/12 larger now, so the positions are scaled to match.
+int At(const wchar_t* v) { return (int)(_wtoi(v) * 14.0 / 12.0 + 0.5); }
+
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) return 1;
     if (std::wstring(argv[2]) == L"cancel-window" || (std::wstring(argv[2]) == L"save-as" && argc > 3)) {
@@ -94,16 +98,16 @@ int wmain(int argc, wchar_t** argv) {
     if (std::wstring(argv[2]) == L"move" && argc > 4) {   // pointer over a point of the main window (tooltips)
         HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
         if (!main) return 2;
-        POINT pt{_wtoi(argv[3]), _wtoi(argv[4])};
+        POINT pt{At(argv[3]), At(argv[4])};
         ClientToScreen(main, &pt);
         SetCursorPos(pt.x, pt.y);
-        PostMessageW(main, WM_MOUSEMOVE, 0, MAKELPARAM(_wtoi(argv[3]), _wtoi(argv[4])));
+        PostMessageW(main, WM_MOUSEMOVE, 0, MAKELPARAM(At(argv[3]), At(argv[4])));
         return 0;
     }
     if (std::wstring(argv[2]) == L"wheel" && argc > 5) {   // mouse wheel over a point of the main window: wheel <x> <y> <clicks, + is up>
         HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
         if (!main) return 2;
-        POINT pt{_wtoi(argv[3]), _wtoi(argv[4])};
+        POINT pt{At(argv[3]), At(argv[4])};
         ClientToScreen(main, &pt);
         PostMessageW(main, WM_MOUSEWHEEL, MAKEWPARAM(0, _wtoi(argv[5]) * WHEEL_DELTA), MAKELPARAM(pt.x, pt.y));
         return 0;
@@ -218,7 +222,7 @@ int wmain(int argc, wchar_t** argv) {
         HWND main = nullptr;
         for (int i = 0; i < 100 && !(main = FindWindowW(L"PhosphorMainWindow", nullptr)); ++i) Sleep(100);
         if (!main) return 2;
-        const LPARAM at = MAKELPARAM(_wtoi(argv[3]), _wtoi(argv[4]));
+        const LPARAM at = MAKELPARAM(At(argv[3]), At(argv[4]));
         PostMessageW(main, WM_MOUSEMOVE, 0, at);
         PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, at);
         PostMessageW(main, WM_LBUTTONUP, 0, at);

@@ -29,30 +29,30 @@ start
 drive - size > "$OUT/size-1.txt"
 shot 1-games-100
 check "title shows the version" "grep -q 'title Phosphor $VERSION' '$OUT/size-1.txt'"
-check "opens at 100% (720 DIP wide = 2160 px), not the old saved size" "grep -q 'client 2160x' '$OUT/size-1.txt'"
+check "opens at 100% (720 DIP wide = 2520 px), not the old saved size" "grep -q 'client 2520x' '$OUT/size-1.txt'"
 check "the old saved size is removed" "! grep -q '^zoom=' '$OUT/app/Data/phosphor.ini'"
 drive - click 744 66 >/dev/null; sleep 1        # Options tab
 shot 2-options-100
 # Reset window size (0.12): drag the window smaller, then the link beside Text size puts it back to the default size.
 drive - resize 1900 1800 >/dev/null; sleep 2
 cw=$(drive - size | sed -n 's/client \([0-9]*\)x.*/\1/p')
-check "the window was made smaller ($cw px)" "[ '${cw:-0}' -lt 2160 ]"
+check "the window was made smaller ($cw px)" "[ '${cw:-0}' -lt 2520 ]"
 shot 2b-options-dragged
-drive - click $(( 300 * cw / 720 )) $(( 474 * cw / 720 )) >/dev/null; sleep 2   # Reset window size link
+drive - click $(( 300 * cw / 840 )) $(( 474 * cw / 840 )) >/dev/null; sleep 2   # Reset window size link
 drive - size > "$OUT/size-reset.txt"
-check "Reset window size: back to 2160 px wide" "grep -q 'client 2160x' '$OUT/size-reset.txt'"
+check "Reset window size: back to 2520 px wide" "grep -q 'client 2520x' '$OUT/size-reset.txt'"
 drive - click 675 1512 >/dev/null; sleep 2      # Text size 150%
 drive - size > "$OUT/size-2.txt"
 shot 3-options-150-top 3840x2160+0+0
 check "150% is saved" "grep -q '^text_size=150' '$OUT/app/Data/phosphor.ini'"
-check "150%: 3240 px wide" "grep -q 'client 3240x' '$OUT/size-2.txt'"
+check "150%: 3780 px wide" "grep -q 'client 3780x' '$OUT/size-2.txt'"
 drive - wheel 1600 1000 -20 >/dev/null; sleep 1
 shot 4-options-150-scrolled 3840x2160+0+0
 quit
 start
 drive - size > "$OUT/size-3.txt"
 shot 5-reopened-150 3840x2160+0+0
-check "reopens at 150%" "grep -q 'client 3240x' '$OUT/size-3.txt'"
+check "reopens at 150%" "grep -q 'client 3780x' '$OUT/size-3.txt'"
 quit
 sed -i 's/^theme=.*$//' "$OUT/app/Data/phosphor.ini"
 sed -i 's/^\[app\]\r\?$/[app]\r\ntheme=1\r/' "$OUT/app/Data/phosphor.ini"

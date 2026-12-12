@@ -24,7 +24,7 @@ fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 drive() { timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; }
 quit() { wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 4; }
-shot() { import -window root -crop "${2:-2400x2160+0+0}" "$OUT/$1.png" 2>/dev/null; }
+shot() { import -window root -crop "${2:-3200x2160+0+0}" "$OUT/$1.png" 2>/dev/null; }
 # Brightness (0-255) of the window background at a point of the screen.
 light() { convert "$OUT/$1.png" -format "%[fx:int(255*p{$2,$3}.intensity)]" info: 2>/dev/null; }
 fresh() {   # a new portable folder, as unzipped, and no settings copy from earlier runs
@@ -60,12 +60,12 @@ for tab in "games 168" "filter 450" "options 744" "about 1002"; do
     check "tab $1 opens and draws" "[ \$(convert '$OUT/4-tab-$1-dark.png' -format '%k' info:) -gt 20 ]"
 done
 # About: the Ko-fi support link is drawn in the link color (accent blue) under the license line.
-kofi=$(convert "$OUT/4-tab-about-dark.png" -crop 600x66+936+752 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
+kofi=$(convert "$OUT/4-tab-about-dark.png" -crop 760x80+780+690 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
     -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null)
 check "About shows the Ko-fi support link ($kofi link pixels)" "[ \${kofi:-0} -gt 1000 ]"
 # About: the project link (github.com/EeK9X/Phosphor) under "Source code" on the right, 344 DIP right and 202 DIP
 # below the Ko-fi link, also in the link color.
-src=$(convert "$OUT/4-tab-about-dark.png" -crop 600x66+1968+1358 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
+src=$(convert "$OUT/4-tab-about-dark.png" -crop 700x80+1990+1400 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
     -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null)
 check "About shows the source code link ($src link pixels)" "[ \${src:-0} -gt 1000 ]"
 cmp -s "$OUT/4-tab-games-dark.png" "$OUT/4-tab-options-dark.png" && { echo "FAIL tabs show different pages"; fail=1; } || echo "PASS tabs show different pages"
