@@ -1,7 +1,7 @@
 {
-  "version": "0.31.1",
-  "notes": "- Black bezel: the corners of the screen are pure black now, for OLED screens; only a thin reflection shows at the glass's edge.\n- The bezel's reflection of the picture is smooth instead of blocky (bright text no longer shows as blocks).\n",
-  "zip": "Phosphor-0.31.1-experimental-portable.zip",
-  "sha256": "4ed4377b095edde88190e5bd40a9c88fc38412c9fd1a425bb8b5c2df20cf97f6",
+  "version": "0.31.2",
+  "notes": "- Larger, easier-to-read text: 14 px body text and 12 px captions at 100%, in Segoe UI Variable where installed.\n- The window and dialogs grow to match; Text size still goes from 100% to 175%.\n",
+  "zip": "Phosphor-0.31.2-experimental-portable.zip",
+  "sha256": "b1fa33b2990a40b6b1112aadf926d99c5fd6b5945e7257cd32252aeb4e739261",
   "channel": "experimental"
 }
