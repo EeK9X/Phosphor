@@ -4,6 +4,9 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.32.0
+- Updates: with no experimental features to test, Experimental is not published, and Check for updates on the Experimental channel gives you Stable and says so.
+
 ## 0.31.1
 - Black bezel: the corners of the screen are pure black now, for OLED screens; only a thin reflection shows at the glass's edge.
 - The bezel's reflection of the picture is smooth instead of blocky (bright text no longer shows as blocks).

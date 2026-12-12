@@ -4487,6 +4487,7 @@ void OnUpdateResult(UpdateResult* r) {
                      (r->version == PHOSPHOR_VERSION_WSTRING ? L" of the same version" : L"") +
                      L", which adds features that are still being tested.";
         if (r->channelSwitch && !r->experimental) d.text += L" Experimental features are turned off first. Your settings are kept.";
+        if (r->noExperimental) d.text += std::wstring(L" ") + NoExperimentalText();   // 0.32
         d.listTitle = L"What's new";
         d.items = NoteItems(r->notes);
         d.note = L"Phosphor restarts to finish. Settings are kept; restart running games afterward.";

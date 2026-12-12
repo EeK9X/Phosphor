@@ -3,7 +3,7 @@
 # Checks: nothing published yet, no request ever carries a token and a token left by an earlier build is removed,
 # up to date, a newer version with a wrong checksum is refused, a newer version installs (files swapped, the new
 # Phosphor starts and says so, *.old and Data\update cleaned up, settings kept), the update channel (Experimental asks
-# first, reads latest-experimental.json), and no connection.
+# first, reads latest-experimental.json; with none, the channel gives Stable), and no connection.
 # Screenshots of the About tab after each step go to the output folder (default build/test/update).
 # Needs: wine, xvfb, imagemagick, python3. Build first: ./build.sh windows
 set -uo pipefail
@@ -98,6 +98,13 @@ sleep 2
 settle "grep -q '^Channel=experimental' '$OUT/app/Data/update.ini'"
 cat "$OUT/app/Data/update.ini" > "$OUT/update-ini-experimental.txt"
 check "the channel is saved" "grep -q '^Channel=experimental' '$OUT/app/Data/update.ini'"
+# No experimental features right now: no latest-experimental.json, so the channel gives Stable and says so.
+latest 99.0.0 "$GOOD"
+press_check
+drive Phosphor button 2 > "$OUT/dialog-empty-experimental.txt"   # Not now
+check "empty Experimental channel: Stable is offered and the check says why" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-empty-experimental.txt' && grep -q 'No experimental features right now' '$OUT/dialog-empty-experimental.txt' && ! grep -q 'Switch to' '$OUT/dialog-empty-experimental.txt' && grep -q 'latest-experimental.json?ref=builds auth=no' '$OUT/server.log'"
+# With experimental features, each Experimental build matches Stable's version.
+latest "$VERSION" "$GOOD"
 printf '{"version": "%s", "notes": "Experimental notes.", "zip": "Phosphor-99.0.0-portable.zip", "sha256": "%s", "channel": "experimental"}' \
     "$VERSION" "$GOOD" > "$OUT/srv/latest-experimental.json"
 press_check

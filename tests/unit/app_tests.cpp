@@ -59,6 +59,20 @@ TEST("update channels: the file per channel, and what a check offers") {
     CHECK(OffersInstall(L"0.19.0", L"0.19.0", false, true));
 }
 
+TEST("update channels: an empty Experimental channel gives Stable") {
+    // No Experimental file, or one older than Stable's (left over): nothing to test.
+    CHECK(ExperimentalChannelEmpty(false, L"", L"0.32.0"));
+    CHECK(ExperimentalChannelEmpty(true, L"0.31.1", L"0.32.0"));
+    // Built with Stable (features exist): a real channel.
+    CHECK(!ExperimentalChannelEmpty(true, L"0.32.0", L"0.32.0"));
+    CHECK(!ExperimentalChannelEmpty(true, L"0.33.0", L"0.32.0"));
+    // Then Stable's file decides: a Stable app stays put or updates, an Experimental app goes back to Stable.
+    CHECK(!OffersInstall(L"0.32.0", L"0.32.0", false, false));
+    CHECK(OffersInstall(L"0.32.0", L"0.31.1", false, false));
+    CHECK(OffersInstall(L"0.32.0", L"0.32.0", true, false));
+    CHECK(std::wstring(NoExperimentalText()).find(L"No experimental features right now") == 0);
+}
+
 TEST("update channel: saved in update.ini, and the file goes when nothing is left") {
     const std::wstring ini = g_dir + L"\\update.ini";
     DeleteFileW(ini.c_str());

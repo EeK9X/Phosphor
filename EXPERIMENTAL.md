@@ -10,6 +10,13 @@ days (Stable or remove). A feature moves to Stable only with EeK's go.
 | Filter browsers and Store apps (screen copy: `phosphor_screen.exe`, Videos tab, `[app] exp.screen_filter`, `screen_apps.txt`) | 2026-12-06 (0.22.0); PAUSED in 0.31.0 (EeK: rebuild with tests on GitHub's Windows runners playing a real video in Edge, then bring it back; `kScreenCopy` in app.cpp, not shipped) | 8 (a new process), 4 (real browsers and DRM video can't be tested on CI), 9 (work on every copied frame) | 2026-12-20 | 2027-01-20 |
 | HDR output for SDR DirectX 11 and 12 games and video players (Picture page switch since 0.31.0; turns Windows HDR on while a filtered game uses it, per game `hdr_output`, `src/dx/hdr_output.cpp`) | 2026-12-06 (0.25.0; DirectX 12 in 0.27.0) | 2 (new swap chain, device and texture hooks in games), 4 (needs a real HDR display; CI has none), 9 (a pass on every frame even with the filter off) | 2026-12-20 | 2027-01-20 |
 
+Publishing: an Experimental build is published only while this table has shipped features (the paused screen copy
+doesn't count). Then every Stable release also gets an Experimental build (Stable plus the test features, same version);
+`build.sh` writes its notes: "Same as Stable x.y, no new experimental changes" (unless a `docs/CHANGES.md` line starts with
+"Experimental:") and the list in `EXP_FEATURES`, which says where each feature is turned on. When the table is empty,
+publish no Experimental build and delete `latest-experimental.json` and the old Experimental zip from `builds`: the app
+then gives the Experimental channel Stable and says "No experimental features right now" (0.32).
+
 Real composite revert: nothing outside Phosphor's folder; the Stable app writes `experimental = 0` into the control
 block, so games drop it at once, and keeps `exp.composite` for a later return to Experimental.
 
