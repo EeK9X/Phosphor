@@ -24,6 +24,9 @@ struct UpdateResult {
     std::wstring newDir;    // kReady: the unpacked new files
     bool experimental = false;   // the offered build is the Experimental one
     bool channelSwitch = false;  // it's the other channel's build (offered whatever its version)
+    // 0.32: the Experimental channel was chosen but has no build (no experimental features right now), so this result
+    // is Stable's: `experimental` is false, and channelSwitch means "Go back to Stable" for the Experimental app.
+    bool noExperimental = false;
 };
 
 // Both run on a worker thread and post `msg` to `hwnd` with a heap UpdateResult* in lParam (the receiver deletes it).
@@ -49,6 +52,12 @@ bool ExperimentalChannel();
 bool SetExperimentalChannel(bool on);
 // Whether a check offers `latest` to a build of `current`: newer on the same channel, or any version of the other channel.
 bool OffersInstall(const std::wstring& latest, const std::wstring& current, bool buildExperimental, bool wantExperimental);
+
+// 0.32: Experimental is published only while experimental features exist, and then each publish matches Stable's version.
+// The channel is empty when its file is missing or older than Stable's (left over from before the last Stable publish).
+bool ExperimentalChannelEmpty(bool haveExperimental, const std::wstring& experimentalVersion, const std::wstring& stableVersion);
+// What a check says when the Experimental channel is empty: it gives Stable.
+const wchar_t* NoExperimentalText();
 
 // ---------------------------------------------------------------- preset library (0.21)
 // "Get new presets...": reads presets/library.txt on the builds branch (see src/common/library.h), downloads the

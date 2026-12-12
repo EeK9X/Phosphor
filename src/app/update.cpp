@@ -484,8 +484,22 @@ UpdateResult* Fail(const std::wstring& message) {
 
 UpdateResult* Check() {
     ForgetOldToken();
-    const bool wantExperimental = ExperimentalChannel();
-    const Response r = GetBuildFile(ChannelFile(wantExperimental));
+    bool wantExperimental = ExperimentalChannel();
+    Response r = GetBuildFile(ChannelFile(wantExperimental));
+    bool noExperimental = false;
+    if (wantExperimental) {
+        // 0.32: with no experimental features there is no Experimental build; the channel gives Stable.
+        const bool haveExperimental = r.status == 200;
+        if (!haveExperimental && r.status != 404) return Fail(HttpError(r));
+        const Response stable = GetBuildFile(ChannelFile(false));
+        const std::wstring stableVersion = stable.status == 200 ? JsonString(stable.body, "version") : L"";
+        if (!stableVersion.empty() &&
+            ExperimentalChannelEmpty(haveExperimental, haveExperimental ? JsonString(r.body, "version") : L"", stableVersion)) {
+            wantExperimental = false;
+            noExperimental = true;
+            r = stable;
+        }
+    }
     if (r.status != 200) return Fail(HttpError(r));
     auto* u = new UpdateResult;
     u->version = JsonString(r.body, "version");
@@ -498,12 +512,14 @@ UpdateResult* Check() {
         return Fail(L"The published update information is incomplete (no version or no portable zip). Try again later.");
     }
     u->experimental = wantExperimental;
+    u->noExperimental = noExperimental;
     u->channelSwitch = wantExperimental != kExperimentalBuild;
     if (OffersInstall(u->version, PHOSPHOR_VERSION_WSTRING, kExperimentalBuild, wantExperimental)) {
         u->kind = UpdateResult::kNewer;
     } else {
         u->kind = UpdateResult::kUpToDate;
         u->message = L"Phosphor " PHOSPHOR_FULL_VERSION_WSTRING L" is up to date.";
+        if (noExperimental) u->message += std::wstring(L" ") + NoExperimentalText();
     }
     return u;
 }
@@ -666,6 +682,12 @@ bool OffersInstall(const std::wstring& latest, const std::wstring& current, bool
     // even when Stable is the same version or older.
     return wantExperimental != buildExperimental || CompareVersions(latest, current) > 0;
 }
+
+bool ExperimentalChannelEmpty(bool haveExperimental, const std::wstring& experimentalVersion, const std::wstring& stableVersion) {
+    return !haveExperimental || CompareVersions(experimentalVersion, stableVersion) < 0;
+}
+
+const wchar_t* NoExperimentalText() { return L"No experimental features right now, so the Experimental channel gives you the Stable build."; }
 
 bool ExperimentalChannel() { return ReadIniLine("Channel") == "experimental"; }
 bool SetExperimentalChannel(bool on) { return SetIniLine("Channel", on ? "experimental" : ""); }
