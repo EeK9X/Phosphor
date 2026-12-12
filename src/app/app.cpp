@@ -37,6 +37,7 @@
 #include "../common/mpv_shader.h"
 #include "../common/preset.h"
 #include "../common/settings.h"
+#include "../common/uifont.h"
 #include "../common/version.h"
 #include "../layer/status.h"
 #include "anticheat.h"
@@ -285,7 +286,7 @@ const int kMaskSizes[] = {2, 3, 4, 6};
 const wchar_t* kMaskSizeLabels[] = {L"2 px", L"3 px", L"4 px", L"6 px"};
 const wchar_t* kThemeLabels[] = {L"Dark", L"Light", L"Match Windows"};
 const wchar_t* kChannelLabels[] = {L"Stable", L"Experimental"};
-// Text size: the whole window scales. 100% is Segoe UI 9 pt, the Windows default (the same as Flatline).
+// Text size: the whole window scales. 100% is the Windows 11 type ramp: 14 px body text, 12 px captions.
 const int kTextSizes[] = {100, 125, 150, 175};
 const wchar_t* kTextSizeLabels[] = {L"100%", L"125%", L"150%", L"175%"};
 const wchar_t* kShapeLabels[] = {L"Fill", L"4:3", L"16:9", L"Auto"};
@@ -373,6 +374,9 @@ const RowDef kPages[kPageCount][kPageRows] = {
 
 HWND g_hwnd = nullptr;
 UINT g_dpi = 96;
+// The layout was drawn for 12 px body text; the body is 14 px now, so everything scales by this on top of DPI.
+constexpr float kUiBase = 14.f / 12.f;
+float DpiScale() { return g_dpi / 96.f * kUiBase; }
 float g_scale = 1.f;
 HFONT g_fontBody = nullptr, g_fontStrong = nullptr, g_fontSmall = nullptr, g_fontSection = nullptr,
       g_fontName = nullptr, g_fontTitle = nullptr;
@@ -579,21 +583,18 @@ std::wstring GameName(const std::wstring& path, const std::wstring& title) {
 
 // ---------------------------------------------------------------- fonts
 
-HFONT MakeFont(int pointsTimes10, int weight) {
-    return CreateFontW(-(int)std::lround(pointsTimes10 * 96.f * g_scale / 720.f), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
-                       L"Segoe UI");
-}
+// px: the size at 100% text size, in pixels (the Windows 11 type ramp: body 14, captions 12, headings 16-20).
+HFONT MakeFont(int px, int weight) { return MakeUiFont((int)std::lround(px * g_scale / kUiBase), weight); }
 
 void MakeFonts() {
     for (HFONT* f : {&g_fontBody, &g_fontStrong, &g_fontSmall, &g_fontSection, &g_fontName, &g_fontTitle})
         if (*f) DeleteObject(*f), *f = nullptr;
-    g_fontBody = MakeFont(90, FW_NORMAL);
-    g_fontStrong = MakeFont(90, FW_SEMIBOLD);
-    g_fontSmall = MakeFont(80, FW_NORMAL);
-    g_fontSection = MakeFont(105, FW_SEMIBOLD);   // card and section headings
-    g_fontName = MakeFont(120, FW_SEMIBOLD);
-    g_fontTitle = MakeFont(150, FW_SEMIBOLD);
+    g_fontBody = MakeFont(14, FW_NORMAL);
+    g_fontStrong = MakeFont(14, FW_SEMIBOLD);
+    g_fontSmall = MakeFont(12, FW_NORMAL);
+    g_fontSection = MakeFont(16, FW_SEMIBOLD);   // card and section headings
+    g_fontName = MakeFont(18, FW_SEMIBOLD);
+    g_fontTitle = MakeFont(20, FW_SEMIBOLD);
 }
 
 // ---------------------------------------------------------------- control block (app -> layer)
@@ -1759,7 +1760,7 @@ void LayoutOptions() {
 // The About tab's support link (text and the page it opens).
 constexpr const wchar_t* kSupportText = L"Support me on Ko-fi: ko-fi.com/eek9x";
 constexpr const wchar_t* kSupportUrl = L"https://ko-fi.com/eek9x";
-constexpr float kSupportW = 260;   // the text is about 215 DIP wide in Segoe UI 9 pt
+constexpr float kSupportW = 260;   // the text is about 215 DIP wide in 14 px text
 // The About tab's project link.
 constexpr const wchar_t* kSourceText = L"github.com/EeK9X/Phosphor";
 constexpr const wchar_t* kSourceUrl = L"https://github.com/EeK9X/Phosphor";
@@ -4846,7 +4847,7 @@ RECT WorkArea() {
 // text works on any screen (a 4K screen at 300% is 1280 x 720 DIPs).
 float FitZoom() {
     const RECT wa = WorkArea();
-    const float zw = ((wa.right - wa.left) - FrameExtra().cx) / (kWidth * g_dpi / 96.f);
+    const float zw = ((wa.right - wa.left) - FrameExtra().cx) / (kWidth * DpiScale());
     return std::max(kMinZoom, zw);
 }
 
@@ -4899,7 +4900,7 @@ void ScrollFocusIntoView() {
 
 void ApplyZoom(float zoom) {
     g_zoom = std::clamp(zoom, kMinZoom, 4.f);
-    g_scale = g_dpi / 96.f * g_zoom;
+    g_scale = DpiScale() * g_zoom;
     MakeFonts();
 }
 
@@ -5043,7 +5044,7 @@ void OnSizing(WPARAM edge, RECT* r) {
     RECT frame{0, 0, 100, 100};
     AdjustWindowRectExForDpi(&frame, (DWORD)GetWindowLongW(g_hwnd, GWL_STYLE), FALSE, 0, g_dpi);
     const int extraW = frame.right - frame.left - 100, extraH = frame.bottom - frame.top - 100;
-    const float base = g_dpi / 96.f;
+    const float base = DpiScale();
     const float zw = (r->right - r->left - extraW) / (kWidth * base);
     const float zh = (r->bottom - r->top - extraH) / (ContentHeight() * base);
     const bool vertical = edge == WMSZ_TOP || edge == WMSZ_BOTTOM;
@@ -5095,7 +5096,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SIZE:
         if (wp == SIZE_MINIMIZED) FreeSamples();   // drawn again when Phosphor is shown
         if (wp != SIZE_MINIMIZED && LOWORD(lp) > 0) {
-            const float z = LOWORD(lp) / (kWidth * g_dpi / 96.f);
+            const float z = LOWORD(lp) / (kWidth * DpiScale());
             if (std::fabs(z - g_zoom) > 0.001f) ApplyZoom(z);
             ClampScroll();
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -5104,8 +5105,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     // The size you drag the window to lasts until Phosphor closes; it always opens at the text size (Options).
     case WM_GETMINMAXINFO: {
         auto* mm = reinterpret_cast<MINMAXINFO*>(lp);
-        RECT r{0, 0, (int)std::lround(kWidth * g_dpi / 96.f * kMinZoom),
-               std::min((int)std::lround(ContentHeight() * g_dpi / 96.f * kMinZoom), MaxClientH())};
+        RECT r{0, 0, (int)std::lround(kWidth * DpiScale() * kMinZoom),
+               std::min((int)std::lround(ContentHeight() * DpiScale() * kMinZoom), MaxClientH())};
         AdjustWindowRectExForDpi(&r, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), FALSE, 0, g_dpi);
         mm->ptMinTrackSize = {r.right - r.left, r.bottom - r.top};
         return 0;
