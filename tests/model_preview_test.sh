@@ -29,13 +29,14 @@ quit() { DISPLAY=:94 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 4;
 ini() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | awk -F' *= *' -v k="$1" '$0=="[default]"{d=1;next} /^\[/{d=0} d&&$1==k{print $2}'; }
 # Layout in DIPs times the scale (3 at 300% and 100% text size): model rows at x 82, y 162 + 28 per row (Custom 10 lower).
 S=3
+P() { echo $(( $1 * S * 7 / 6 )); }   # a DIP in screenshot pixels: the layout is 14/12 larger than the clicks below assume (uidrive scales those)
 row() { echo "$(( 82 * S )) $(( (160 + 24 * $1 + ($1 == 6 ? 10 : 0)) * S ))"; }   # rows 24 DIP from 148; Custom (6) after a gap
 ORIGIN=""
 grab() {   # $1 name: the whole model card; $1-sample: the sample picture only
     DISPLAY=:94 import -window root "$OUT/root.png" 2>/dev/null
     read -r ox oy <<< "$ORIGIN"
-    convert "$OUT/root.png" -crop $(( 248 * S ))x$(( 452 * S ))+$(( ox + 16 * S ))+$(( oy + 100 * S )) +repage "$OUT/$1.png"
-    convert "$OUT/root.png" -crop $(( 208 * S ))x$(( 76 * S ))+$(( ox + 40 * S ))+$(( oy + 404 * S )) +repage "$OUT/$1-sample.png"
+    convert "$OUT/root.png" -crop $(P 248)x$(P 452)+$(( ox + $(P 16) ))+$(( oy + $(P 100) )) +repage "$OUT/$1.png"
+    convert "$OUT/root.png" -crop $(P 208)x$(P 76)+$(( ox + $(P 40) ))+$(( oy + $(P 404) )) +repage "$OUT/$1-sample.png"
 }
 differs() { [ "$(compare -metric AE "$OUT/$1-sample.png" "$OUT/$2-sample.png" null: 2>&1 | cut -d' ' -f1)" -gt 500 ]; }
 same() { [ "$(compare -metric AE "$OUT/$1-sample.png" "$OUT/$2-sample.png" null: 2>&1 | cut -d' ' -f1)" -eq 0 ]; }

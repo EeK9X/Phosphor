@@ -4,6 +4,10 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.31.2
+- Larger, easier-to-read text: 14 px body text and 12 px captions at 100%, in Segoe UI Variable where installed.
+- The window and dialogs grow to match; Text size still goes from 100% to 175%.
+
 ## 0.31.1
 - Black bezel: the corners of the screen are pure black now, for OLED screens; only a thin reflection shows at the glass's edge.
 - The bezel's reflection of the picture is smooth instead of blocky (bright text no longer shows as blocks).
