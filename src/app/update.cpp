@@ -493,6 +493,8 @@ UpdateResult* Check() {
         if (!haveExperimental && r.status != 404) return Fail(HttpError(r));
         const Response stable = GetBuildFile(ChannelFile(false));
         const std::wstring stableVersion = stable.status == 200 ? JsonString(stable.body, "version") : L"";
+        // Without Stable's version there is nothing to compare with: say so instead of offering a stale build.
+        if (stable.status != 200 && (haveExperimental || stable.status != 404)) return Fail(HttpError(stable));
         if (!stableVersion.empty() &&
             ExperimentalChannelEmpty(haveExperimental, haveExperimental ? JsonString(r.body, "version") : L"", stableVersion)) {
             wantExperimental = false;
