@@ -1,7 +1,7 @@
 {
-  "version": "0.31.2",
-  "notes": "- Larger, easier-to-read text: 14 px body text and 12 px captions at 100%, in Segoe UI Variable where installed.\n- The window and dialogs grow to match; Text size still goes from 100% to 175%.\n",
-  "zip": "Phosphor-0.31.2-experimental-portable.zip",
-  "sha256": "b1fa33b2990a40b6b1112aadf926d99c5fd6b5945e7257cd32252aeb4e739261",
+  "version": "0.32.0",
+  "notes": "- Same as Stable 0.32.0, no new experimental changes.\n- Updates: with no experimental features to test, Experimental is not published, and Check for updates on the Experimental channel gives you Stable and says so.\n- Test features, all off by default: Real composite (Signal page) and HDR (Picture page).\n",
+  "zip": "Phosphor-0.32.0-experimental-portable.zip",
+  "sha256": "60e669f92bca46ab8a1e8a408f860f167c72443e7fd29b613d97b5e5b035a28c",
   "channel": "experimental"
 }

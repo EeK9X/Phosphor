@@ -1,6 +1,6 @@
 {
-  "version": "0.31.2",
-  "notes": "- Larger, easier-to-read text: 14 px body text and 12 px captions at 100%, in Segoe UI Variable where installed.\n- The window and dialogs grow to match; Text size still goes from 100% to 175%.\n",
-  "zip": "Phosphor-0.31.2-portable.zip",
-  "sha256": "667df640d222a62c1af0c261b577ee13823927a8d057250a9efeeccd51ca7908"
+  "version": "0.32.0",
+  "notes": "- Updates: with no experimental features to test, Experimental is not published, and Check for updates on the Experimental channel gives you Stable and says so.\n",
+  "zip": "Phosphor-0.32.0-portable.zip",
+  "sha256": "f91043465e09f74408cca2efedd03f81327e28af95e188d5beb15ba11d7466bc"
 }
