@@ -118,6 +118,9 @@ build_windows() {
     package "" "$out/Phosphor.exe"
 }
 
+# The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
+EXP_FEATURES="Real composite (Signal page) and HDR (Picture page)."
+
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),
 # $2: the Phosphor.exe for it.
@@ -138,7 +141,14 @@ package() {
     (cd "$dist" && TZ=UTC zip -qX "../$zipname" *)
     local sha notes
     sha=$(sha256sum "dist/$zipname" | cut -d' ' -f1)
-    notes=$(sed -n "/^## $VERSION\$/,/^## /{/^## /d;p}" docs/CHANGES.md | sed -e '/^$/d' -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk '{printf "%s\\n", $0}')
+    local raw
+    raw=$(sed -n "/^## $VERSION\$/,/^## /{/^## /d;p}" docs/CHANGES.md | sed '/^$/d')
+    if [ "$edition" = experimental ]; then
+        # Experimental notes (0.32): a release with no experimental change says so, and the test features are listed.
+        grep -q '^- Experimental:' <<<"$raw" || raw=$(printf -- '- Same as Stable %s, no new experimental changes.\n%s' "$VERSION" "$raw")
+        raw=$(printf '%s\n- Test features, all off by default: %s' "$raw" "$EXP_FEATURES")
+    fi
+    notes=$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' <<<"$raw" | awk '{printf "%s\\n", $0}')
     printf '{\n  "version": "%s",\n  "notes": "%s",\n  "zip": "%s",\n  "sha256": "%s"%s\n}\n' \
         "$VERSION" "$notes" "$zipname" "$sha" "$channel" > "$json"
     echo "Built dist/$zipname and $json"

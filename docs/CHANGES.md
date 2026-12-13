@@ -4,6 +4,9 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.32.0
+- Updates: with no experimental features to test, Experimental is not published, and Check for updates on the Experimental channel gives you Stable and says so.
+
 ## 0.31.2
 - Larger, easier-to-read text: 14 px body text and 12 px captions at 100%, in Segoe UI Variable where installed.
 - The window and dialogs grow to match; Text size still goes from 100% to 175%.
