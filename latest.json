@@ -1,6 +1,6 @@
 {
-  "version": "0.32.0",
-  "notes": "- Updates: with no experimental features to test, Experimental is not published, and Check for updates on the Experimental channel gives you Stable and says so.\n",
-  "zip": "Phosphor-0.32.0-portable.zip",
-  "sha256": "f91043465e09f74408cca2efedd03f81327e28af95e188d5beb15ba11d7466bc"
+  "version": "0.33.0",
+  "notes": "- Text size is now a slider with seven stops: 70%, 85%, 100% (the default), 125%, 150%, 175% and 200%.\n- Arrow keys step the slider; the window resizes when you let go.\n",
+  "zip": "Phosphor-0.33.0-portable.zip",
+  "sha256": "bf13c54f32dd3a462bc8e1e0c3e456c545096f03860834d3f263c879eeb8c8ee"
 }

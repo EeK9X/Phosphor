@@ -1,7 +1,7 @@
 {
-  "version": "0.32.0",
-  "notes": "- Same as Stable 0.32.0, no new experimental changes.\n- Updates: with no experimental features to test, Experimental is not published, and Check for updates on the Experimental channel gives you Stable and says so.\n- Test features, all off by default: Real composite (Signal page) and HDR (Picture page).\n",
-  "zip": "Phosphor-0.32.0-experimental-portable.zip",
-  "sha256": "60e669f92bca46ab8a1e8a408f860f167c72443e7fd29b613d97b5e5b035a28c",
+  "version": "0.33.0",
+  "notes": "- Same as Stable 0.33.0, no new experimental changes.\n- Text size is now a slider with seven stops: 70%, 85%, 100% (the default), 125%, 150%, 175% and 200%.\n- Arrow keys step the slider; the window resizes when you let go.\n- Test features, all off by default: Real composite (Signal page) and HDR (Picture page).\n",
+  "zip": "Phosphor-0.33.0-experimental-portable.zip",
+  "sha256": "065c4bf439ddcb74756f2fa39cec6bfc5c4124c2220c543a2802c5ae62b63f27",
   "channel": "experimental"
 }
