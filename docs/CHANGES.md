@@ -4,6 +4,10 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.33.0
+- Text size is now a slider with seven stops: 25%, 50%, 75%, 100% (the default, in the middle), 125%, 150% and 175%.
+- Arrow keys step the slider; the window resizes when you let go.
+
 ## 0.32.0
 - Updates: with no experimental features to test, Experimental is not published, and Check for updates on the Experimental channel gives you Stable and says so.
 

@@ -135,7 +135,7 @@ constexpr float kMargin = 24;
 constexpr float kNavH = 44;              // tab strip at the top, divider under it
 constexpr float kButtonH = 32;
 constexpr float kGrip = 16;              // resize grip in the bottom-right corner
-constexpr float kMinZoom = 0.6f;
+constexpr float kMinZoom = 0.25f;   // the smallest text size (25%); dragging the window edge goes no lower
 constexpr float kBannerH = 40;
 constexpr float kUninstallW = 112;
 constexpr float kWinResetW = 136;
@@ -287,8 +287,9 @@ const wchar_t* kMaskSizeLabels[] = {L"2 px", L"3 px", L"4 px", L"6 px"};
 const wchar_t* kThemeLabels[] = {L"Dark", L"Light", L"Match Windows"};
 const wchar_t* kChannelLabels[] = {L"Stable", L"Experimental"};
 // Text size: the whole window scales. 100% is the Windows 11 type ramp: 14 px body text, 12 px captions.
-const int kTextSizes[] = {100, 125, 150, 175};
-const wchar_t* kTextSizeLabels[] = {L"100%", L"125%", L"150%", L"175%"};
+// 0.33: a slider with 7 stops, the default (100%) in the middle.
+const int kTextSizes[] = {25, 50, 75, 100, 125, 150, 175};
+constexpr int kTextSizeCount = 7;
 const wchar_t* kShapeLabels[] = {L"Fill", L"4:3", L"16:9", L"Auto"};
 const wchar_t* kPageLabels[] = {L"Picture", L"Screen", L"Signal", L"Color", L"Tube", L"Bezel"};
 constexpr int kPageCount = 6;
@@ -495,6 +496,7 @@ int g_listScroll = 0;
 bool g_tracking = false;
 
 float g_zoom = 1.f;                    // current size of the whole UI (text size, or what dragging the edge made it)
+int g_textPreview = -1;                // text size stop under the thumb while it is dragged (applied on release)
 int g_textSize = 100;                  // [app] text_size: the size Phosphor opens at, in percent
 bool g_dragScroll = false;             // dragging the page's scroll thumb
 int g_dragScrollFrom = 0;              // pointer offset inside the thumb
@@ -584,7 +586,7 @@ std::wstring GameName(const std::wstring& path, const std::wstring& title) {
 // ---------------------------------------------------------------- fonts
 
 // px: the size at 100% text size, in pixels (the Windows 11 type ramp: body 14, captions 12, headings 16-20).
-HFONT MakeFont(int px, int weight) { return MakeUiFont((int)std::lround(px * g_scale / kUiBase), weight); }
+HFONT MakeFont(int px, int weight) { return MakeUiFont(std::max(2, (int)std::lround(px * g_scale / kUiBase)), weight); }
 
 void MakeFonts() {
     for (HFONT* f : {&g_fontBody, &g_fontStrong, &g_fontSmall, &g_fontSection, &g_fontName, &g_fontTitle})
@@ -1342,9 +1344,9 @@ int MaskSizeIndex() {
 
 // Selected segment of a segmented control (-1: none).
 int TextSizeIndex() {
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < kTextSizeCount; ++i)
         if (kTextSizes[i] == g_textSize) return i;
-    return 0;
+    return 3;
 }
 
 int SegmentIndex(int id) {
@@ -1360,7 +1362,6 @@ int SegmentIndex(int id) {
     case W_PAGE: return g_page;
     case W_OPT_THEME: return g_theme;
     case W_UPD_CHANNEL: return ExperimentalChannel() ? 1 : 0;
-    case W_OPT_TEXTSIZE: return TextSizeIndex();
     default: return -1;
     }
 }
@@ -1378,7 +1379,6 @@ const wchar_t* const* SegmentLabels(int id) {
     case W_PAGE: return kPageLabels;
     case W_OPT_THEME: return kThemeLabels;
     case W_UPD_CHANNEL: return kChannelLabels;
-    case W_OPT_TEXTSIZE: return kTextSizeLabels;
     default: return nullptr;
     }
 }
@@ -1745,8 +1745,7 @@ void LayoutOptions() {
         g_widgets.push_back(w);
     }
     {
-        Widget w{W_OPT_TEXTSIZE, kSegmented, Rc(kLeftX + kPad, kLowerY + 132, kColW - 2 * kPad, kButtonH)};
-        w.segments = 4;
+        Widget w{W_OPT_TEXTSIZE, kSlider, Rc(kLeftX + kPad, kLowerY + 132, kColW - 2 * kPad, kButtonH)};
         g_widgets.push_back(w);
         AddLabel(kLeftX + kPad, kLowerY + 108, kColW - 2 * kPad - kWinResetW - 8, 20, W_OPT_TEXTSIZE);
         // 0.12: Reset window size, a link at the right end of the Text size label's line (the card has no spare height).
@@ -2036,6 +2035,31 @@ void DrawSliderShapes(gp::Graphics& g, const Widget& w, const SliderDef& s) {
     const float tr = hot ? r + g_scale : r;
     FillCircle(g, x, cy, tr, w.enabled ? col::border : col::divider);
     FillCircle(g, x, cy, tr - 1.5f * g_scale, w.enabled ? RGB(255, 255, 255) : col::disabled);
+}
+
+// The stop shown: the one being dragged to, else the saved one.
+int TextSizeShown() { return g_textPreview >= 0 ? g_textPreview : TextSizeIndex(); }
+
+// Text size: a track with 7 stops (the default, 100%, in the middle) and a thumb on the chosen one.
+void DrawTextSizeSlider(gp::Graphics& g, const Widget& w) {
+    const float cy = (w.rc.top + w.rc.bottom) / 2.f;
+    const float r = 8 * g_scale;
+    const float x0 = w.rc.left + r, x1 = w.rc.right - r;
+    const int idx = TextSizeShown();
+    const float x = x0 + (x1 - x0) * idx / (kTextSizeCount - 1);
+    const float th = 4 * g_scale;
+    RECT track{(int)x0, (int)(cy - th / 2), (int)x1, (int)(cy + th / 2 + 0.5f)};
+    FillRound(g, track, th / 2, col::border);
+    RECT fill{(int)x0, track.top, (int)x, track.bottom};
+    if (fill.right > fill.left) FillRound(g, fill, th / 2, col::accent);
+    for (int i = 0; i < kTextSizeCount; ++i) {   // a small dot at every stop
+        const float tx = x0 + (x1 - x0) * i / (kTextSizeCount - 1);
+        FillCircle(g, tx, cy, 2.f * g_scale, i <= idx ? col::accent : col::muted);
+    }
+    const bool hot = g_hover == w.id || g_dragSlider == w.id;
+    const float tr = hot ? r + g_scale : r;
+    FillCircle(g, x, cy, tr, col::border);
+    FillCircle(g, x, cy, tr - 1.5f * g_scale, RGB(255, 255, 255));
 }
 
 std::wstring SliderValueText(const SliderDef& s) {
@@ -2490,7 +2514,7 @@ void PaintOptionsShapes(gp::Graphics& g) {
         case W_OPT_OLED: DrawSwitch(g, w, g_oledCare); break;
         case W_OPT_VIDEOS: DrawSwitch(g, w, g_videosOn); break;
         case W_OPT_THEME: DrawSegmentedShapes(g, w, g_theme); break;
-        case W_OPT_TEXTSIZE: DrawSegmentedShapes(g, w, TextSizeIndex()); break;
+        case W_OPT_TEXTSIZE: DrawTextSizeSlider(g, w); break;
         default:
             if (w.kind == kButton) DrawButtonShape(g, w, false);
             if (w.kind == kKeyBox) {
@@ -2549,7 +2573,11 @@ void PaintOptionsText(HDC dc) {
     Text(dc, L"Theme", Rc(lx, kLowerY + 40, cw, 20), g_fontBody, col::text, kLine);
     if (const Widget* w = Find(W_OPT_THEME)) DrawSegmentedText(dc, *w, kThemeLabels, g_theme);
     Text(dc, L"Text size", Rc(lx, kLowerY + 108, cw, 20), g_fontBody, col::text, kLine);
-    if (const Widget* w = Find(W_OPT_TEXTSIZE)) DrawSegmentedText(dc, *w, kTextSizeLabels, TextSizeIndex());
+    if (Find(W_OPT_TEXTSIZE)) {   // the chosen size, right after the label
+        wchar_t buf[16];
+        std::swprintf(buf, 16, L"%d%%", kTextSizes[TextSizeShown()]);
+        Text(dc, buf, Rc(lx + 72, kLowerY + 108, cw - 72, 20), g_fontStrong, col::text, kLine);
+    }
     if (const Widget* w = Find(W_WIN_RESET)) {   // right-aligned link, underlined on hover
         const wchar_t* link = L"Reset window size";
         Text(dc, link, w->rc, g_fontBody, col::accent, kLine | DT_RIGHT);
@@ -2820,6 +2848,15 @@ void Paint(HDC target, const RECT& client) {
 // ---------------------------------------------------------------- actions
 
 void SetSliderFromX(int id, int x) {
+    if (id == W_OPT_TEXTSIZE) {   // snaps to a stop; applied when the mouse is released (the window resizes)
+        if (const Widget* tw = Find(id)) {
+            const float r = 8 * g_scale, x0 = tw->rc.left + r, x1 = tw->rc.right - r;
+            const float f = std::clamp((x - x0) / std::max(1.f, x1 - x0), 0.f, 1.f);
+            g_textPreview = (int)std::lround(f * (kTextSizeCount - 1));
+            InvalidateRect(g_hwnd, nullptr, FALSE);
+        }
+        return;
+    }
     const Widget* w = Find(id);
     const SliderDef* s = SliderFor(id);
     if (!w || !s) return;
@@ -2835,7 +2872,14 @@ void SetSliderFromX(int id, int x) {
     }
 }
 
+void SetTextSize(int percent);
+
 void StepSlider(int id, int dir) {
+    if (id == W_OPT_TEXTSIZE) {
+        const int next = std::clamp(TextSizeIndex() + dir, 0, kTextSizeCount - 1);
+        if (next != TextSizeIndex()) SetTextSize(kTextSizes[next]);
+        return;
+    }
     const SliderDef* s = SliderFor(id);
     if (!s) return;
     float v = std::clamp(g_edit.*s->field + dir * s->key, s->lo, s->hi);
@@ -2860,7 +2904,7 @@ void SetSegment(int id, int index) {
         ApplyTheme(g_hwnd);
         return;
     case W_OPT_TEXTSIZE:
-        SetTextSize(kTextSizes[std::clamp(index, 0, 3)]);
+        SetTextSize(kTextSizes[std::clamp(index, 0, kTextSizeCount - 1)]);
         return;
     case W_PAGE:
         g_page = index;
@@ -4668,7 +4712,7 @@ const wchar_t* TipText(int id) {
         return tip.c_str();
     }
     case W_WIN_RESET: return L"Puts the window back to its default size for your text size, after you dragged its corner or edges.";
-    case W_OPT_TEXTSIZE: return L"Size of Phosphor's text and window. Phosphor always opens at this size. Dragging the window's corner also resizes it, until you close Phosphor.";
+    case W_OPT_TEXTSIZE: return L"Size of Phosphor's text and window, from 25% to 175% (100% is the default, in the middle). Phosphor always opens at this size. Dragging the window's corner also resizes it, until you close Phosphor.";
     case W_KEY_TOGGLE: case W_KEY_MASK: case W_KEY_RELOAD:
         return L"Click, then press the new keys. Works while the game is in front.";
     case W_KEY_RESET: return L"Back to Ctrl+F10, Ctrl+F11 and Ctrl+F9.";
@@ -5235,7 +5279,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_pressed = W_NONE;
         g_dragSlider = W_NONE;
         ReleaseCapture();
-        if (dragged != W_NONE) {
+        if (dragged == W_OPT_TEXTSIZE) {
+            const int stop = g_textPreview;
+            g_textPreview = -1;
+            if (stop >= 0 && kTextSizes[stop] != g_textSize) SetTextSize(kTextSizes[stop]);
+        } else if (dragged != W_NONE) {
             if (g_dirty) CommitEdit();
         } else if (pressed != W_NONE && (HitTest(x, y) == pressed || LabelSwitch(x, y) == pressed)) {
             Activate(pressed, x);
@@ -5248,6 +5296,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_dragScroll = false;
         if (g_dragSlider != W_NONE) {
             g_dragSlider = W_NONE;
+            g_textPreview = -1;
             if (g_dirty) CommitEdit();
         }
         g_pressed = W_NONE;
