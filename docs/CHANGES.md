@@ -5,7 +5,7 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most).
 
 ## 0.33.0
-- Text size is now a slider with seven stops: 25%, 50%, 75%, 100% (the default, in the middle), 125%, 150% and 175%.
+- Text size is now a slider with seven stops: 70%, 85%, 100% (the default), 125%, 150%, 175% and 200%.
 - Arrow keys step the slider; the window resizes when you let go.
 
 ## 0.32.0

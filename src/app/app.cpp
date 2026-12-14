@@ -135,7 +135,7 @@ constexpr float kMargin = 24;
 constexpr float kNavH = 44;              // tab strip at the top, divider under it
 constexpr float kButtonH = 32;
 constexpr float kGrip = 16;              // resize grip in the bottom-right corner
-constexpr float kMinZoom = 0.25f;   // the smallest text size (25%); dragging the window edge goes no lower
+constexpr float kMinZoom = 0.6f;   // dragging the window edge goes no lower (the smallest text size, 70%, is above it)
 constexpr float kBannerH = 40;
 constexpr float kUninstallW = 112;
 constexpr float kWinResetW = 136;
@@ -287,8 +287,8 @@ const wchar_t* kMaskSizeLabels[] = {L"2 px", L"3 px", L"4 px", L"6 px"};
 const wchar_t* kThemeLabels[] = {L"Dark", L"Light", L"Match Windows"};
 const wchar_t* kChannelLabels[] = {L"Stable", L"Experimental"};
 // Text size: the whole window scales. 100% is the Windows 11 type ramp: 14 px body text, 12 px captions.
-// 0.33: a slider with 7 stops, the default (100%) in the middle.
-const int kTextSizes[] = {25, 50, 75, 100, 125, 150, 175};
+// 0.33: a slider with 7 stops, the default (100%) in the third: 70, 85, 100 (default), 125, 150, 175, 200.
+const int kTextSizes[] = {70, 85, 100, 125, 150, 175, 200};
 constexpr int kTextSizeCount = 7;
 const wchar_t* kShapeLabels[] = {L"Fill", L"4:3", L"16:9", L"Auto"};
 const wchar_t* kPageLabels[] = {L"Picture", L"Screen", L"Signal", L"Color", L"Tube", L"Bezel"};
@@ -1346,7 +1346,7 @@ int MaskSizeIndex() {
 int TextSizeIndex() {
     for (int i = 0; i < kTextSizeCount; ++i)
         if (kTextSizes[i] == g_textSize) return i;
-    return 3;
+    return 2;
 }
 
 int SegmentIndex(int id) {
@@ -4712,7 +4712,7 @@ const wchar_t* TipText(int id) {
         return tip.c_str();
     }
     case W_WIN_RESET: return L"Puts the window back to its default size for your text size, after you dragged its corner or edges.";
-    case W_OPT_TEXTSIZE: return L"Size of Phosphor's text and window, from 25% to 175% (100% is the default, in the middle). Phosphor always opens at this size. Dragging the window's corner also resizes it, until you close Phosphor.";
+    case W_OPT_TEXTSIZE: return L"Size of Phosphor's text and window, from 70% to 200% (100% is the default, in the middle). Phosphor always opens at this size. Dragging the window's corner also resizes it, until you close Phosphor.";
     case W_KEY_TOGGLE: case W_KEY_MASK: case W_KEY_RELOAD:
         return L"Click, then press the new keys. Works while the game is in front.";
     case W_KEY_RESET: return L"Back to Ctrl+F10, Ctrl+F11 and Ctrl+F9.";

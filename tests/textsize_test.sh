@@ -41,17 +41,17 @@ shot 2b-options-dragged
 drive - click $(( 300 * cw / 840 )) $(( 474 * cw / 840 )) >/dev/null; sleep 2   # Reset window size link
 drive - size > "$OUT/size-reset.txt"
 check "Reset window size: back to 2520 px wide" "grep -q 'client 2520x' '$OUT/size-reset.txt'"
-# Text size is a slider with 7 stops (0.33): 25% at the left end, 100% in the middle, 175% at the right end.
-drive - click 170 1512 >/dev/null; sleep 2      # 25%
-drive - size > "$OUT/size-25.txt"
-shot 2c-options-25 1200x900+600+0
-check "25% is saved" "grep -q '^text_size=25' '$OUT/app/Data/phosphor.ini'"
-check "25%: 630 px wide (720 DIP x 0.25 x 3.5)" "grep -q 'client 630x' '$OUT/size-25.txt'"
-drive - click 141 386 >/dev/null; sleep 2       # back to 100% (the middle stop)
+# Text size is a slider with 7 stops (0.33): 70, 85, 100 (default), 125, 150, 175, 200%.
+drive - click 146 1512 >/dev/null; sleep 2      # 70% (left end)
+drive - size > "$OUT/size-70.txt"
+shot 2c-options-70 1200x900+600+0
+check "70% is saved" "grep -q '^text_size=70' '$OUT/app/Data/phosphor.ini'"
+check "70%: 1764 px wide (720 DIP x 0.7 x 3.5)" "grep -q 'client 1764x' '$OUT/size-70.txt'"
+drive - click 297 1058 >/dev/null; sleep 2      # back to 100% (the default stop, third from the left)
 drive - size > "$OUT/size-100b.txt"
-check "the middle stop is 100% again" "grep -q 'client 2520x' '$OUT/size-100b.txt'"
+check "the default stop is 100% again" "grep -q 'client 2520x' '$OUT/size-100b.txt'"
 check "100% is saved" "grep -q '^text_size=100' '$OUT/app/Data/phosphor.ini'"
-drive - click 844 1512 >/dev/null; sleep 2      # Text size 150% (stop 6 of 7)
+drive - click 705 1512 >/dev/null; sleep 2      # Text size 150% (stop 5 of 7)
 drive - size > "$OUT/size-2.txt"
 shot 3-options-150-top 3840x2160+0+0
 check "150% is saved" "grep -q '^text_size=150' '$OUT/app/Data/phosphor.ini'"
