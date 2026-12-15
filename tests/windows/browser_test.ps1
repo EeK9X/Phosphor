@@ -175,7 +175,7 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Check "${name}, mouse still: the video keeps playing under the overlay (60 or more frames in 5 s)" (($p2.frames - $p1.frames) -ge 60)
     Check "${name}: the page stays visible under the overlay" ($p2.vis -eq "visible" -and $p2.hidden -eq 0)
 
-    # Pictures saved every 30 drawn frames: the video's frame holds still, the video inside moves, scanlines.
+    # Pictures saved every 2nd drawn frame: the video's frame holds still, the video inside moves, scanlines.
     $pics = @(Get-ChildItem -ErrorAction SilentlyContinue (Join-Path $work "pic-*.bmp") | Sort-Object { [int]($_.BaseName -replace '\D', '') })
     $edges = @(); $sigs = @(); $step = 0
     foreach ($f in $pics) {

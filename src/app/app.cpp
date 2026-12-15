@@ -398,8 +398,8 @@ std::vector<std::pair<DWORD, uint64_t>> g_playerPids;    // player processes (pi
 int g_vidScroll = 0;                                     // Videos tab list
 // 0.22: apps the screen-copy filter is on for (browsers, Store apps), by exe name; and its switch.
 GameList g_screenApps(L"screen_apps.txt");
-// 0.31 paused the screen copy in every build; 0.36 brings it back to the Experimental build only, rebuilt on a copy of
-// the app's own window and tested with a real video in Edge and Firefox on Windows (EXPERIMENTAL.md).
+// 0.31 paused the screen copy in every build; 0.36 brings it back to the Experimental build only, rebuilt on a screen
+// copy and tested with a real video in Edge and Firefox on Windows (EXPERIMENTAL.md).
 constexpr bool kScreenCopy = kExperimentalBuild;
 // Experimental build only (EXPERIMENTAL.md): the Stable build shows none of it and keeps the list and setting as they are.
 bool g_screenOn = false;              // [app] exp.screen_filter: the Videos tab's "Filter browsers and Store apps" switch

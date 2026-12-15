@@ -5,7 +5,7 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most).
 
 ## 0.36.0
-- Experimental: "Filter browsers and Store apps" is back (Videos tab, off by default). It now copies the browser's own window instead of the whole screen, so the filter keeps up with the video without moving the mouse, the picture holds still, and the taskbar and other windows are never in it.
+- Experimental: "Filter browsers and Store apps" is back (Videos tab, off by default). Rebuilt on Windows Graphics Capture and tested with a real video in Edge and Firefox: the filter keeps up with the video without moving the mouse, the picture holds still, a paused video costs nothing, and the filter only shows while the listed app is in front in full screen. Ctrl+F10 now works over the app (it never did). On Windows 10, and where Windows doesn't allow it to be turned off, Windows shows a thin yellow frame around the screen while the filter copies it.
 - Experimental: copy-protected video (and any all-black picture) makes the filter step aside, so the video plays as it is.
 - Tested on Windows with a real video in full-screen Edge and Firefox.
 

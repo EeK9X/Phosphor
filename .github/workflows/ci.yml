@@ -251,7 +251,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The screen-copy filter needs a real Windows desktop (Wine can't copy a window). Full set (or windows_only by
+  # The screen-copy filter needs a real Windows desktop (Wine can't copy the screen). Full set (or windows_only by
   # hand) only, after the Linux job passed (app rules: Windows runners only where real Windows behavior is needed).
   screen-copy-windows:
     name: Screen copy on Windows

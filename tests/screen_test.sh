@@ -65,7 +65,7 @@ EXTRA= DUMP_SUFFIX= ; listed; run fullscreen
 EXTRA= DUMP_SUFFIX=-%d; listed; run series
 EXTRA=PHOSPHOR_SCREEN_TEST_BLANK=1 DUMP_SUFFIX= ; listed; run blank
 EXTRA= DUMP_SUFFIX= ; listed; run shortcut --ctrl-f10 9
-EXTRA=PHOSPHOR_SCREEN_TEST_STILL=1 DUMP_SUFFIX= ; listed; run still
+EXTRA=PHOSPHOR_SCREEN_TEST_STILL=1 DUMP_SUFFIX= ; listed; run still --ctrl-f11 9
 EXTRA= DUMP_SUFFIX= ; listed; run windowed --windowed
 rm -f "$OUT/screen_apps.txt"; run unlisted
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
@@ -86,6 +86,7 @@ check "a black picture: the overlay hides" "grep -q 'overlay hidden' '$OUT/blank
 check "the picture comes back: the filter is on it again" "grep -q 'the filter is on it again' '$OUT/blank.log' && [ \$(grep -c 'overlay shown' '$OUT/blank.log') -ge 2 ]"
 echo "still: $(cat "$OUT/still.stats" 2>/dev/null); $(grep -E 'Screen copy (started|:.*first 10 s)' "$OUT/still.log" | tr '\n' ' ')"
 check "a picture that doesn't change: the filter skips it (the change check)" "grep -q 'unchanged pictures skipped' '$OUT/still.log' && grep -Eq 'drawn=[1-3] ' '$OUT/still.stats'"
+check "a new look over a still picture (Ctrl+F11): drawn again with it" "grep -q 'Mask: .*(shortcut)' '$OUT/still.log' && grep -Eq 'drawn=[2-3] ' '$OUT/still.stats'"
 echo "shortcut log:"; grep -E 'shortcut|overlay' "$OUT/shortcut.log"
 check "Ctrl+F10 in the filtered app turns the filter off" "grep -q 'Filter off (shortcut' '$OUT/shortcut.log'"
 check "Ctrl+F10 again turns it back on" "grep -q 'Filter on (shortcut' '$OUT/shortcut.log'"

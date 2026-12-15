@@ -114,9 +114,11 @@ Videos tab appears:
   look is drawn twice. On videos with non-square pixels (some DVDs) the mask looks a little softer.
 - Browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player), Experimental build only: switch on
   "Filter browsers and Store apps" on the Videos tab and Add the app. While a listed app is in front and fills
-  the screen (a video in full screen, F11), Phosphor copies that app's window, filters the copy and shows it on
-  top; clicks go through to the app. A window, the taskbar or any other app is left alone. Phosphor can't go
-  into these apps, so this is the only way it can filter them.
+  the screen (a video in full screen, F11), Phosphor copies the screen, filters the copy and shows it on top;
+  clicks go through to the app, and Ctrl+F10 turns the filter off and on. A window, the taskbar or any other app
+  is left alone. Phosphor can't go into these apps, so this is the only way it can filter them. Windows may draw
+  a thin yellow frame around the screen while it's being copied (always on Windows 10; Phosphor asks Windows 11
+  to leave it off).
 - Not filtered: videos with copy protection (DRM, for example Netflix, Disney+ or paid YouTube movies). Windows
   hides them from other programs on purpose (the copy is black), so the browser filter steps aside and the video
   plays as it is; Phosphor never tries to get around it.

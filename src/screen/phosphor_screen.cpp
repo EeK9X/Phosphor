@@ -60,7 +60,7 @@ std::wstring g_noticeText;
 HWINEVENTHOOK g_hookFg, g_hookMove;
 HWND g_target;    // the app window being filtered
 HMONITOR g_monitor;
-RECT g_monitorRect, g_targetRect;   // the screen, and the app window's picture on it
+RECT g_monitorRect;   // the screen
 bool g_testSource = false;
 
 // ---------------------------------------------------------------- which window to filter
@@ -400,7 +400,13 @@ struct BlankCheck {
 struct FrameArrived final : wgc::IFrameArrivedHandler {
     HANDLE event;
     std::atomic<ULONG> refs{1};
-    explicit FrameArrived(HANDLE e) : event(e) {}
+    // Its own handle to the event: Windows may call Invoke on another thread while the copy is being closed.
+    explicit FrameArrived(HANDLE e) : event(nullptr) {
+        DuplicateHandle(GetCurrentProcess(), e, GetCurrentProcess(), &event, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    }
+    ~FrameArrived() {
+        if (event) CloseHandle(event);
+    }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
         if (iid == __uuidof(IUnknown) || iid == wgc::IID_IFrameArrivedHandler || iid == wgc::IID_IAgileObject) {
             *out = static_cast<wgc::IFrameArrivedHandler*>(this);
@@ -443,9 +449,6 @@ void CloseRelease(T*& p) {
     p = nullptr;
 }
 
-// A Windows.Graphics.Capture copy of one window (0.36). Unlike a copy of the whole screen (Desktop Duplication, up
-// to 0.31) it holds only that window's own picture: never the overlay on top, the taskbar or anything else, and it
-// gets every new frame of the window whether or not the mouse moves.
 // Windows shows the yellow "being captured" frame unless the program asked once to go without it (Windows 11).
 void AskBorderless() {
     static bool asked = false;
@@ -470,6 +473,8 @@ void AskBorderless() {
     access->Release();
 }
 
+// A Windows.Graphics.Capture copy of the screen (0.36): every new picture comes with an event, whether or not the mouse
+// moves, and the overlay isn't in it (WDA_EXCLUDEFROMCAPTURE, checked at start).
 struct ScreenCopy {
     HANDLE arrived = CreateEventW(nullptr, FALSE, FALSE, nullptr);   // set by Windows for each new frame
     wgc::EventToken token{};
@@ -625,7 +630,7 @@ struct TestFiles {
     }
 };
 
-// window: the app's window; at: where its picture starts, from the overlay's top left (the screen's).
+// window: the app's window (in front, filling the screen); w x h: the screen and the overlay.
 void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT w, UINT h) {
     RoInitialize(RO_INIT_MULTITHREADED);
     IDXGIAdapter1* adapter = nullptr;
@@ -719,6 +724,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
 
         bool noticed = false, asideLogged = false;
         bool misfitLogged = false;
+        rt::PassParams lastLook{};   // the look of the last drawn picture
         bool pending = false;   // the back buffer holds a copy not drawn yet (filter off, or aside, when it came)
         const ULONGLONG started = GetTickCount64();
         bool summary = false;   // one line in the log after 10 s: is the copy keeping up?
@@ -759,7 +765,9 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
                     tex->GetDesc(&td);
                     const UINT ww = std::min({(UINT)std::max(content.Width, 0), td.Width, w});
                     const UINT hh = std::min({(UINT)std::max(content.Height, 0), td.Height, h});
-                    if (ww > 0 && hh > 0 && td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
+                    // Only whole pictures of the screen (a smaller one, during a resolution change, would leave
+                    // older filtered pixels around it); the copy restarts with the new size.
+                    if (ww == w && hh == h && td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
                         D3D11_BOX box{0, 0, 0, ww, hh, 1};
                         // The same picture as before (the overlay changed, or a paused video): nothing to do.
                         if (!comparing || change.Take(ctx, tex, box)) {
@@ -802,7 +810,19 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
             // Draw the newest copy: when it comes, or when the filter comes back on (Ctrl+F10, the end of a black
             // picture) over a window that hasn't changed since, so the overlay never shows an older picture.
             const bool on = rt::Enabled() && !aside;
+            // A new look (the app, a shortcut) over a still picture: draw the newest copy again with it.
+            rt::PassParams look = rt::MakeParams(w, h, false, false);
+            look.signal.frame = 0;
+            if (drawn && !pending && comparing && change.have && std::memcmp(&look, &lastLook, sizeof look) != 0) {
+                ID3D11Texture2D* again = nullptr;
+                if (SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&again))) {
+                    ctx->CopyResource(again, change.Newest());
+                    again->Release();
+                    pending = true;
+                }
+            }
             if (pending && on) {
+                lastLook = look;
                 pass->Draw(swap, dx::ColorInfo{});
                 files.AfterDraw(dev, ctx, swap, ++drawn);
                 swap->Present(0, 0);
@@ -856,12 +876,11 @@ void StopCapture() {
     g_target = nullptr;
 }
 
-void StartCapture(HWND target, HMONITOR monitor, const RECT& r, const RECT& bounds) {
+void StartCapture(HWND target, HMONITOR monitor, const RECT& r) {
     StopCapture();
     g_target = target;
     g_monitor = monitor;
     g_monitorRect = r;
-    g_targetRect = bounds;
     SetWindowPos(g_overlay, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_HIDEWINDOW);
     g_capture = new Capture();
     g_capture->thread = std::thread(CaptureLoop, g_capture, monitor, target, g_overlay, (UINT)(r.right - r.left), (UINT)(r.bottom - r.top));
@@ -872,8 +891,8 @@ void Recheck() {
     HMONITOR m = nullptr;
     RECT r{}, b{};
     HWND t = FilterTarget(&m, &r, &b);
-    if (t && t == g_target && m == g_monitor && EqualRect(&r, &g_monitorRect) && EqualRect(&b, &g_targetRect)) return;
-    if (t) StartCapture(t, m, r, b);
+    if (t && t == g_target && m == g_monitor && EqualRect(&r, &g_monitorRect)) return;
+    if (t) StartCapture(t, m, r);
     else if (g_capture) {
         rt::Log("Screen copy stopped: no listed app fills a screen.");
         StopCapture();
@@ -1002,17 +1021,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     g_overlay = CreateWindowExW(WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
                                     WS_EX_NOREDIRECTIONBITMAP,
                                 wc.lpszClassName, L"Phosphor screen copy", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, inst, nullptr);
-    // Not quite opaque (254 of 255): Windows and the browsers then never count the overlay as covering the app, so
-    // the app keeps drawing every frame under it. Fully opaque, Edge stopped drawing into its window on GitHub's
-    // Windows runner (only its first frame reached the copy), which is how 0.22 to 0.30 froze until the mouse moved.
-    // The app's own picture shows through at 0.4 %, the same picture a frame earlier: nothing to see.
-    // PHOSPHOR_SCREEN_TEST_ALPHA=<1..255> sets another value (tests: 255 shows the old behavior).
-    BYTE alpha = 254;
-    if (GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_ALPHA", buf, 8)) alpha = (BYTE)std::clamp(_wtoi(buf), 1, 255);
-    SetLayeredWindowAttributes(g_overlay, 0, alpha, LWA_ALPHA);
-    // Screenshots and recordings leave the window out (Windows 10 2004 and later), so they show the app as it is.
-    // The filter's own copy never holds it: it copies the app's window alone.
-    SetWindowDisplayAffinity(g_overlay, WDA_EXCLUDEFROMCAPTURE);
+    // Not quite opaque (254 of 255), as tested with Edge and Firefox: browsers (Chromium's occlusion check) never count
+    // a layered window below full opacity as covering them, so they keep drawing every frame under it. The app's own
+    // picture shows through at 0.4 %: nothing to see.
+    SetLayeredWindowAttributes(g_overlay, 0, 254, LWA_ALPHA);
+    // Every screen copy leaves the window out (Windows 10 2004 and later): screenshots and recordings show the app as
+    // it is, and the filter's own copy of the screen never holds its own picture. Without it the filter would filter
+    // its own output over and over, so it doesn't start (the test card under Wine has no copy to worry about).
+    if (!SetWindowDisplayAffinity(g_overlay, WDA_EXCLUDEFROMCAPTURE) && !g_testSource) {
+        rt::Log("Screen copy: Windows can't leave the overlay out of screen copies (Windows 10 2004 or later needed); "
+                "the filter for browsers and apps stays off.");
+        return 1;
+    }
 
     wc.lpfnWndProc = NoticeProc;
     wc.lpszClassName = L"PhosphorScreenNotice";
