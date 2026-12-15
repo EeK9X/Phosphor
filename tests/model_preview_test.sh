@@ -3,7 +3,7 @@
 # picture; pointing at another model shows that model's sample without changing any setting, and pointing away brings
 # the selected model's sample back; the sample shown while pointing is exactly the one shown after picking; Undo
 # after one or more picks goes back to the values before the first pick; Custom brings back the custom values after
-# a model was tried. Screenshots (dark and light, text size 100% and 175%) go to the output folder
+# a model was tried. Screenshots (dark and light, text size 100% and 150%) go to the output folder
 # (default build/test/model-preview).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
 set -uo pipefail
@@ -86,8 +86,8 @@ drive - move $(row 1) >/dev/null                # screenshot: pointing at Sony B
 grab 9-dark-pointing-bvm
 quit
 
-# Light theme and text size 175% (the window and its layout scale by 1.75).
-printf '[app]\r\ntheme=1\r\ntext_size=175\r\n' > "$OUT/app/Data/phosphor.new"
+# Light theme and text size 150% (the window and its layout scale by 1.5).
+printf '[app]\r\ntheme=1\r\ntext_size=150\r\n' > "$OUT/app/Data/phosphor.new"
 tr -d '\r' < "$OUT/app/Data/phosphor.ini" | grep -v '^\[app\]$' | sed 's/$/\r/' >> "$OUT/app/Data/phosphor.new"
 mv "$OUT/app/Data/phosphor.new" "$OUT/app/Data/phosphor.ini"
 start
@@ -95,10 +95,10 @@ ORIGIN=$(drive - origin | sed -n 's/origin //p')
 S=5.25
 row() { awk -v s=$S -v r=$1 'BEGIN{printf "%d %d", 82*s, (160 + 24*r + (r==6 ? 10 : 0))*s}'; }
 drive - click $(awk -v s=$S 'BEGIN{printf "%d %d", 150*s, 22*s}') >/dev/null   # CRT filter tab
-drive - wheel $(row 3) -10 >/dev/null           # scroll down: the window is taller than the screen at 175%
+drive - wheel $(row 3) -10 >/dev/null           # scroll down: the window is taller than the screen at 150%
 drive - move $(awk -v s=$S 'BEGIN{printf "%d %d", 82*s, 22*s}') >/dev/null
-DISPLAY=:94 import -window root "$OUT/10-light-175-scrolled.png" 2>/dev/null
-check "text size 175% opens the CRT filter tab with the custom values" "[ '$(ini source_lines)' = 240 ] && [ '$(ini mask_type)' = 2 ]"
+DISPLAY=:94 import -window root "$OUT/10-light-150-scrolled.png" 2>/dev/null
+check "text size 150% opens the CRT filter tab with the custom values" "[ '$(ini source_lines)' = 240 ] && [ '$(ini mask_type)' = 2 ]"
 quit
 rm -f "$OUT/root.png"
 kill $XPID 2>/dev/null

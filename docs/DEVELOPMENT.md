@@ -185,7 +185,7 @@ removes the registry values, the data folder and Phosphor's own files only (neve
 
 ## Text size and window size
 
-Options > Appearance > **Text size** (100%, 125%, 150%, 175%) sets the size of all of Phosphor's text and its window;
+Options > Appearance > **Text size** (70%, 85%, 100%, 125%, 150%: a slider with a dot at each stop, 100% in the middle; 175% and 200% saved by 0.33 open as 150%) sets the size of all of Phosphor's text and its window;
 100% is the Windows 11 type ramp: body 14 px Regular, Semibold never below 14 px, captions 12 px Regular, headings 16-20 px Semibold (Segoe UI Variable Text if installed, else Segoe UI). Layout is drawn for 12 px text and scaled by 14/12 (`kUiBase`). Dragging the window's edge or the grip in its
 bottom-right corner scales everything until Phosphor closes; it always opens at the text size, centered. **Reset window size** (Options > Appearance, beside Text size) puts it back to that size at once. When the text
 size makes the page taller than the screen (for example 125% and up on a 4K screen at 300% scaling), the page scrolls
@@ -239,9 +239,9 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | --- | --- |
 | `tests/unit/run.sh` | Backend: settings defaults, CRT models, `phosphor.ini` and per-game profiles, old keys, clamping, shortcuts, anti-cheat signs, where the filter draws the picture, the CRT model sample picture, preset files (reading untrusted bytes, canonical writing, safe file names) and NaN or hex values refused (Linux); update version compare, game list save and load, ignored programs (Wine); the mpv shader's passes compile with glslangValidator |
 | `tests/firstrun_uninstall_test.sh` | UI at 300%: first-start questions and their answer on disk, version in the title, every tab, dark and Light theme, uninstall Cancel, keep and delete everything |
-| `tests/model_preview_test.sh` | UI at 300%: the CRT model sample picture, pointing at a model changes nothing, the sample shown while pointing is the one you get, Undo, Custom brings its values back, light theme at 175% |
+| `tests/model_preview_test.sh` | UI at 300%: the CRT model sample picture, pointing at a model changes nothing, the sample shown while pointing is the one you get, Undo, Custom brings its values back, light theme at 150% |
 | `tests/preset_library_test.sh` | UI at 300% against a local stand-in for GitHub: nothing fetched at start, no-token message, new presets listed and added to `Presets\Downloaded`, one needing a newer Phosphor counted, Downloaded group, nothing new, an update, a wrong checksum and an older library refused, Remove and Bring back, own presets untouched; light theme |
-| `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 175% |
+| `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
 | `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset window size, scrolling, reopening |
 | `tests/update_test.sh` | Update check and install against a local stand-in for GitHub |
 | `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed), a player open before Phosphor started, Edit video look and the Auto shape |

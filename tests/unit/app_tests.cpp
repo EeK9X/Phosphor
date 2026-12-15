@@ -3,6 +3,7 @@
 // which programs are never offered as games.
 #include "../../src/app/detect.h"
 #include "../../src/app/games.h"
+#include "../../src/app/textsize.h"
 #include "../../src/app/update.h"
 #include "../../src/common/version.h"
 #include "check.h"
@@ -17,6 +18,41 @@ using namespace phosphor;
 
 namespace {
 std::wstring g_dir;
+}
+
+TEST("Text size: 5 stops, 100% exactly in the middle") {
+    CHECK_EQ(textsize::kCount, 5);
+    CHECK_EQ(textsize::kStops[0], 70);
+    CHECK_EQ(textsize::kStops[1], 85);
+    CHECK_EQ(textsize::kStops[2], 100);
+    CHECK_EQ(textsize::kStops[3], 125);
+    CHECK_EQ(textsize::kStops[4], 150);
+    CHECK_EQ(textsize::kStops[textsize::kCount / 2], textsize::kDefault);
+    CHECK_EQ(textsize::kDefaultIndex, textsize::kCount / 2);
+    CHECK_EQ(textsize::StopAt(0.5f), textsize::kDefaultIndex);   // the middle of the track is 100%
+    CHECK_EQ(textsize::IndexOf(100), 2);
+}
+
+TEST("Text size: positions along the track snap to the nearest stop and clamp at the ends") {
+    CHECK_EQ(textsize::StopAt(-3.f), 0);
+    CHECK_EQ(textsize::StopAt(0.f), 0);
+    CHECK_EQ(textsize::StopAt(0.1f), 0);
+    CHECK_EQ(textsize::StopAt(0.2f), 1);
+    CHECK_EQ(textsize::StopAt(0.74f), 3);
+    CHECK_EQ(textsize::StopAt(0.9f), 4);
+    CHECK_EQ(textsize::StopAt(1.f), 4);
+    CHECK_EQ(textsize::StopAt(7.f), 4);
+}
+
+TEST("Text size: saved values load as a stop; 175% and 200% become 150%") {
+    for (int i = 0; i < textsize::kCount; ++i) CHECK_EQ(textsize::Normalize(textsize::kStops[i]), textsize::kStops[i]);
+    CHECK_EQ(textsize::Normalize(175), 150);
+    CHECK_EQ(textsize::Normalize(200), 150);
+    CHECK_EQ(textsize::Normalize(0), 100);
+    CHECK_EQ(textsize::Normalize(90), 100);
+    CHECK_EQ(textsize::Normalize(-5), 100);
+    CHECK_EQ(textsize::Normalize(300), 100);
+    CHECK_EQ(textsize::IndexOf(175), 2);   // not a stop: the middle one
 }
 
 TEST("HDR output: switching it off takes the key out of the file") {
