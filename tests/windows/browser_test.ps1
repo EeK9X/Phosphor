@@ -159,7 +159,10 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Check "$name in full screen: the filter starts with a screen copy" ($logText -match "Screen copy started: \d+x\d+, screen copy \(")
     Check "$name in full screen: the overlay shows" (OverlayVisible)
     Check "${name}: pictures the same as the one before are skipped (the change check is on)" ($logText -match "unchanged pictures skipped")
-    Check "${name}: no yellow capture frame around the screen" (-not (YellowFrame "${name}-under-overlay.png"))
+    # Windows leaves the yellow "being captured" frame off only where it allows it (Windows 11; the log says).
+    $frame = YellowFrame "${name}-under-overlay.png"
+    if ($logText -match "no capture frame: allowed") { Check "${name}: no yellow capture frame around the screen" (-not $frame) }
+    else { "yellow capture frame: $frame (Windows didn't allow turning it off here: $(([regex]::Match($logText, 'no capture frame: [^.]*')).Value))" }
 
     # Five seconds with the mouse still.
     # The runner draws with the CPU (no GPU), where one filtered frame takes about 0.25 s; a real GPU takes about 1 ms.

@@ -115,6 +115,13 @@ constexpr int32_t kAccessBorderless = 0;   // GraphicsCaptureAccessKind::Borderl
 struct IGraphicsCaptureAccessStatics : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE RequestAccessAsync(int32_t kind, IInspectable** operation) = 0;
 };
+// IAsyncOperation<AppCapabilityAccessStatus>, the object RequestAccessAsync returns (its methods after IInspectable's).
+// Status: 0 denied by the system, 1 not declared by the app, 2 denied by the user, 3 user prompt needed, 4 allowed.
+struct IAccessOperation : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE put_Completed(IUnknown* handler) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Completed(IUnknown** handler) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetResults(int32_t* status) = 0;
+};
 // {00000036-0000-0000-C000-000000000046} Windows.Foundation.IAsyncInfo
 constexpr GUID IID_IAsyncInfo = {0x00000036, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 struct IAsyncInfo : IInspectable {

@@ -457,9 +457,12 @@ void AskBorderless() {
     if (SUCCEEDED(access->RequestAccessAsync(wgc::kAccessBorderless, &op)) && op) {
         wgc::IAsyncInfo* info = nullptr;
         if (SUCCEEDED(op->QueryInterface(wgc::IID_IAsyncInfo, (void**)&info))) {
-            int32_t status = 0;
+            int32_t status = 0, answer = -1;
             for (int i = 0; i < 200 && SUCCEEDED(info->get_Status(&status)) && status == 0; ++i) Sleep(10);
-            rt::Log("Screen copy: asked Windows for no capture frame (%s).", status == 1 ? "done" : "no answer");
+            if (status == 1) static_cast<wgc::IAccessOperation*>(op)->GetResults(&answer);
+            static const char* answers[] = {"denied by Windows", "not declared", "denied by the user", "needs a prompt", "allowed"};
+            rt::Log("Screen copy: asked Windows for no capture frame: %s.",
+                    answer >= 0 && answer <= 4 ? answers[answer] : "no answer");
             info->Release();
         }
         op->Release();
