@@ -11,6 +11,11 @@ dialog lists them as bullets (six at most).
 - New in-game shortcuts: Ctrl+F7 and Ctrl+F8 step to the previous and next preset, also in fullscreen games.
 - The little character in the sample pictures wears a blue shirt now.
 
+## 0.36.0
+- Experimental: "Filter browsers and Store apps" is back (Videos tab, off by default). Rebuilt on Windows Graphics Capture and tested with a real video in Edge and Firefox: the filter keeps up with the video without moving the mouse, the picture holds still, a paused video costs nothing, and the filter only shows while the listed app is in front in full screen. Ctrl+F10 now works over the app (it never did). On Windows 10, and where Windows doesn't allow it to be turned off, Windows shows a thin yellow frame around the screen while the filter copies it.
+- Experimental: copy-protected video (and any all-black picture) makes the filter step aside, so the video plays as it is.
+- Tested on Windows with a real video in full-screen Edge and Firefox.
+
 ## 0.35.0
 - New on the Screen page: Soft stripes (off by default). With the grille mask, a bright color's extra light fades out softly from its stripe instead of lighting the next stripes evenly, so bright areas keep more of the tube's pattern. After the RetroTINK 4K's new Spatial Soft mask.
 - Easiest to see at mask size 4 px or 6 px, with Mask in highlights low.
