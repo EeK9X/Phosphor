@@ -3954,7 +3954,7 @@ void BrowsePresetsWindow(bool yours) {
     h.render = [](int e, int w, int hh, std::vector<unsigned>& out) {
         if (e < (int)Presets().size()) PresetSampleRenderer(Presets()[e].p.look)(w, hh, out);
     };
-    h.footnote = L"Use applies it to " + SelectedName() + L".";
+    h.footnote = L"Use applies the preset to " + SelectedName() + L".";
     const std::wstring checked = LibraryLastChecked();
     if (!checked.empty()) h.footnote += L" Preset library last checked " + checked + L".";
     h.more = [&h](HWND window, int e) {
@@ -3980,7 +3980,6 @@ void BrowsePresetsWindow(bool yours) {
 // apply live (like picking a model on the card); Undo puts back the look from before the panel opened.
 void PickOverGameWindow() {
     if (g_dirty) CommitEdit();
-    ReadPresets();
     PickerHost h;
     h.target = SelectedName();
     BrowseHost b;

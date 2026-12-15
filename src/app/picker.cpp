@@ -373,7 +373,8 @@ void Layout(Browse& b) {
     const int previewW = std::clamp((int)(W * 0.34f), P(ui, 240), P(ui, 360));
     const int listL = pad + groupsW + gap, listR = W - pad - previewW - P(ui, 16);
     b.search = {listL, pad, listR, pad + P(ui, 32)};
-    b.list = {listL, b.search.bottom + P(ui, 8), listR, bottom};
+    const int listTop = b.search.bottom + P(ui, 8);
+    b.list = {listL, listTop, listR, listTop + std::max(1, (bottom - listTop) / b.rowH) * b.rowH};   // whole rows
     b.groupsRc = {pad, pad, pad + groupsW, bottom};
     b.groupRc.clear();
     const int n = 1 + (int)b.host->groups.size();
@@ -576,7 +577,8 @@ void PaintBrowse(Browse& b, HDC target) {
             Text(dc, L"In use", {t1.right - w, t1.top, t1.right, t1.bottom}, ui.small, pal.accent, kLine);
             t1.right -= w + P(ui, 8);
         }
-        Text(dc, p.title, t1, ui.strong, pal.text, kLine);
+        // The group's own name is left out; in All and in search results the full name says where it belongs.
+        Text(dc, b.group >= 0 && b.query.empty() ? p.title : p.name, t1, ui.strong, pal.text, kLine);
         Text(dc, p.description, t2, ui.small, pal.muted, kLine);
     }
     RestoreDC(dc, saved);
@@ -917,9 +919,8 @@ void SelectApplied(Picker& k) {
 }
 
 std::wstring Hint(bool presets) {
-    return presets ? L"Up and Down try a preset in the game. Left and Right change the group, Tab shows CRT models. "
-                     L"Enter keeps it, Esc undoes."
-                   : L"Up and Down try a CRT model in the game. Tab shows presets. Enter keeps it, Esc undoes.";
+    return presets ? L"Up and Down try a preset in the game, Left and Right change the group. Enter keeps it, Esc undoes."
+                   : L"Up and Down try a CRT model in the game. Enter keeps it, Esc undoes.";
 }
 
 void LayoutPicker(Picker& k, int maxH) {
@@ -1122,7 +1123,8 @@ void PaintPicker(Picker& k, HDC target) {
         RECT t{in.left + P(ui, 10), in.top, in.right - P(ui, 10), in.bottom};
         if (k.applied.model == k.models && k.applied.entry == items[i]) {
             const int w = TextWidth(ui.small, L"In the game");
-            Text(dc, L"In the game", {t.right - w, t.top, t.right, t.bottom}, ui.small, pal.accent, kLine);
+            Text(dc, L"In the game", {t.right - w, t.top, t.right, t.bottom}, ui.small,
+                 pal.dark ? Mix(pal.accent, RGB(255, 255, 255), 0.35f) : pal.accentFill, kLine);
             t.right -= w + P(ui, 8);
         }
         Text(dc, EntryOf(k, k.models, items[i]).title, t, on ? ui.strong : ui.body, pal.text, kLine);
@@ -1130,7 +1132,7 @@ void PaintPicker(Picker& k, HDC target) {
     if ((int)items.size() > k.rows) {   // where the list is scrolled to
         const int h = k.list.bottom - k.list.top, th = std::max(P(ui, 20), h * k.rows / (int)items.size());
         const int y = k.list.top + (h - th) * k.scroll / std::max(1, MaxScroll(k));
-        Round(dc, ui, {k.list.right - P(ui, 4), y, k.list.right, y + th}, 2, pal.border);
+        Round(dc, ui, {k.list.right - P(ui, 4), y, k.list.right, y + th}, 2, pal.muted);
     }
 
     Text(dc, Hint(!k.models), k.hint,
