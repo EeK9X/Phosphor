@@ -6,13 +6,15 @@
 // that screen with Windows.Graphics.Capture (0.36; Desktop Duplication up to 0.31 only updated while the mouse moved
 // on some PCs), runs the same Direct3D 11 pass as in games over the copy, and shows the result in a window on top that
 // clicks pass through and that every screen copy leaves out (its own too). Not a copy of the app's window: Edge and
-// Chrome send a window copy no new pictures while a video plays (GitHub's Windows runner, 0.36 tests). Where Windows
-// says which parts of each picture changed (Windows 11 24H2 and later), pictures that didn't change are skipped. Anything else on screen, or the app in a window, is left alone. Videos with copy protection (DRM) come
+// Chrome send a window copy no new pictures while a video plays (GitHub's Windows runner, 0.36 tests). A picture the
+// same as the one before (a paused video: Windows sends one each time the overlay changes) is found on the GPU and
+// skipped, so the filter never runs on its own. Anything else on screen, or the app in a window, is left alone. Videos with copy protection (DRM) come
 // through the copy black: the filter then steps aside and says so, so protected video always shows as it is.
 // It uses the shared video look ([video]); Ctrl+F10 and the other in-game shortcuts work while it's showing.
 //
 // Tests (no screen copy under Wine): PHOSPHOR_SCREEN_TEST_SOURCE=1 draws a test card instead (with
-// PHOSPHOR_SCREEN_TEST_BLANK=1 it goes black for a while); PHOSPHOR_SCREEN_DUMP and PHOSPHOR_SCREEN_STATS: TestFiles.
+// PHOSPHOR_SCREEN_TEST_BLANK=1 it goes black for a while, with PHOSPHOR_SCREEN_TEST_STILL=1 it never changes);
+// PHOSPHOR_SCREEN_DUMP and PHOSPHOR_SCREEN_STATS: TestFiles.
 
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
 #include <windows.h>
@@ -170,6 +172,7 @@ bool IsHdrOutput(IDXGIOutput1* o) {
 // A test card for the Wine tests: color bars over a gray ramp, letterboxed like a 4:3 video. With
 // PHOSPHOR_SCREEN_TEST_BLANK set, frames 60 to 179 are all black (a stand-in for copy-protected video).
 bool g_testBlank = false;
+bool g_testStill = false;   // PHOSPHOR_SCREEN_TEST_STILL=1: the test card never changes (the change check skips it)
 void DrawTestCard(ID3D11DeviceContext* ctx, ID3D11Texture2D* back, UINT w, UINT h, UINT64 frame) {
     std::vector<uint32_t> px((size_t)w * h, 0xff000000u);
     static const uint32_t bars[7] = {0xffc0c0c0, 0xffc0c000, 0xff00c0c0, 0xff00c000, 0xffc000c0, 0xffc00000, 0xff0000c0};
@@ -183,7 +186,7 @@ void DrawTestCard(ID3D11DeviceContext* ctx, ID3D11Texture2D* back, UINT w, UINT 
                 const uint32_t g = (u * 255 / pw) & 0xff;
                 c = 0xff000000u | (g << 16) | (g << 8) | g;
             }
-            if (((frame / 30) & 1) && y < 8) c = 0xffffffff;   // changes now and then, like a video
+            if (!g_testStill && ((frame / 30) & 1) && y < 8) c = 0xffffffff;   // changes now and then, like a video
             px[(size_t)y * w + x] = c;
         }
     ctx->UpdateSubresource(back, 0, nullptr, px.data(), w * 4, 0);
@@ -229,6 +232,111 @@ void DumpBmp(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* back,
 // rows go to one of kBlankSlots small textures that the CPU reads once the GPU is done with them, never waiting.
 constexpr UINT kBlankRows = 8, kBlankSlots = 4;
 constexpr DWORD kBlankAsideMs = 400, kBlankNoticeMs = 3000;
+// Whether a new copy differs from the one before, found on the GPU: a compute pass compares every pixel and sets a
+// flag that comes back to the CPU (a few bytes; the wait is the pass itself, well under a millisecond on a GPU).
+// Needs feature level 11 (compute shaders); without it every copy counts as new.
+const char kCompareHlsl[] = R"(
+Texture2D<float4> a : register(t0);
+Texture2D<float4> b : register(t1);
+RWBuffer<uint> differs : register(u0);
+[numthreads(16, 16, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    uint w, h;
+    a.GetDimensions(w, h);
+    if (id.x < w && id.y < h && any(a.Load(int3(id.xy, 0)) != b.Load(int3(id.xy, 0)))) differs[0] = 1u;
+}
+)";
+
+struct ChangeCheck {
+    ID3D11Texture2D* pics[2] = {};   // the newest copy and the one before, in turn
+    ID3D11ShaderResourceView* views[2] = {};
+    ID3D11Buffer* flag = nullptr;
+    ID3D11UnorderedAccessView* flagView = nullptr;
+    ID3D11Buffer* readback = nullptr;
+    ID3D11ComputeShader* cs = nullptr;
+    UINT w = 0, h = 0;
+    int cur = 0;
+    bool have = false;   // pics[cur] holds a copy
+
+    bool Init(ID3D11Device* dev, UINT width, UINT height) {
+        if (dev->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0) {
+            rt::Log("Screen copy: Direct3D feature level %x, no compute shaders for the change check.", (unsigned)dev->GetFeatureLevel());
+            return false;
+        }
+        w = width;
+        h = height;
+        std::vector<char> code;
+        if (!dx::CompileHlsl(kCompareHlsl, sizeof(kCompareHlsl) - 1, "cs_5_0", code, "Screen copy")) return false;
+        if (FAILED(dev->CreateComputeShader(code.data(), code.size(), nullptr, &cs))) {
+            rt::Log("Screen copy: no compute shader for the change check.");
+            return false;
+        }
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = w;
+        d.Height = h;
+        d.MipLevels = d.ArraySize = 1;
+        d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        d.SampleDesc.Count = 1;
+        d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        for (int i = 0; i < 2; ++i)
+            if (FAILED(dev->CreateTexture2D(&d, nullptr, &pics[i])) || FAILED(dev->CreateShaderResourceView(pics[i], nullptr, &views[i])))
+                return false;
+        D3D11_BUFFER_DESC b{};
+        b.ByteWidth = 16;
+        b.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        if (FAILED(dev->CreateBuffer(&b, nullptr, &flag))) return false;
+        D3D11_UNORDERED_ACCESS_VIEW_DESC u{};
+        u.Format = DXGI_FORMAT_R32_UINT;
+        u.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+        u.Buffer.NumElements = 4;
+        if (FAILED(dev->CreateUnorderedAccessView(flag, &u, &flagView))) return false;
+        b.Usage = D3D11_USAGE_STAGING;
+        b.BindFlags = 0;
+        b.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        return SUCCEEDED(dev->CreateBuffer(&b, nullptr, &readback));
+    }
+    // Copies box of the frame into the next picture and says whether it differs from the last one.
+    bool Take(ID3D11DeviceContext* ctx, ID3D11Texture2D* frame, const D3D11_BOX& box) {
+        const int next = cur ^ 1;
+        ctx->CopySubresourceRegion(pics[next], 0, 0, 0, 0, frame, 0, &box);
+        bool differs = true;
+        if (have) {
+            const UINT zero[4] = {};
+            ctx->ClearUnorderedAccessViewUint(flagView, zero);
+            ID3D11ShaderResourceView* in[2] = {views[next], views[cur]};
+            ctx->CSSetShader(cs, nullptr, 0);
+            ctx->CSSetShaderResources(0, 2, in);
+            ctx->CSSetUnorderedAccessViews(0, 1, &flagView, nullptr);
+            ctx->Dispatch((w + 15) / 16, (h + 15) / 16, 1);
+            ID3D11ShaderResourceView* noIn[2] = {};
+            ID3D11UnorderedAccessView* noOut = nullptr;
+            ctx->CSSetShaderResources(0, 2, noIn);
+            ctx->CSSetUnorderedAccessViews(0, 1, &noOut, nullptr);
+            ctx->CSSetShader(nullptr, nullptr, 0);
+            ctx->CopyResource(readback, flag);
+            D3D11_MAPPED_SUBRESOURCE m{};
+            if (SUCCEEDED(ctx->Map(readback, 0, D3D11_MAP_READ, 0, &m))) {
+                differs = *(const UINT*)m.pData != 0;
+                ctx->Unmap(readback, 0);
+            }
+        }
+        cur = next;
+        have = true;
+        return differs;
+    }
+    ID3D11Texture2D* Newest() const { return pics[cur]; }
+    void Release() {
+        for (int i = 0; i < 2; ++i) {
+            SafeRelease(views[i]);
+            SafeRelease(pics[i]);
+        }
+        SafeRelease(flagView);
+        SafeRelease(flag);
+        SafeRelease(readback);
+        SafeRelease(cs);
+    }
+};
+
 struct BlankCheck {
     ID3D11Texture2D* rows[kBlankSlots] = {};
     UINT width = 0;
@@ -289,7 +397,7 @@ struct BlankCheck {
 };
 
 // Sets an event when the window has a new frame (TypedEventHandler<Direct3D11CaptureFramePool, Object>).
-struct FrameArrived : wgc::IFrameArrivedHandler {
+struct FrameArrived final : wgc::IFrameArrivedHandler {
     HANDLE event;
     std::atomic<ULONG> refs{1};
     explicit FrameArrived(HANDLE e) : event(e) {}
@@ -338,6 +446,27 @@ void CloseRelease(T*& p) {
 // A Windows.Graphics.Capture copy of one window (0.36). Unlike a copy of the whole screen (Desktop Duplication, up
 // to 0.31) it holds only that window's own picture: never the overlay on top, the taskbar or anything else, and it
 // gets every new frame of the window whether or not the mouse moves.
+// Windows shows the yellow "being captured" frame unless the program asked once to go without it (Windows 11).
+void AskBorderless() {
+    static bool asked = false;
+    if (asked) return;
+    asked = true;
+    wgc::IGraphicsCaptureAccessStatics* access = nullptr;
+    if (FAILED(Factory(L"Windows.Graphics.Capture.GraphicsCaptureAccess", wgc::IID_IGraphicsCaptureAccessStatics, &access))) return;
+    IInspectable* op = nullptr;
+    if (SUCCEEDED(access->RequestAccessAsync(wgc::kAccessBorderless, &op)) && op) {
+        wgc::IAsyncInfo* info = nullptr;
+        if (SUCCEEDED(op->QueryInterface(wgc::IID_IAsyncInfo, (void**)&info))) {
+            int32_t status = 0;
+            for (int i = 0; i < 200 && SUCCEEDED(info->get_Status(&status)) && status == 0; ++i) Sleep(10);
+            rt::Log("Screen copy: asked Windows for no capture frame (%s).", status == 1 ? "done" : "no answer");
+            info->Release();
+        }
+        op->Release();
+    }
+    access->Release();
+}
+
 struct ScreenCopy {
     HANDLE arrived = CreateEventW(nullptr, FALSE, FALSE, nullptr);   // set by Windows for each new frame
     wgc::EventToken token{};
@@ -348,12 +477,7 @@ struct ScreenCopy {
     wgc::IGraphicsCaptureSession* session = nullptr;
     wgc::SizeInt32 size{};
     UINT64 frames = 0;            // frames Windows handed over (the log compares them with the pictures used)
-    UINT64 unchanged = 0;         // ...and how many of them Windows said were the same picture
     wgc::SizeInt32 lastContent{};
-    bool dirtyRegions = false;    // Windows says which parts changed (Windows 11 24H2 and later)
-    bool changed = false;         // a frame taken since the last Done had changes (or Windows can't say)
-    bool logRegions = false;      // PHOSPHOR_SCREEN_TEST_REGIONS=1: the changed parts go in the log (tests)
-    ULONGLONG regionsLogged = 0;
 
     // Everything on that screen except the overlay (and other windows that ask to stay out of screen copies).
     HRESULT Start(ID3D11Device* dev, HMONITOR screen) {
@@ -397,17 +521,9 @@ struct ScreenCopy {
             s2->put_IsCursorCaptureEnabled(0);
             s2->Release();
         }
-        wgc::IGraphicsCaptureSession4* s4 = nullptr;
-        if (SUCCEEDED(session->QueryInterface(wgc::IID_IGraphicsCaptureSession4, (void**)&s4))) {
-            // PHOSPHOR_SCREEN_TEST_NO_DIRTY=1: as on Windows without the report (tests).
-            wchar_t no[4] = L"";
-            logRegions = GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_REGIONS", no, 4) > 0;
-            dirtyRegions = !GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_NO_DIRTY", no, 4) &&
-                           SUCCEEDED(s4->put_DirtyRegionMode(wgc::kDirtyRegionReportOnly));
-            s4->Release();
-        }
         wgc::IGraphicsCaptureSession3* s3 = nullptr;   // no yellow frame around the screen (Windows 11)
         if (SUCCEEDED(session->QueryInterface(wgc::IID_IGraphicsCaptureSession3, (void**)&s3))) {
+            AskBorderless();
             s3->put_IsBorderRequired(0);
             s3->Release();
         }
@@ -422,8 +538,6 @@ struct ScreenCopy {
             *error = pool->TryGetNextFrame(&newer);
             if (FAILED(*error) || !newer) break;
             ++frames;
-            if (Changed(newer)) changed = true;
-            else ++unchanged;
             CloseRelease(frame);
             frame = newer;
         }
@@ -444,34 +558,8 @@ struct ScreenCopy {
         if (!tex) Done(nullptr);
         return tex;
     }
-    // Whether a frame holds changes: no listed region means the same picture as the one before (with dirty regions).
-    bool Changed(wgc::IDirect3D11CaptureFrame* f) {
-        if (!dirtyRegions) return true;
-        wgc::IDirect3D11CaptureFrame2* f2 = nullptr;
-        if (FAILED(f->QueryInterface(wgc::IID_IDirect3D11CaptureFrame2, (void**)&f2))) return true;
-        wgc::IRectVectorView* regions = nullptr;
-        uint32_t count = 1;
-        if (SUCCEEDED(f2->get_DirtyRegions(&regions)) && regions) {
-            if (FAILED(regions->get_Size(&count))) count = 1;
-            if (logRegions && GetTickCount64() - regionsLogged >= 500) {
-                regionsLogged = GetTickCount64();
-                char line[256] = "";
-                int n = 0;
-                for (uint32_t i = 0; i < count && i < 4 && n < 200; ++i) {
-                    wgc::RectInt32 r{};
-                    if (SUCCEEDED(regions->GetAt(i, &r)))
-                        n += snprintf(line + n, sizeof(line) - n, " %dx%d at %d,%d", r.Width, r.Height, r.X, r.Y);
-                }
-                rt::Log("Screen copy: %u changed parts:%s (tick %llu).", count, line, (unsigned long long)regionsLogged);
-            }
-            regions->Release();
-        }
-        f2->Release();
-        return count > 0;
-    }
     void Done(ID3D11Texture2D* tex) {
         SafeRelease(tex);
-        changed = false;
         wgc::SizeInt32 content{};
         if (frame) frame->get_ContentSize(&content);
         CloseRelease(frame);
@@ -543,6 +631,10 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
     ID3D11DeviceContext* ctx = nullptr;
     ScreenCopy copy;
     BlankCheck blank;
+    ChangeCheck change;
+    ID3D11Texture2D* card = nullptr;   // the test card (tests)
+    bool comparing = false;
+    UINT64 unchanged = 0;
     IDXGISwapChain1* swap = nullptr;
     IDCompositionDevice* dcomp = nullptr;
     IDCompositionTarget* target = nullptr;
@@ -569,6 +661,8 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
                 break;
             }
         }
+        // Tests: the test card goes through the change check only when it holds still.
+        comparing = (!g_testSource || g_testStill) && change.Init(dev, w, h);
         // The swap chain: through DirectComposition, so the window can let clicks through and stay out of screen copies.
         IDXGIDevice* dxgiDev = nullptr;
         IDXGIAdapter* dxgiAdapter = nullptr;
@@ -613,7 +707,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
         GetClassNameA(window, cls, sizeof(cls));
         rt::Log("Screen copy started: %ux%u, %s (window class %s, copy %dx%d; %s).", w, h, g_testSource ? "test card" : "screen copy",
                 cls, copy.size.Width, copy.size.Height,
-                copy.dirtyRegions ? "unchanged pictures skipped" : "every picture filtered: Windows doesn't say what changed");
+                comparing ? "unchanged pictures skipped" : "every picture filtered: no compute shaders");
 
         // Ctrl+F10 and the other shortcuts work while the filtered app has the focus (it always has, not this one).
         DWORD appPid = 0;
@@ -633,25 +727,45 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
             if (FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) break;
             bool fresh = false;
             if (g_testSource) {
-                DrawTestCard(ctx, back, w, h, copied);
-                fresh = true;
-                blank.Push(dev, ctx, back, w, h);
+                if (!card) {
+                    D3D11_TEXTURE2D_DESC d{};
+                    d.Width = w;
+                    d.Height = h;
+                    d.MipLevels = d.ArraySize = 1;
+                    d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                    d.SampleDesc.Count = 1;
+                    if (FAILED(dev->CreateTexture2D(&d, nullptr, &card))) {
+                        back->Release();
+                        break;
+                    }
+                }
+                DrawTestCard(ctx, card, w, h, copied);
+                const D3D11_BOX box{0, 0, 0, w, h, 1};
+                if (!comparing || change.Take(ctx, card, box)) {
+                    ctx->CopyResource(back, card);
+                    fresh = true;
+                    blank.Push(dev, ctx, back, w, h);
+                } else {
+                    ++unchanged;
+                }
             } else {
                 wgc::SizeInt32 content{};
                 HRESULT err = S_OK;
-                ID3D11Texture2D* tex = copy.Next(&content, &err);
-                if (tex && !copy.changed) {
-                    copy.Done(tex);   // the same picture again (DWM drew the screen for the overlay): nothing to do
-                } else if (tex) {
+                if (ID3D11Texture2D* tex = copy.Next(&content, &err)) {
                     D3D11_TEXTURE2D_DESC td;
                     tex->GetDesc(&td);
                     const UINT ww = std::min({(UINT)std::max(content.Width, 0), td.Width, w});
                     const UINT hh = std::min({(UINT)std::max(content.Height, 0), td.Height, h});
                     if (ww > 0 && hh > 0 && td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
                         D3D11_BOX box{0, 0, 0, ww, hh, 1};
-                        ctx->CopySubresourceRegion(back, 0, 0, 0, 0, tex, 0, &box);
-                        fresh = true;
-                        blank.Push(dev, ctx, back, w, h);
+                        // The same picture as before (the overlay changed, or a paused video): nothing to do.
+                        if (!comparing || change.Take(ctx, tex, box)) {
+                            ctx->CopySubresourceRegion(back, 0, 0, 0, 0, tex, 0, &box);
+                            fresh = true;
+                            blank.Push(dev, ctx, back, w, h);
+                        } else {
+                            ++unchanged;
+                        }
                     } else if (!misfitLogged) {
                         misfitLogged = true;
                         rt::Log("Screen copy: a picture of the screen doesn't fit (content %dx%d, texture %ux%u, format %d).",
@@ -696,9 +810,9 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
             files.Stats(drawn, copied, aside, ++looks);
             if (!summary && GetTickCount64() - started >= 10000) {
                 summary = true;
-                rt::Log("Screen copy: %llu new pictures in the first 10 s, %llu filtered (%llu frames from Windows, %llu of them "
-                        "unchanged; the last %dx%d).", (unsigned long long)copied, (unsigned long long)drawn,
-                        (unsigned long long)copy.frames, (unsigned long long)copy.unchanged, copy.lastContent.Width,
+                rt::Log("Screen copy: %llu new pictures in the first 10 s, %llu filtered (%llu frames from Windows, %llu the "
+                        "same as the one before; the last %dx%d).", (unsigned long long)copied, (unsigned long long)drawn,
+                        (unsigned long long)copy.frames, (unsigned long long)unchanged, copy.lastContent.Width,
                         copy.lastContent.Height);
             }
             // Show the overlay once it holds a filtered picture; hide it while the filter is off (Ctrl+F10) or aside.
@@ -714,6 +828,8 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
     if (shown) PostMessageW(g_main, WM_SCREEN_SHOW, 0, 0);
     delete pass;
     blank.Release();
+    change.Release();
+    SafeRelease(card);
     rt::SetShortcutProcess(0);
     copy.Stop();
     SafeRelease(visual);
@@ -858,6 +974,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     wchar_t buf[8];
     g_testSource = GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_SOURCE", buf, 8) > 0;
     g_testBlank = GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_BLANK", buf, 8) > 0;
+    g_testStill = GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_STILL", buf, 8) > 0;
 
     // Quits with Phosphor: --parent <pid>.
     HANDLE parent = nullptr;

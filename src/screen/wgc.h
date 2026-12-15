@@ -107,29 +107,22 @@ struct IClosable : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE Close() = 0;
 };
 
-// Dirty regions (Windows 11 24H2, Windows Server 2025 and later): each frame says which parts of the picture changed.
-// A frame with none is a picture that didn't change (DWM drew the screen again for another window, such as the
-// overlay, which the copy leaves out).
-struct RectInt32 {
-    int32_t X, Y, Width, Height;
+// Asking Windows once for a capture without the yellow border (Windows 11; a program that isn't a Store package is
+// let through without a prompt, as for OBS). The answer comes as an IAsyncOperation; only its end is waited for.
+// {743ED370-06EC-5040-A58A-901F0F757095}
+constexpr GUID IID_IGraphicsCaptureAccessStatics = {0x743ed370, 0x06ec, 0x5040, {0xa5, 0x8a, 0x90, 0x1f, 0x0f, 0x75, 0x70, 0x95}};
+constexpr int32_t kAccessBorderless = 0;   // GraphicsCaptureAccessKind::Borderless
+struct IGraphicsCaptureAccessStatics : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE RequestAccessAsync(int32_t kind, IInspectable** operation) = 0;
 };
-constexpr int32_t kDirtyRegionReportOnly = 0;   // GraphicsCaptureDirtyRegionMode::ReportOnly: whole pictures, regions listed
-// {AE99813C-C257-5759-8ED0-668C9B557ED4}
-constexpr GUID IID_IGraphicsCaptureSession4 = {0xae99813c, 0xc257, 0x5759, {0x8e, 0xd0, 0x66, 0x8c, 0x9b, 0x55, 0x7e, 0xd4}};
-struct IGraphicsCaptureSession4 : IInspectable {
-    virtual HRESULT STDMETHODCALLTYPE get_DirtyRegionMode(int32_t* value) = 0;
-    virtual HRESULT STDMETHODCALLTYPE put_DirtyRegionMode(int32_t value) = 0;
-};
-// Windows.Foundation.Collections.IVectorView<RectInt32> (the first two methods are all this uses)
-struct IRectVectorView : IInspectable {
-    virtual HRESULT STDMETHODCALLTYPE GetAt(uint32_t index, RectInt32* item) = 0;
-    virtual HRESULT STDMETHODCALLTYPE get_Size(uint32_t* size) = 0;
-};
-// {37869CFA-2B48-5EBF-9AFB-DFFD805DEFDB}
-constexpr GUID IID_IDirect3D11CaptureFrame2 = {0x37869cfa, 0x2b48, 0x5ebf, {0x9a, 0xfb, 0xdf, 0xfd, 0x80, 0x5d, 0xef, 0xdb}};
-struct IDirect3D11CaptureFrame2 : IInspectable {
-    virtual HRESULT STDMETHODCALLTYPE get_DirtyRegions(IRectVectorView** value) = 0;
-    virtual HRESULT STDMETHODCALLTYPE get_DirtyRegionMode(int32_t* value) = 0;
+// {00000036-0000-0000-C000-000000000046} Windows.Foundation.IAsyncInfo
+constexpr GUID IID_IAsyncInfo = {0x00000036, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+struct IAsyncInfo : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_Id(uint32_t* id) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Status(int32_t* status) = 0;   // 0 started, then completed/canceled/error
+    virtual HRESULT STDMETHODCALLTYPE get_ErrorCode(HRESULT* code) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Cancel() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Close() = 0;
 };
 
 }  // namespace wgc

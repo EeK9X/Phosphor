@@ -9,9 +9,8 @@
 #   - the picture gets scanlines, and changes with the video
 #   - clicks go through the overlay to the page
 #   - a black picture (the stand-in for copy-protected video) makes the filter step aside, and it comes back after
-#   - a still page draws no new frames (the filter never copies itself; Windows 11 24H2 and Server 2025 say which
-#     pictures changed)
-#   - Edge once more without that report (as on Windows 10 and older Windows 11): the filter still follows the video
+#   - a still page draws no new frames (a picture the same as the one before is skipped)
+#   - no yellow "being captured" frame around the screen
 #   - another window in front hides the overlay; closing the browser hides it too
 # Run from a folder holding phosphor_screen.exe, video.html and video.webm:
 #   powershell -ExecutionPolicy Bypass -File browser_test.ps1 <folder>
@@ -51,14 +50,29 @@ $script:fail = 0
 function Check($name, $ok) { if ($ok) { "PASS $name" } else { "FAIL $name"; $script:fail = 1 } }
 
 # Brightness change from one row to the next down the middle of a picture: scanlines make it large.
+# Averaged over 9 columns 37 pixels apart (one column can sit on the edge of a color bar).
 function RowStep([System.Drawing.Bitmap]$b) {
-    $x = [int]($b.Width / 2); $y0 = [int]($b.Height / 2) - 100; $sum = 0.0; $prev = -1
-    for ($y = $y0; $y -lt $y0 + 200; $y++) {
-        $c = $b.GetPixel($x, $y); $v = ($c.R + $c.G + $c.B) / 3.0
-        if ($prev -ge 0) { $sum += [Math]::Abs($v - $prev) }
-        $prev = $v
+    $y0 = [int]($b.Height / 2) - 100; $sum = 0.0
+    for ($k = -4; $k -le 4; $k++) {
+        $x = [int]($b.Width / 2) + 37 * $k; $prev = -1
+        for ($y = $y0; $y -lt $y0 + 200; $y++) {
+            $c = $b.GetPixel($x, $y); $v = ($c.R + $c.G + $c.B) / 3.0
+            if ($prev -ge 0) { $sum += [Math]::Abs($v - $prev) }
+            $prev = $v
+        }
     }
-    return $sum / 199
+    return $sum / (9 * 199)
+}
+# Windows' yellow "being captured" frame at the screen's edge, in a saved screenshot.
+function YellowFrame([string]$file) {
+    $b = New-Object System.Drawing.Bitmap (Join-Path $Dir $file)
+    $yellow = $false
+    foreach ($p in @(@(1, [int]($b.Height / 2)), @([int]($b.Width / 2), 1))) {
+        $c = $b.GetPixel($p[0], $p[1])
+        if ($c.R -gt 150 -and $c.G -gt 120 -and $c.B -lt 80) { $yellow = $true }
+    }
+    $b.Dispose()
+    return $yellow
 }
 # The video's white frame: first column from the left on the middle row brighter than 100.
 function LeftEdge([System.Drawing.Bitmap]$b) {
@@ -91,8 +105,7 @@ function OverlayVisible() {
     return ($o -ne [IntPtr]::Zero) -and [U]::IsWindowVisible($o)
 }
 
-# $quick: only the start and the five seconds with the mouse still (Edge without the report of what changed).
-function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [string]$procName, [switch]$quick) {
+function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [string]$procName) {
     "===== $name ====="
     if (-not (Test-Path $exe)) { Check "$name is installed on the runner" $false; return }
     $work = Join-Path $Dir $name
@@ -106,7 +119,6 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     $env:PHOSPHOR_SCREEN_DUMP = Join-Path $work "pic-%d.bmp"
     $env:PHOSPHOR_SCREEN_DUMP_EVERY = "2"   # GitHub's runner has no GPU: the filter draws a few frames a second there
     $env:PHOSPHOR_SCREEN_STATS = Join-Path $work "stats.txt"
-    $env:PHOSPHOR_SCREEN_TEST_REGIONS = "1"   # the parts Windows reports changed, in the log
     $log = Join-Path $data "phosphor.log"
 
     $screen = Start-Process -PassThru (Join-Path $Dir "phosphor_screen.exe")
@@ -146,9 +158,8 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Shot "${name}-under-overlay.png"
     Check "$name in full screen: the filter starts with a screen copy" ($logText -match "Screen copy started: \d+x\d+, screen copy \(")
     Check "$name in full screen: the overlay shows" (OverlayVisible)
-    if (-not $env:PHOSPHOR_SCREEN_TEST_NO_DIRTY) {
-        Check "${name}: Windows reports which pictures changed (Server 2025), so unchanged ones are skipped" ($logText -match "unchanged pictures skipped")
-    }
+    Check "${name}: pictures the same as the one before are skipped (the change check is on)" ($logText -match "unchanged pictures skipped")
+    Check "${name}: no yellow capture frame around the screen" (-not (YellowFrame "${name}-under-overlay.png"))
 
     # Five seconds with the mouse still.
     # The runner draws with the CPU (no GPU), where one filtered frame takes about 0.25 s; a real GPU takes about 1 ms.
@@ -157,14 +168,6 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Start-Sleep 5
     $d2 = Drawn; $p2 = Page
     "5 s, mouse still: filter drew $($d2.drawn - $d1.drawn) frames (copied $($d2.copied - $d1.copied), looked $($d2.looks - $d1.looks) times); page drew $($p2.frames - $p1.frames) video frames; visibility $($p2.vis), hidden $($p2.hidden)"
-    if ($quick) {
-        Check "${name}, mouse still: the filter keeps drawing new frames (8 or more in 5 s)" (($d2.drawn - $d1.drawn) -ge 8)
-        Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        Stop-Process -Id $screen.Id -Force -ErrorAction SilentlyContinue
-        Start-Sleep 2
-        "log:"; Get-Content -ErrorAction SilentlyContinue $log | Select-String "Screen copy" | Out-String
-        return
-    }
     Check "${name}, mouse still: the filter keeps drawing new frames (8 or more in 5 s)" (($d2.drawn - $d1.drawn) -ge 8)
     Check "${name}, mouse still: the video keeps playing under the overlay (60 or more frames in 5 s)" (($p2.frames - $p1.frames) -ge 60)
     Check "${name}: the page stays visible under the overlay" ($p2.vis -eq "visible" -and $p2.hidden -eq 0)
@@ -222,7 +225,7 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     $s1 = Drawn
     Start-Sleep 4
     $s2 = Drawn
-    "still page, 4 s up to tick $([Environment]::TickCount): filter drew $($s2.drawn - $s1.drawn) frames"
+    "still page, 4 s: filter drew $($s2.drawn - $s1.drawn) frames"
     Check "${name}, still page: the filter draws (almost) nothing new" (($s2.drawn - $s1.drawn) -le 3)
 
     # Another window in front: the overlay goes; back to the browser: it comes back.
@@ -254,12 +257,12 @@ function EdgeArgs([string]$dirName) {
         "--autoplay-policy=no-user-gesture-required", "--user-data-dir=`"$(Join-Path $Dir $dirName)`"")
 }
 Run-Browser "Edge" $edge (EdgeArgs "edge-profile") "msedge"
-$env:PHOSPHOR_SCREEN_TEST_NO_DIRTY = "1"
-Run-Browser "Edge-every-picture" $edge (EdgeArgs "edge-profile-2") "msedge" -quick
-Remove-Item Env:\PHOSPHOR_SCREEN_TEST_NO_DIRTY
 
 # Firefox: a fresh profile that starts straight on the page, with no first-run screens (the Terms of Use screen covered
 # the page in the first runs). Enterprise policies (distribution\policies.json) and profile settings.
+# Windows' "pin Firefox to your taskbar?" prompt (covered the black picture on windows-2025) is off by Windows policy.
+New-Item -Force "HKCU:\Software\Policies\Microsoft\Windows\Explorer" | Out-Null
+Set-ItemProperty "HKCU:\Software\Policies\Microsoft\Windows\Explorer" -Name NoPinningToTaskbar -Value 1 -Type DWord
 $ffDir = "$env:ProgramFiles\Mozilla Firefox"
 if (Test-Path $ffDir) {
     New-Item -ItemType Directory -Force (Join-Path $ffDir "distribution") | Out-Null
