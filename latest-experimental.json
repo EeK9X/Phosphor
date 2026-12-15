@@ -1,7 +1,7 @@
 {
-  "version": "0.34.0",
-  "notes": "- Same as Stable 0.34.0, no new experimental changes.\n- Text size now has five stops: 70%, 85%, 100% (the default, always in the middle), 125% and 150%, each marked by a dot on the track.\n- A larger size saved earlier (175% or 200%) opens as 150%.\n- Test features, all off by default: Real composite (Signal page) and HDR (Picture page).\n",
-  "zip": "Phosphor-0.34.0-experimental-portable.zip",
-  "sha256": "93d0889cc5313588121b5f2920344cccf13f19014b9f47bc7276e4ad66030a43",
+  "version": "0.35.0",
+  "notes": "- Same as Stable 0.35.0, no new experimental changes.\n- New on the Screen page: Soft stripes (off by default). With the grille mask, a bright color's extra light fades out softly from its stripe instead of lighting the next stripes evenly, so bright areas keep more of the tube's pattern. After the RetroTINK 4K's new Spatial Soft mask.\n- Easiest to see at mask size 4 px or 6 px, with Mask in highlights low.\n- Test features, all off by default: Real composite (Signal page) and HDR (Picture page).\n",
+  "zip": "Phosphor-0.35.0-experimental-portable.zip",
+  "sha256": "6de84c6f42341758ecb944e05d1cd6e8f08f4497ad36fbcea00a0ae42eeac4fe",
   "channel": "experimental"
 }
