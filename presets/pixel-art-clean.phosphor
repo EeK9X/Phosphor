@@ -1,10 +1,10 @@
 ; Phosphor preset. To use it: Phosphor > CRT filter > Presets > Import preset from file.
 [preset]
 format=1
-name=Pixel art, clean
+name=Look: Pixel art, clean
 author=Phosphor
-description=Light mask and crisp pixels with clean RGB: scanlines without softening sprite edges.
-made_with=0.21.0
+description=Crisp RGB pixels, thin lines and a fine grille. Good for 2D games and modern pixel-art indies.
+made_with=0.35.0
 
 [look]
 crt_model=2
@@ -15,17 +15,17 @@ beam_max=0.28
 mask_type=1
 mask_size=2
 mask_bgr=0
-mask_strength=0.30
-mask_highlights=0.50
+mask_strength=0.35
+mask_highlights=0.55
 blur=0.00
-glow=0.00
+glow=0.02
 cable=0
 ringing=0.00
 gamma=2.40
 color_temperature=6500
 saturation=1.00
 phosphors=1
-brightness=1.10
+brightness=1.25
 screen_curve=0.00
 curve_type=0
 convergence=0.00
@@ -38,4 +38,5 @@ black_level=0.000
 video_levels=0
 bezel_color=0
 bezel_fit=0
+mask_soft=0
 game_type=1

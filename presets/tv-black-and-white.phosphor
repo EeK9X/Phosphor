@@ -1,0 +1,42 @@
+; Phosphor preset. To use it: Phosphor > CRT filter > Presets > Import preset from file.
+[preset]
+format=1
+name=TV: Black-and-white set
+author=Phosphor
+description=A black-and-white TV on RF: no mask, cool white phosphor, soft lines and a gentle glow.
+made_with=0.35.0
+
+[look]
+crt_model=4
+model_shape=0
+scanline_strength=1.00
+beam_min=0.20
+beam_max=0.52
+mask_type=0
+mask_size=3
+mask_bgr=0
+mask_strength=0.00
+mask_highlights=0.50
+blur=0.30
+glow=0.18
+cable=4
+ringing=0.15
+gamma=2.40
+color_temperature=9300
+saturation=0.00
+phosphors=1
+brightness=1.30
+screen_curve=0.00
+curve_type=0
+convergence=0.00
+bezel=0
+bezel_size=1.00
+bezel_reflection=1.00
+bezel_glow=0.30
+bezel_extended=0
+black_level=0.015
+video_levels=0
+bezel_color=0
+bezel_fit=0
+mask_soft=0
+game_type=0

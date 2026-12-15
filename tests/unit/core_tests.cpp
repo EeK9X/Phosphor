@@ -9,9 +9,11 @@
 #include "../../src/common/mpv_shader.h"
 #include "../../src/common/preset.h"
 #include "../../src/common/settings.h"
+#include "../../src/common/version.h"
 #include "../../src/layer/runtime.h"
 #include "check.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
@@ -1019,6 +1021,40 @@ TEST("library: unsafe file names, bad checksums and duplicates are refused") {
     CHECK(with(std::string(kLibraryFileMax + 1, 'x') + ".phosphor=" + kSha1) == LibraryError::BadEntry);
     CHECK(with(std::string(kLibraryFileMax, 'x') + ".phosphor=" + kSha1) == LibraryError::None);
     CHECK(LibraryFileNameOk("console.phosphor"));
+}
+
+// The presets this repository publishes (presets/, copied to the builds branch): each one reads cleanly with the app's
+// own parser, is in the canonical form WritePreset gives (so its SHA-256 never changes on a rewrite), has a unique
+// name, and the index lists every file once. tools/lint.sh checks the SHA-256 values.
+TEST("library: the presets this repository publishes are valid, canonical and all listed") {
+    auto read = [](const std::filesystem::path& p) {
+        std::ifstream f(p, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+    const LibraryIndex x = ParseLibraryIndex(read("presets/library.txt"));
+    CHECK(x.ok());
+    CHECK(x.presets.size() >= 5);
+    std::vector<std::string> listed, names;
+    for (const auto& e : x.presets) listed.push_back(e.file);
+    size_t files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator("presets")) {
+        if (entry.path().extension() != ".phosphor") continue;
+        ++files;
+        const std::string file = entry.path().filename().string(), bytes = read(entry.path());
+        CHECK(LibraryFileNameOk(file));
+        CHECK(std::find(listed.begin(), listed.end(), file) != listed.end());
+        const PresetRead r = ReadPreset(bytes, PHOSPHOR_VERSION_STRING);
+        CHECK(r.ok());
+        CHECK(!r.newerFormat);
+        CHECK(!r.needsNewer);
+        CHECK_EQ(WritePreset(r.preset), bytes);
+        CHECK(!r.preset.description.empty());
+        CHECK(std::find(names.begin(), names.end(), r.preset.name) == names.end());
+        names.push_back(r.preset.name);
+        // Soft stripes came in 0.35.0: an older Phosphor must not show a preset that needs them.
+        if (r.preset.look.maskSoft) CHECK(ComparePresetVersions(r.preset.minVersion, "0.35.0") >= 0);
+    }
+    CHECK_EQ(files, x.presets.size());
 }
 
 TEST("library: plan adds new presets, updates changed ones, leaves removed ones out") {
