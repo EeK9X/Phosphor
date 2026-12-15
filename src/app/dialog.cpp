@@ -860,6 +860,7 @@ void Register() {
 }  // namespace
 
 void SetDialogPalette(const DialogPalette& p) { g_pal = p; }
+const DialogPalette& DialogColors() { return g_pal; }
 
 int ShowDialog(HWND owner, DlgSpec& spec) {
     Register();

@@ -16,6 +16,7 @@ real Windows PC can show. Add a row with every new feature.
 | PC monitor model and Resolution list | pc_monitor_test, Unit | |
 | Tube and bezel: curve, bezel color, picture size | bezel_test (measured pixels), Unit | OLED black level |
 | Presets and the preset library | presets_test, preset_library_test, Unit | GitHub itself (the test uses a local stand-in) |
+| Preset submenus, Browse presets, Pick over the game, preset shortcuts | preset_picker_test (a stand-in game for the shortcuts), Unit (categories, published presets) | Real games in exclusive fullscreen; how the panel feels over a game |
 | Discard and Reset on each settings page | page_reset_test, Unit | |
 | Video players, Videos tab, Auto shape | videos_test, auto_shape_test, Unit (bar finder) | Real players and videos |
 | Export look for mpv | mpv_test | |

@@ -12,6 +12,11 @@
 //   uidrive.exe - getclip                       prints the clipboard's text
 //   uidrive.exe - menu                          waits for a popup menu to open, prints its items, and closes it
 //   uidrive.exe - pick <n>                      waits for a popup menu and picks its n-th item (from 0) with the keyboard
+//   uidrive.exe - menukeys <vk>...              sends keys (decimal virtual-key codes) to the open popup menu on top
+//   uidrive.exe - key <class> <vk>              sends a key press to the first window of a class (a test game)
+//   uidrive.exe - visible                       prints whether the main window is shown
+//   uidrive.exe - rect <class>                  prints the screen rectangle of the first window of a class
+// Dialogs are Phosphor's message dialogs and, since 0.37, Browse presets and Pick over the game (their own classes).
 // Exit 0 when done, 2 when the dialog never showed (10 seconds).
 #include <windows.h>
 
@@ -20,12 +25,15 @@
 #include <cwchar>
 #include <string>
 
+static const wchar_t* kDialogClasses[] = {L"PhosphorDialog", L"PhosphorBrowse", L"PhosphorPicker"};
+
 static HWND WaitDialog(const wchar_t* title) {
     for (int i = 0; i < 100; ++i) {
-        if (HWND h = FindWindowW(L"PhosphorDialog", title)) {
-            Sleep(400);   // let it finish laying out
-            return h;
-        }
+        for (const wchar_t* c : kDialogClasses)
+            if (HWND h = FindWindowW(c, title)) {
+                Sleep(400);   // let it finish laying out
+                return h;
+            }
         Sleep(100);
     }
     return nullptr;
@@ -203,6 +211,40 @@ int wmain(int argc, wchar_t** argv) {
         std::wprintf(L"picked\n");
         return 0;
     }
+    if (std::wstring(argv[2]) == L"menukeys") {
+        for (int a = 3; a < argc; ++a) {
+            HWND m = nullptr;
+            for (int i = 0; i < 50 && !(m = FindWindowW(L"#32768", nullptr)); ++i) Sleep(100);
+            if (!m) {
+                std::wprintf(L"no menu\n");
+                return 2;
+            }
+            Sleep(300);
+            PostMessageW(m, WM_KEYDOWN, _wtoi(argv[a]), 0);
+        }
+        std::wprintf(L"keys sent\n");
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"key" && argc > 4) {
+        HWND w = nullptr;
+        for (int i = 0; i < 50 && !(w = FindWindowW(argv[3], nullptr)); ++i) Sleep(100);
+        if (!w) return 2;
+        PostMessageW(w, WM_KEYDOWN, _wtoi(argv[4]), 0);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"visible") {
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        std::wprintf(main && IsWindowVisible(main) ? L"main visible\n" : L"main hidden\n");
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"rect" && argc > 3) {
+        HWND w = nullptr;
+        for (int i = 0; i < 50 && !(w = FindWindowW(argv[3], nullptr)); ++i) Sleep(100);
+        RECT r{};
+        if (!w || !GetWindowRect(w, &r)) return 2;
+        std::wprintf(L"rect %ld %ld %ld %ld\n", r.left, r.top, r.right, r.bottom);
+        return 0;
+    }
     if (std::wstring(argv[2]) == L"origin") {   // screen position of the client area, for cropping screenshots
         HWND main = nullptr;
         for (int i = 0; i < 100 && !(main = FindWindowW(L"PhosphorMainWindow", nullptr)); ++i) Sleep(100);
@@ -230,7 +272,8 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (std::wstring(argv[2]) == L"expect" && argc > 4) {   // <title> expect <text> <id>: waits for a dialog showing text, presses id (0: none)
         for (int i = 0; i < 150; ++i) {
-            for (HWND h = FindWindowW(L"PhosphorDialog", argv[1]); h; h = FindWindowExW(nullptr, h, L"PhosphorDialog", argv[1])) {
+            for (const wchar_t* c : kDialogClasses)
+            for (HWND h = FindWindowW(c, argv[1]); h; h = FindWindowExW(nullptr, h, c, argv[1])) {
                 if (DialogText(h).find(argv[3]) == std::wstring::npos) continue;
                 Sleep(300);
                 PrintText(h);

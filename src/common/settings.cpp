@@ -452,6 +452,8 @@ Hotkeys LoadHotkeys() {
         if (k == "toggle") h.toggle = code;
         else if (k == "mask") h.mask = code;
         else if (k == "reload") h.reload = code;
+        else if (k == "preset_prev") h.presetPrev = code;
+        else if (k == "preset_next") h.presetNext = code;
     });
     return h;
 }
@@ -507,7 +509,9 @@ const char* DefaultSettingsText() {
         "[hotkeys]\n"
         "toggle = Ctrl+F10\n"
         "mask = Ctrl+F11\n"
-        "reload = Ctrl+F9\n";
+        "reload = Ctrl+F9\n"
+        "preset_prev = Ctrl+F7     ; previous and next preset (Phosphor must be open)\n"
+        "preset_next = Ctrl+F8\n";
 }
 
 

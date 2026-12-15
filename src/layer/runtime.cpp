@@ -45,6 +45,7 @@ struct GlobalState {
 
     std::mutex frameMutex;              // everything below: hotkey edges, timing, status block
     bool keyF9 = false, keyF10 = false, keyF11 = false;   // reload, toggle, mask: key held last frame
+    bool keyPrev = false, keyNext = false;                // the preset shortcuts (0.37)
     phosphor::Hotkeys hotkeys;
     double gpuMsSum = 0.0;              // GPU cost of the pass over the current report period
     uint64_t gpuSamples = 0;
@@ -221,7 +222,7 @@ void NotifyApp(int event) {
     if (gen == gState.controlGeneration) return;
     char exe[sizeof(c->exe)];
     phosphor::LiveSettings live;
-    uint32_t keys[3] = {};
+    uint32_t keys[5] = {};
     uint32_t oled = 1;
     bool consistent = false;
     for (int attempt = 0; attempt < 4 && !consistent; ++attempt) {
@@ -232,6 +233,8 @@ void NotifyApp(int event) {
         keys[0] = c->hotkeyToggle;
         keys[1] = c->hotkeyMask;
         keys[2] = c->hotkeyReload;
+        keys[3] = c->hotkeyPresetPrev;
+        keys[4] = c->hotkeyPresetNext;
         oled = c->oledCare;
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         consistent = __atomic_load_n(&c->sequence, __ATOMIC_ACQUIRE) == before;
@@ -241,6 +244,8 @@ void NotifyApp(int event) {
     if (keys[0]) gState.hotkeys.toggle = keys[0];
     if (keys[1]) gState.hotkeys.mask = keys[1];
     if (keys[2]) gState.hotkeys.reload = keys[2];
+    if (keys[3]) gState.hotkeys.presetPrev = keys[3];
+    if (keys[4]) gState.hotkeys.presetNext = keys[4];
     gState.oledCare = oled != 0;
     exe[sizeof(exe) - 1] = '\0';
     const std::string self = CurrentExe();
@@ -327,7 +332,9 @@ void PollHotkeysImpl(uint32_t api) {
     bool reload = Pressed(hk.reload, gState.keyF9);
     bool toggle = Pressed(hk.toggle, gState.keyF10);
     bool cycle = Pressed(hk.mask, gState.keyF11);
-    if ((reload || toggle || cycle) && !OurWindowHasFocus()) reload = toggle = cycle = false;
+    bool prev = Pressed(hk.presetPrev, gState.keyPrev);
+    bool next = Pressed(hk.presetNext, gState.keyNext);
+    if ((reload || toggle || cycle || prev || next) && !OurWindowHasFocus()) reload = toggle = cycle = prev = next = false;
     if (toggle) {
         gState.enabled = !gState.enabled;
         gState.offForQuit = false;   // the player chose: reopening the app does not override it
@@ -352,6 +359,12 @@ void PollHotkeysImpl(uint32_t api) {
         Log("Settings reloaded and filter restarted (shortcut). Source %d lines, mask %d.", fresh.sourceLines, fresh.mask);
     }
     if (toggle || cycle || reload) NotifyApp(phosphor::kEventHotkey);
+    // The app picks the preset and sends its look back like any change (works in exclusive fullscreen, where the
+    // app's windows can't show over the game).
+    if (prev || next) {
+        Log("%s preset (shortcut).", next ? "Next" : "Previous");
+        NotifyApp(next ? phosphor::kEventPresetNext : phosphor::kEventPresetPrev);
+    }
 #else
     // Test builds: PHOSPHOR_TEST_OFF=1 starts with the filter off.
     if (!gState.started) {

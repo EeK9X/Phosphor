@@ -215,6 +215,15 @@ std::string NumberedPresetName(const std::string& name, int n) {
     return base + suffix;
 }
 
+PresetNameParts SplitPresetName(const std::string& name) {
+    constexpr size_t kCategoryMax = 16;
+    const size_t colon = name.find(": ");
+    if (colon == std::string::npos || colon == 0 || colon > kCategoryMax || name.find(':') < colon ||
+        name.find_first_not_of(' ', colon + 2) == std::string::npos || name[0] == ' ')
+        return {"", name};
+    return {name.substr(0, colon), name.substr(name.find_first_not_of(' ', colon + 2))};
+}
+
 int ComparePresetVersions(const std::string& a, const std::string& b) {
     auto parts = [](const std::string& v) {
         long p[3] = {0, 0, 0};

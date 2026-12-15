@@ -15,10 +15,11 @@
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 10;
+constexpr uint32_t kControlVersion = 11;
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 
-enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventSwapchain = 4 };
+// kEventPresetPrev / kEventPresetNext (0.37): the in-game preset shortcuts; the app applies the preset.
+enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventSwapchain = 4, kEventPresetPrev = 5, kEventPresetNext = 6 };
 
 struct LiveSettings {             // fixed-size copy of phosphor::Settings
     uint32_t enabled;
@@ -118,6 +119,9 @@ struct ControlBlock {
     uint32_t oledCare;
     // version 8: 1 = the Experimental build of the app is open; experimental filter features (real composite) run only then
     uint32_t experimental;
+    // version 11: the preset shortcuts (0 = none)
+    uint32_t hotkeyPresetPrev;
+    uint32_t hotkeyPresetNext;
 };
 
 }  // namespace phosphor

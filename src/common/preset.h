@@ -82,6 +82,12 @@ std::string CleanPresetText(const std::string& utf8, size_t maxChars);
 std::string PresetFileStem(const std::string& name);
 // "Name (2)", "Name (3)"... for the n-th copy (n >= 2), still within kPresetNameMax characters.
 std::string NumberedPresetName(const std::string& name, int n);
+// A name that starts with a short category and ": " ("TV: Trinitron living room") splits into "TV" and the rest. The
+// Presets menu and Browse presets group by it. A name without one gives an empty category and the whole name.
+struct PresetNameParts {
+    std::string category, title;
+};
+PresetNameParts SplitPresetName(const std::string& name);
 
 // Puts a preset's look into s: the look values always; the tube and bezel values only when withShape ("Use the
 // model's tube and bezel" is on). s.model becomes Custom. Line count, picture shape and on/off are kept.

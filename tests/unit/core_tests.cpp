@@ -1057,6 +1057,32 @@ TEST("library: the presets this repository publishes are valid, canonical and al
     CHECK_EQ(files, x.presets.size());
 }
 
+TEST("presets: a short category before \": \" groups a preset; other names have none") {
+    auto check = [](const char* name, const char* cat, const char* title) {
+        const PresetNameParts p = SplitPresetName(name);
+        CHECK_EQ(p.category, std::string(cat));
+        CHECK_EQ(p.title, std::string(title));
+    };
+    check("TV: Trinitron living room", "TV", "Trinitron living room");
+    check("Console: SNES RGB on a PVM", "Console", "SNES RGB on a PVM");
+    check("My look", "", "My look");
+    check("Ratio 4:3 sharp", "", "Ratio 4:3 sharp");            // a colon without a space after it
+    check("A very long category name: x", "", "A very long category name: x");   // longer than 16
+    check(": no category", "", ": no category");
+    check("TV: ", "", "TV: ");                                   // nothing after it
+    check("Time 10:30: late", "", "Time 10:30: late");           // another colon comes first
+    check("PC:  two spaces", "PC", "two spaces");
+    // Every published preset has one, so the menu never shows a downloaded preset outside its group.
+    for (const auto& e : fs::directory_iterator("presets"))
+        if (e.path().extension() == ".phosphor") {
+            std::ifstream f(e.path(), std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            const PresetRead r = ReadPreset(bytes, PHOSPHOR_VERSION_STRING);
+            if (SplitPresetName(r.preset.name).category.empty()) std::printf("  no category: %s\n", r.preset.name.c_str());
+            CHECK(!SplitPresetName(r.preset.name).category.empty());
+        }
+}
+
 TEST("library: plan adds new presets, updates changed ones, leaves removed ones out") {
     const LibraryIndex x = ParseLibraryIndex("[library]\nformat=1\nversion=3\n[presets]\nsame.phosphor=" + kSha1 +
                                              "\nchanged.phosphor=" + kSha2 + "\nnew.phosphor=" + kSha1 + "\ngone.phosphor=" + kSha1 + "\n");
