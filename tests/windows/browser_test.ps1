@@ -272,16 +272,13 @@ function EdgeArgs([string]$dirName) {
     return @("--kiosk", $url, "--edge-kiosk-type=fullscreen", "--no-first-run", "--no-default-browser-check",
         "--autoplay-policy=no-user-gesture-required", "--user-data-dir=`"$(Join-Path $Dir $dirName)`"")
 }
-# Edge variants (not checks; the numbers say what makes Edge's window copy stop): the filter off (no overlay, the
-# copy still counts frames), Edge's own full screen instead of kiosk, no GPU process, no DirectComposition, and no
-# occlusion check.
+# Variants (PHOSPHOR_EDGE_VARIANTS): Edge with the filter off (no overlay; the window copy still counts frames), and
+# Edge and Firefox with a copy of the whole screen (PHOSPHOR_SCREEN_COPY=screen) instead of the window.
 if ($env:PHOSPHOR_EDGE_VARIANTS) {
     Run-Browser "Edge-filter-off" $edge (EdgeArgs "edge-profile-v1") "msedge" -quick -startOn 0
-    Run-Browser "Edge-start-fullscreen" $edge @("--start-fullscreen", $url, "--no-first-run", "--no-default-browser-check",
-        "--autoplay-policy=no-user-gesture-required", "--user-data-dir=`"$(Join-Path $Dir "edge-profile-v2")`"") "msedge" -quick
-    Run-Browser "Edge-disable-gpu" $edge ((EdgeArgs "edge-profile-v3") + "--disable-gpu") "msedge" -quick
-    Run-Browser "Edge-no-dcomp" $edge ((EdgeArgs "edge-profile-v4") + "--disable-direct-composition") "msedge" -quick
-    Run-Browser "Edge-no-occlusion" $edge ((EdgeArgs "edge-profile-v5") + "--disable-features=CalculateNativeWinOcclusion") "msedge" -quick
+    $env:PHOSPHOR_SCREEN_COPY = "screen"
+    Run-Browser "Edge-screen-copy" $edge (EdgeArgs "edge-profile-v2") "msedge"
+    Remove-Item Env:\PHOSPHOR_SCREEN_COPY
 }
 Run-Browser "Edge" $edge (EdgeArgs "edge-profile") "msedge"
 
@@ -309,4 +306,9 @@ user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
 user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
 '@
 Run-Browser "Firefox" "$env:ProgramFiles\Mozilla Firefox\firefox.exe" @("-kiosk", "-no-remote", "-profile", "`"$ffProfile`"", $url) "firefox"
+if ($env:PHOSPHOR_EDGE_VARIANTS) {
+    $env:PHOSPHOR_SCREEN_COPY = "screen"
+    Run-Browser "Firefox-screen-copy" "$env:ProgramFiles\Mozilla Firefox\firefox.exe" @("-kiosk", "-no-remote", "-profile", "`"$ffProfile`"", $url) "firefox"
+    Remove-Item Env:\PHOSPHOR_SCREEN_COPY
+}
 exit $script:fail

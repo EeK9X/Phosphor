@@ -349,7 +349,8 @@ struct WindowCopy {
     UINT64 frames = 0;            // frames Windows handed over (the log compares them with the pictures used)
     wgc::SizeInt32 lastContent{};
 
-    HRESULT Start(ID3D11Device* dev, HWND window) {
+    // The window's own picture, or (screen set) everything on that screen, which leaves out the overlay.
+    HRESULT Start(ID3D11Device* dev, HWND window, HMONITOR screen) {
         wgc::IGraphicsCaptureSessionStatics* sessions = nullptr;
         HRESULT hr = Factory(L"Windows.Graphics.Capture.GraphicsCaptureSession", wgc::IID_IGraphicsCaptureSessionStatics, &sessions);
         if (FAILED(hr)) return hr;
@@ -360,7 +361,8 @@ struct WindowCopy {
         wgc::IGraphicsCaptureItemInterop* interop = nullptr;
         hr = Factory(L"Windows.Graphics.Capture.GraphicsCaptureItem", wgc::IID_IGraphicsCaptureItemInterop, &interop);
         if (FAILED(hr)) return hr;
-        hr = interop->CreateForWindow(window, wgc::IID_IGraphicsCaptureItem, (void**)&item);
+        hr = screen ? interop->CreateForMonitor(screen, wgc::IID_IGraphicsCaptureItem, (void**)&item)
+                    : interop->CreateForWindow(window, wgc::IID_IGraphicsCaptureItem, (void**)&item);
         interop->Release();
         if (FAILED(hr)) return hr;
         if (FAILED(hr = item->get_Size(&size))) return hr;
@@ -518,8 +520,11 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
             rt::Log("Screen copy: no Direct3D 11 device (0x%08lx).", (unsigned long)hr);
             break;
         }
+        wchar_t mode[16] = L"";
+        const bool wholeScreen = GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_COPY", mode, 16) && wcscmp(mode, L"screen") == 0;
+        if (wholeScreen) at = POINT{0, 0};
         if (!g_testSource) {
-            hr = copy.Start(dev, window);
+            hr = copy.Start(dev, window, wholeScreen ? monitor : nullptr);
             if (FAILED(hr)) {
                 rt::Log("Screen copy: Windows can't copy this window (0x%08lx; Windows 10 1903 or later needed).", (unsigned long)hr);
                 break;
@@ -568,7 +573,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
         char cls[64] = "";
         GetClassNameA(window, cls, sizeof(cls));
         rt::Log("Screen copy started: %ux%u, %s (window class %s, picture %dx%d at %ld,%ld).", w, h,
-                g_testSource ? "test card" : "window copy", cls, copy.size.Width, copy.size.Height, at.x, at.y);
+                g_testSource ? "test card" : wholeScreen ? "screen copy" : "window copy", cls, copy.size.Width, copy.size.Height, at.x, at.y);
 
         // Ctrl+F10 and the other shortcuts work while the filtered app has the focus (it always has, not this one).
         DWORD appPid = 0;
