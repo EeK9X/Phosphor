@@ -1,0 +1,6 @@
+{
+  "version": "0.34.0",
+  "notes": "- Text size now has five stops: 70%, 85%, 100% (the default, always in the middle), 125% and 150%, each marked by a dot on the track.\n- A larger size saved earlier (175% or 200%) opens as 150%.\n",
+  "zip": "Phosphor-0.34.0-portable.zip",
+  "sha256": "fdd13b01afef32f44402466e4b00d8c703c5477ad0fa89730e8f6543cd367915"
+}
