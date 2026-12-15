@@ -224,21 +224,21 @@ void DumpBmp(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* back,
 
 // Copy-protected video (DRM) comes through a window capture as pure black, with no flag to say so. A picture that
 // stays black in the middle (the middle 60 % of kBlankRows rows) is never drawn over: the filter steps aside, so
-// protected video always shows as it is (and a black scene shows as it is, which looks the same). Every 4th copy,
-// the rows go to one of three small textures the CPU reads two checks later, never waiting for the GPU.
-constexpr UINT kBlankRows = 8;
+// protected video always shows as it is (and a black scene shows as it is, which looks the same). Each new copy's
+// rows go to one of kBlankSlots small textures that the CPU reads once the GPU is done with them, never waiting.
+constexpr UINT kBlankRows = 8, kBlankSlots = 4;
 constexpr DWORD kBlankAsideMs = 400, kBlankNoticeMs = 3000;
 struct BlankCheck {
-    ID3D11Texture2D* rows[3] = {};
-    UINT width = 0, next = 0, taken = 0;
-    bool blank = false;   // the latest finished check found only black
-    ULONGLONG since = 0;  // when the black began (0: not black)
+    ID3D11Texture2D* rows[kBlankSlots] = {};
+    UINT width = 0;
+    UINT64 next = 0, taken = 0;   // slots written / read
+    ULONGLONG since = 0;          // when the black began (0: not black)
 
     void Release() {
         for (auto*& t : rows) SafeRelease(t);
     }
-    // src: the copy (w x h). Returns true when a check finished.
-    bool Feed(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* src, UINT w, UINT h) {
+    // A new copy (w x h) in src: its rows go to a free slot.
+    void Push(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* src, UINT w, UINT h) {
         if (!rows[0] || width != w * 6 / 10) {
             Release();
             width = w * 6 / 10;
@@ -254,34 +254,63 @@ struct BlankCheck {
             for (auto*& t : rows)
                 if (FAILED(dev->CreateTexture2D(&d, nullptr, &t))) {
                     Release();
-                    return false;
+                    return;
                 }
         }
+        if (next - taken >= kBlankSlots) return;   // all slots still on the GPU
         const UINT x0 = (w - width) / 2;
         for (UINT i = 0; i < kBlankRows; ++i) {
             const UINT y = h / 5 + (h * 3 / 5) * i / (kBlankRows - 1) - (i == kBlankRows - 1 ? 1 : 0);
             D3D11_BOX box{x0, y, 0, x0 + width, y + 1, 1};
-            ctx->CopySubresourceRegion(rows[next % 3], 0, 0, i, 0, src, 0, &box);
+            ctx->CopySubresourceRegion(rows[next % kBlankSlots], 0, 0, i, 0, src, 0, &box);
         }
         ++next;
-        if (next - taken < 3) return false;   // read the one written two checks ago
-        D3D11_MAPPED_SUBRESOURCE m{};
-        if (FAILED(ctx->Map(rows[taken % 3], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) return false;
-        uint8_t top = 0;
-        for (UINT i = 0; i < kBlankRows; ++i) {
-            const uint8_t* row = (const uint8_t*)m.pData + (size_t)i * m.RowPitch;
-            for (UINT x = 0; x < width; x += 2) top = std::max(top, rt::Level8(row + x * 4));
+    }
+    // Reads the slots the GPU has finished, oldest first.
+    void Poll(ID3D11DeviceContext* ctx) {
+        while (rows[0] && taken < next) {
+            D3D11_MAPPED_SUBRESOURCE m{};
+            ID3D11Texture2D* t = rows[taken % kBlankSlots];
+            if (FAILED(ctx->Map(t, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) return;
+            uint8_t top = 0;
+            for (UINT i = 0; i < kBlankRows; ++i) {
+                const uint8_t* row = (const uint8_t*)m.pData + (size_t)i * m.RowPitch;
+                for (UINT x = 0; x < width; x += 2) top = std::max(top, rt::Level8(row + x * 4));
+            }
+            ctx->Unmap(t, 0);
+            ++taken;
+            if (top > 2) since = 0;
+            else if (!since) since = GetTickCount64();
         }
-        ctx->Unmap(rows[taken % 3], 0);
-        ++taken;
-        blank = top <= 2;
-        const ULONGLONG now = GetTickCount64();
-        if (!blank) since = 0;
-        else if (!since) since = now;
-        return true;
     }
     bool Aside() const { return since && GetTickCount64() - since >= kBlankAsideMs; }
     bool Long() const { return since && GetTickCount64() - since >= kBlankNoticeMs; }
+};
+
+// Sets an event when the window has a new frame (TypedEventHandler<Direct3D11CaptureFramePool, Object>).
+struct FrameArrived : wgc::IFrameArrivedHandler {
+    HANDLE event;
+    std::atomic<ULONG> refs{1};
+    explicit FrameArrived(HANDLE e) : event(e) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (iid == __uuidof(IUnknown) || iid == wgc::IID_IFrameArrivedHandler || iid == wgc::IID_IAgileObject) {
+            *out = static_cast<wgc::IFrameArrivedHandler*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG n = --refs;
+        if (!n) delete this;
+        return n;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(wgc::IDirect3D11CaptureFramePool*, IInspectable*) override {
+        SetEvent(event);
+        return S_OK;
+    }
 };
 
 // Activation factory of a Windows Runtime class.
@@ -309,6 +338,9 @@ void CloseRelease(T*& p) {
 // to 0.31) it holds only that window's own picture: never the overlay on top, the taskbar or anything else, and it
 // gets every new frame of the window whether or not the mouse moves.
 struct WindowCopy {
+    HANDLE arrived = CreateEventW(nullptr, FALSE, FALSE, nullptr);   // set by Windows for each new frame
+    wgc::EventToken token{};
+    bool hooked = false;
     wgc::IDirect3DDevice* device = nullptr;
     wgc::IGraphicsCaptureItem* item = nullptr;
     wgc::IDirect3D11CaptureFramePool* pool = nullptr;
@@ -345,6 +377,11 @@ struct WindowCopy {
         hr = pools->CreateFreeThreaded(device, wgc::kPixelFormatB8G8R8A8, 2, size, &pool);
         pools->Release();
         if (FAILED(hr)) return hr;
+        FrameArrived* handler = new FrameArrived(arrived);
+        hr = pool->add_FrameArrived(handler, &token);
+        handler->Release();
+        if (FAILED(hr)) return hr;
+        hooked = true;
         if (FAILED(hr = pool->CreateCaptureSession(item, &session))) return hr;
         wgc::IGraphicsCaptureSession2* s2 = nullptr;   // the real pointer is drawn on top anyway
         if (SUCCEEDED(session->QueryInterface(wgc::IID_IGraphicsCaptureSession2, (void**)&s2))) {
@@ -358,11 +395,19 @@ struct WindowCopy {
         }
         return session->StartCapture();
     }
-    // The newest frame (null if none), as a texture the caller releases, and the size of the window's picture in it.
+    // The newest frame (null if none; older waiting ones are skipped), as a texture, and the size of the window's
+    // picture in it. The caller copies from it and then calls Done, which hands the frame back to Windows.
+    wgc::IDirect3D11CaptureFrame* frame = nullptr;
     ID3D11Texture2D* Next(wgc::SizeInt32* content, HRESULT* error) {
-        wgc::IDirect3D11CaptureFrame* frame = nullptr;
-        *error = pool->TryGetNextFrame(&frame);
-        if (FAILED(*error) || !frame) return nullptr;
+        for (;;) {
+            wgc::IDirect3D11CaptureFrame* newer = nullptr;
+            *error = pool->TryGetNextFrame(&newer);
+            if (FAILED(*error) || !newer) break;
+            CloseRelease(frame);
+            frame = newer;
+        }
+        if (!frame) return nullptr;
+        *error = S_OK;
         ID3D11Texture2D* tex = nullptr;
         wgc::IDirect3DSurface* surface = nullptr;
         frame->get_ContentSize(content);
@@ -374,40 +419,53 @@ struct WindowCopy {
             }
             surface->Release();
         }
-        CloseRelease(frame);
-        // The window changed size: new buffers for the next frames.
-        if (content->Width > 0 && content->Height > 0 && (content->Width != size.Width || content->Height != size.Height)) {
-            size = *content;
-            pool->Recreate(device, wgc::kPixelFormatB8G8R8A8, 2, size);
-        }
+        if (!tex) Done(nullptr);
         return tex;
     }
+    void Done(ID3D11Texture2D* tex) {
+        SafeRelease(tex);
+        wgc::SizeInt32 content{};
+        if (frame) frame->get_ContentSize(&content);
+        CloseRelease(frame);
+        // The window changed size: new buffers for the next frames.
+        if (content.Width > 0 && content.Height > 0 && (content.Width != size.Width || content.Height != size.Height)) {
+            size = content;
+            pool->Recreate(device, wgc::kPixelFormatB8G8R8A8, 2, size);
+        }
+    }
     void Stop() {
+        CloseRelease(frame);
         CloseRelease(session);
+        if (hooked) pool->remove_FrameArrived(token);
+        hooked = false;
         CloseRelease(pool);
         SafeRelease(item);
         SafeRelease(device);
+        CloseHandle(arrived);
     }
 };
 
 // Test files (all optional): PHOSPHOR_SCREEN_DUMP=<file.bmp> saves the first filtered picture (the 30th of the test
-// card); with %d in the name it saves every 30th one, up to 12 (geometry over time). PHOSPHOR_SCREEN_STATS=<file>
-// gets "drawn=<n> copied=<n> aside=<0|1>" once a second.
+// card); with %d in the name it saves every 30th one (PHOSPHOR_SCREEN_DUMP_EVERY=<n>: every nth), up to 12 (geometry
+// over time). PHOSPHOR_SCREEN_STATS=<file> gets "drawn=<n> copied=<n> aside=<0|1> looks=<n>" once a second.
 struct TestFiles {
     wchar_t dump[MAX_PATH] = {}, stats[MAX_PATH] = {};
     bool series = false;
+    UINT64 every = 30;
     ULONGLONG lastStats = 0;
     TestFiles() {
         GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_DUMP", dump, MAX_PATH);
         GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_STATS", stats, MAX_PATH);
         series = wcsstr(dump, L"%d") != nullptr;
+        wchar_t n[16] = L"";
+        if (GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_DUMP_EVERY", n, 16)) every = std::clamp(_wtoi(n), 1, 1000);
     }
     void AfterDraw(ID3D11Device* dev, ID3D11DeviceContext* ctx, IDXGISwapChain1* swap, UINT64 drawn) {
         if (!dump[0]) return;
         const UINT64 first = g_testSource ? 30u : 1u;
-        if (series ? (drawn % 30 != 0 || drawn > 360) : drawn != first) return;
+        if (series ? (drawn % every != 0 || drawn > every * 12) : drawn != first) return;
         wchar_t path[MAX_PATH];
-        if (series) swprintf(path, MAX_PATH, dump, (int)(drawn / 30));
+        if (series) swprintf(path, MAX_PATH, dump, (int)(drawn / every));
         else wcscpy(path, dump);
         ID3D11Texture2D* back = nullptr;
         if (SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) {
@@ -415,13 +473,14 @@ struct TestFiles {
             back->Release();
         }
     }
-    void Stats(UINT64 drawn, UINT64 copied, bool aside) {
+    void Stats(UINT64 drawn, UINT64 copied, bool aside, UINT64 looks) {
         if (!stats[0]) return;
         const ULONGLONG now = GetTickCount64();
         if (now - lastStats < 1000) return;
         lastStats = now;
         if (FILE* f = _wfopen(stats, L"wb")) {
-            std::fprintf(f, "drawn=%llu copied=%llu aside=%d\r\n", (unsigned long long)drawn, (unsigned long long)copied, aside ? 1 : 0);
+            std::fprintf(f, "drawn=%llu copied=%llu aside=%d looks=%llu\r\n", (unsigned long long)drawn, (unsigned long long)copied,
+                         aside ? 1 : 0, (unsigned long long)looks);
             std::fclose(f);
         }
     }
@@ -442,7 +501,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
     IDCompositionVisual* visual = nullptr;
     dx::Backend* pass = nullptr;
     bool shown = false, failed = true;
-    UINT64 drawn = 0, copied = 0;
+    UINT64 drawn = 0, copied = 0, looks = 0;
     TestFiles files;
 
     do {
@@ -502,21 +561,26 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
         pass = dx::NewD3D11Backend(dev);
         if (!pass) break;
         failed = false;
-        rt::Log("Screen copy started: %ux%u, %s.", w, h, g_testSource ? "test card" : "window copy");
+        char cls[64] = "";
+        GetClassNameA(window, cls, sizeof(cls));
+        rt::Log("Screen copy started: %ux%u, %s (window class %s, picture %dx%d at %ld,%ld).", w, h,
+                g_testSource ? "test card" : "window copy", cls, copy.size.Width, copy.size.Height, at.x, at.y);
 
         bool noticed = false, asideLogged = false;
         bool pending = false;   // the back buffer holds a copy not drawn yet (filter off, or aside, when it came)
+        const ULONGLONG started = GetTickCount64();
+        bool summary = false;   // one line in the log after 10 s: is the copy keeping up?
         while (!cap->stop.load()) {
-            // One look per refresh of the screen: a new frame of the window, if there is one.
+            // Wait for a new frame of the window (Windows says when), or 50 ms for the shortcuts and the black check.
             if (g_testSource) Sleep(16);
-            else if (!output || FAILED(output->WaitForVBlank())) Sleep(4);
+            else WaitForSingleObject(copy.arrived, 50);
             ID3D11Texture2D* back = nullptr;
             if (FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) break;
             bool fresh = false;
             if (g_testSource) {
                 DrawTestCard(ctx, back, w, h, copied);
                 fresh = true;
-                if (copied % 4 == 0) blank.Feed(dev, ctx, back, w, h);
+                blank.Push(dev, ctx, back, w, h);
             } else {
                 wgc::SizeInt32 content{};
                 HRESULT err = S_OK;
@@ -533,9 +597,9 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
                         D3D11_BOX box{(UINT)sx, (UINT)sy, 0, (UINT)(sx + ww), (UINT)(sy + hh), 1};
                         ctx->CopySubresourceRegion(back, 0, (UINT)dxp, (UINT)dyp, 0, tex, 0, &box);
                         fresh = true;
-                        if (copied % 4 == 0) blank.Feed(dev, ctx, back, w, h);
+                        blank.Push(dev, ctx, back, w, h);
                     }
-                    tex->Release();
+                    copy.Done(tex);
                 } else if (FAILED(err)) {
                     rt::Log("Screen copy: the copy stopped (0x%08lx).", (unsigned long)err);
                     back->Release();
@@ -543,6 +607,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
                 }
             }
             back->Release();
+            blank.Poll(ctx);
             rt::PollHotkeys(kApiD3D11);   // shortcuts work on a still picture too
             if (fresh) {
                 ++copied;
@@ -570,7 +635,12 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
             } else if (fresh) {
                 rt::NoteFrame(false, -1.0);
             }
-            files.Stats(drawn, copied, aside);
+            files.Stats(drawn, copied, aside, ++looks);
+            if (!summary && GetTickCount64() - started >= 10000) {
+                summary = true;
+                rt::Log("Screen copy: %llu new pictures of the window in the first 10 s, %llu filtered.", (unsigned long long)copied,
+                        (unsigned long long)drawn);
+            }
             // Show the overlay once it holds a filtered picture; hide it while the filter is off (Ctrl+F10) or aside.
             const bool want = on && drawn > 0;
             if (want != shown) {

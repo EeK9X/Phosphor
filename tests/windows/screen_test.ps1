@@ -48,7 +48,7 @@ Start-Sleep 10
 
 $log = Get-Content -ErrorAction SilentlyContinue (Join-Path $data "phosphor.log") | Out-String
 $log
-Check "the screen copy starts for a listed app in full screen" ($log -match "Screen copy started: \d+x\d+, window copy\.")
+Check "the screen copy starts for a listed app in full screen" ($log -match "Screen copy started: \d+x\d+, window copy \(")
 # [NullString]::Value: PowerShell turns $null into "" for a string parameter, and FindWindow would then look for an
 # empty title and find nothing.
 $overlay = [U]::FindWindow("PhosphorScreenOverlay", [NullString]::Value)

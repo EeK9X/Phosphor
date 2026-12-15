@@ -20,6 +20,7 @@ struct TimeSpan {
 struct EventToken {
     int64_t value;
 };
+struct IFrameArrivedHandler;
 constexpr int32_t kPixelFormatB8G8R8A8 = 87;   // DirectXPixelFormat::B8G8R8A8UIntNormalized
 
 // {A37624AB-8D5F-4650-9D3E-9EAE3D9BC670}
@@ -78,7 +79,7 @@ struct IDirect3D11CaptureFrame : IInspectable {
 struct IDirect3D11CaptureFramePool : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE Recreate(IDirect3DDevice* device, int32_t format, int32_t buffers, SizeInt32 size) = 0;
     virtual HRESULT STDMETHODCALLTYPE TryGetNextFrame(IDirect3D11CaptureFrame** result) = 0;
-    virtual HRESULT STDMETHODCALLTYPE add_FrameArrived(IUnknown* handler, EventToken* token) = 0;
+    virtual HRESULT STDMETHODCALLTYPE add_FrameArrived(IFrameArrivedHandler* handler, EventToken* token) = 0;
     virtual HRESULT STDMETHODCALLTYPE remove_FrameArrived(EventToken token) = 0;
     virtual HRESULT STDMETHODCALLTYPE CreateCaptureSession(IGraphicsCaptureItem* item, IGraphicsCaptureSession** result) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_DispatcherQueue(IInspectable** value) = 0;
@@ -89,6 +90,17 @@ struct IDirect3D11CaptureFramePoolStatics2 : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE CreateFreeThreaded(IDirect3DDevice* device, int32_t format, int32_t buffers, SizeInt32 size,
                                                          IDirect3D11CaptureFramePool** result) = 0;
 };
+// TypedEventHandler<Direct3D11CaptureFramePool, Object>, the FrameArrived handler. Its IID is the parameterized one
+// Windows derives from the type signature (checked: the same derivation gives the documented IID of
+// TypedEventHandler<GraphicsCaptureItem, Object>, E9C610C0-A68C-5BD9-8021-8589346EEEE2).
+// {51A947F7-79CF-5A3E-A3A5-1289CFA6DFE8}
+constexpr GUID IID_IFrameArrivedHandler = {0x51a947f7, 0x79cf, 0x5a3e, {0xa3, 0xa5, 0x12, 0x89, 0xcf, 0xa6, 0xdf, 0xe8}};
+struct IFrameArrivedHandler : IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE Invoke(IDirect3D11CaptureFramePool* sender, IInspectable* args) = 0;
+};
+// {94EA2B94-E9CC-49E0-C0FF-EE64CA8F5B90}: callbacks may come on any thread
+constexpr GUID IID_IAgileObject = {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90}};
+
 // {30D5A829-7FA4-4026-83BB-D75BAE4EA99E} Windows.Foundation.IClosable: frames, sessions and pools are closed, not just released
 constexpr GUID IID_IClosable = {0x30d5a829, 0x7fa4, 0x4026, {0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e}};
 struct IClosable : IInspectable {

@@ -18,6 +18,7 @@ $ErrorActionPreference = "Stop"
 $Dir = (Resolve-Path $Dir).Path
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName Microsoft.VisualBasic
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -27,6 +28,14 @@ public static class U {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int n);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
+    public static string Front() {
+        IntPtr w = GetForegroundWindow(); var s = new System.Text.StringBuilder(128); GetClassName(w, s, 128);
+        uint pid; GetWindowThreadProcessId(w, out pid);
+        return s.ToString() + " (process " + pid + ")";
+    }
 }
 "@
 [U]::SetProcessDPIAware() | Out-Null
@@ -48,6 +57,16 @@ function LeftEdge([System.Drawing.Bitmap]$b) {
     $y = [int]($b.Height / 2)
     for ($x = 0; $x -lt $b.Width; $x++) { $c = $b.GetPixel($x, $y); if (($c.R + $c.G + $c.B) / 3 -gt 100) { return $x } }
     return -1
+}
+# A screenshot of what is under the overlay (screenshots leave the overlay out).
+function Shot([string]$file) {
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    $g = [System.Drawing.Graphics]::FromImage($shot)
+    $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $g.Dispose()
+    $shot.Save((Join-Path $Dir $file), [System.Drawing.Imaging.ImageFormat]::Png)
+    $shot.Dispose()
 }
 # Sum of a grid of pixels inside the video: changes when the video moves.
 function Signature([System.Drawing.Bitmap]$b) {
@@ -76,6 +95,7 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Set-Content -Path (Join-Path $data "screen_apps.txt") -Value "# apps`r`n133000000000000000`t$exe`t$name`r`n" -NoNewline
     $env:PHOSPHOR_CONFIG = Join-Path $data "phosphor.ini"
     $env:PHOSPHOR_SCREEN_DUMP = Join-Path $work "pic-%d.bmp"
+    $env:PHOSPHOR_SCREEN_DUMP_EVERY = "5"   # GitHub's runner has no GPU: the filter draws a few frames a second there
     $env:PHOSPHOR_SCREEN_STATS = Join-Path $work "stats.txt"
     $log = Join-Path $data "phosphor.log"
 
@@ -100,23 +120,29 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     }
     function Drawn() {
         $s = Get-Content -ErrorAction SilentlyContinue $env:PHOSPHOR_SCREEN_STATS | Out-String
-        if ($s -match "drawn=(\d+) copied=(\d+) aside=(\d)") { return @{ drawn = [int]$Matches[1]; copied = [int]$Matches[2]; aside = [int]$Matches[3] } }
-        return @{ drawn = -1; copied = -1; aside = -1 }
+        if ($s -match "drawn=(\d+) copied=(\d+) aside=(\d) looks=(\d+)") {
+            return @{ drawn = [int]$Matches[1]; copied = [int]$Matches[2]; aside = [int]$Matches[3]; looks = [int]$Matches[4] }
+        }
+        return @{ drawn = -1; copied = -1; aside = -1; looks = -1 }
     }
 
     $pg = WaitPage 8 60
     "page at start: $(if ($pg) { "frames $($pg.frames), t $($pg.t)" } else { 'no title' })"
     Check "$name plays the video (the page reports frames)" ($pg -and $pg.frames -gt 0)
     $logText = Get-Content -ErrorAction SilentlyContinue $log | Out-String
-    Check "$name in full screen: the filter starts with a window copy" ($logText -match "Screen copy started: \d+x\d+, window copy\.")
+    "in front: $([U]::Front()); $name process $($browser.Id)"
+    Shot "${name}-under-overlay.png"
+    Check "$name in full screen: the filter starts with a window copy" ($logText -match "Screen copy started: \d+x\d+, window copy \(")
     Check "$name in full screen: the overlay shows" (OverlayVisible)
 
     # Five seconds with the mouse still.
+    # The runner draws with the CPU (no GPU), where one filtered frame takes about 0.25 s; a real GPU takes about 1 ms.
+    # 0.22 to 0.30 drew nothing new here until the mouse moved.
     $d1 = Drawn; $p1 = Page
     Start-Sleep 5
     $d2 = Drawn; $p2 = Page
-    "5 s, mouse still: filter drew $($d2.drawn - $d1.drawn) frames (copied $($d2.copied - $d1.copied)); page drew $($p2.frames - $p1.frames) video frames; visibility $($p2.vis), hidden $($p2.hidden)"
-    Check "${name}, mouse still: the filter keeps drawing new frames (40 or more in 5 s)" (($d2.drawn - $d1.drawn) -ge 40)
+    "5 s, mouse still: filter drew $($d2.drawn - $d1.drawn) frames (copied $($d2.copied - $d1.copied), looked $($d2.looks - $d1.looks) times); page drew $($p2.frames - $p1.frames) video frames; visibility $($p2.vis), hidden $($p2.hidden)"
+    Check "${name}, mouse still: the filter keeps drawing new frames (8 or more in 5 s)" (($d2.drawn - $d1.drawn) -ge 8)
     Check "${name}, mouse still: the video keeps playing under the overlay (60 or more frames in 5 s)" (($p2.frames - $p1.frames) -ge 60)
     Check "${name}: the page stays visible under the overlay" ($p2.vis -eq "visible" -and $p2.hidden -eq 0)
 
@@ -137,6 +163,8 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Check "${name}: the copy gets scanlines" ($step -gt 4)
 
     # Clicks go through the overlay to the page.
+    "before the click, in front: $([U]::Front())"
+    Shot "${name}-before-click.png"
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     [U]::SetCursorPos([int]($bounds.Width / 2), [int]($bounds.Height / 2)) | Out-Null
     [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50; [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
@@ -146,7 +174,7 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Check "${name}: clicks go through the overlay to the page" ($pg -and $pg.clicks -ge 1)
 
     # Black from 30 to 36 s (copy-protected stand-in): the filter steps aside, then comes back.
-    $null = WaitPage 33.5 40
+    $null = WaitPage 34 40
     $aside = Drawn
     $hidden = -not (OverlayVisible)
     "black picture: aside $($aside.aside), overlay hidden $hidden"
@@ -169,7 +197,8 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Check "${name}, another window in front: the overlay hides" (-not (OverlayVisible))
     Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep 1
-    try { [Microsoft.VisualBasic.Interaction]::AppActivate((Get-Process -Name $procName | Where-Object { $_.MainWindowTitle -match "frames=" } | Select-Object -First 1).Id) } catch { "AppActivate: $_" }
+    $front = Get-Process -Name $procName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match "frames=" } | Select-Object -First 1
+    if ($front) { try { [Microsoft.VisualBasic.Interaction]::AppActivate($front.Id) } catch { "AppActivate: $_" } } else { "no $name window with the page's title" }
     Start-Sleep 2
     "back to $name : overlay visible $(OverlayVisible)"
 
@@ -183,7 +212,6 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Get-Content -ErrorAction SilentlyContinue $log | Out-String
 }
 
-Add-Type -AssemblyName System.Windows.Forms
 $url = "file:///" + ((Join-Path $Dir "video.html") -replace '\\', '/')
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 if (-not (Test-Path $edge)) { $edge = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" }
