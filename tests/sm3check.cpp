@@ -69,7 +69,7 @@ struct Case {
     int cable;            // 0 RGB, 1 component, 2 S-Video, 3 composite, 4 RF
     float ringing, gamma;
     int lineAverage, srgb;
-    int mask, maskSize;   // maskSize + 16 = BGR
+    int mask, maskSize;   // maskSize + 16 = BGR, + 32 = soft grille stripes
     float maskStrength, highlights, blur, glow, scan, brightness;
     int decimate;
     float curve = 0.0f;   // screen curve
@@ -91,7 +91,7 @@ ID3DBlob* Compile(const std::string& src, const char* target, const D3D_SHADER_M
     ID3DBlob* errors = nullptr;
     HRESULT hr = D3DCompile(src.data(), src.size(), "shader", defines, nullptr, "main", target, 0, 0, &code, &errors);
     if (FAILED(hr)) {
-        std::printf("compile %s failed 0x%08lx: %.*s\n", target, (unsigned long)hr,
+        std::printf("FAIL compile %s failed 0x%08lx: %.*s\n", target, (unsigned long)hr,
                     errors ? (int)errors->GetBufferSize() : 0, errors ? (const char*)errors->GetBufferPointer() : "");
         std::exit(2);
     }
@@ -234,6 +234,9 @@ int main(int argc, char** argv) {
         // Vertical games at 480 lines: on the 720-pixel-wide transposed frame a line is 2.7 pixels, within the 2 x 2
         // bilinear taps (4 x 4 pixels) the shader model 3.0 pass reads per cell.
         {"vertical game, limited range, black level, dither", 480, true, 0, 0.0f, 2.4f, 1, 1, 1, 3, 0.6f, 0.2f, 0.2f, 0.0f, 1.0f, 1.1f, 0, 0.0f, 0, 0.0f, 0, 0, 0.04f, 1, 1, 1},
+        // 0.35 soft stripes: full strength, no mask in highlights, bright picture, so most channels swap to them.
+        {"soft 6 px grille, full strength, bright", 240, false, 0, 0.0f, 2.2f, 1, 1, 1, 6 + 32, 1.0f, 0.0f, 0.1f, 0.0f, 1.0f, 1.3f, 0},
+        {"soft BGR 3 px grille, half in highlights", 240, true, 2, 0.0f, 2.4f, 1, 1, 1, 3 + 16 + 32, 0.8f, 0.5f, 0.2f, 0.1f, 1.0f, 1.2f, 0},
         {"vertical game, slot mask in highlights, curve, bezel", 480, false, 3, 0.0f, 2.4f, 1, 1, 2, 4, 0.7f, 0.6f, 0.1f, 0.0f, 1.0f, 1.2f, 0, 0.5f, 0, 0.0f, 1, 0, 0.0f, 0, 1, 0},
     };
     const float samplesPerLine[5][2] = {{0, 0}, {600, 300}, {440, 140}, {300, 110}, {240, 80}};
@@ -332,7 +335,7 @@ int main(int argc, char** argv) {
         const double cellPx = sp.inRect[2] * Wt / sp.srcW, linePx = (double)Ht / sp.srcH;
         const float sy = sp.cable[0], sch = sp.cable[1], sr = sp.row1[3] > 0.0f ? std::max(1.0f, sy * 1.5f) : 0.0f;
         const int radius = (int)std::min(6.0, std::ceil(2.5 * std::max({sy, sch, sr})));
-        char sd[8][8], cd[13][8];
+        char sd[8][8], cd[14][8];
         std::snprintf(sd[0], 8, "%d", c.srgb);
         std::snprintf(sd[1], 8, "%d", cellPx > 2.0 ? 2 : 1);
         std::snprintf(sd[2], 8, "%d", c.lineAverage && linePx > 2.0 ? 2 : 1);
@@ -354,6 +357,7 @@ int main(int argc, char** argv) {
         std::snprintf(cd[10], 8, "%d", c.bezelExtended);
         std::snprintf(cd[11], 8, "%d", c.tate);
         std::snprintf(cd[12], 8, "%d", c.dither && c.srgb ? 1 : 0);
+        std::snprintf(cd[13], 8, "%d", (c.maskSize & 32) && c.mask == 1 && c.maskStrength > 0.0f ? 1 : 0);
         const D3D_SHADER_MACRO sdefs[] = {
             {"DECODE", sd[0]}, {"NX", sd[1]}, {"NY", sd[2]}, {"RADIUS", sd[3]}, {"RING", sd[4]}, {"GHOST", sd[5]},
             {"LIMITED", sd[6]}, {"TATE", sd[7]}, {"PIXEL_OUT", "SV_Target"}, {nullptr, nullptr},
@@ -362,7 +366,7 @@ int main(int argc, char** argv) {
             {"ENCODE", cd[0]},     {"SPOT", cd[1]},  {"DECIMATE_X", cd[2]},          {"GLOW", cd[3]},
             {"BGR", cd[4]},        {"MASK", cd[5]},  {"MASK_W", cd[6]},              {"PIXEL_POS", "SV_Position"},
             {"CYL", cd[7]},        {"CONV", cd[8]},  {"BEZEL", cd[9]},              {"BEZEL_EXT", cd[10]},
-            {"TATE", cd[11]},      {"DITHER", cd[12]},
+            {"TATE", cd[11]},      {"DITHER", cd[12]},   {"SOFT", cd[13]},
             {"PIXEL_POS_TYPE", "float4"},            {"PIXEL_OUT", "SV_Target"},   {nullptr, nullptr},
         };
         ID3DBlob* sCode = Compile(signal_ps30_hlsl, "ps_4_0", sdefs);

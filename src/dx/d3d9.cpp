@@ -59,7 +59,8 @@ uint32_t CrtKey(const rt::CrtParams& cp) {
            ((cp.maskSize & 16) ? 16u : 0u) | ((uint32_t)(cp.maskType & 3) << 5) | (size << 7) |
            (cp.curveType ? 1u << 11 : 0u) | (cp.convergence > 0.0f ? 1u << 12 : 0u) |
            ((uint32_t)(cp.bezelStyle & 7) << 13) | (cp.bezelExtended ? 1u << 16 : 0u) | (cp.transpose ? 1u << 17 : 0u) |
-           (cp.encodeSrgb && cp.ditherStep > 0.0f ? 1u << 18 : 0u) | ((cp.bezelStyle & 16) ? 1u << 19 : 0u);
+           (cp.encodeSrgb && cp.ditherStep > 0.0f ? 1u << 18 : 0u) | ((cp.bezelStyle & 16) ? 1u << 19 : 0u) |
+           ((cp.maskSize & 32) && (cp.maskType & 3) == 1 ? 1u << 20 : 0u);
 }
 
 std::string Defines(uint32_t key) {
@@ -71,9 +72,9 @@ std::string Defines(uint32_t key) {
     else
         std::snprintf(d, sizeof(d), "#define ENCODE %u\n#define SPOT %u\n#define DECIMATE_X %u\n#define GLOW %u\n"
                       "#define BGR %u\n#define MASK %u\n#define MASK_W %u\n#define CYL %u\n#define CONV %u\n"
-                      "#define BEZEL %u\n#define BEZEL_EXT %u\n#define TATE %u\n#define DITHER %u\n#define BEZEL_GRAY %u\n", key & 1, (key >> 1) & 1,
+                      "#define BEZEL %u\n#define BEZEL_EXT %u\n#define TATE %u\n#define DITHER %u\n#define BEZEL_GRAY %u\n#define SOFT %u\n", key & 1, (key >> 1) & 1,
                       (key >> 2) & 1, (key >> 3) & 1, (key >> 4) & 1, (key >> 5) & 3, (key >> 7) & 15, (key >> 11) & 1,
-                      (key >> 12) & 1, (key >> 13) & 7, (key >> 16) & 1, (key >> 17) & 1, (key >> 18) & 1, (key >> 19) & 1);
+                      (key >> 12) & 1, (key >> 13) & 7, (key >> 16) & 1, (key >> 17) & 1, (key >> 18) & 1, (key >> 19) & 1, (key >> 20) & 1);
     return d;
 }
 
@@ -123,7 +124,7 @@ bool FitsRegisters(const std::vector<char>& blob) {
 // The next simpler variant to try when one does not compile, or 0 when there is none: the signal pass reads fewer
 // cells (a narrower cable filter, then fewer taps per cell); the CRT pass drops the misconvergence, the glow, the
 // bezel (the picture keeps its place, with black around it), then the horizontal spot (plain bilinear or nearest pixel).
-// The dither goes first of all (it only hides banding).
+// The dither goes first of all (it only hides banding), then the soft grille stripes (0.35).
 uint32_t Simpler(uint32_t k) {
     if (k & kSignalBit) {
         if ((k >> 3) & 7) return (k & ~(7u << 3)) | ((((k >> 3) & 7) - 1) << 3);
@@ -132,6 +133,7 @@ uint32_t Simpler(uint32_t k) {
         return 0;
     }
     if (k & (1u << 18)) return k & ~(1u << 18);
+    if (k & (1u << 20)) return k & ~(1u << 20);
     if (k & (1u << 12)) return k & ~(1u << 12);
     if (k & 8u) return k & ~8u;
     if (k & (7u << 13)) return k & ~(7u << 13) & ~(1u << 16);

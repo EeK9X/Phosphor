@@ -10,6 +10,7 @@
 //   CYL: 1 = cylindrical screen curve;  CONV: 1 = corner misconvergence;  BEZEL: 0 none, 1..4 the bezel style;
 //   BEZEL_EXT: 1 = the bezel reaches the screen's edges;  BEZEL_GRAY: 1 = dark gray plastic (0.31; else black);  TATE: 1 = vertical game (positions transposed, see crt.frag)
 //   DITHER: 1 = dither the encoded output (only with ENCODE; c7.w is the output step)
+//   SOFT: 1 = soft stripes in highlights (0.35, only with MASK 1)
 // Keep it in step with crt.frag: tests compare the two pictures.
 // Registers (crt.frag's push constants, in order): c0 outRect, c1 outSize.xy srcSize.xy, c2 texSize.xy scanStrength
 // beamMin, c3 beamMax maskStrength maskHighlights blur, c4 glow brightness curve convergence, c5 c6 fixed numbers
@@ -374,6 +375,9 @@ float4 main(float2 uvIn : TEXCOORD0, PIXEL_POS_TYPE vposIn : PIXEL_POS) : PIXEL_
     i = MASK_W - 1.0 - i;
 #endif
     float3 m = stripes(i);
+#if SOFT
+    float3 mSoft = 0.5 * m + 0.25 * (stripes(wrap(i - 1.0, MASK_W)) + stripes(wrap(i + 1.0, MASK_W)));
+#endif
 #if MASK == 2
     float hh = max(4.0, MASK_W + 1.0);
     float off = wrap(floor(x / MASK_W), 2.0) * floor(hh / 2.0);
@@ -381,7 +385,22 @@ float4 main(float2 uvIn : TEXCOORD0, PIXEL_POS_TYPE vposIn : PIXEL_POS) : PIXEL_
     avg *= (hh - 1.0) / hh;
 #endif
     // Per color (spatial redistribution, see crt.frag).
+#if SOFT
+    // Soft stripes (see crt.frag): swap the hard stripe for the soft one just enough to keep the lit stripe under white.
+#if MASK_W >= 4
+    const float pb = 0.75;
+#else
+    const float pb = 0.5;
+#endif
+    float ms = max(MASK_STRENGTH, 1e-4);
+    float3 pNeed = ((1.0 - ms + ms * avg) / max(col, 1e-4) - (1.0 - ms)) / ms;
+    float3 k = saturate((1.0 - pNeed) / (1.0 - pb)) * (1.0 - MASK_HIGHLIGHTS);
+    m = lerp(m, mSoft, k);
+    float3 mPeak = lerp(1.0, pb, k);
+    float3 sFit = min(MASK_STRENGTH, max(0.0, (1.0 - col) / max(1e-4, 1.0 - avg - col * (1.0 - mPeak))));
+#else
     float3 sFit = min(MASK_STRENGTH, max(0.0, (1.0 - col) / max(1e-4, 1.0 - avg)));
+#endif
     float3 s = lerp(sFit, MASK_STRENGTH, MASK_HIGHLIGHTS);
     col *= lerp(1.0, m, s) / (1.0 - s + s * avg);
     float sHigh = MASK_STRENGTH * MASK_HIGHLIGHTS;

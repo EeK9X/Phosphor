@@ -338,6 +338,7 @@ void WriteSettings(const std::wstring& ini, const std::wstring& section, const S
     put(L"mask_type", std::to_wstring(s.mask));
     put(L"mask_size", std::to_wstring(s.maskSize));
     put(L"mask_bgr", s.maskBgr ? L"1" : L"0");
+    put(L"mask_soft", s.maskSoft ? L"1" : L"0");
     put(L"mask_strength", num(s.maskStrength));
     put(L"mask_highlights", num(s.maskHighlights));
     put(L"blur", num(s.blur));

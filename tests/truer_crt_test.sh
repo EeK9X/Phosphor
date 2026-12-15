@@ -73,7 +73,7 @@ drive - click 450 66                       # CRT filter tab
 check "app: the new settings start off" \
     "[ \"$(ini vertical_game)\" != 1 ] && [ \"$(ini video_levels)\" != 1 ] && awk 'BEGIN{exit !(\"$(ini black_level)\"+0 == 0)}'"
 drive - click 1166 408                     # Screen page
-drive - click 1360 1180                    # Vertical game: on
+drive - click 1360 1330                    # Vertical game: on (sixth row since 0.35)
 appshot app-1-screen
 check "app: Vertical game switches on" "[ \"$(ini vertical_game)\" = 1 ]"
 drive - click 1360 408                     # Signal page

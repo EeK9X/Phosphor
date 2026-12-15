@@ -264,6 +264,7 @@ enum WidgetId : int {
     W_NOT_GAME,        // 0.31: Games tab, "Not a game" for the program shown
     W_BEZEL_COLOR,     // 0.31: Bezel page, black or dark gray plastic
     W_PAGE_RESET,      // 0.31: "Reset page" under each settings page
+    W_MASK_SOFT,       // 0.35: Screen page, soft stripes (aperture grille)
     W_ROW = 100,      // + row index (0 = defaults)
     W_REMOVE = 300,   // + row index
     W_MODEL_ROW = 400,   // + model (CRT model list)
@@ -358,7 +359,8 @@ const RowDef kPages[kPageCount][kPageRows] = {
      {W_EVEN, kSwitch, 0, L"Integer scaling"}, {W_SCAN, kSlider, 0, L"Scanlines"},
      {W_HDR, kSwitch, 0, L"HDR (experimental)"}},   // 0.31: was on the Tube page
     {{W_MASK, kSegmented, 4, L"Mask"}, {W_MASKSIZE, kSegmented, 4, L"Mask size"}, {W_MASKSTR, kSlider, 0, L"Mask strength"},
-     {W_HIGHLIGHT, kSlider, 0, L"Mask in highlights"}, {W_TATE, kSwitch, 0, L"Vertical game"}},
+     {W_HIGHLIGHT, kSlider, 0, L"Mask in highlights"}, {W_MASK_SOFT, kSwitch, 0, L"Soft stripes"},
+     {W_TATE, kSwitch, 0, L"Vertical game"}},
     {{W_CABLE, kDropdown, 0, L"Cable"}, {W_RING, kSlider, 0, L"Edge ringing"}, {W_BLUR, kSlider, 0, L"Blur"},
      {W_GLOW, kSlider, 0, L"Glow"}, {W_LEVELS, kSegmented, 2, L"Video levels"},
      {W_COMPOSITE, kDropdown, 0, L"Real composite"}},
@@ -1326,6 +1328,7 @@ bool RowShown(int id) {
 // The same for the bezel's own settings while the bezel is off, and the curve shape while the screen is flat.
 bool RowEnabled(int id) {
     if (id == W_MASKSIZE || id == W_MASKSTR || id == W_HIGHLIGHT) return g_edit.mask != 0;
+    if (id == W_MASK_SOFT) return g_edit.mask == 1;   // grille only (RetroTINK: other masks look the same)
     if (id == W_BEZEL_EXT || id == W_BEZEL_COLOR || id == W_BEZEL_SIZE || id == W_BEZEL_REFL || id == W_BEZEL_GLOW) return g_edit.bezel != 0;
     if (id == W_CURVETYPE) return g_edit.curve > 0.0f;
     return true;
@@ -1408,7 +1411,7 @@ std::wstring StepperText(int id) {
 
 // Controls that change how the tube looks: touching one makes the CRT model "Custom".
 bool IsLookControl(int id) {
-    return id == W_SCAN || id == W_MASK || id == W_MASKSIZE || id == W_MASKSTR || id == W_HIGHLIGHT || id == W_GLOW ||
+    return id == W_SCAN || id == W_MASK || id == W_MASKSIZE || id == W_MASKSTR || id == W_HIGHLIGHT || id == W_MASK_SOFT || id == W_GLOW ||
            id == W_CABLE || id == W_RING || id == W_BLUR || id == W_GAMMA || id == W_TEMP || id == W_SAT || id == W_PHOS ||
            id == W_BRIGHT;   // not the tube and bezel: they are kept apart from the model's look
 }
@@ -1506,7 +1509,7 @@ void LayoutGames() {
 // Look values: what a CRT model sets (mask, beam, signal, color), plus what changes how the sample looks.
 bool SameLook(const Settings& a, const Settings& b) {
     return a.model == b.model && a.mask == b.mask && a.maskSize == b.maskSize && a.maskBgr == b.maskBgr &&
-           a.maskStrength == b.maskStrength && a.maskHighlights == b.maskHighlights && a.scanStrength == b.scanStrength &&
+           a.maskSoft == b.maskSoft && a.maskStrength == b.maskStrength && a.maskHighlights == b.maskHighlights && a.scanStrength == b.scanStrength &&
            a.beamMin == b.beamMin && a.beamMax == b.beamMax && a.blur == b.blur && a.glow == b.glow && a.cable == b.cable &&
            a.ringing == b.ringing && a.gamma == b.gamma && a.temperature == b.temperature && a.saturation == b.saturation &&
            a.phosphors == b.phosphors && a.brightness == b.brightness;
@@ -1528,7 +1531,7 @@ bool SamePageValues(const Settings& a, const Settings& b) {
 }
 void CopyLook(const Settings& from, Settings& to) {
     to.mask = from.mask; to.maskSize = from.maskSize; to.maskBgr = from.maskBgr; to.maskStrength = from.maskStrength;
-    to.maskHighlights = from.maskHighlights; to.scanStrength = from.scanStrength; to.beamMin = from.beamMin;
+    to.maskHighlights = from.maskHighlights; to.maskSoft = from.maskSoft; to.scanStrength = from.scanStrength; to.beamMin = from.beamMin;
     to.beamMax = from.beamMax; to.blur = from.blur; to.glow = from.glow; to.cable = from.cable; to.ringing = from.ringing;
     to.gamma = from.gamma; to.temperature = from.temperature; to.saturation = from.saturation;
     to.phosphors = from.phosphors; to.brightness = from.brightness;
@@ -2359,6 +2362,7 @@ void PaintFilterShapes(gp::Graphics& g) {
     for (const auto& w : g_widgets) {
         if (w.id == W_EVEN) DrawSwitch(g, w, g_edit.evenLines);
         else if (w.id == W_TATE) DrawSwitch(g, w, g_edit.verticalGame);
+        else if (w.id == W_MASK_SOFT) DrawSwitch(g, w, g_edit.maskSoft);
         else if (w.id == W_HDR) DrawSwitch(g, w, g_edit.hdrOutput);
         else if (w.id == W_MODEL_SHAPE) DrawSwitch(g, w, g_edit.modelShape);
         else if (const SliderDef* s = SliderFor(w.id)) DrawSliderShapes(g, w, *s);
@@ -2475,9 +2479,10 @@ void PaintFilterText(HDC dc) {
         if (w.kind == kSegmented && w.id != W_PAGE && SegmentLabels(w.id)) DrawSegmentedText(dc, w, SegmentLabels(w.id), SegmentIndex(w.id));
         else if (w.kind == kDropdown && w.id != W_GAME_PICK) DrawDropdownText(dc, w);
     }
-    for (int id : {W_EVEN, W_TATE, W_HDR})
+    for (int id : {W_EVEN, W_TATE, W_HDR, W_MASK_SOFT})
         if (const Widget* w = Find(id)) {
-            const bool on = id == W_EVEN ? g_edit.evenLines : id == W_TATE ? g_edit.verticalGame : g_edit.hdrOutput;
+            const bool on = id == W_EVEN ? g_edit.evenLines : id == W_TATE ? g_edit.verticalGame
+                          : id == W_MASK_SOFT ? g_edit.maskSoft : g_edit.hdrOutput;
             RECT hint{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom};
             Text(dc, on ? L"On" : L"Off", hint, g_fontBody, w->enabled ? col::muted : col::disabled, kLine);
         }
@@ -4394,6 +4399,10 @@ void Activate(int id, int x) {
     } else if (id == W_TATE) {
         g_edit.verticalGame = !g_edit.verticalGame;
         ChangedEdit(true);
+    } else if (id == W_MASK_SOFT) {
+        g_edit.maskSoft = !g_edit.maskSoft;
+        g_edit.model = kModelCustom;   // a look value: the CRT models leave it off
+        ChangedEdit(true);
     } else if (id == W_HDR) {
         g_edit.hdrOutput = !g_edit.hdrOutput;
         ChangedEdit(true);
@@ -4642,6 +4651,7 @@ const wchar_t* TipText(int id) {
                        L"runs, Phosphor turns Windows HDR on for its screen and back off afterwards (video players: turn it on "
                        L"with Win+Alt+B). The Games tab says when HDR is showing. Stays off if the game is already HDR "
                        L"(for example through Flatline's SDR to HDR, RenoDX, Luma or Special K).";
+    case W_MASK_SOFT: return L"Grille only. Where a bright color is too strong for its own stripe, its extra light fades out softly into the next stripes instead of lighting them evenly, so bright areas keep more of the tube's pattern. Easiest to see at 4 or 6 px mask size. After the RetroTINK 4K's Spatial Soft mask.";
     case W_TATE: return L"For vertical arcade games (shoot 'em ups) shown upright on a wide screen. The scanlines run top to bottom, as on an arcade monitor turned on its side.";
     case W_COMPOSITE: return L"Experimental. Mixes color into the picture the way a composite cable did, then separates it "
                              L"like a TV. Stripes and checkered shading turn into rainbows or blended colors. Pick the game's console.";

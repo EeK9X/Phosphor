@@ -45,7 +45,7 @@ layout(push_constant) uniform Params {
     float brightness;     // overall gain
     float curve;          // screen curve 0..1
     int   maskType;       // 0 off, 1 aperture grille, 2 slot mask, 3 shadow (dot) mask
-    int   maskSize;       // pixels per color group: 2, 3, 4 or 6; +16 = BGR order
+    int   maskSize;       // pixels per color group: 2, 3, 4 or 6; +16 = BGR order; +32 = soft grille stripes (0.35)
     int   decimateX;      // 1 = pixel art: a narrower horizontal spot
     int   encodeSrgb;     // 1 = output is a UNORM swapchain holding sRGB values: encode on write. 2 and up (0.25):
                           // HDR output, linear scRGB, paper white = encodeSrgb - 2 nits, headroom in ditherStep
@@ -185,7 +185,9 @@ vec3 stripes(int i, int w) {
 }
 
 // The mask at screen pixel (x, y). average: its mean over one period (the same for every channel).
-vec3 maskPattern(ivec2 px, out float average) {
+// soft (0.35, aperture grille only, else the mask itself): the stripes blurred across by 1/4, 1/2, 1/4, so a lit
+// stripe's light falls off into its neighbors. Same mean; its peak is softPeak().
+vec3 maskPattern(ivec2 px, out float average, out vec3 soft) {
     int w = P.maskSize & 15;
     bool bgr = (P.maskSize & 16) != 0;
     int x = px.x;
@@ -199,6 +201,9 @@ vec3 maskPattern(ivec2 px, out float average) {
     int i = x % w;
     if (bgr) i = w - 1 - i;
     vec3 m = stripes(i, w);
+    soft = m;
+    if (P.maskType == 1 && (P.maskSize & 32) != 0)
+        soft = 0.5 * m + 0.25 * (stripes((i + w - 1) % w, w) + stripes((i + 1) % w, w));
     if (P.maskType == 2) {
         // Slot mask: the grille cut into slots by a dark row; neighboring groups are offset by half a slot.
         int hh = max(4, w + 1);
@@ -208,6 +213,9 @@ vec3 maskPattern(ivec2 px, out float average) {
     }
     return m;
 }
+
+// The highest value of maskPattern's soft stripes: 2 and 3 pixel groups spread evenly, 4 and 6 keep a soft peak.
+float softPeak() { return (P.maskSize & 15) >= 4 ? 0.75 : 0.5; }
 
 // A wide soft blur of the picture (4 x 4 bilinear taps, about 8 x 8 cells at scale 1). At scale 1 it is the light
 // spread inside the glass (glow); the bezel uses it wider for its blurred reflection of the picture.
@@ -386,16 +394,32 @@ void main() {
         float H = headroom();   // the highest value the output can show (1 in SDR)
         if (P.maskType != 0 && P.maskStrength > 0.0) {
             float avg;
+            vec3 mSoft;
             // From the picture's top-left pixel; + 5040 (a multiple of every mask period) keeps it positive.
-            vec3 m = maskPattern(ivec2(floor(frag) - floor(P.outRect.xy)) + 5040, avg);
+            vec3 m = maskPattern(ivec2(floor(frag) - floor(P.outRect.xy)) + 5040, avg, mSoft);
             // A lit stripe gains 1/(1 - s + s*avg). Where that would push past white the strength is limited, so no
             // light is lost to clipping; maskHighlights keeps more of the mask there (the roll-off below then
             // brings what goes past white back under it). The limit is worked out per color (spatial
             // redistribution, after Timothy Lottes's masks in the RetroTINK 4K): a channel near white spreads its
             // light into the neighboring stripes, while the dimmer channels keep their full mask, so a bright
             // colored area still shows the tube's pattern instead of going flat.
-            vec3 sFit = min(vec3(P.maskStrength), max(vec3(0.0), (1.0 - col / H) / max(1e-4, 1.0 - avg)));
-            vec3 s2 = mix(sFit, vec3(P.maskStrength), P.maskHighlights);
+            // Soft stripes (0.35, grille only; RetroTINK 4K's "Spatial Soft"): before the strength is limited, a
+            // channel that would pass white first swaps its hard stripe for the soft one (same light, lower peak), so
+            // the light it spreads falls off from the lit stripe instead of filling the dark ones evenly. k is how
+            // far it swaps: just enough to keep the lit stripe under white at full strength, less with
+            // maskHighlights (which keeps the mask as it is in highlights).
+            vec3 c = col / H;
+            float s = P.maskStrength;
+            vec3 pk = vec3(1.0);   // the stripes' peak after the swap
+            if (P.maskType == 1 && (P.maskSize & 32) != 0) {
+                float pb = softPeak();
+                vec3 pNeed = ((1.0 - s + s * avg) / max(c, vec3(1e-4)) - (1.0 - s)) / s;
+                vec3 k = clamp((1.0 - pNeed) / (1.0 - pb), 0.0, 1.0) * (1.0 - P.maskHighlights);
+                m = mix(m, mSoft, k);
+                pk = mix(vec3(1.0), vec3(pb), k);
+            }
+            vec3 sFit = min(vec3(s), max(vec3(0.0), (1.0 - c) / max(vec3(1e-4), 1.0 - avg - c * (1.0 - pk))));
+            vec3 s2 = mix(sFit, vec3(s), P.maskHighlights);
             col *= mix(vec3(1.0), m, s2) / (1.0 - s2 + s2 * avg);
             float sHigh = P.maskStrength * P.maskHighlights;
             top *= 1.0 / (1.0 - sHigh + sHigh * avg);
