@@ -86,8 +86,8 @@ void SampleArt(int x, int y, int cols, int rows, float rgb[3]) {
             case 'S': set(0.96f, 0.76f, 0.58f); return;
             case 'E': set(0.05f, 0.05f, 0.10f); return;
             case 'W': set(1.0f, 1.0f, 1.0f); return;
-            case 'R': set(0.85f, 0.14f, 0.14f); return;
-            case 'B': set(0.16f, 0.28f, 0.78f); return;
+            case 'R': set(0.18f, 0.42f, 0.92f); return;   // shirt
+            case 'B': set(0.30f, 0.22f, 0.16f); return;   // trousers
             default: break;
         }
     }
