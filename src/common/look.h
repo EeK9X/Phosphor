@@ -22,6 +22,7 @@ float MaskedChannel(float c, float m, float strength, float highlights, float av
 // The same with soft stripes (0.35, aperture grille): mSoft is the channel's stripes blurred across by 1/4, 1/2, 1/4 at
 // this pixel and softPeak their highest value (below 1). A channel that would pass white first swaps its hard stripe
 // for the soft one, just enough to stay under white (less with "mask in highlights"), then the strength is limited.
+// softPeak 1 (mSoft = m) is the hard mask: MaskedChannel.
 float MaskedChannelSoft(float c, float m, float mSoft, float softPeak, float strength, float highlights, float avg);
 
 // Real composite (signal.frag compositeYiq, 0.26 Experimental): decodes cell x of one line the way a TV takes the

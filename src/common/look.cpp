@@ -102,15 +102,13 @@ void TubeColorMatrix(const Settings& st, double out[3][3]) {
 }
 
 float MaskedChannel(float c, float m, float strength, float highlights, float avg) {
-    const float fit = std::min(strength, std::max(0.0f, (1.0f - c) / std::max(1e-4f, 1.0f - avg)));
-    const float s = fit + (strength - fit) * highlights;
-    return c * (1.0f + (m - 1.0f) * s) / (1.0f - s + s * avg);
+    return MaskedChannelSoft(c, m, m, 1.0f, strength, highlights, avg);
 }
 
 float MaskedChannelSoft(float c, float m, float mSoft, float softPeak, float strength, float highlights, float avg) {
     const float st = std::max(strength, 1e-4f);
     const float need = ((1.0f - st + st * avg) / std::max(c, 1e-4f) - (1.0f - st)) / st;   // highest peak that fits
-    const float k = std::clamp((1.0f - need) / (1.0f - softPeak), 0.0f, 1.0f) * (1.0f - highlights);
+    const float k = softPeak < 1.0f ? std::clamp((1.0f - need) / (1.0f - softPeak), 0.0f, 1.0f) * (1.0f - highlights) : 0.0f;
     const float mk = m + (mSoft - m) * k, peak = 1.0f + (softPeak - 1.0f) * k;
     const float fit =
         std::min(strength, std::max(0.0f, (1.0f - c) / std::max(1e-4f, 1.0f - avg - c * (1.0f - peak))));

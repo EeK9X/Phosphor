@@ -283,10 +283,9 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
                     avg *= (float)(hh - 1) / (float)hh;
                 }
                 // Per color, as crt.frag (spatial redistribution).
-                const float softPeak = maskW >= 4 ? 0.75f : 0.5f;
+                const float softPeak = !maskSoft ? 1.0f : maskW >= 4 ? 0.75f : 0.5f;
                 auto fit = [&](float c, float mc, float ms) {
-                    return maskSoft ? MaskedChannelSoft(c, mc, ms, softPeak, maskStrength, maskHighlights, avg)
-                                    : MaskedChannel(c, mc, maskStrength, maskHighlights, avg);
+                    return MaskedChannelSoft(c, mc, ms, softPeak, maskStrength, maskHighlights, avg);
                 };
                 col = V3{fit(col.r, m.r, mSoft.r), fit(col.g, m.g, mSoft.g), fit(col.b, m.b, mSoft.b)};
                 const float sHigh = maskStrength * maskHighlights;
