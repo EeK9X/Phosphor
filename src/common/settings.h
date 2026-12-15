@@ -141,13 +141,16 @@ bool VideoPlayersActive();
 // Reads [video] for a listed video player. Otherwise reads [default], then the game's profile (or, from Phosphor 0.6 and older, a [<exe>] section in phosphor.ini).
 Settings LoadSettings(const std::string& exeName);
 
-// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload = e.g. "Ctrl+F10".
+// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next = e.g. "Ctrl+F10".
 // A shortcut is packed as key code | modifiers << 16 (kModCtrl, kModAlt, kModShift); 0 = none.
 constexpr unsigned kModCtrl = 1, kModAlt = 2, kModShift = 4;
 struct Hotkeys {
     unsigned toggle = 0x79 | (kModCtrl << 16);   // Ctrl+F10
     unsigned mask = 0x7A | (kModCtrl << 16);     // Ctrl+F11
     unsigned reload = 0x78 | (kModCtrl << 16);   // Ctrl+F9
+    // 0.37: the previous or next preset, in the Presets menu's order (the app applies it; it must be open)
+    unsigned presetPrev = 0x76 | (kModCtrl << 16);   // Ctrl+F7
+    unsigned presetNext = 0x77 | (kModCtrl << 16);   // Ctrl+F8
 };
 Hotkeys LoadHotkeys();
 std::string HotkeyName(unsigned code);   // "Ctrl+F10"; empty for 0

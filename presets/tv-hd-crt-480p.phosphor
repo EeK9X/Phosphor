@@ -1,0 +1,41 @@
+; Phosphor preset. To use it: Phosphor > CRT filter > Presets > Import preset from file.
+[preset]
+format=1
+name=TV: HD CRT, 480p component
+author=Phosphor
+description=Late HD tube TVs at 480p: fine grille, faint progressive lines. For PS2, GameCube, Wii, Xbox. Set Resolution to 480p.
+made_with=0.35.0
+
+[look]
+crt_model=3
+model_shape=0
+scanline_strength=0.85
+beam_min=0.24
+beam_max=0.48
+mask_type=1
+mask_size=3
+mask_bgr=0
+mask_strength=0.35
+mask_highlights=0.50
+blur=0.04
+glow=0.06
+cable=1
+ringing=0.10
+gamma=2.40
+color_temperature=7500
+saturation=1.00
+phosphors=1
+brightness=1.28
+screen_curve=0.00
+curve_type=0
+convergence=0.00
+bezel=0
+bezel_size=1.00
+bezel_reflection=1.00
+bezel_glow=0.30
+bezel_extended=0
+black_level=0.000
+video_levels=0
+bezel_color=0
+bezel_fit=0
+mask_soft=0

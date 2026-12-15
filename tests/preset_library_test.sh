@@ -122,15 +122,17 @@ getnew
 OUTTXT=$(expect "older than" 1)
 check "an older library is refused" "[ -n \"\$OUTTXT\" ]"
 
-# Remove a downloaded preset in Manage presets: Remove, not Rename or Delete.
+# Remove a downloaded preset in Browse presets (0.37, was Manage presets): Remove, not Rename or Delete.
 index 4 test-grille.phosphor test-slot.phosphor
+browse() { drive "Browse presets" expect "Groups:" "$@"; }
 drive - send 9103 >/dev/null
-OUTTXT=$(expect "Choose a preset" 0)
+OUTTXT=$(browse 0)
 echo "$OUTTXT" | sed 's/^/    /'
-check "Manage presets marks downloaded presets" "echo \"\$OUTTXT\" | grep -q 'Test slot: .*Downloaded'"
-check "Manage presets shows when the library was last checked" "echo \"\$OUTTXT\" | grep -q 'last checked'"
-shot 5-manage
-expect "Choose a preset" 462 >/dev/null                 # Test slot (own Test grille, Test grille, Test slot)
+check "Browse presets marks downloaded presets" "echo \"\$OUTTXT\" | grep -q 'Test slot: .*Downloaded'"
+check "Browse presets shows when the library was last checked" "echo \"\$OUTTXT\" | grep -q 'last checked'"
+shot 5-browse
+browse 602 >/dev/null                                   # Test slot (own Test grille, Test grille, Test slot)
+browse 471 >/dev/null                                   # More...
 OUTTXT=$(expect "Remove" 0)
 shot 6-details
 check "a downloaded preset has Remove and no Rename" "echo \"\$OUTTXT\" | grep -q 'Remove' && ! echo \"\$OUTTXT\" | grep -q 'Rename'"
@@ -138,7 +140,7 @@ expect "Remove" 440 >/dev/null
 expect "won't add it again" 100 >/dev/null
 sleep 1
 check "Remove deletes the file and remembers it" "[ ! -f '$D/test-slot.phosphor' ] && grep -q '^removed=test-slot.phosphor' '$D/library.ini'"
-expect "Choose a preset" 2 >/dev/null
+browse 2 >/dev/null
 
 # A later check doesn't add it again, but offers to bring it back.
 getnew

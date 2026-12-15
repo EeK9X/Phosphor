@@ -4,6 +4,13 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.37.0
+- 44 presets in the preset library (Get new presets): real TVs, monitors, arcade cabinets, consoles, PCs and a few games. The Presets menu groups them in submenus: Arcade, Console, Game, Look, Monitor, PC, TV.
+- Browse presets: every preset with a small picture, by group or search, and a large picture. Nothing changes until Use.
+- Pick over the game: a small panel at the bottom left of the game's screen. Try presets or CRT models live with the arrow keys; Keep or Undo.
+- New in-game shortcuts: Ctrl+F7 and Ctrl+F8 step to the previous and next preset, also in fullscreen games.
+- The little character in the sample pictures wears a blue shirt now.
+
 ## 0.36.0
 - Experimental: "Filter browsers and Store apps" is back (Videos tab, off by default). Rebuilt on Windows Graphics Capture and tested with a real video in Edge and Firefox: the filter keeps up with the video without moving the mouse, the picture holds still, a paused video costs nothing, and the filter only shows while the listed app is in front in full screen. Ctrl+F10 now works over the app (it never did). On Windows 10, and where Windows doesn't allow it to be turned off, Windows shows a thin yellow frame around the screen while the filter copies it.
 - Experimental: copy-protected video (and any all-black picture) makes the filter step aside, so the video plays as it is.

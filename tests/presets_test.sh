@@ -3,8 +3,8 @@
 # shown as a preset writes a canonical .phosphor file and shows its name on the Custom row; using a preset after
 # picking a model brings its values back; importing a file and pasting from the clipboard show a confirmation with a
 # sample picture and add the preset (Add and use / Add to presets); a damaged file and text that isn't a preset are refused;
-# values that are NaN or out of range are cleaned; a name clash offers Keep both; Manage presets deletes a preset after
-# a confirmation. Screenshots (dark 300%, light 150%) go to the output folder (default build/test/presets).
+# values that are NaN or out of range are cleaned; a name clash offers Keep both; Browse presets (0.37, was Manage
+# presets) lists them and its More... deletes a preset after a confirmation, copies one as text and renames one. Screenshots (dark 300%, light 150%) go to the output folder (default build/test/presets).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -133,13 +133,15 @@ drive - click $(( 220 * S )) $(( 131 * S )) >/dev/null
 shot 5a-menu-with-presets
 drive - menu >/dev/null
 
-# Manage presets: open one (sorted: Pasted, Pasted (2), Shared one, Slot test), delete it after a confirmation.
+# Browse presets: open one (sorted: Pasted, Pasted (2), Shared one, Slot test), delete it after a confirmation.
+browse() { drive "Browse presets" expect "Groups:" "$@"; }
 drive - send 9103 >/dev/null
-OUTTXT=$(expect "Choose a preset" 0)
-shot 5-manage
-check "Manage presets lists them" "echo \"\$OUTTXT\" | grep -q '> Pasted (2)' && echo \"\$OUTTXT\" | grep -q '> Slot test'"
-check "Manage presets marks the one in use" "echo \"\$OUTTXT\" | grep -q '> Shared one: In use'"
-drive Phosphor button 461 >/dev/null                    # Pasted (2)
+OUTTXT=$(browse 0)
+shot 5-browse
+check "Browse presets lists them" "echo \"\$OUTTXT\" | grep -q '[>*] Pasted (2):' && echo \"\$OUTTXT\" | grep -q '[>*] Slot test:'"
+check "Browse presets marks the one in use" "echo \"\$OUTTXT\" | grep -q 'Shared one: In use'"
+browse 601 >/dev/null                                   # select Pasted (2)
+browse 471 >/dev/null                                   # More...
 expect "Copy as text" 0 >/dev/null
 shot 6-preset-details
 drive Phosphor button 440 >/dev/null                    # Delete
@@ -148,7 +150,10 @@ check "Delete asks first" "echo \"\$OUTTXT\" | grep -q 'Export it first'"
 gonefile "$P/Pasted (2).phosphor"
 check "Delete removes the file" "[ ! -f '$P/Pasted (2).phosphor' ] && [ -f '$P/Pasted.phosphor' ]"
 # Copy as text and Rename (Pasted, Shared one, Slot test).
-expect "Choose a preset" 462 | sed "s/^/    list: /"                 # Slot test
+OUTTXT=$(browse 602)                                    # select Slot test
+echo "$OUTTXT" | sed "s/^/    list: /"
+check "Browse presets drops a deleted preset from its list" "! echo \"\$OUTTXT\" | grep -q 'Pasted (2):'"
+browse 471 >/dev/null                                   # More...
 expect "Copy as text" 442 | sed "s/^/    details: /"             # Copy as text
 sleep 1
 CLIP=$(drive - getclip); echo "$CLIP" | head -5 | sed "s/^/    clip: /"
@@ -160,7 +165,8 @@ drive Phosphor button 423 >/dev/null
 waitfile "$P/Slot renamed.phosphor"
 check "Rename writes the new file and removes the old one" "[ -f '$P/Slot renamed.phosphor' ] && [ ! -f '$P/Slot test.phosphor' ] && [ \"\$(key '$P/Slot renamed.phosphor' name)\" = 'Slot renamed' ]"
 expect "Copy as text" 2 >/dev/null               # back to the list
-expect "Choose a preset" 2 >/dev/null                   # Close the list
+OUTTXT=$(browse 2)                                      # Close
+check "Browse presets shows the new name" "echo \"\$OUTTXT\" | grep -q 'Slot renamed:'"
 quit
 
 # Light theme and text size 150%: the model card with the preset in use.

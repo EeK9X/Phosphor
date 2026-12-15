@@ -20,6 +20,17 @@ report "no forced ClearType fonts" "$(files 'src/**' | xargs -r grep -nE '\bCLEA
 # Privacy: no absolute personal paths or e-mail addresses (APP_RULES "Privacy").
 report "no personal paths or e-mail" "$(files | xargs -r grep -nIE '([A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]{2,}|/home/[a-z][a-z0-9_-]+/|/Users/[A-Za-z][A-Za-z0-9_-]+/|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(com|net|org|me|io))' 2>/dev/null | grep -viE 'Users\\\\?(<you>|Public|Default|runneradmin)|/home/runner/|noreply@|@users\.noreply|example\.(com|org)|git@github\.com|https?://[a-z]+@')"
 
+# The preset library (presets/): every file listed once in library.txt with its SHA-256, so "Get new presets" accepts it.
+lib_errors() {
+  local listed; listed=$(sed -n '/^\[presets\]/,$p' presets/library.txt | grep -E '^[a-z0-9]' | tr -d '\r ')
+  while IFS='=' read -r f h; do
+    [ -f "presets/$f" ] || { echo "listed but missing: $f"; continue; }
+    [ "$(sha256sum "presets/$f" | cut -d' ' -f1)" = "$h" ] || echo "SHA-256 differs: $f"
+  done <<< "$listed"
+  for f in presets/*.phosphor; do echo "$listed" | grep -q "^$(basename "$f")=" || echo "not listed: $f"; done
+}
+report "preset library checksums" "$(lib_errors)"
+
 # Checks can't be weakened quietly (APP_RULES "Working with Claude"): no newly added skip markers or lint-disable comments.
 # Compares with LINT_BASE (default origin/main) when that ref exists; a PR that needs one says why and gets EeK's OK.
 base="${LINT_BASE:-origin/main}"

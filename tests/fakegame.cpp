@@ -2,6 +2,7 @@
 //   fakegame.exe            a window that loads vulkan-1.dll (a Vulkan game without the layer)
 //   fakegame.exe --dll NAME a window that loads NAME instead (for example d3d8.dll: an old DirectX game)
 //   fakegame.exe --layer    also behaves like the layer: status block, messages to the app, reads the control block
+//                           (F10: like Ctrl+F10; F7 / F8: like the previous / next preset shortcuts)
 // With --layer it appends every settings change it receives to fakegame.log next to itself.
 
 #include <windows.h>
@@ -72,6 +73,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         g_on = !g_on;
         Frame();
         Notify(phosphor::kEventHotkey);
+        return 0;
+    }
+    if (m == WM_KEYDOWN && (w == VK_F7 || w == VK_F8)) {   // like Ctrl+F7 / Ctrl+F8: previous / next preset (0.37)
+        Notify(w == VK_F8 ? phosphor::kEventPresetNext : phosphor::kEventPresetPrev);
         return 0;
     }
     if (m == WM_DESTROY) {

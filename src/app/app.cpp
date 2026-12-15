@@ -48,6 +48,7 @@
 #include "inject.h"
 #include "install.h"
 #include "dialog.h"
+#include "picker.h"
 #include "update.h"
 
 #include <memory>
@@ -213,6 +214,8 @@ enum WidgetId : int {
     W_KEY_TOGGLE,
     W_KEY_MASK,
     W_KEY_RELOAD,
+    W_KEY_PRESET_PREV,
+    W_KEY_PRESET_NEXT,
     W_KEY_RESET,
     W_PROF_OPEN,
     W_PROF_CHANGE,
@@ -377,6 +380,8 @@ const RowDef kPages[kPageCount][kPageRows] = {
 // ---------------------------------------------------------------- state
 
 HWND g_hwnd = nullptr;
+HWND g_dialogOwner = nullptr;   // while Browse presets is open: its dialogs go over it (0.37)
+HWND DialogOwner() { return g_dialogOwner ? g_dialogOwner : g_hwnd; }
 UINT g_dpi = 96;
 // The layout was drawn for 12 px body text; the body is 14 px now, so everything scales by this on top of DPI.
 constexpr float kUiBase = 14.f / 12.f;
@@ -521,6 +526,10 @@ bool g_quitting = false;
 int g_capture = W_NONE;                // shortcut box waiting for keys
 std::wstring g_captureNote;            // "Already used for ..." under the shortcuts
 Hotkeys g_hotkeys;
+constexpr int kHotkeyCount = 5;   // the in-game shortcuts in Options, in order
+const int kHotkeyIds[kHotkeyCount] = {W_KEY_TOGGLE, W_KEY_MASK, W_KEY_RELOAD, W_KEY_PRESET_PREV, W_KEY_PRESET_NEXT};
+unsigned* HotkeyFor(int id);
+const wchar_t* HotkeyLabel(int id);
 HWND g_tip = nullptr;                  // tooltip window
 int g_tipFor = W_NONE;                 // what the tooltip (shown or waiting) is about
 UINT g_taskbarCreated = 0;
@@ -634,6 +643,8 @@ void PushTo(const std::string& exe, const Settings& s) {
     g_control->hotkeyToggle = g_hotkeys.toggle;
     g_control->hotkeyMask = g_hotkeys.mask;
     g_control->hotkeyReload = g_hotkeys.reload;
+    g_control->hotkeyPresetPrev = g_hotkeys.presetPrev;
+    g_control->hotkeyPresetNext = g_hotkeys.presetNext;
     g_control->oledCare = g_oledCare ? 1u : 0u;
     __atomic_fetch_add(&g_control->sequence, 1u, __ATOMIC_ACQ_REL);
     __atomic_fetch_add(&g_control->generation, 1u, __ATOMIC_ACQ_REL);
@@ -1097,7 +1108,13 @@ void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND w, LONG idObject, LONG, DW
     if (FollowForeground(g_hasCurrent ? Score(g_current) : 0, score)) SetCurrent(p);
 }
 
+void StepPresetForGame(int dir);
+
 void OnGameEvent(DWORD pid, int event) {
+    if (g_hasCurrent && pid == g_current.pid && (event == kEventPresetNext || event == kEventPresetPrev)) {
+        StepPresetForGame(event == kEventPresetNext ? 1 : -1);
+        return;
+    }
     if (g_hasCurrent && pid == g_current.pid) {
         OpenStatus(pid);
         ReadStatus();
@@ -1734,12 +1751,12 @@ void LayoutOptions() {
     g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kSwitchX, 308, 44, 24)});
     AddLabel(kLeftX + kPad, 300, 176, 40, W_OPT_VIDEOS);
 
-    const int keys[] = {W_KEY_TOGGLE, W_KEY_MASK, W_KEY_RELOAD};
-    for (int i = 0; i < 3; ++i) {
-        g_widgets.push_back({keys[i], kKeyBox, Rc(kRightX + kColW - kPad - 128, 124 + i * 44 + 6, 128, kButtonH)});
-        AddLabel(kRightX + kPad, 124 + i * 44, 160, 44, keys[i]);
+    // Five shortcuts (0.37 added the preset ones), rows 40 apart; Reset is a link on the heading's line.
+    for (int i = 0; i < kHotkeyCount; ++i) {
+        g_widgets.push_back({kHotkeyIds[i], kKeyBox, Rc(kRightX + kColW - kPad - 128, 120 + i * 40 + 4, 128, kButtonH)});
+        AddLabel(kRightX + kPad, 120 + i * 40, 160, 40, kHotkeyIds[i]);
     }
-    g_widgets.push_back({W_KEY_RESET, kButton, Rc(kRightX + kPad, 266, 148, kButtonH)});
+    g_widgets.push_back({W_KEY_RESET, kLink, Rc(kRightX + kColW - kPad - kWinResetW, 68, kWinResetW, 28)});
 
     {
         Widget w{W_OPT_THEME, kSegmented, Rc(kLeftX + kPad, kLowerY + 64, kColW - 2 * kPad, kButtonH)};
@@ -2563,18 +2580,28 @@ void PaintOptionsText(HDC dc) {
     Heading(dc, L"In-game shortcuts", rx, 72, cw);
     const std::wstring note = !g_captureNote.empty() ? g_captureNote : L"Click a box, then press the new keys.";
     Text(dc, note, Rc(rx, 96, cw, 22), g_fontSmall, g_captureNote.empty() ? col::muted : col::warn, kLine);
-    const wchar_t* names[] = {L"Filter on/off", L"Next mask", L"Reload settings"};
-    const unsigned codes[] = {g_hotkeys.toggle, g_hotkeys.mask, g_hotkeys.reload};
-    const int ids[] = {W_KEY_TOGGLE, W_KEY_MASK, W_KEY_RELOAD};
-    for (int i = 0; i < 3; ++i) {
-        Text(dc, names[i], Rc(rx, 124 + i * 44, 160, 44), g_fontBody, col::text, kLine);
-        if (const Widget* w = Find(ids[i])) {
-            const bool cap = g_capture == ids[i];
-            Text(dc, cap ? L"Press keys…" : HotkeyText(codes[i]), w->rc, cap ? g_fontBody : g_fontStrong, col::text,
-                 kLine | DT_CENTER);
+    for (int i = 0; i < kHotkeyCount; ++i) {
+        Text(dc, HotkeyLabel(kHotkeyIds[i]), Rc(rx, 120 + i * 40, 160, 40), g_fontBody, col::text, kLine);
+        if (const Widget* w = Find(kHotkeyIds[i])) {
+            const bool cap = g_capture == kHotkeyIds[i];
+            Text(dc, cap ? L"Press keys…" : HotkeyText(*HotkeyFor(kHotkeyIds[i])), w->rc, cap ? g_fontBody : g_fontStrong,
+                 col::text, kLine | DT_CENTER);
         }
     }
-    if (const Widget* w = Find(W_KEY_RESET)) Text(dc, L"Reset shortcuts", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_KEY_RESET)) {   // right-aligned link, underlined on hover
+        const wchar_t* link = L"Reset shortcuts";
+        Text(dc, link, w->rc, g_fontBody, col::accent, kLine | DT_RIGHT);
+        if (Hot(w->id)) {
+            SelectObject(dc, g_fontBody);
+            SIZE sz;
+            GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
+            const int base = (w->rc.top + w->rc.bottom) / 2 + sz.cy / 2;
+            RECT u{w->rc.right - sz.cx, base, w->rc.right, base + std::max(1, Px(1))};
+            HBRUSH b = CreateSolidBrush(col::accent);
+            FillRect(dc, &u, b);
+            DeleteObject(b);
+        }
+    }
 
     Heading(dc, L"Appearance", lx, kLowerY + 12, cw);
     Text(dc, L"Theme", Rc(lx, kLowerY + 40, cw, 20), g_fontBody, col::text, kLine);
@@ -3470,6 +3497,36 @@ int ActivePreset() {
 std::wstring PresetName(int i) { return Utf8ToWide(Presets()[i].p.name); }
 const Preset& PresetAt(int i) { return Presets()[i].p; }
 
+// The presets by group (0.37): the person's own ("Yours"), then the downloaded ones by the category their name starts
+// with ("TV: ..."), in name order; downloaded ones without a category last, under "Other".
+struct PresetGroup {
+    std::wstring name;
+    bool yours = false;
+    std::vector<int> items;   // indexes into Presets()
+};
+std::vector<PresetGroup> PresetGroups() {
+    std::vector<PresetGroup> out;
+    PresetGroup other{L"Other", false, {}};
+    const auto& list = Presets();
+    for (int i = 0; i < (int)list.size(); ++i) {
+        if (!list[i].downloaded) {
+            if (out.empty() || !out.front().yours) out.insert(out.begin(), PresetGroup{L"Yours", true, {}});
+            out.front().items.push_back(i);
+            continue;
+        }
+        const std::wstring cat = Utf8ToWide(SplitPresetName(list[i].p.name).category);
+        if (cat.empty()) {
+            other.items.push_back(i);
+            continue;
+        }
+        auto it = std::find_if(out.begin(), out.end(), [&](const PresetGroup& g) { return !g.yours && g.name == cat; });
+        if (it == out.end()) out.push_back({cat, false, {i}});
+        else it->items.push_back(i);
+    }
+    if (!other.items.empty()) out.push_back(other);
+    return out;
+}
+
 // Uses a preset on the settings being edited, like picking a CRT model (Undo goes back).
 void UsePreset(const Preset& p) {
     const Settings prev = g_edit;
@@ -3490,9 +3547,13 @@ void UsePreset(const Preset& p) {
 }
 
 // The sample picture of a preset for dialogs: the CRT model sample at the dialog's scale.
+std::function<void(int, int, std::vector<unsigned>&)> SampleRendererFor(const Settings& s);
 std::function<void(int, int, std::vector<unsigned>&)> PresetSampleRenderer(const Settings& look) {
     Settings s = g_edit;   // the selected game's line count and picture shape
     ApplyPresetLook(s, look, false);
+    return SampleRendererFor(s);
+}
+std::function<void(int, int, std::vector<unsigned>&)> SampleRendererFor(const Settings& s) {
     return [s](int w, int h, std::vector<unsigned>& out) {
         double ppl, cols;
         SampleScale(s, ppl, cols);
@@ -3748,7 +3809,7 @@ void ExportPreset(const PresetEntry& e) {
     wchar_t file[32768] = {};
     wcsncpy(file, (Utf8ToWide(PresetFileStem(e.p.name)) + L".phosphor").c_str(), 32767);
     OPENFILENAMEW ofn{sizeof(ofn)};
-    ofn.hwndOwner = g_hwnd;
+    ofn.hwndOwner = DialogOwner();
     ofn.lpstrFilter = L"Phosphor preset (*.phosphor)\0*.phosphor\0";
     ofn.lpstrDefExt = L"phosphor";
     ofn.lpstrFile = file;
@@ -3757,7 +3818,7 @@ void ExportPreset(const PresetEntry& e) {
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT;
     if (!GetSaveFileNameW(&ofn)) return;
     if (!WriteBytes(file, WritePreset(e.p), false))
-        ShowMessage(g_hwnd, DlgIcon::Error, L"Couldn't save the preset", L"Phosphor can't write to that folder.", file);
+        ShowMessage(DialogOwner(), DlgIcon::Error, L"Couldn't save the preset", L"Phosphor can't write to that folder.", file);
 }
 
 bool RenamePreset(const PresetEntry& e, std::wstring& newPath) {
@@ -3773,7 +3834,7 @@ bool RenamePreset(const PresetEntry& e, std::wstring& newPath) {
         }
         return true;
     };
-    if (ShowDialog(g_hwnd, d) != kSaveOk) return false;
+    if (ShowDialog(DialogOwner(), d) != kSaveOk) return false;
     Preset p = e.p;
     p.name = CleanPresetText(WideToUtf8(d.fields[0].value), kPresetNameMax);
     if (p.name == e.p.name) return false;
@@ -3781,7 +3842,7 @@ bool RenamePreset(const PresetEntry& e, std::wstring& newPath) {
     if (!ResolvePresetName(p, replace, e.path)) return false;
     const std::wstring path = replace.empty() ? PresetPathFor(p.name) : replace;
     if (!WritePresetFile(path, p)) {
-        ShowMessage(g_hwnd, DlgIcon::Error, L"Couldn't rename the preset", L"Phosphor can't write to its presets folder.",
+        ShowMessage(DialogOwner(), DlgIcon::Error, L"Couldn't rename the preset", L"Phosphor can't write to its presets folder.",
                     PresetsDirW());
         ReadPresets();
         return false;
@@ -3794,7 +3855,7 @@ bool RenamePreset(const PresetEntry& e, std::wstring& newPath) {
 }
 
 enum { kPresetDelete = 440, kPresetRename, kPresetCopy, kPresetExport, kPresetUse };
-// One preset in "Manage presets": its sample and what can be done with it.
+// One preset (Browse presets, More...): its sample and what can be done with it.
 bool PresetDetails(std::wstring path) {   // true: the preset was used (close the list too)
     for (;;) {
         const auto& list = Presets();
@@ -3829,7 +3890,7 @@ bool PresetDetails(std::wstring path) {   // true: the preset was used (close th
                          : std::wstring(L"Couldn't copy: another app is using the clipboard. Try again."));
             return false;
         };
-        const int pick = ShowDialog(g_hwnd, d);
+        const int pick = ShowDialog(DialogOwner(), d);
         if (pick == kPresetUse) {
             UsePreset(e.p);
             return true;
@@ -3842,7 +3903,7 @@ bool PresetDetails(std::wstring path) {   // true: the preset was used (close th
             if (Confirm(L"Remove \u201c" + Utf8ToWide(e.p.name) + L"\u201d?",
                         L"Get new presets won't add it again unless you ask. Your own presets are not changed.", L"Remove")) {
                 if (!RemoveLibraryPreset(e.path))
-                    ShowMessage(g_hwnd, DlgIcon::Error, L"Couldn't remove the preset",
+                    ShowMessage(DialogOwner(), DlgIcon::Error, L"Couldn't remove the preset",
                                 L"Phosphor can't write to its presets folder.", LibraryDir());
                 MirrorBackup();
                 ReadPresets();
@@ -3862,61 +3923,143 @@ bool PresetDetails(std::wstring path) {   // true: the preset was used (close th
     }
 }
 
-enum { kManageNext = 450, kManagePrev, kManageFolder, kManageFirst = 460 };
-constexpr int kManagePage = 6;
-void ManagePresets(int page = 0) {
-    for (;;) {
-        ReadPresets();
-        const auto& list = Presets();
-        const int pages = std::max(1, ((int)list.size() + kManagePage - 1) / kManagePage);
-        const bool anyDownloaded = std::any_of(list.begin(), list.end(), [](const PresetEntry& e) { return e.downloaded; });
-        page = std::clamp(page, 0, pages - 1);
-        DlgSpec d;
-        d.heading = L"Presets";
-        if (list.empty())
-            d.text = L"No presets yet. Save the settings shown now with Presets > Save these settings as a preset, or "
-                     L"import one someone shared.";
-        else
-            d.text = pages > 1 ? L"Choose a preset to use, export, share, rename or " + std::wstring(anyDownloaded ? L"remove" : L"delete") + L" it. Page " + std::to_wstring(page + 1) +
-                                     L" of " + std::to_wstring(pages) + L"."
-                               : L"Choose a preset to use, export, share, rename or " + std::wstring(anyDownloaded ? L"remove" : L"delete") + L" it.";
-        const int active = ActivePreset();
-        for (int i = page * kManagePage; i < std::min((int)list.size(), (page + 1) * kManagePage); ++i) {
-            std::wstring detail = Utf8ToWide(list[i].p.description);
-            if (list[i].downloaded) detail = L"Downloaded" + std::wstring(detail.empty() ? L"" : L" \u00b7 ") + detail;
-            else if (anyDownloaded) detail = L"Your preset" + std::wstring(detail.empty() ? L"" : L" \u00b7 ") + detail;
-            if (i == active) detail = L"In use" + std::wstring(detail.empty() ? L"" : L" \u00b7 ") + detail;
-            if (!list[i].p.author.empty()) detail += (detail.empty() ? L"By " : L" · by ") + Utf8ToWide(list[i].p.author);
-            d.choices.push_back({kManageFirst + i, Utf8ToWide(list[i].p.name), detail});
-        }
-        if (page > 0) d.links.push_back({kManagePrev, L"Previous presets"});
-        if (page + 1 < pages) d.links.push_back({kManageNext, L"More presets"});
-        d.links.push_back({kManageFolder, L"Open presets folder"});
-        d.onLink = [&page](HWND, int id, DlgSpec&) {
-            if (id == kManageFolder) {
-                SHCreateDirectoryExW(nullptr, PresetsDirW().c_str(), nullptr);
-                ShellExecuteW(g_hwnd, L"open", PresetsDirW().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                return false;
-            }
-            page += id == kManageNext ? 1 : -1;
-            return true;   // closes; shown again at the new page
-        };
-        const std::wstring checked = LibraryLastChecked();
-        if (!checked.empty()) d.note = L"Preset library last checked " + checked + L".";
-        d.buttons = {{IDCANCEL, L"Close", kDlgPrimary}};
-        d.cancelId = IDCANCEL;
-        const int pick = ShowDialog(g_hwnd, d);
-        if (pick == kManageNext || pick == kManagePrev) continue;
-        if (pick < kManageFirst || pick >= kManageFirst + (int)list.size()) return;
-        const std::wstring path = list[pick - kManageFirst].path;
-        if (PresetDetails(path)) return;   // a preset was used: back to the filter tab
+// Browse presets (0.37, replaces the paged "Manage presets" list, which ran off a 4K screen at 300%): groups, search,
+// small sample pictures and a large one. Nothing changes until Use; More... opens the preset's own dialog (export, copy,
+// rename, remove or delete).
+std::vector<PresetGroup> PresetGroups();
+void FillBrowse(BrowseHost& h) {
+    ReadPresets();
+    const auto& list = Presets();
+    const int active = ActivePreset();
+    h.entries.clear();
+    for (int i = 0; i < (int)list.size(); ++i) {
+        const auto& e = list[i];
+        PickEntry p;
+        p.key = e.path;
+        p.name = Utf8ToWide(e.p.name);
+        p.title = e.downloaded ? Utf8ToWide(SplitPresetName(e.p.name).title) : p.name;
+        p.description = Utf8ToWide(e.p.description);
+        p.byline = e.downloaded ? L"Downloaded" : L"Your preset";
+        if (!e.p.author.empty()) p.byline += L" \u00b7 by " + Utf8ToWide(e.p.author);
+        p.inUse = i == active;
+        h.entries.push_back(p);
     }
+    h.groups.clear();
+    for (const PresetGroup& g : PresetGroups()) h.groups.push_back({g.name, g.items});
 }
 
-enum { kMenuSave = 9100, kMenuImport, kMenuPaste, kMenuManage, kMenuMore, kMenuLibrary, kMenuFirst = 9200 };
+void BrowsePresetsWindow(bool yours) {
+    BrowseHost h;
+    FillBrowse(h);
+    h.render = [](int e, int w, int hh, std::vector<unsigned>& out) {
+        if (e < (int)Presets().size()) PresetSampleRenderer(Presets()[e].p.look)(w, hh, out);
+    };
+    h.footnote = L"Use applies the preset to " + SelectedName() + L".";
+    const std::wstring checked = LibraryLastChecked();
+    if (!checked.empty()) h.footnote += L" Preset library last checked " + checked + L".";
+    h.more = [&h](HWND window, int e) {
+        const HWND was = g_dialogOwner;
+        g_dialogOwner = window;
+        const bool used = PresetDetails(Presets()[e].path);
+        g_dialogOwner = was;
+        if (!used) FillBrowse(h);
+        return used;
+    };
+    h.openFolder = [] {
+        SHCreateDirectoryExW(nullptr, PresetsDirW().c_str(), nullptr);
+        ShellExecuteW(g_hwnd, L"open", PresetsDirW().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    };
+    int startGroup = -1;
+    if (yours && !h.groups.empty() && h.groups.front().name == L"Yours") startGroup = 0;
+    const int pick = BrowsePresets(g_hwnd, h, startGroup, ActivePreset());
+    if (pick >= 0 && pick < (int)Presets().size()) UsePreset(Presets()[pick].p);
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+// Pick over the game (0.37): the window steps aside for a small panel at the bottom left of the game's screen. Picks
+// apply live (like picking a model on the card); Undo puts back the look from before the panel opened.
+void PickOverGameWindow() {
+    if (g_dirty) CommitEdit();
+    PickerHost h;
+    h.target = SelectedName();
+    BrowseHost b;
+    FillBrowse(b);
+    h.presets = b.entries;
+    h.groups = b.groups;
+    std::vector<int> models;
+    for (int m = 0; m < kModelCount; ++m) {
+        if (m == kModelCustom) continue;
+        models.push_back(m);
+        PickEntry e;
+        e.title = e.name = ModelName(m);
+        e.description = ModelDescription(m);
+        h.models.push_back(e);
+    }
+    h.renderPreset = [](int e, int w, int hh, std::vector<unsigned>& out) {
+        if (e < (int)Presets().size()) PresetSampleRenderer(Presets()[e].p.look)(w, hh, out);
+    };
+    h.renderModel = [models](int e, int w, int hh, std::vector<unsigned>& out) {
+        Settings s = g_edit;
+        ApplyModel(s, models[e]);
+        SampleRendererFor(s)(w, hh, out);
+    };
+    h.apply = [models](bool model, int e) {
+        if (model) PickModel(models[e]);
+        else if (e < (int)Presets().size()) UsePreset(Presets()[e].p);
+    };
+    const Settings before = g_edit;
+    h.undo = [before] {
+        const bool enabled = g_edit.enabledAtStart;   // the filter switch is not part of the picks
+        g_edit = before;
+        g_edit.enabledAtStart = enabled;
+        ChangedEdit(true);
+    };
+    if (g_hasCurrent && SectionFor(g_current.path) == g_section) h.screenOf = g_current.window ? g_current.window : MainWindowOf(g_current.pid);
+    // Opens where the look in use is: its preset's group, else its model.
+    const int active = ActivePreset();
+    if (active >= 0) {
+        h.startEntry = active;
+        for (size_t g = 0; g < h.groups.size(); ++g)
+            if (std::find(h.groups[g].entries.begin(), h.groups[g].entries.end(), active) != h.groups[g].entries.end())
+                h.startGroup = (int)g;
+    } else if (g_edit.model != kModelCustom) {
+        h.startModels = true;
+        h.startEntry = (int)(std::find(models.begin(), models.end(), g_edit.model) - models.begin());
+    }
+    HideTip();
+    PickOverGame(g_hwnd, h);
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+// The in-game preset shortcuts (0.37, Ctrl+F7 / Ctrl+F8): the previous or next preset in the Presets menu's order, on
+// the game in front. The app follows the game there first, so the change is saved for it like a pick on its card.
+void StepPresetForGame(int dir) {
+    if (!g_hasCurrent) return;
+    const std::wstring section = SectionFor(g_current.path);
+    if (g_section != section) Select(section, g_current.path);
+    ReadPresets();
+    std::vector<int> order;
+    for (const PresetGroup& g : PresetGroups()) order.insert(order.end(), g.items.begin(), g.items.end());
+    if (order.empty()) return;
+    const int n = (int)order.size();
+    const auto it = std::find(order.begin(), order.end(), ActivePreset());
+    const int at = it == order.end() ? (dir > 0 ? -1 : 0) : (int)(it - order.begin());
+    UsePreset(Presets()[order[((at + dir) % n + n) % n]].p);
+}
+
+// The ids are kept from older versions for the UI tests: Manage (9103) opens Browse presets now, More (9104) opens it
+// at the person's own presets.
+enum { kMenuSave = 9100, kMenuImport, kMenuPaste, kMenuBrowse, kMenuMore, kMenuLibrary, kMenuPick, kMenuFirst = 9200 };
 void GetNewPresets();
 void PresetCommand(int pick);
-constexpr int kMenuPresets = 10;
+constexpr int kMenuPresets = 10;   // the person's own presets shown in the menu; the rest are in Browse presets
+
+std::wstring MenuText(const std::wstring& t) {   // "&" shows as itself, not as an underline
+    std::wstring safe;
+    for (wchar_t c : t) safe += c == L'&' ? L"&&" : std::wstring(1, c);
+    return safe;
+}
+
 void OpenPresetsMenu() {
     const Widget* w = Find(W_PRESETS);
     if (!w) return;
@@ -3925,41 +4068,57 @@ void OpenPresetsMenu() {
     const auto& list = Presets();
     const int active = ActivePreset();
     HMENU menu = CreatePopupMenu();
+    std::vector<HMENU> subs;
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 1, (L"Use on: " + SelectedName()).c_str());
     if (list.empty()) AppendMenuW(menu, MF_STRING | MF_GRAYED, 2, L"No presets yet");
-    // The person's own presets, then (under a gray "Downloaded" line) those from the preset library: up to
-    // kMenuPresets of each; the rest are in Manage presets.
-    int shown[2] = {0, 0};
-    bool more = false;
-    for (int i = 0; i < (int)list.size(); ++i) {
-        const int group = list[i].downloaded ? 1 : 0;
-        if (shown[group] == kMenuPresets) {
-            more = true;
+    // The person's own presets (up to kMenuPresets), then the downloaded ones in one submenu per category (0.37: one
+    // level only, as Windows' menu guidance asks; 44 presets in one list ran off a 4K screen at 300%).
+    const auto groups = PresetGroups();
+    bool own = false, more = false;
+    for (const PresetGroup& g : groups) {
+        if (g.yours) {
+            own = true;
+            for (size_t k = 0; k < g.items.size(); ++k) {
+                if ((int)k == kMenuPresets) {
+                    more = true;
+                    break;
+                }
+                const int i = g.items[k];
+                AppendMenuW(menu, MF_STRING | (i == active ? MF_CHECKED : 0), kMenuFirst + i, MenuText(PresetName(i)).c_str());
+            }
+            if (more) AppendMenuW(menu, MF_STRING, kMenuMore, L"More of your presets\u2026");
             continue;
         }
-        if (group == 1 && shown[1] == 0) {
-            if (shown[0]) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        if (subs.empty()) {
+            if (own) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 3, L"Downloaded");
         }
-        ++shown[group];
-        std::wstring t = PresetName(i);
-        std::wstring safe;
-        for (wchar_t c : t) safe += c == L'&' ? L"&&" : std::wstring(1, c);
-        AppendMenuW(menu, MF_STRING | (i == active ? MF_CHECKED : 0), kMenuFirst + i, safe.c_str());
+        HMENU sub = CreatePopupMenu();
+        subs.push_back(sub);
+        bool holdsActive = false;
+        for (int i : g.items) {
+            holdsActive |= i == active;
+            AppendMenuW(sub, MF_STRING | (i == active ? MF_CHECKED : 0), kMenuFirst + i,
+                        MenuText(Utf8ToWide(SplitPresetName(list[i].p.name).title)).c_str());
+        }
+        // The count sits at the right, where Windows puts shortcuts.
+        AppendMenuW(menu, MF_POPUP | (holdsActive ? MF_CHECKED : 0), (UINT_PTR)sub,
+                    (MenuText(g.name) + L"\t" + std::to_wstring(g.items.size())).c_str());
     }
-    if (more) AppendMenuW(menu, MF_STRING, kMenuMore, L"More presets…");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuSave, L"Save these settings as a preset…");
-    AppendMenuW(menu, MF_STRING, kMenuImport, L"Import preset from file…");
+    AppendMenuW(menu, MF_STRING | (list.empty() ? MF_GRAYED : 0), kMenuBrowse, L"Browse presets\u2026");
+    AppendMenuW(menu, MF_STRING, kMenuPick, L"Pick over the game\u2026");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kMenuSave, L"Save these settings as a preset\u2026");
+    AppendMenuW(menu, MF_STRING, kMenuImport, L"Import preset from file\u2026");
     AppendMenuW(menu, MF_STRING, kMenuPaste, L"Paste preset from clipboard\u2026");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuLibrary, L"Get new presets\u2026");
-    AppendMenuW(menu, MF_STRING, kMenuManage, L"Manage presets…");
     POINT pt{w->rc.right, ClientY(w->rc.bottom) + Px(2)};
     ClientToScreen(g_hwnd, &pt);
     HideTip();
     const int pick = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_TOPALIGN | TPM_NONOTIFY, pt.x, pt.y, 0, g_hwnd, nullptr);
-    DestroyMenu(menu);
+    DestroyMenu(menu);   // destroys the submenus with it
     PresetCommand(pick);
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
@@ -4097,9 +4256,10 @@ void PresetCommand(int pick) {
     else if (pick == kMenuSave) SavePresetDialog();
     else if (pick == kMenuImport) ImportPresetDialog();
     else if (pick == kMenuPaste) PastePreset();
-    else if (pick == kMenuManage) ManagePresets();
+    else if (pick == kMenuBrowse) BrowsePresetsWindow(false);
+    else if (pick == kMenuPick) PickOverGameWindow();
     else if (pick == kMenuLibrary) GetNewPresets();
-    else if (pick == kMenuMore) ManagePresets(kMenuPresets / kManagePage);
+    else if (pick == kMenuMore) BrowsePresetsWindow(true);
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -4202,7 +4362,7 @@ bool Confirm(const std::wstring& title, const std::wstring& body, const wchar_t*
     d.text = body;
     d.buttons = {{100, action, kDlgDanger}, {IDCANCEL, L"Cancel"}};
     d.defaultId = IDCANCEL;
-    return ShowDialog(g_hwnd, d) == 100;
+    return ShowDialog(DialogOwner(), d) == 100;
 }
 
 std::wstring SelectedName() {
@@ -4258,15 +4418,30 @@ void SaveHotkeys() {
     WriteAppValue(L"hotkeys", L"toggle", Utf8ToWide(HotkeyName(g_hotkeys.toggle)));
     WriteAppValue(L"hotkeys", L"mask", Utf8ToWide(HotkeyName(g_hotkeys.mask)));
     WriteAppValue(L"hotkeys", L"reload", Utf8ToWide(HotkeyName(g_hotkeys.reload)));
+    WriteAppValue(L"hotkeys", L"preset_prev", Utf8ToWide(HotkeyName(g_hotkeys.presetPrev)));
+    WriteAppValue(L"hotkeys", L"preset_next", Utf8ToWide(HotkeyName(g_hotkeys.presetNext)));
     PushLive();   // running games pick them up at once
 }
 
 unsigned* HotkeyFor(int id) {
-    return id == W_KEY_TOGGLE ? &g_hotkeys.toggle : id == W_KEY_MASK ? &g_hotkeys.mask : id == W_KEY_RELOAD ? &g_hotkeys.reload : nullptr;
+    switch (id) {
+    case W_KEY_TOGGLE: return &g_hotkeys.toggle;
+    case W_KEY_MASK: return &g_hotkeys.mask;
+    case W_KEY_RELOAD: return &g_hotkeys.reload;
+    case W_KEY_PRESET_PREV: return &g_hotkeys.presetPrev;
+    case W_KEY_PRESET_NEXT: return &g_hotkeys.presetNext;
+    }
+    return nullptr;
 }
 
 const wchar_t* HotkeyLabel(int id) {
-    return id == W_KEY_TOGGLE ? L"Filter on/off" : id == W_KEY_MASK ? L"Next mask" : L"Reload settings";
+    switch (id) {
+    case W_KEY_TOGGLE: return L"Filter on/off";
+    case W_KEY_MASK: return L"Next mask";
+    case W_KEY_RELOAD: return L"Reload settings";
+    case W_KEY_PRESET_PREV: return L"Previous preset";
+    }
+    return L"Next preset";
 }
 
 // A key went down while a shortcut box waits. True when the key was used.
@@ -4286,7 +4461,7 @@ bool CaptureKey(UINT vk) {
     if (GetKeyState(VK_SHIFT) < 0) mods |= kModShift;
     const unsigned code = vk | (mods << 16);
     g_captureNote.clear();
-    for (int other : {W_KEY_TOGGLE, W_KEY_MASK, W_KEY_RELOAD})
+    for (int other : kHotkeyIds)
         if (other != g_capture && *HotkeyFor(other) == code) {
             g_captureNote = std::wstring(L"Already used for ") + HotkeyLabel(other);
             g_capture = W_NONE;
@@ -4310,7 +4485,7 @@ void Activate(int id, int x) {
     const Widget* w = Find(id);
     if (!w || !w->enabled) return;
     HideTip();
-    if (id != W_KEY_TOGGLE && id != W_KEY_MASK && id != W_KEY_RELOAD) g_capture = W_NONE;
+    if (!HotkeyFor(id)) g_capture = W_NONE;
     if (id >= W_TAB_GAMES && id <= W_TAB_ABOUT) SetTab(id - W_TAB_GAMES);
     else if (id == W_TAB_VIDEOS) SetTab(kTabVideos);
     else if (id == W_VID_ON) {
@@ -4727,7 +4902,10 @@ const wchar_t* TipText(int id) {
     case W_OPT_TEXTSIZE: return L"Size of Phosphor's text and window, from 70% to 150% (100% is the default, in the middle). Phosphor always opens at this size. Dragging the window's corner also resizes it, until you close Phosphor.";
     case W_KEY_TOGGLE: case W_KEY_MASK: case W_KEY_RELOAD:
         return L"Click, then press the new keys. Works while the game is in front.";
-    case W_KEY_RESET: return L"Back to Ctrl+F10, Ctrl+F11 and Ctrl+F9.";
+    case W_KEY_PRESET_PREV: case W_KEY_PRESET_NEXT:
+        return L"Click, then press the new keys. Steps through your presets and the downloaded ones in the Presets menu's "
+               L"order, also in fullscreen games. Phosphor must be open.";
+    case W_KEY_RESET: return L"Back to Ctrl+F10, Ctrl+F11, Ctrl+F9, Ctrl+F7 and Ctrl+F8.";
     case W_UPD_CHANNEL: return L"Stable: tested builds (the default). Experimental: new features before they are widely tested. Changing it downloads nothing; press Check for updates.";
     case W_SOURCE: return L"Opens Phosphor's page on GitHub in your browser.";
     case W_SUPPORT: return L"Opens ko-fi.com/eek9x in your browser.";

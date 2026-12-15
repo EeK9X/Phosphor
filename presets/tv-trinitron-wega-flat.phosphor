@@ -1,0 +1,41 @@
+; Phosphor preset. To use it: Phosphor > CRT filter > Presets > Import preset from file.
+[preset]
+format=1
+name=TV: Sony FD Trinitron WEGA, flat
+author=Phosphor
+description=Late flat-glass Trinitron on component: sharper, with a little edge boost. Tube and bezel: flat glass.
+made_with=0.35.0
+
+[look]
+crt_model=3
+model_shape=1
+scanline_strength=1.00
+beam_min=0.14
+beam_max=0.40
+mask_type=1
+mask_size=4
+mask_bgr=0
+mask_strength=0.40
+mask_highlights=0.50
+blur=0.06
+glow=0.08
+cable=1
+ringing=0.20
+gamma=2.40
+color_temperature=8000
+saturation=1.00
+phosphors=1
+brightness=1.28
+screen_curve=0.00
+curve_type=1
+convergence=0.15
+bezel=1
+bezel_size=1.00
+bezel_reflection=1.00
+bezel_glow=0.30
+bezel_extended=0
+black_level=0.000
+video_levels=0
+bezel_color=0
+bezel_fit=0
+mask_soft=0

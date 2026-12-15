@@ -21,6 +21,7 @@ struct DialogPalette {
 };
 // Called by the app whenever its theme changes. Until then dialogs are dark.
 void SetDialogPalette(const DialogPalette& p);
+const DialogPalette& DialogColors();   // the colors in use (Browse presets and Pick over the game draw with them)
 
 enum class DlgIcon { None, Info, Success, Warning, Error };
 enum DlgStyle { kDlgNormal = 0, kDlgPrimary = 1, kDlgDanger = 2 };
