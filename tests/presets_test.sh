@@ -4,7 +4,7 @@
 # picking a model brings its values back; importing a file and pasting from the clipboard show a confirmation with a
 # sample picture and add the preset (Add and use / Add to presets); a damaged file and text that isn't a preset are refused;
 # values that are NaN or out of range are cleaned; a name clash offers Keep both; Manage presets deletes a preset after
-# a confirmation. Screenshots (dark 300%, light 175%) go to the output folder (default build/test/presets).
+# a confirmation. Screenshots (dark 300%, light 150%) go to the output folder (default build/test/presets).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -163,15 +163,15 @@ expect "Copy as text" 2 >/dev/null               # back to the list
 expect "Choose a preset" 2 >/dev/null                   # Close the list
 quit
 
-# Light theme and text size 175%: the model card with the preset in use.
-printf '[app]\r\ntheme=1\r\ntext_size=175\r\n' > "$OUT/app/Data/phosphor.new"
+# Light theme and text size 150%: the model card with the preset in use.
+printf '[app]\r\ntheme=1\r\ntext_size=150\r\n' > "$OUT/app/Data/phosphor.new"
 tr -d '\r' < "$OUT/app/Data/phosphor.ini" | grep -v '^\[app\]$' | sed 's/$/\r/' >> "$OUT/app/Data/phosphor.new"
 mv "$OUT/app/Data/phosphor.new" "$OUT/app/Data/phosphor.ini"
 start
 drive - click $(awk -v s=5.25 'BEGIN{printf "%d %d", 150*s, 22*s}') >/dev/null
 drive - move $(awk -v s=5.25 'BEGIN{printf "%d %d", 600*s, 22*s}') >/dev/null
-shot 7-light-175
-check "text size 175% keeps the preset in use" "[ '$(ini mask_type)' = 3 ]"
+shot 7-light-150
+check "text size 150% keeps the preset in use" "[ '$(ini mask_type)' = 3 ]"
 quit
 rm -f "$OUT/root.png"
 kill $XPID 2>/dev/null

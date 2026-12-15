@@ -44,6 +44,7 @@
 #include "detect.h"
 #include "windows_hdr.h"
 #include "games.h"
+#include "textsize.h"
 #include "inject.h"
 #include "install.h"
 #include "dialog.h"
@@ -287,9 +288,9 @@ const wchar_t* kMaskSizeLabels[] = {L"2 px", L"3 px", L"4 px", L"6 px"};
 const wchar_t* kThemeLabels[] = {L"Dark", L"Light", L"Match Windows"};
 const wchar_t* kChannelLabels[] = {L"Stable", L"Experimental"};
 // Text size: the whole window scales. 100% is the Windows 11 type ramp: 14 px body text, 12 px captions.
-// 0.33: a slider with 7 stops, the default (100%) in the third: 70, 85, 100 (default), 125, 150, 175, 200.
-const int kTextSizes[] = {70, 85, 100, 125, 150, 175, 200};
-constexpr int kTextSizeCount = 7;
+// A slider with 5 stops, the default (100%) in the middle: 70, 85, 100 (default), 125, 150 (textsize.h).
+const int* const kTextSizes = textsize::kStops;
+constexpr int kTextSizeCount = textsize::kCount;
 const wchar_t* kShapeLabels[] = {L"Fill", L"4:3", L"16:9", L"Auto"};
 const wchar_t* kPageLabels[] = {L"Picture", L"Screen", L"Signal", L"Color", L"Tube", L"Bezel"};
 constexpr int kPageCount = 6;
@@ -1344,9 +1345,7 @@ int MaskSizeIndex() {
 
 // Selected segment of a segmented control (-1: none).
 int TextSizeIndex() {
-    for (int i = 0; i < kTextSizeCount; ++i)
-        if (kTextSizes[i] == g_textSize) return i;
-    return 2;
+    return textsize::IndexOf(g_textSize);
 }
 
 int SegmentIndex(int id) {
@@ -2040,10 +2039,12 @@ void DrawSliderShapes(gp::Graphics& g, const Widget& w, const SliderDef& s) {
 // The stop shown: the one being dragged to, else the saved one.
 int TextSizeShown() { return g_textPreview >= 0 ? g_textPreview : TextSizeIndex(); }
 
-// Text size: a track with 7 stops (the default, 100%, in the middle) and a thumb on the chosen one.
+// Text size: a track with 5 stops (the default, 100%, in the middle), a dot on the track at each stop, and a thumb on
+// the chosen one. 100% scale: 4 px track, 8 px dots (accent on the filled part, muted after it), 20 px thumb around a 12 px accent center.
+constexpr float kTextThumbR = 10.f;
 void DrawTextSizeSlider(gp::Graphics& g, const Widget& w) {
     const float cy = (w.rc.top + w.rc.bottom) / 2.f;
-    const float r = 8 * g_scale;
+    const float r = kTextThumbR * g_scale;
     const float x0 = w.rc.left + r, x1 = w.rc.right - r;
     const int idx = TextSizeShown();
     const float x = x0 + (x1 - x0) * idx / (kTextSizeCount - 1);
@@ -2052,14 +2053,15 @@ void DrawTextSizeSlider(gp::Graphics& g, const Widget& w) {
     FillRound(g, track, th / 2, col::border);
     RECT fill{(int)x0, track.top, (int)x, track.bottom};
     if (fill.right > fill.left) FillRound(g, fill, th / 2, col::accent);
-    for (int i = 0; i < kTextSizeCount; ++i) {   // a small dot at every stop
+    for (int i = 0; i < kTextSizeCount; ++i) {   // a dot at every stop
         const float tx = x0 + (x1 - x0) * i / (kTextSizeCount - 1);
-        FillCircle(g, tx, cy, 2.f * g_scale, i <= idx ? col::accent : col::muted);
+        FillCircle(g, tx, cy, 4.f * g_scale, i <= idx ? col::accent : col::muted);
     }
     const bool hot = g_hover == w.id || g_dragSlider == w.id;
     const float tr = hot ? r + g_scale : r;
     FillCircle(g, x, cy, tr, col::border);
-    FillCircle(g, x, cy, tr - 1.5f * g_scale, RGB(255, 255, 255));
+    FillCircle(g, x, cy, tr - 1.5f * g_scale, col::surface);
+    FillCircle(g, x, cy, 6.f * g_scale, col::accent);
 }
 
 std::wstring SliderValueText(const SliderDef& s) {
@@ -2850,9 +2852,9 @@ void Paint(HDC target, const RECT& client) {
 void SetSliderFromX(int id, int x) {
     if (id == W_OPT_TEXTSIZE) {   // snaps to a stop; applied when the mouse is released (the window resizes)
         if (const Widget* tw = Find(id)) {
-            const float r = 8 * g_scale, x0 = tw->rc.left + r, x1 = tw->rc.right - r;
+            const float r = kTextThumbR * g_scale, x0 = tw->rc.left + r, x1 = tw->rc.right - r;
             const float f = std::clamp((x - x0) / std::max(1.f, x1 - x0), 0.f, 1.f);
-            g_textPreview = (int)std::lround(f * (kTextSizeCount - 1));
+            g_textPreview = textsize::StopAt(f);
             InvalidateRect(g_hwnd, nullptr, FALSE);
         }
         return;
@@ -4712,7 +4714,7 @@ const wchar_t* TipText(int id) {
         return tip.c_str();
     }
     case W_WIN_RESET: return L"Puts the window back to its default size for your text size, after you dragged its corner or edges.";
-    case W_OPT_TEXTSIZE: return L"Size of Phosphor's text and window, from 70% to 200% (100% is the default, in the middle). Phosphor always opens at this size. Dragging the window's corner also resizes it, until you close Phosphor.";
+    case W_OPT_TEXTSIZE: return L"Size of Phosphor's text and window, from 70% to 150% (100% is the default, in the middle). Phosphor always opens at this size. Dragging the window's corner also resizes it, until you close Phosphor.";
     case W_KEY_TOGGLE: case W_KEY_MASK: case W_KEY_RELOAD:
         return L"Click, then press the new keys. Works while the game is in front.";
     case W_KEY_RESET: return L"Back to Ctrl+F10, Ctrl+F11 and Ctrl+F9.";
@@ -5518,7 +5520,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     ApplyTheme(nullptr);
     // Phosphor always opens at its text size: a size dragged last time is not kept (0.11).
     g_textSize = _wtoi(ReadAppValue(L"text_size", L"100").c_str());
-    if (std::find(std::begin(kTextSizes), std::end(kTextSizes), g_textSize) == std::end(kTextSizes)) g_textSize = 100;
+    g_textSize = textsize::Normalize(g_textSize);   // 175% and 200% (older versions) open as 150%
     g_zoom = g_textSize / 100.f;
     if (!ReadAppValue(L"zoom", L"").empty()) WriteAppValue(L"app", L"zoom", L"");   // the old saved window size
     RemoveOldRegistration();

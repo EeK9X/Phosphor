@@ -4,6 +4,10 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.34.0
+- Text size now has five stops: 70%, 85%, 100% (the default, always in the middle), 125% and 150%, each marked by a dot on the track.
+- A larger size saved earlier (175% or 200%) opens as 150%.
+
 ## 0.33.0
 - Text size is now a slider with seven stops: 70%, 85%, 100% (the default), 125%, 150%, 175% and 200%.
 - Arrow keys step the slider; the window resizes when you let go.

@@ -41,24 +41,37 @@ shot 2b-options-dragged
 drive - click $(( 300 * cw / 840 )) $(( 474 * cw / 840 )) >/dev/null; sleep 2   # Reset window size link
 drive - size > "$OUT/size-reset.txt"
 check "Reset window size: back to 2520 px wide" "grep -q 'client 2520x' '$OUT/size-reset.txt'"
-# Text size is a slider with 7 stops (0.33): 70, 85, 100 (default), 125, 150, 175, 200%.
-drive - click 146 1512 >/dev/null; sleep 2      # 70% (left end)
-drive - size > "$OUT/size-70.txt"
-shot 2c-options-70 1200x900+600+0
-check "70% is saved" "grep -q '^text_size=70' '$OUT/app/Data/phosphor.ini'"
-check "70%: 1764 px wide (720 DIP x 0.7 x 3.5)" "grep -q 'client 1764x' '$OUT/size-70.txt'"
-drive - click 297 1058 >/dev/null; sleep 2      # back to 100% (the default stop, third from the left)
-drive - size > "$OUT/size-100b.txt"
-check "the default stop is 100% again" "grep -q 'client 2520x' '$OUT/size-100b.txt'"
-check "100% is saved" "grep -q '^text_size=100' '$OUT/app/Data/phosphor.ini'"
-drive - click 705 1512 >/dev/null; sleep 2      # Text size 150% (stop 5 of 7)
-drive - size > "$OUT/size-2.txt"
-shot 3-options-150-top 3840x2160+0+0
-check "150% is saved" "grep -q '^text_size=150' '$OUT/app/Data/phosphor.ini'"
-check "150%: 3780 px wide" "grep -q 'client 3780x' '$OUT/size-2.txt'"
+# Text size is a slider with 5 stops (0.34): 70, 85, 100 (default, the middle), 125, 150%. Click every stop.
+# At a window zoom z (percent), the stops are at x = (150 + 207.25 * index) * z / 100 and y = 1512 * z / 100.
+zoom=100
+stop() {   # index percent: click the stop, check what is saved and how wide the window became
+    drive - click $(( (150 * 100 + 20725 * $1) * zoom / 10000 )) $(( 1512 * zoom / 100 )) >/dev/null; sleep 2
+    drive - size > "$OUT/size-stop$1.txt"
+    check "stop $(( $1 + 1 )) of 5 ($2%) is saved" "grep -q '^text_size=$2' '$OUT/app/Data/phosphor.ini'"
+    check "$2%: $(( 2520 * $2 / 100 )) px wide" "grep -q 'client $(( 2520 * $2 / 100 ))x' '$OUT/size-stop$1.txt'"
+    zoom=$2
+    shot "slider-$2" 1400x760+0+$(( 1380 * $2 / 100 ))
+}
+stop 0 70
+stop 1 85
+stop 2 100
+stop 3 125
+stop 4 150
+stop 2 100
+stop 0 70
+stop 4 150
 drive - wheel 1600 1000 -20 >/dev/null; sleep 1
 shot 4-options-150-scrolled 3840x2160+0+0
 quit
+# A size saved by an older version (175% or 200%) opens as 150%, the new largest.
+for old in 175 200; do
+    sed -i "s/^text_size=.*/text_size=$old/" "$OUT/app/Data/phosphor.ini"
+    start
+    drive - size > "$OUT/size-old$old.txt"
+    check "a saved $old% opens as 150%: 3780 px wide" "grep -q 'client 3780x' '$OUT/size-old$old.txt'"
+    quit
+done
+sed -i "s/^text_size=.*/text_size=150/" "$OUT/app/Data/phosphor.ini"
 start
 drive - size > "$OUT/size-3.txt"
 shot 5-reopened-150 3840x2160+0+0
