@@ -100,7 +100,7 @@ build_windows() {
     # Screen-copy filter for browsers and Store apps (0.18): the Direct3D 11 pass over a copy of the screen
     $CXX $CXXFLAGS -DPHOSPHOR_NO_HDR_OUTPUT -municode -mwindows src/screen/phosphor_screen.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/layer/runtime.cpp \
         src/layer/status.cpp src/common/settings.cpp src/common/look.cpp "$out/app.res" -o "$out/phosphor_screen.exe" $LDFLAGS \
-        -ld3d11 -ldxgi -ldxguid -lole32 -lshell32 -luuid
+        -ld3d11 -ldxgi -ldxguid -lole32 -lshell32 -luuid -ldwmapi -lruntimeobject
     # Helper that loads the 32-bit module into 32-bit games (a 64-bit program can't start it there itself)
     i686-w64-mingw32-g++-posix $CXXFLAGS -municode -mwindows src/app/load32.cpp src/app/inject.cpp \
         -o "$out/phosphor_load32.exe" $LDFLAGS -lshell32

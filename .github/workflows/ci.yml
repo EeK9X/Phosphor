@@ -15,6 +15,11 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: "Only the build, unit tests and the Windows screen-copy tests (real browsers), no Wine UI tests"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
       WINEDEBUG: -all
     outputs:
       full: ${{ steps.decide.outputs.full }}
+      windows: ${{ steps.decide.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
 
@@ -52,8 +58,12 @@ jobs:
           full=true
           if [ "${{ github.event_name }}" = pull_request ] && [ "${{ github.event.pull_request.draft }}" = true ]; then full=false; fi
           if [ "${{ github.event_name }}" = push ] && bash tools/tested-on-pr.sh "Build and test" "UI test: first start, tabs, themes, uninstall"; then full=false; fi
+          windows=$full
+          if [ "${{ inputs.windows_only }}" = true ]; then full=false; windows=true; fi
           echo "FULL_TESTS=$full" >> "$GITHUB_ENV"
+          echo "WINDOWS_TESTS=$windows" >> "$GITHUB_ENV"
           echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
 
       - name: Install tools
         run: |
@@ -218,13 +228,16 @@ jobs:
           retention-days: 7
 
       - name: Upload the screen-copy test files
-        if: env.FULL_TESTS == 'true'
+        if: env.WINDOWS_TESTS == 'true'
         run: |
           mkdir -p build/screen-win
-          cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 build/screen-win/
+          cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 tests/windows/browser_test.ps1 tests/windows/video.html build/screen-win/
           x86_64-w64-mingw32-g++-posix -O2 -municode tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
+          # The test video for the real browsers: 20 s of a moving test pattern, VP9 (no copy protection), looped by the page.
+          command -v ffmpeg >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x480:rate=30 -t 20 -c:v libvpx-vp9 -b:v 800k -deadline realtime -cpu-used 8 build/screen-win/video.webm
       - uses: actions/upload-artifact@v4
-        if: env.FULL_TESTS == 'true'
+        if: env.WINDOWS_TESTS == 'true'
         with:
           name: screen-copy-test
           path: build/screen-win/
@@ -238,14 +251,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The screen-copy filter needs a real Windows desktop (Wine can't copy the screen). Full set only, after the
-  # Linux job passed (app rules: Windows runners only where real Windows behavior is needed).
+  # The screen-copy filter needs a real Windows desktop (Wine can't copy a window). Full set (or windows_only by
+  # hand) only, after the Linux job passed (app rules: Windows runners only where real Windows behavior is needed).
   screen-copy-windows:
     name: Screen copy on Windows
     needs: build-and-test
-    if: needs.build-and-test.outputs.full == 'true'
+    if: needs.build-and-test.outputs.windows == 'true'
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -254,6 +267,10 @@ jobs:
       - name: "Screen copy: overlay, clicks through, left out of screenshots"
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File screen\screen_test.ps1 screen
+      - name: "Screen copy: a real video in full-screen Edge and Firefox"
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\browser_test.ps1 screen
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

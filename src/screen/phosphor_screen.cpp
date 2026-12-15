@@ -3,21 +3,24 @@
 //
 // Phosphor.exe starts it only while Videos > "Screen copy for browsers and apps" is on, and it quits with Phosphor.
 // While an app on the list (screen_apps.txt) is in front and fills its screen (a video in full screen), it copies
-// that screen with Desktop Duplication, runs the same Direct3D 11 pass as in games over the copy, and shows the
-// result in a window on top that clicks pass through and that screen copies leave out (so it never copies itself).
-// Anything else on screen, or the app in a window, is left alone. Videos with copy protection (DRM) come through
-// the copy blacked out: the filter then steps aside and says so, so protected video always shows as it is.
+// that app's window with Windows.Graphics.Capture (0.36; a copy of the whole screen with Desktop Duplication up to
+// 0.31 only updated while the mouse moved on some PCs and could take in the taskbar), runs the same Direct3D 11 pass
+// as in games over the copy, and shows the result in a window on top that clicks pass through and that screenshots
+// leave out. Anything else on screen, or the app in a window, is left alone. Videos with copy protection (DRM) come
+// through the copy black: the filter then steps aside and says so, so protected video always shows as it is.
 // It uses the shared video look ([video]); Ctrl+F10 and the other in-game shortcuts work while it's showing.
 //
-// Tests (no screen copy under Wine): PHOSPHOR_SCREEN_TEST_SOURCE=1 draws a test card instead of copying the screen,
-// and PHOSPHOR_SCREEN_DUMP=<file.bmp> saves the filtered picture (the first frame of a real copy, the 30th of the card).
+// Tests (no window copy under Wine): PHOSPHOR_SCREEN_TEST_SOURCE=1 draws a test card instead (with
+// PHOSPHOR_SCREEN_TEST_BLANK=1 it goes black for a while); PHOSPHOR_SCREEN_DUMP and PHOSPHOR_SCREEN_STATS: TestFiles.
 
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
 #include <windows.h>
 #include <d3d11.h>
 #include <dcomp.h>
+#include <dwmapi.h>
 #include <dxgi1_6.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -33,6 +36,7 @@
 #include "../dx/dx_common.h"
 #include "../layer/runtime.h"
 #include "../layer/status.h"
+#include "wgc.h"
 
 using namespace phosphor;
 using dx::SafeRelease;
@@ -43,7 +47,7 @@ constexpr UINT WM_SCREEN_SHOW = WM_APP + 1;     // capture thread -> UI: the fir
 constexpr UINT WM_SCREEN_NOTICE = WM_APP + 2;   // capture thread -> UI: show a notice (wParam: Notice)
 constexpr UINT_PTR kTimerNotice = 1, kTimerRecheck = 2;
 
-enum Notice { kNoticeProtected = 1, kNoticeHdr = 2, kNoticeFailed = 3 };
+enum Notice { kNoticeProtected = 1, kNoticeFailed = 2 };
 
 HINSTANCE g_inst;
 HWND g_main;      // message-only window: Phosphor.exe closes it to stop the filter
@@ -53,7 +57,7 @@ std::wstring g_noticeText;
 HWINEVENTHOOK g_hookFg, g_hookMove;
 HWND g_target;    // the app window being filtered
 HMONITOR g_monitor;
-RECT g_monitorRect;
+RECT g_monitorRect, g_targetRect;   // the screen, and the app window's picture on it
 bool g_testSource = false;
 
 // ---------------------------------------------------------------- which window to filter
@@ -97,8 +101,9 @@ std::wstring WindowExe(HWND w) {
     return exe;
 }
 
-// A listed app's window in front that covers its whole screen, or null.
-HWND FilterTarget(HMONITOR* monitor, RECT* rect) {
+// A listed app's window in front that covers its whole screen, or null. rect: the screen; bounds: the window's
+// picture (without the invisible resize border, as a window copy holds it).
+HWND FilterTarget(HMONITOR* monitor, RECT* rect, RECT* bounds) {
     HWND w = GetForegroundWindow();
     if (!w || w == g_overlay || !IsWindowVisible(w) || IsIconic(w)) return nullptr;
     w = GetAncestor(w, GA_ROOT);
@@ -106,7 +111,7 @@ HWND FilterTarget(HMONITOR* monitor, RECT* rect) {
     MONITORINFO mi{sizeof(mi)};
     if (!m || !GetMonitorInfoW(m, &mi)) return nullptr;
     RECT wr;
-    if (!GetWindowRect(w, &wr)) return nullptr;
+    if (FAILED(DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &wr, sizeof(wr))) && !GetWindowRect(w, &wr)) return nullptr;
     const RECT& r = mi.rcMonitor;
     if (wr.left > r.left || wr.top > r.top || wr.right < r.right || wr.bottom < r.bottom) return nullptr;   // windowed
     const std::wstring exe = WindowExe(w);
@@ -116,6 +121,7 @@ HWND FilterTarget(HMONITOR* monitor, RECT* rect) {
     if (!IsScreenApp(u)) return nullptr;
     *monitor = m;
     *rect = r;
+    *bounds = wr;
     return w;
 }
 
@@ -160,12 +166,15 @@ bool IsHdrOutput(IDXGIOutput1* o) {
     return hdr;
 }
 
-// A test card for the Wine tests: color bars over a gray ramp, letterboxed like a 4:3 video.
+// A test card for the Wine tests: color bars over a gray ramp, letterboxed like a 4:3 video. With
+// PHOSPHOR_SCREEN_TEST_BLANK set, frames 60 to 179 are all black (a stand-in for copy-protected video).
+bool g_testBlank = false;
 void DrawTestCard(ID3D11DeviceContext* ctx, ID3D11Texture2D* back, UINT w, UINT h, UINT64 frame) {
     std::vector<uint32_t> px((size_t)w * h, 0xff000000u);
     static const uint32_t bars[7] = {0xffc0c0c0, 0xffc0c000, 0xff00c0c0, 0xff00c000, 0xffc000c0, 0xffc00000, 0xff0000c0};
     const UINT pw = h * 4 / 3, x0 = (w - pw) / 2;
-    for (UINT y = 0; y < h; ++y)
+    const bool blank = g_testBlank && frame >= 60 && frame < 180;
+    for (UINT y = 0; y < h && !blank; ++y)
         for (UINT x = x0; x < x0 + pw && x < w; ++x) {
             const UINT u = x - x0;
             uint32_t c = bars[u * 7 / pw];
@@ -213,35 +222,232 @@ void DumpBmp(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* back,
     s->Release();
 }
 
-void CaptureLoop(Capture* cap, HMONITOR monitor, HWND overlay, UINT w, UINT h) {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+// Copy-protected video (DRM) comes through a window capture as pure black, with no flag to say so. A picture that
+// stays black in the middle (the middle 60 % of kBlankRows rows) is never drawn over: the filter steps aside, so
+// protected video always shows as it is (and a black scene shows as it is, which looks the same). Every 4th copy,
+// the rows go to one of three small textures the CPU reads two checks later, never waiting for the GPU.
+constexpr UINT kBlankRows = 8;
+constexpr DWORD kBlankAsideMs = 400, kBlankNoticeMs = 3000;
+struct BlankCheck {
+    ID3D11Texture2D* rows[3] = {};
+    UINT width = 0, next = 0, taken = 0;
+    bool blank = false;   // the latest finished check found only black
+    ULONGLONG since = 0;  // when the black began (0: not black)
+
+    void Release() {
+        for (auto*& t : rows) SafeRelease(t);
+    }
+    // src: the copy (w x h). Returns true when a check finished.
+    bool Feed(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* src, UINT w, UINT h) {
+        if (!rows[0] || width != w * 6 / 10) {
+            Release();
+            width = w * 6 / 10;
+            next = taken = 0;
+            D3D11_TEXTURE2D_DESC d{};
+            d.Width = width;
+            d.Height = kBlankRows;
+            d.MipLevels = d.ArraySize = 1;
+            d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            d.SampleDesc.Count = 1;
+            d.Usage = D3D11_USAGE_STAGING;
+            d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            for (auto*& t : rows)
+                if (FAILED(dev->CreateTexture2D(&d, nullptr, &t))) {
+                    Release();
+                    return false;
+                }
+        }
+        const UINT x0 = (w - width) / 2;
+        for (UINT i = 0; i < kBlankRows; ++i) {
+            const UINT y = h / 5 + (h * 3 / 5) * i / (kBlankRows - 1) - (i == kBlankRows - 1 ? 1 : 0);
+            D3D11_BOX box{x0, y, 0, x0 + width, y + 1, 1};
+            ctx->CopySubresourceRegion(rows[next % 3], 0, 0, i, 0, src, 0, &box);
+        }
+        ++next;
+        if (next - taken < 3) return false;   // read the one written two checks ago
+        D3D11_MAPPED_SUBRESOURCE m{};
+        if (FAILED(ctx->Map(rows[taken % 3], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) return false;
+        uint8_t top = 0;
+        for (UINT i = 0; i < kBlankRows; ++i) {
+            const uint8_t* row = (const uint8_t*)m.pData + (size_t)i * m.RowPitch;
+            for (UINT x = 0; x < width; x += 2) top = std::max(top, rt::Level8(row + x * 4));
+        }
+        ctx->Unmap(rows[taken % 3], 0);
+        ++taken;
+        blank = top <= 2;
+        const ULONGLONG now = GetTickCount64();
+        if (!blank) since = 0;
+        else if (!since) since = now;
+        return true;
+    }
+    bool Aside() const { return since && GetTickCount64() - since >= kBlankAsideMs; }
+    bool Long() const { return since && GetTickCount64() - since >= kBlankNoticeMs; }
+};
+
+// Activation factory of a Windows Runtime class.
+template <class T>
+HRESULT Factory(const wchar_t* cls, REFIID iid, T** out) {
+    HSTRING_HEADER hdr;
+    HSTRING name = nullptr;
+    const HRESULT hr = WindowsCreateStringReference(cls, (UINT32)wcslen(cls), &hdr, &name);
+    return FAILED(hr) ? hr : RoGetActivationFactory(name, iid, (void**)out);
+}
+
+template <class T>
+void CloseRelease(T*& p) {
+    if (!p) return;
+    wgc::IClosable* c = nullptr;
+    if (SUCCEEDED(p->QueryInterface(wgc::IID_IClosable, (void**)&c))) {
+        c->Close();
+        c->Release();
+    }
+    p->Release();
+    p = nullptr;
+}
+
+// A Windows.Graphics.Capture copy of one window (0.36). Unlike a copy of the whole screen (Desktop Duplication, up
+// to 0.31) it holds only that window's own picture: never the overlay on top, the taskbar or anything else, and it
+// gets every new frame of the window whether or not the mouse moves.
+struct WindowCopy {
+    wgc::IDirect3DDevice* device = nullptr;
+    wgc::IGraphicsCaptureItem* item = nullptr;
+    wgc::IDirect3D11CaptureFramePool* pool = nullptr;
+    wgc::IGraphicsCaptureSession* session = nullptr;
+    wgc::SizeInt32 size{};
+
+    HRESULT Start(ID3D11Device* dev, HWND window) {
+        wgc::IGraphicsCaptureSessionStatics* sessions = nullptr;
+        HRESULT hr = Factory(L"Windows.Graphics.Capture.GraphicsCaptureSession", wgc::IID_IGraphicsCaptureSessionStatics, &sessions);
+        if (FAILED(hr)) return hr;
+        boolean supported = 0;
+        hr = sessions->IsSupported(&supported);
+        sessions->Release();
+        if (FAILED(hr) || !supported) return FAILED(hr) ? hr : E_NOTIMPL;
+        wgc::IGraphicsCaptureItemInterop* interop = nullptr;
+        hr = Factory(L"Windows.Graphics.Capture.GraphicsCaptureItem", wgc::IID_IGraphicsCaptureItemInterop, &interop);
+        if (FAILED(hr)) return hr;
+        hr = interop->CreateForWindow(window, wgc::IID_IGraphicsCaptureItem, (void**)&item);
+        interop->Release();
+        if (FAILED(hr)) return hr;
+        if (FAILED(hr = item->get_Size(&size))) return hr;
+        IDXGIDevice* dxgi = nullptr;
+        IInspectable* inspectable = nullptr;
+        if (FAILED(hr = dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi))) return hr;
+        hr = CreateDirect3D11DeviceFromDXGIDevice(dxgi, &inspectable);
+        dxgi->Release();
+        if (FAILED(hr)) return hr;
+        hr = inspectable->QueryInterface(wgc::IID_IDirect3DDevice, (void**)&device);
+        inspectable->Release();
+        if (FAILED(hr)) return hr;
+        wgc::IDirect3D11CaptureFramePoolStatics2* pools = nullptr;
+        hr = Factory(L"Windows.Graphics.Capture.Direct3D11CaptureFramePool", wgc::IID_IDirect3D11CaptureFramePoolStatics2, &pools);
+        if (FAILED(hr)) return hr;
+        hr = pools->CreateFreeThreaded(device, wgc::kPixelFormatB8G8R8A8, 2, size, &pool);
+        pools->Release();
+        if (FAILED(hr)) return hr;
+        if (FAILED(hr = pool->CreateCaptureSession(item, &session))) return hr;
+        wgc::IGraphicsCaptureSession2* s2 = nullptr;   // the real pointer is drawn on top anyway
+        if (SUCCEEDED(session->QueryInterface(wgc::IID_IGraphicsCaptureSession2, (void**)&s2))) {
+            s2->put_IsCursorCaptureEnabled(0);
+            s2->Release();
+        }
+        wgc::IGraphicsCaptureSession3* s3 = nullptr;   // no yellow frame around the window (Windows 11)
+        if (SUCCEEDED(session->QueryInterface(wgc::IID_IGraphicsCaptureSession3, (void**)&s3))) {
+            s3->put_IsBorderRequired(0);
+            s3->Release();
+        }
+        return session->StartCapture();
+    }
+    // The newest frame (null if none), as a texture the caller releases, and the size of the window's picture in it.
+    ID3D11Texture2D* Next(wgc::SizeInt32* content, HRESULT* error) {
+        wgc::IDirect3D11CaptureFrame* frame = nullptr;
+        *error = pool->TryGetNextFrame(&frame);
+        if (FAILED(*error) || !frame) return nullptr;
+        ID3D11Texture2D* tex = nullptr;
+        wgc::IDirect3DSurface* surface = nullptr;
+        frame->get_ContentSize(content);
+        if (SUCCEEDED(frame->get_Surface(&surface))) {
+            wgc::IDirect3DDxgiInterfaceAccess* access = nullptr;
+            if (SUCCEEDED(surface->QueryInterface(wgc::IID_IDirect3DDxgiInterfaceAccess, (void**)&access))) {
+                access->GetInterface(__uuidof(ID3D11Texture2D), (void**)&tex);
+                access->Release();
+            }
+            surface->Release();
+        }
+        CloseRelease(frame);
+        // The window changed size: new buffers for the next frames.
+        if (content->Width > 0 && content->Height > 0 && (content->Width != size.Width || content->Height != size.Height)) {
+            size = *content;
+            pool->Recreate(device, wgc::kPixelFormatB8G8R8A8, 2, size);
+        }
+        return tex;
+    }
+    void Stop() {
+        CloseRelease(session);
+        CloseRelease(pool);
+        SafeRelease(item);
+        SafeRelease(device);
+    }
+};
+
+// Test files (all optional): PHOSPHOR_SCREEN_DUMP=<file.bmp> saves the first filtered picture (the 30th of the test
+// card); with %d in the name it saves every 30th one, up to 12 (geometry over time). PHOSPHOR_SCREEN_STATS=<file>
+// gets "drawn=<n> copied=<n> aside=<0|1>" once a second.
+struct TestFiles {
+    wchar_t dump[MAX_PATH] = {}, stats[MAX_PATH] = {};
+    bool series = false;
+    ULONGLONG lastStats = 0;
+    TestFiles() {
+        GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_DUMP", dump, MAX_PATH);
+        GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_STATS", stats, MAX_PATH);
+        series = wcsstr(dump, L"%d") != nullptr;
+    }
+    void AfterDraw(ID3D11Device* dev, ID3D11DeviceContext* ctx, IDXGISwapChain1* swap, UINT64 drawn) {
+        if (!dump[0]) return;
+        const UINT64 first = g_testSource ? 30u : 1u;
+        if (series ? (drawn % 30 != 0 || drawn > 360) : drawn != first) return;
+        wchar_t path[MAX_PATH];
+        if (series) swprintf(path, MAX_PATH, dump, (int)(drawn / 30));
+        else wcscpy(path, dump);
+        ID3D11Texture2D* back = nullptr;
+        if (SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) {
+            DumpBmp(dev, ctx, back, path);
+            back->Release();
+        }
+    }
+    void Stats(UINT64 drawn, UINT64 copied, bool aside) {
+        if (!stats[0]) return;
+        const ULONGLONG now = GetTickCount64();
+        if (now - lastStats < 1000) return;
+        lastStats = now;
+        if (FILE* f = _wfopen(stats, L"wb")) {
+            std::fprintf(f, "drawn=%llu copied=%llu aside=%d\r\n", (unsigned long long)drawn, (unsigned long long)copied, aside ? 1 : 0);
+            std::fclose(f);
+        }
+    }
+};
+
+// window: the app's window; at: where its picture starts, from the overlay's top left (the screen's).
+void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND overlay, UINT w, UINT h) {
+    RoInitialize(RO_INIT_MULTITHREADED);
     IDXGIAdapter1* adapter = nullptr;
     IDXGIOutput1* output = nullptr;
     ID3D11Device* dev = nullptr;
     ID3D11DeviceContext* ctx = nullptr;
-    IDXGIOutputDuplication* dup = nullptr;
+    WindowCopy copy;
+    BlankCheck blank;
     IDXGISwapChain1* swap = nullptr;
     IDCompositionDevice* dcomp = nullptr;
     IDCompositionTarget* target = nullptr;
     IDCompositionVisual* visual = nullptr;
     dx::Backend* pass = nullptr;
     bool shown = false, failed = true;
-    UINT64 frames = 0;
-    wchar_t dump[MAX_PATH] = {};
-    GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_DUMP", dump, MAX_PATH);
+    UINT64 drawn = 0, copied = 0;
+    TestFiles files;
 
     do {
         const bool haveOutput = FindOutput(monitor, &adapter, &output);
-        if (!haveOutput && !g_testSource) {
-            rt::Log("Screen copy: no graphics output for this screen.");
-            break;
-        }
-        if (haveOutput && IsHdrOutput(output)) {
-            rt::Log("Screen copy: Windows HDR is on for this screen; the filter handles SDR only.");
-            PostMessageW(g_main, WM_SCREEN_NOTICE, kNoticeHdr, 0);
-            failed = false;
-            break;
-        }
+        if (haveOutput && IsHdrOutput(output)) rt::Log("Screen copy: Windows HDR is on for this screen (the app's picture comes as SDR).");
         const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
         HRESULT hr = D3D11CreateDevice(haveOutput ? adapter : nullptr, haveOutput ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE,
                                        nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 3, D3D11_SDK_VERSION, &dev, nullptr, &ctx);
@@ -250,9 +456,9 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND overlay, UINT w, UINT h) {
             break;
         }
         if (!g_testSource) {
-            hr = output->DuplicateOutput(dev, &dup);
+            hr = copy.Start(dev, window);
             if (FAILED(hr)) {
-                rt::Log("Screen copy: Windows can't copy this screen (0x%08lx).", (unsigned long)hr);
+                rt::Log("Screen copy: Windows can't copy this window (0x%08lx; Windows 10 1903 or later needed).", (unsigned long)hr);
                 break;
             }
         }
@@ -296,84 +502,73 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND overlay, UINT w, UINT h) {
         pass = dx::NewD3D11Backend(dev);
         if (!pass) break;
         failed = false;
-        rt::Log("Screen copy started: %ux%u%s.", w, h, g_testSource ? " (test card)" : "");
+        rt::Log("Screen copy started: %ux%u, %s.", w, h, g_testSource ? "test card" : "window copy");
 
-        bool protectedShown = false;
+        bool noticed = false, asideLogged = false;
         while (!cap->stop.load()) {
+            // One look per refresh of the screen: a new frame of the window, if there is one.
+            if (g_testSource) Sleep(16);
+            else if (!output || FAILED(output->WaitForVBlank())) Sleep(4);
             ID3D11Texture2D* back = nullptr;
             if (FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) break;
-            bool fresh = false, masked = false;
+            bool fresh = false;
             if (g_testSource) {
-                Sleep(16);
-                DrawTestCard(ctx, back, w, h, frames);
+                DrawTestCard(ctx, back, w, h, copied);
                 fresh = true;
+                if (copied % 4 == 0) blank.Feed(dev, ctx, back, w, h);
             } else {
-                DXGI_OUTDUPL_FRAME_INFO fi{};
-                IDXGIResource* res = nullptr;
-                hr = dup->AcquireNextFrame(100, &fi, &res);
-                if (hr == DXGI_ERROR_ACCESS_LOST) {   // a mode change, the secure desktop: start the copy again
-                    SafeRelease(dup);
-                    back->Release();
-                    if (FAILED(output->DuplicateOutput(dev, &dup))) break;
-                    continue;
-                }
-                if (SUCCEEDED(hr)) {
-                    masked = fi.ProtectedContentMaskedOut != 0;
-                    ID3D11Texture2D* tex = nullptr;
-                    if (fi.LastPresentTime.QuadPart && !masked &&
-                        SUCCEEDED(res->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&tex))) {
-                        D3D11_TEXTURE2D_DESC td;
-                        tex->GetDesc(&td);
-                        if (td.Width == w && td.Height == h && td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
-                            ctx->CopyResource(back, tex);
-                            fresh = true;
-                        }
-                        tex->Release();
+                wgc::SizeInt32 content{};
+                HRESULT err = S_OK;
+                if (ID3D11Texture2D* tex = copy.Next(&content, &err)) {
+                    D3D11_TEXTURE2D_DESC td;
+                    tex->GetDesc(&td);
+                    // The part of the window's picture that is on this screen (a full-screen window: all of it).
+                    const LONG sx = std::max(0L, -at.x), sy = std::max(0L, -at.y);
+                    const LONG dxp = std::max(0L, at.x), dyp = std::max(0L, at.y);
+                    const LONG cw = std::min<LONG>({(LONG)content.Width, (LONG)td.Width}) - sx;
+                    const LONG ch = std::min<LONG>({(LONG)content.Height, (LONG)td.Height}) - sy;
+                    const LONG ww = std::min(cw, (LONG)w - dxp), hh = std::min(ch, (LONG)h - dyp);
+                    if (ww > 0 && hh > 0 && td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
+                        D3D11_BOX box{(UINT)sx, (UINT)sy, 0, (UINT)(sx + ww), (UINT)(sy + hh), 1};
+                        ctx->CopySubresourceRegion(back, 0, (UINT)dxp, (UINT)dyp, 0, tex, 0, &box);
+                        fresh = true;
+                        if (copied % 4 == 0) blank.Feed(dev, ctx, back, w, h);
                     }
-                    res->Release();
-                    dup->ReleaseFrame();
-                } else if (hr != DXGI_ERROR_WAIT_TIMEOUT) {
-                    rt::Log("Screen copy: the copy stopped (0x%08lx).", (unsigned long)hr);
+                    tex->Release();
+                } else if (FAILED(err)) {
+                    rt::Log("Screen copy: the copy stopped (0x%08lx).", (unsigned long)err);
                     back->Release();
                     break;
                 }
             }
-            if (masked) {   // copy-protected video: never show a blacked-out copy over it
-                if (shown) PostMessageW(g_main, WM_SCREEN_SHOW, 0, 0);
-                shown = false;
-                if (!protectedShown) {
-                    protectedShown = true;
-                    rt::Log("Screen copy: protected video (DRM) on screen; the filter steps aside.");
-                    PostMessageW(g_main, WM_SCREEN_NOTICE, kNoticeProtected, 0);
-                }
-                back->Release();
-                continue;
-            }
-            if (!fresh) {
-                back->Release();
-                rt::PollHotkeys(kApiD3D11);   // shortcuts still work on a still picture
-                if (shown != rt::Enabled() && frames) {
-                    shown = rt::Enabled();
-                    PostMessageW(g_main, WM_SCREEN_SHOW, shown ? 1 : 0, 0);
-                }
-                continue;
-            }
             back->Release();
-            rt::PollHotkeys(kApiD3D11);
-            const bool on = rt::Enabled();
-            if (on) pass->Draw(swap, dx::ColorInfo{});
-            else rt::NoteFrame(false, -1.0);
-            // The test card changes every frame; a real screen copy only when the screen does.
-            if (++frames == (g_testSource ? 30u : 1u) && dump[0]) {
-                if (SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) {
-                    DumpBmp(dev, ctx, back, dump);
-                    back->Release();
-                }
+            rt::PollHotkeys(kApiD3D11);   // shortcuts work on a still picture too
+            if (fresh) ++copied;
+            const bool aside = blank.Aside();
+            if (aside != asideLogged) {
+                asideLogged = aside;
+                rt::Log(aside ? "Screen copy: the picture is black in the copy (copy-protected video or a black scene); "
+                                "the filter steps aside."
+                              : "Screen copy: the picture is back; the filter is on it again.");
             }
-            swap->Present(g_testSource ? 1 : 0, 0);
-            if (on != shown) {   // filter off (Ctrl+F10): the app shows as it is
-                shown = on;
-                PostMessageW(g_main, WM_SCREEN_SHOW, on ? 1 : 0, 0);
+            if (aside && blank.Long() && !noticed) {
+                noticed = true;
+                PostMessageW(g_main, WM_SCREEN_NOTICE, kNoticeProtected, 0);
+            }
+            const bool on = rt::Enabled() && !aside;
+            if (fresh && on) {
+                pass->Draw(swap, dx::ColorInfo{});
+                files.AfterDraw(dev, ctx, swap, ++drawn);
+                swap->Present(0, 0);
+            } else if (fresh) {
+                rt::NoteFrame(false, -1.0);
+            }
+            files.Stats(drawn, copied, aside);
+            // Show the overlay once it holds a filtered picture; hide it while the filter is off (Ctrl+F10) or aside.
+            const bool want = on && drawn > 0;
+            if (want != shown) {
+                shown = want;
+                PostMessageW(g_main, WM_SCREEN_SHOW, want ? 1 : 0, 0);
             }
         }
     } while (false);
@@ -381,16 +576,17 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND overlay, UINT w, UINT h) {
     if (failed) PostMessageW(g_main, WM_SCREEN_NOTICE, kNoticeFailed, 0);
     if (shown) PostMessageW(g_main, WM_SCREEN_SHOW, 0, 0);
     delete pass;
+    blank.Release();
+    copy.Stop();
     SafeRelease(visual);
     SafeRelease(target);
     SafeRelease(dcomp);
     SafeRelease(swap);
-    SafeRelease(dup);
     SafeRelease(ctx);
     SafeRelease(dev);
     SafeRelease(output);
     SafeRelease(adapter);
-    CoUninitialize();
+    RoUninitialize();
 }
 
 void StopCapture() {
@@ -403,23 +599,25 @@ void StopCapture() {
     g_target = nullptr;
 }
 
-void StartCapture(HWND target, HMONITOR monitor, const RECT& r) {
+void StartCapture(HWND target, HMONITOR monitor, const RECT& r, const RECT& bounds) {
     StopCapture();
     g_target = target;
     g_monitor = monitor;
     g_monitorRect = r;
+    g_targetRect = bounds;
     SetWindowPos(g_overlay, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_HIDEWINDOW);
     g_capture = new Capture();
-    g_capture->thread = std::thread(CaptureLoop, g_capture, monitor, g_overlay, (UINT)(r.right - r.left), (UINT)(r.bottom - r.top));
+    const POINT at{bounds.left - r.left, bounds.top - r.top};
+    g_capture->thread = std::thread(CaptureLoop, g_capture, monitor, target, at, g_overlay, (UINT)(r.right - r.left), (UINT)(r.bottom - r.top));
 }
 
 // Looks at the window in front again: start, keep or stop the filter.
 void Recheck() {
     HMONITOR m = nullptr;
-    RECT r{};
-    HWND t = FilterTarget(&m, &r);
-    if (t && t == g_target && m == g_monitor && EqualRect(&r, &g_monitorRect)) return;
-    if (t) StartCapture(t, m, r);
+    RECT r{}, b{};
+    HWND t = FilterTarget(&m, &r, &b);
+    if (t && t == g_target && m == g_monitor && EqualRect(&r, &g_monitorRect) && EqualRect(&b, &g_targetRect)) return;
+    if (t) StartCapture(t, m, r, b);
     else if (g_capture) {
         rt::Log("Screen copy stopped: no listed app fills a screen.");
         StopCapture();
@@ -461,9 +659,8 @@ LRESULT CALLBACK NoticeProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 
 void ShowNotice(int which) {
     switch (which) {
-    case kNoticeProtected: g_noticeText = L"Phosphor: this video is copy protected, so it plays without the CRT filter."; break;
-    case kNoticeHdr: g_noticeText = L"Phosphor: turn off Windows HDR for this screen to use the CRT filter here."; break;
-    default: g_noticeText = L"Phosphor: the CRT filter can't copy this screen, so the app shows as it is."; break;
+    case kNoticeProtected: g_noticeText = L"Phosphor: this picture is black in the copy (copy-protected video?), so it plays without the CRT filter."; break;
+    default: g_noticeText = L"Phosphor: the CRT filter can't copy this app, so it shows as it is."; break;
     }
     HMONITOR m = g_monitor ? g_monitor : MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{sizeof(mi)};
@@ -523,6 +720,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     wchar_t buf[8];
     g_testSource = GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_SOURCE", buf, 8) > 0;
+    g_testBlank = GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_BLANK", buf, 8) > 0;
 
     // Quits with Phosphor: --parent <pid>.
     HANDLE parent = nullptr;
@@ -548,13 +746,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
                                     WS_EX_NOREDIRECTIONBITMAP,
                                 wc.lpszClassName, L"Phosphor screen copy", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, inst, nullptr);
     SetLayeredWindowAttributes(g_overlay, 0, 255, LWA_ALPHA);
-    // Screen copies (this filter's own, screenshots, recordings) leave the window out. Without that (Windows 10
-    // before 2004) the filter would copy its own picture, so it doesn't run.
-    if (!SetWindowDisplayAffinity(g_overlay, WDA_EXCLUDEFROMCAPTURE) && !g_testSource) {
-        rt::Log("Screen copy: this Windows version can't leave a window out of screen copies (Windows 10 2004 or later "
-                "needed); the filter stays off.");
-        return 1;
-    }
+    // Screenshots and recordings leave the window out (Windows 10 2004 and later), so they show the app as it is.
+    // The filter's own copy never holds it: it copies the app's window alone.
+    SetWindowDisplayAffinity(g_overlay, WDA_EXCLUDEFROMCAPTURE);
 
     wc.lpfnWndProc = NoticeProc;
     wc.lpszClassName = L"PhosphorScreenNotice";
