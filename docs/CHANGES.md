@@ -4,6 +4,10 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.35.0
+- New on the Screen page: Soft stripes (off by default). With the grille mask, a bright color's extra light fades out softly from its stripe instead of lighting the next stripes evenly, so bright areas keep more of the tube's pattern. After the RetroTINK 4K's new Spatial Soft mask.
+- Easiest to see at mask size 4 px or 6 px, with Mask in highlights low.
+
 ## 0.34.0
 - Text size now has five stops: 70%, 85%, 100% (the default, always in the middle), 125% and 150%, each marked by a dot on the track.
 - A larger size saved earlier (175% or 200%) opens as 150%.

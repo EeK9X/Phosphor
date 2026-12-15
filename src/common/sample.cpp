@@ -177,6 +177,7 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
     const float scanStrength = s.scanStrength, beamMin = s.beamMin, beamMax = std::max(s.beamMax, s.beamMin);
     const float blur = s.blur, glow = std::clamp(s.glow, 0.0f, 0.5f), brightness = s.brightness;
     const float maskStrength = s.maskStrength, maskHighlights = s.maskHighlights;
+    const bool maskSoft = s.maskSoft && s.mask == 1;
     const int maskType = std::clamp(s.mask, 0, 3);
     int maskW = s.maskSize;
     if (maskW != 2 && maskW != 3 && maskW != 4 && maskW != 6) maskW = 3;
@@ -274,14 +275,20 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
                 int i = mx % maskW;
                 if (bgr) i = maskW - 1 - i;
                 V3 m = stripes(i);
+                V3 mSoft = m;
+                if (maskSoft) mSoft = m * 0.5f + (stripes((i + maskW - 1) % maskW) + stripes((i + 1) % maskW)) * 0.25f;
                 if (maskType == 2) {
                     const int hh = std::max(4, maskW + 1), off = ((mx / maskW) & 1) * (hh / 2);
                     if ((my + off) % hh == hh - 1) m = V3{};
                     avg *= (float)(hh - 1) / (float)hh;
                 }
                 // Per color, as crt.frag (spatial redistribution).
-                auto fit = [&](float c, float mc) { return MaskedChannel(c, mc, maskStrength, maskHighlights, avg); };
-                col = V3{fit(col.r, m.r), fit(col.g, m.g), fit(col.b, m.b)};
+                const float softPeak = maskW >= 4 ? 0.75f : 0.5f;
+                auto fit = [&](float c, float mc, float ms) {
+                    return maskSoft ? MaskedChannelSoft(c, mc, ms, softPeak, maskStrength, maskHighlights, avg)
+                                    : MaskedChannel(c, mc, maskStrength, maskHighlights, avg);
+                };
+                col = V3{fit(col.r, m.r, mSoft.r), fit(col.g, m.g, mSoft.g), fit(col.b, m.b, mSoft.b)};
                 const float sHigh = maskStrength * maskHighlights;
                 top *= 1.0f / (1.0f - sHigh + sHigh * avg);
             }

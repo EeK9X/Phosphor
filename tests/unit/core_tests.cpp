@@ -297,6 +297,91 @@ TEST("mask per color: a bright color keeps the mask in its dim channels, light i
     CHECK_NEAR(MaskedChannel(0.9f, 0, 1, 1, avg), 0.0, 1e-6);
 }
 
+// ---------------------------------------------------------------- 0.35: soft stripes (RetroTINK 4K "Spatial Soft")
+
+// One channel's hard and soft stripes over a mask period of w pixels (red of the grille, crt.frag stripes()).
+static void RedStripes(int w, std::vector<float>& hard, std::vector<float>& soft) {
+    hard.assign(w, 0.0f);
+    for (int i = 0; i < w; ++i) hard[i] = w == 2 ? (i == 0) : w == 3 ? (i == 0) : w == 4 ? (i < 2) : (i < 2);
+    soft.assign(w, 0.0f);
+    for (int i = 0; i < w; ++i) soft[i] = 0.5f * hard[i] + 0.25f * (hard[(i + w - 1) % w] + hard[(i + 1) % w]);
+}
+
+TEST("soft stripes: light is kept, nothing passes white, and the light falls off from the lit stripe") {
+    for (int w : {2, 3, 4, 6}) {
+        std::vector<float> hard, soft;
+        RedStripes(w, hard, soft);
+        const float avg = (w == 2 || w == 4) ? 0.5f : 1.0f / 3.0f, peak = w >= 4 ? 0.75f : 0.5f;
+        float softMax = 0.0f;
+        for (float v : soft) softMax = std::max(softMax, v);
+        CHECK_NEAR(softMax, peak, 1e-6);                     // the peak the shaders use
+        for (float c : {0.05f, 0.3f, 0.6f, 0.9f, 1.0f})
+            for (float strength : {0.3f, 0.7f, 1.0f})
+                for (float hl : {0.0f, 0.5f}) {
+                    float sum = 0.0f, top = 0.0f;
+                    for (int i = 0; i < w; ++i) {
+                        const float v = MaskedChannelSoft(c, hard[i], soft[i], peak, strength, hl, avg);
+                        sum += v;
+                        top = std::max(top, v);
+                    }
+                    CHECK_NEAR(sum / w, c, 1e-5);           // the channel keeps its light
+                    if (hl == 0.0f) CHECK(top <= 1.0f + 1e-5f);   // and never passes white
+                }
+    }
+    // A dim channel needs no room: exactly the hard mask.
+    std::vector<float> hard, soft;
+    RedStripes(6, hard, soft);
+    for (int i = 0; i < 6; ++i)
+        CHECK_NEAR(MaskedChannelSoft(0.2f, hard[i], soft[i], 0.75f, 1, 0, 1.0f / 3), MaskedChannel(0.2f, hard[i], 1, 0, 1.0f / 3), 1e-6);
+    // Full "mask in highlights" keeps the hard mask as it is.
+    for (int i = 0; i < 6; ++i)
+        CHECK_NEAR(MaskedChannelSoft(0.9f, hard[i], soft[i], 0.75f, 1, 1, 1.0f / 3), MaskedChannel(0.9f, hard[i], 1, 1, 1.0f / 3), 1e-6);
+    // A bright channel (6 px: R R . . . .): the even fill lights every dark pixel alike; soft stripes light the
+    // pixels next to the lit pair more than the far ones, and keep the far ones darker than the even fill.
+    float hardV[6], softV[6];
+    for (int i = 0; i < 6; ++i) {
+        hardV[i] = MaskedChannel(0.8f, hard[i], 1, 0, 1.0f / 3);
+        softV[i] = MaskedChannelSoft(0.8f, hard[i], soft[i], 0.75f, 1, 0, 1.0f / 3);
+    }
+    CHECK_NEAR(hardV[2], hardV[3], 1e-6);
+    CHECK(softV[2] > softV[3] + 0.1f);
+    CHECK(softV[3] < hardV[3] - 0.05f);
+}
+
+TEST("soft stripes: off by default, read from the file, saved in presets, sent to the game; models turn it off") {
+    UseIni("[default]\nsource_lines=240\n");
+    CHECK(!LoadSettings("game.exe").maskSoft);
+    UseIni("[default]\nmask_soft=1\n");
+    Settings s = LoadSettings("game.exe");
+    CHECK(s.maskSoft);
+    CHECK(FromLive(ToLive(s)).maskSoft);
+    const std::string text = WritePreset(MakePreset(s, "Soft", "", "", "0.35.0"));
+    CHECK(text.find("mask_soft=1\n") != std::string::npos);
+    const PresetRead r = ReadPreset(text, "0.35.0");
+    CHECK(r.ok() && r.preset.look.maskSoft);
+    Settings m = s;
+    ApplyModel(m, kModelPvm);
+    CHECK(!m.maskSoft);
+    Settings t;
+    CopyPageValues(kPageScreen, s, t);
+    CHECK(t.maskSoft);
+}
+
+TEST("soft stripes: change a bright grille picture, and only the grille") {
+    SampleView v;
+    v.width = 240; v.height = 120; v.pixelsPerLine = 4.5;
+    for (int mask : {1, 2, 3}) {
+        Settings s;
+        s.mask = mask; s.maskSize = 6; s.maskStrength = 1.0f; s.maskHighlights = 0.0f; s.brightness = 1.3f;
+        std::vector<uint32_t> a, b;
+        RenderSample(s, v, a);
+        s.maskSoft = true;
+        RenderSample(s, v, b);
+        if (mask == 1) CHECK(a != b);
+        else CHECK(a == b);
+    }
+}
+
 TEST("vertical game: both passes work on the transposed frame") {
     Settings st;
     st.sourceLines = 240;

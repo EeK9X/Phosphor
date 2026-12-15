@@ -107,6 +107,17 @@ float MaskedChannel(float c, float m, float strength, float highlights, float av
     return c * (1.0f + (m - 1.0f) * s) / (1.0f - s + s * avg);
 }
 
+float MaskedChannelSoft(float c, float m, float mSoft, float softPeak, float strength, float highlights, float avg) {
+    const float st = std::max(strength, 1e-4f);
+    const float need = ((1.0f - st + st * avg) / std::max(c, 1e-4f) - (1.0f - st)) / st;   // highest peak that fits
+    const float k = std::clamp((1.0f - need) / (1.0f - softPeak), 0.0f, 1.0f) * (1.0f - highlights);
+    const float mk = m + (mSoft - m) * k, peak = 1.0f + (softPeak - 1.0f) * k;
+    const float fit =
+        std::min(strength, std::max(0.0f, (1.0f - c) / std::max(1e-4f, 1.0f - avg - c * (1.0f - peak))));
+    const float s = fit + (strength - fit) * highlights;
+    return c * (1.0f + (mk - 1.0f) * s) / (1.0f - s + s * avg);
+}
+
 void CompositeDecode(YiqAt row, const void* ctx, int x, int line, int frame, int timing, double columns, float out[3]) {
     const double kTwoPi = 6.28318530717958647692;
     const double pc = columns / 170.667;   // source pixels per carrier cycle (signal.frag kCarrierCycles)

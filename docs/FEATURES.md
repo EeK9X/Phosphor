@@ -12,7 +12,7 @@ real Windows PC can show. Add a row with every new feature.
 | Filter in Vulkan games (layer) | vkcube_test | Real games, anti-cheat |
 | Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test | Real games and drivers |
 | Quit turns the filter off; games started before the app | quit_test | |
-| CRT look: models, mask, scanlines, signal, color | Unit (golden model pictures in `tests/golden/`), truer_crt_test, model_preview_test | How it looks to the eye |
+| CRT look: models, mask, scanlines, signal, color | Unit (golden model pictures in `tests/golden/`; soft stripes: light kept, never past white, grille only), truer_crt_test, model_preview_test, sm3check | How it looks to the eye |
 | PC monitor model and Resolution list | pc_monitor_test, Unit | |
 | Tube and bezel: curve, bezel color, picture size | bezel_test (measured pixels), Unit | OLED black level |
 | Presets and the preset library | presets_test, preset_library_test, Unit | GitHub itself (the test uses a local stand-in) |

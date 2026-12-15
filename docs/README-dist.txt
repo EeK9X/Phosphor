@@ -82,7 +82,8 @@ a model brings your own values back. The values are split over four pages:
 - Mask: the pattern of colored stripes or dots on the glass. Grille (Trinitron-style stripes), Slot (most
   TVs), Dot (shadow mask, PC monitors and many TVs). Mask size: pixels per color group; 3 px suits 4K screens,
   2 px is finer, 4 and 6 px are coarse arcade-like masks. Mask strength, Mask in highlights (keep the mask in bright
-  areas instead of fading it out), Glow (light spreading inside the glass).
+  areas instead of fading it out), Soft stripes (Grille only: a bright color's extra light fades out softly from its
+  stripe instead of lighting the next stripes evenly), Glow (light spreading inside the glass).
 - Signal: Cable (RGB is cleanest; component, S-Video, composite and RF get softer and blurrier color, like the
   real cables), Edge ringing (light and dark edges next to sharp edges), Blur. Video levels: Full suits almost every
   game; pick Limited only if blacks look gray and whites look dull.

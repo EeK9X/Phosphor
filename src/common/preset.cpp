@@ -54,6 +54,7 @@ const LookKey kKeys[] = {
     I("video_levels", videoLevels, false),
     I("bezel_color", bezelColor, true),   // 0.31
     B("bezel_fit", bezelFit, true),
+    B("mask_soft", maskSoft, false),   // 0.35
 };
 #undef F
 #undef I

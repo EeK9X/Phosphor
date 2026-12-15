@@ -98,6 +98,7 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "mask_bgr") s.maskBgr = ParseBool(value, s.maskBgr);
     else if (key == "mask_strength") s.maskStrength = ParseFloat(value, s.maskStrength, 0.f, 1.f);
     else if (key == "mask_highlights") s.maskHighlights = ParseFloat(value, s.maskHighlights, 0.f, 1.f);
+    else if (key == "mask_soft") s.maskSoft = ParseBool(value, s.maskSoft);
     else if (key == "blur") s.blur = ParseFloat(value, s.blur, 0.f, 1.f);
     else if (key == "glow") s.glow = ParseFloat(value, s.glow, 0.f, 0.5f);
     else if (key == "cable") s.cable = ParseInt(value, s.cable, 0, 4);
@@ -477,6 +478,7 @@ const char* DefaultSettingsText() {
         "mask_bgr = 0              ; 1 = blue-green-red order\n"
         "mask_strength = 0.45      ; 0..1\n"
         "mask_highlights = 0.5     ; 0 = the mask fades in bright areas, 1 = full mask there too\n"
+        "mask_soft = 0             ; 1 = grille: bright light spreads softly from each stripe (0 = evenly)\n"
         "blur = 0.05               ; amplifier blur 0..1, softens dithering\n"
         "glow = 0.05               ; 0..0.5, light spreading around bright areas\n"
         "cable = 0                 ; 0 RGB, 1 component, 2 S-Video, 3 composite, 4 RF\n"
@@ -566,7 +568,7 @@ void ApplyModel(Settings& s, int model) {
     const M& m = models[model];
     s.model = model;
     s.baseModel = model;
-    s.mask = m.mask; s.maskSize = m.size; s.maskBgr = false; s.maskStrength = m.strength; s.maskHighlights = m.highlights;
+    s.mask = m.mask; s.maskSize = m.size; s.maskBgr = false; s.maskSoft = false; s.maskStrength = m.strength; s.maskHighlights = m.highlights;
     s.scanStrength = 1.0f; s.beamMin = m.beamMin; s.beamMax = m.beamMax; s.blur = m.blur; s.glow = m.glow;
     s.cable = m.cable; s.ringing = m.ringing; s.gamma = m.gamma; s.temperature = m.temperature;
     s.saturation = m.saturation; s.phosphors = m.phosphors; s.brightness = m.brightness;
@@ -598,7 +600,7 @@ void CopyPageValues(int page, const Settings& f, Settings& t) {
         break;
     case kPageScreen:
         t.mask = f.mask; t.maskSize = f.maskSize; t.maskBgr = f.maskBgr; t.maskStrength = f.maskStrength;
-        t.maskHighlights = f.maskHighlights; t.verticalGame = f.verticalGame;
+        t.maskHighlights = f.maskHighlights; t.maskSoft = f.maskSoft; t.verticalGame = f.verticalGame;
         break;
     case kPageSignal:
         t.cable = f.cable; t.ringing = f.ringing; t.blur = f.blur; t.glow = f.glow; t.videoLevels = f.videoLevels;

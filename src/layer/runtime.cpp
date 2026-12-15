@@ -678,7 +678,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     c.maskType = std::clamp(gState.maskOverride >= 0 ? gState.maskOverride.load() : st.mask, 0, 3);
     int size = st.maskSize;
     if (size != 2 && size != 3 && size != 4 && size != 6) size = 3;
-    c.maskSize = size | (st.maskBgr ? 16 : 0);
+    c.maskSize = size | (st.maskBgr ? 16 : 0) | (st.maskSoft ? 32 : 0);   // +32: soft grille stripes (0.35)
     c.decimateX = st.decimateX ? 1 : 0;
     c.encodeSrgb = encodeSrgb ? 1 : 0;
     c.curveType = st.curveType == 1 ? 1 : 0;

@@ -31,6 +31,8 @@ struct Settings {
     bool  maskBgr = false;       // blue-green-red order
     float maskStrength = 0.30f;
     float maskHighlights = 0.0f; // 0 = mask fades where it would clip, 1 = full mask in highlights
+    bool  maskSoft = false;      // 0.35: grille only; light spread into the dark stripes falls off smoothly from each
+                                 // lit stripe instead of filling them evenly (RetroTINK 4K "Spatial Soft")
     float blur = 0.20f;
     float glow = 0.0f;
     int   cable = 0;             // 0 RGB, 1 component, 2 S-Video, 3 composite, 4 RF
