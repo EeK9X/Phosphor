@@ -22,7 +22,7 @@ real Windows PC can show. Add a row with every new feature.
 | Update check, channels | update_test | GitHub itself |
 | Real composite (Experimental) | composite_test | |
 | HDR output (Experimental), Windows HDR switching | hdr_output_test, Unit | An HDR screen; Windows HDR on and off (Wine has no display settings) |
-| Browser screen copy (paused since 0.31) | screen_test, tests/windows/screen_test.ps1 | Real browsers |
+| Browser screen copy (Experimental; paused 0.31 to 0.35, rebuilt in 0.36) | screen_test, tests/windows/screen_test.ps1, tests/windows/browser_test.ps1 (Edge, Firefox) | A real GPU (hardware video overlays), Windows HDR, copy-protected video, Chrome and Store apps |
 
 Golden pictures: `tests/golden/model-<n>.ppm` are each CRT model's sample picture. When a look change is meant, run
 `PHOSPHOR_UPDATE_GOLDEN=1 tests/unit/run.sh`, look at the new pictures, and commit them with the change.

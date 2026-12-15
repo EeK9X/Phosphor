@@ -505,6 +505,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
         rt::Log("Screen copy started: %ux%u, %s.", w, h, g_testSource ? "test card" : "window copy");
 
         bool noticed = false, asideLogged = false;
+        bool pending = false;   // the back buffer holds a copy not drawn yet (filter off, or aside, when it came)
         while (!cap->stop.load()) {
             // One look per refresh of the screen: a new frame of the window, if there is one.
             if (g_testSource) Sleep(16);
@@ -543,7 +544,10 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
             }
             back->Release();
             rt::PollHotkeys(kApiD3D11);   // shortcuts work on a still picture too
-            if (fresh) ++copied;
+            if (fresh) {
+                ++copied;
+                pending = true;
+            }
             const bool aside = blank.Aside();
             if (aside != asideLogged) {
                 asideLogged = aside;
@@ -555,11 +559,14 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
                 noticed = true;
                 PostMessageW(g_main, WM_SCREEN_NOTICE, kNoticeProtected, 0);
             }
+            // Draw the newest copy: when it comes, or when the filter comes back on (Ctrl+F10, the end of a black
+            // picture) over a window that hasn't changed since, so the overlay never shows an older picture.
             const bool on = rt::Enabled() && !aside;
-            if (fresh && on) {
+            if (pending && on) {
                 pass->Draw(swap, dx::ColorInfo{});
                 files.AfterDraw(dev, ctx, swap, ++drawn);
                 swap->Present(0, 0);
+                pending = false;
             } else if (fresh) {
                 rt::NoteFrame(false, -1.0);
             }

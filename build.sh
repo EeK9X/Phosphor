@@ -119,7 +119,7 @@ build_windows() {
 }
 
 # The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
-EXP_FEATURES="Real composite (Signal page) and HDR (Picture page)."
+EXP_FEATURES="Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab)."
 
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),
@@ -133,8 +133,8 @@ package() {
     mkdir -p "$dist"
     cp "$2" "$out/phosphor_layer.dll" "$out/phosphor_layer.json" "$dx/phosphor_dx.dll" \
         "$dx/x86/phosphor_dx32.dll" "$out/phosphor_load32.exe" "$dist/"
-    # phosphor_screen.exe (screen copy for browsers and Store apps) is built and tested but not shipped while it is
-    # paused (0.31, EXPERIMENTAL.md); copy it into the Experimental zip again when it comes back.
+    # phosphor_screen.exe (screen copy for browsers and Store apps): Experimental zip only (back in 0.36, EXPERIMENTAL.md).
+    [ "$edition" = experimental ] && cp "$out/phosphor_screen.exe" "$dist/"
     sed "s/@VERSION@/$VERSION/g" docs/README-dist.txt | sed 's/$/\r/' > "$dist/README.txt"
     sed 's/$/\r/' LICENSE.txt > "$dist/LICENSE.txt"
     sed 's/$/\r/' docs/THIRD-PARTY-NOTICES.txt > "$dist/THIRD-PARTY-NOTICES.txt"

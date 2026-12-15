@@ -4,6 +4,11 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.36.0
+- Experimental: "Filter browsers and Store apps" is back (Videos tab, off by default). It now copies the browser's own window instead of the whole screen, so the filter keeps up with the video without moving the mouse, the picture holds still, and the taskbar and other windows are never in it.
+- Experimental: copy-protected video (and any all-black picture) makes the filter step aside, so the video plays as it is.
+- Tested on Windows with a real video in full-screen Edge and Firefox.
+
 ## 0.35.0
 - New on the Screen page: Soft stripes (off by default). With the grille mask, a bright color's extra light fades out softly from its stripe instead of lighting the next stripes evenly, so bright areas keep more of the tube's pattern. After the RetroTINK 4K's new Spatial Soft mask.
 - Easiest to see at mask size 4 px or 6 px, with Mask in highlights low.

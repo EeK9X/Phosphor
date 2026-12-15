@@ -116,9 +116,9 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Start-Sleep 5
     $d2 = Drawn; $p2 = Page
     "5 s, mouse still: filter drew $($d2.drawn - $d1.drawn) frames (copied $($d2.copied - $d1.copied)); page drew $($p2.frames - $p1.frames) video frames; visibility $($p2.vis), hidden $($p2.hidden)"
-    Check "$name, mouse still: the filter keeps drawing new frames (40 or more in 5 s)" (($d2.drawn - $d1.drawn) -ge 40)
-    Check "$name, mouse still: the video keeps playing under the overlay (60 or more frames in 5 s)" (($p2.frames - $p1.frames) -ge 60)
-    Check "$name: the page stays visible under the overlay" ($p2.vis -eq "visible" -and $p2.hidden -eq 0)
+    Check "${name}, mouse still: the filter keeps drawing new frames (40 or more in 5 s)" (($d2.drawn - $d1.drawn) -ge 40)
+    Check "${name}, mouse still: the video keeps playing under the overlay (60 or more frames in 5 s)" (($p2.frames - $p1.frames) -ge 60)
+    Check "${name}: the page stays visible under the overlay" ($p2.vis -eq "visible" -and $p2.hidden -eq 0)
 
     # Pictures saved every 30 drawn frames: the video's frame holds still, the video inside moves, scanlines.
     $pics = @(Get-ChildItem -ErrorAction SilentlyContinue (Join-Path $work "pic-*.bmp") | Sort-Object { [int]($_.BaseName -replace '\D', '') })
@@ -126,15 +126,15 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     foreach ($f in $pics) {
         $b = New-Object System.Drawing.Bitmap $f.FullName
         $edges += LeftEdge $b; $sigs += Signature $b
-        if ($f -eq $pics[0]) { $step = RowStep $b; $b.Save((Join-Path $Dir "$name-filtered.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
+        if ($f -eq $pics[0]) { $step = RowStep $b; $b.Save((Join-Path $Dir "${name}-filtered.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
         $b.Dispose()
     }
     "pictures: $($pics.Count), left edges: $($edges -join ' '), row-to-row change: $step"
     $spread = if ($edges.Count) { ($edges | Measure-Object -Maximum).Maximum - ($edges | Measure-Object -Minimum).Minimum } else { 99 }
-    Check "$name: the filter saved pictures over time (6 or more)" ($pics.Count -ge 6)
-    Check "$name: the picture holds still (the video's frame moves 1 pixel at most)" ($edges.Count -ge 6 -and ($edges -notcontains -1) -and $spread -le 1)
-    Check "$name: the filtered picture follows the video" (($sigs | Select-Object -Unique).Count -ge [Math]::Min(4, $sigs.Count))
-    Check "$name: the copy gets scanlines" ($step -gt 4)
+    Check "${name}: the filter saved pictures over time (6 or more)" ($pics.Count -ge 6)
+    Check "${name}: the picture holds still (the video's frame moves 1 pixel at most)" ($edges.Count -ge 6 -and ($edges -notcontains -1) -and $spread -le 1)
+    Check "${name}: the filtered picture follows the video" (($sigs | Select-Object -Unique).Count -ge [Math]::Min(4, $sigs.Count))
+    Check "${name}: the copy gets scanlines" ($step -gt 4)
 
     # Clicks go through the overlay to the page.
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -143,17 +143,17 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Start-Sleep 1
     [U]::SetCursorPos(0, 0) | Out-Null
     $pg = Page
-    Check "$name: clicks go through the overlay to the page" ($pg -and $pg.clicks -ge 1)
+    Check "${name}: clicks go through the overlay to the page" ($pg -and $pg.clicks -ge 1)
 
     # Black from 30 to 36 s (copy-protected stand-in): the filter steps aside, then comes back.
     $null = WaitPage 33.5 40
     $aside = Drawn
     $hidden = -not (OverlayVisible)
     "black picture: aside $($aside.aside), overlay hidden $hidden"
-    Check "$name, black picture: the filter steps aside and the overlay hides" ($aside.aside -eq 1 -and $hidden)
+    Check "${name}, black picture: the filter steps aside and the overlay hides" ($aside.aside -eq 1 -and $hidden)
     $null = WaitPage 40 20
     "after the black: aside $((Drawn).aside), overlay visible $(OverlayVisible)"
-    Check "$name, picture back: the filter is on it again" ((Drawn).aside -eq 0 -and (OverlayVisible))
+    Check "${name}, picture back: the filter is on it again" ((Drawn).aside -eq 0 -and (OverlayVisible))
 
     # A still page (paused at 44 s): no new frames, so the filter never feeds on its own picture.
     $null = WaitPage 46 20
@@ -161,12 +161,12 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Start-Sleep 4
     $s2 = Drawn
     "still page, 4 s: filter drew $($s2.drawn - $s1.drawn) frames"
-    Check "$name, still page: the filter draws (almost) nothing new" (($s2.drawn - $s1.drawn) -le 3)
+    Check "${name}, still page: the filter draws (almost) nothing new" (($s2.drawn - $s1.drawn) -le 3)
 
     # Another window in front: the overlay goes; back to the browser: it comes back.
     $np = Start-Process -PassThru notepad.exe
     Start-Sleep 2
-    Check "$name, another window in front: the overlay hides" (-not (OverlayVisible))
+    Check "${name}, another window in front: the overlay hides" (-not (OverlayVisible))
     Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep 1
     try { [Microsoft.VisualBasic.Interaction]::AppActivate((Get-Process -Name $procName | Where-Object { $_.MainWindowTitle -match "frames=" } | Select-Object -First 1).Id) } catch { "AppActivate: $_" }
