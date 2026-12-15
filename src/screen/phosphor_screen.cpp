@@ -352,6 +352,8 @@ struct ScreenCopy {
     wgc::SizeInt32 lastContent{};
     bool dirtyRegions = false;    // Windows says which parts changed (Windows 11 24H2 and later)
     bool changed = false;         // a frame taken since the last Done had changes (or Windows can't say)
+    bool logRegions = false;      // PHOSPHOR_SCREEN_TEST_REGIONS=1: the changed parts go in the log (tests)
+    ULONGLONG regionsLogged = 0;
 
     // Everything on that screen except the overlay (and other windows that ask to stay out of screen copies).
     HRESULT Start(ID3D11Device* dev, HMONITOR screen) {
@@ -399,6 +401,7 @@ struct ScreenCopy {
         if (SUCCEEDED(session->QueryInterface(wgc::IID_IGraphicsCaptureSession4, (void**)&s4))) {
             // PHOSPHOR_SCREEN_TEST_NO_DIRTY=1: as on Windows without the report (tests).
             wchar_t no[4] = L"";
+            logRegions = GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_REGIONS", no, 4) > 0;
             dirtyRegions = !GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_NO_DIRTY", no, 4) &&
                            SUCCEEDED(s4->put_DirtyRegionMode(wgc::kDirtyRegionReportOnly));
             s4->Release();
@@ -450,6 +453,17 @@ struct ScreenCopy {
         uint32_t count = 1;
         if (SUCCEEDED(f2->get_DirtyRegions(&regions)) && regions) {
             if (FAILED(regions->get_Size(&count))) count = 1;
+            if (logRegions && GetTickCount64() - regionsLogged >= 500) {
+                regionsLogged = GetTickCount64();
+                char line[256] = "";
+                int n = 0;
+                for (uint32_t i = 0; i < count && i < 4 && n < 200; ++i) {
+                    wgc::RectInt32 r{};
+                    if (SUCCEEDED(regions->GetAt(i, &r)))
+                        n += snprintf(line + n, sizeof(line) - n, " %dx%d at %d,%d", r.Width, r.Height, r.X, r.Y);
+                }
+                rt::Log("Screen copy: %u changed parts:%s (tick %llu).", count, line, (unsigned long long)regionsLogged);
+            }
             regions->Release();
         }
         f2->Release();

@@ -106,6 +106,7 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     $env:PHOSPHOR_SCREEN_DUMP = Join-Path $work "pic-%d.bmp"
     $env:PHOSPHOR_SCREEN_DUMP_EVERY = "2"   # GitHub's runner has no GPU: the filter draws a few frames a second there
     $env:PHOSPHOR_SCREEN_STATS = Join-Path $work "stats.txt"
+    $env:PHOSPHOR_SCREEN_TEST_REGIONS = "1"   # the parts Windows reports changed, in the log
     $log = Join-Path $data "phosphor.log"
 
     $screen = Start-Process -PassThru (Join-Path $Dir "phosphor_screen.exe")
@@ -221,7 +222,7 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     $s1 = Drawn
     Start-Sleep 4
     $s2 = Drawn
-    "still page, 4 s: filter drew $($s2.drawn - $s1.drawn) frames"
+    "still page, 4 s up to tick $([Environment]::TickCount): filter drew $($s2.drawn - $s1.drawn) frames"
     Check "${name}, still page: the filter draws (almost) nothing new" (($s2.drawn - $s1.drawn) -le 3)
 
     # Another window in front: the overlay goes; back to the browser: it comes back.

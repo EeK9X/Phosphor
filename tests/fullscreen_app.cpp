@@ -1,6 +1,7 @@
 // Stands in for a browser playing a video in full screen (tests/screen_test.sh, tests/windows/screen_test.ps1):
 // a window that covers the primary screen (or, with --windowed, part of it) and shows a still test card: gray, with
-// white and colored bars. Clicks on it are written to the file given with --clicks. With --ctrl-f10 <s> it presses
+// white and colored bars (a windows-subsystem program, -mwindows: a console one opens a terminal window in front on
+// newer Windows). Clicks on it are written to the file given with --clicks. With --ctrl-f10 <s> it presses
 // Ctrl+F10 itself after s seconds and again 3 s later (the filter's on/off shortcut, while this app has the focus).
 //   fullscreen_app.exe <seconds open> [--windowed] [--clicks <file>] [--ctrl-f10 <s>]
 #include <windows.h>

@@ -18,7 +18,7 @@ export WINEDEBUG=-all DISPLAY=:94
 fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 
-x86_64-w64-mingw32-g++-posix -O2 -municode tests/fullscreen_app.cpp -o "$OUT/msedge.exe" -static -luser32 -lgdi32 || exit 1
+x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o "$OUT/msedge.exe" -static -luser32 -lgdi32 || exit 1
 cp "$BIN/phosphor_screen.exe" "$OUT/"
 WINOUT="Z:$(echo "$OUT" | tr '/' '\\')"
 cat > "$OUT/phosphor.ini" <<INI
