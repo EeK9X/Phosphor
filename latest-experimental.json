@@ -1,7 +1,7 @@
 {
-  "version": "0.36.0",
-  "notes": "- Experimental: \"Filter browsers and Store apps\" is back (Videos tab, off by default). Rebuilt on Windows Graphics Capture and tested with a real video in Edge and Firefox: the filter keeps up with the video without moving the mouse, the picture holds still, a paused video costs nothing, and the filter only shows while the listed app is in front in full screen. Ctrl+F10 now works over the app (it never did). On Windows 10, and where Windows doesn't allow it to be turned off, Windows shows a thin yellow frame around the screen while the filter copies it.\n- Experimental: copy-protected video (and any all-black picture) makes the filter step aside, so the video plays as it is.\n- Tested on Windows with a real video in full-screen Edge and Firefox.\n- Test features, all off by default: Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab).\n",
-  "zip": "Phosphor-0.36.0-experimental-portable.zip",
-  "sha256": "701c6417864887a53453315fa762628d24a283b066d92f0ef92922bcf4774adf",
+  "version": "0.37.0",
+  "notes": "- Same as Stable 0.37.0, no new experimental changes.\n- 44 presets in the preset library (Get new presets): real TVs, monitors, arcade cabinets, consoles, PCs and a few games. The Presets menu groups them in submenus: Arcade, Console, Game, Look, Monitor, PC, TV.\n- Browse presets: every preset with a small picture, by group or search, and a large picture. Nothing changes until Use.\n- Pick over the game: a small panel at the bottom left of the game's screen. Try presets or CRT models live with the arrow keys; Keep or Undo.\n- New in-game shortcuts: Ctrl+F7 and Ctrl+F8 step to the previous and next preset, also in fullscreen games.\n- The little character in the sample pictures wears a blue shirt now.\n- Test features, all off by default: Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab).\n",
+  "zip": "Phosphor-0.37.0-experimental-portable.zip",
+  "sha256": "0871c57540bef72a317f3efa4f1f4b377513929ccb16205f590e89e42a132acd",
   "channel": "experimental"
 }

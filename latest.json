@@ -1,6 +1,6 @@
 {
-  "version": "0.35.0",
-  "notes": "- New on the Screen page: Soft stripes (off by default). With the grille mask, a bright color's extra light fades out softly from its stripe instead of lighting the next stripes evenly, so bright areas keep more of the tube's pattern. After the RetroTINK 4K's new Spatial Soft mask.\n- Easiest to see at mask size 4 px or 6 px, with Mask in highlights low.\n",
-  "zip": "Phosphor-0.35.0-portable.zip",
-  "sha256": "0ec37982e638867f9713c66c42353f080fea9bf4a0a80c123f2cf1282682533d"
+  "version": "0.37.0",
+  "notes": "- 44 presets in the preset library (Get new presets): real TVs, monitors, arcade cabinets, consoles, PCs and a few games. The Presets menu groups them in submenus: Arcade, Console, Game, Look, Monitor, PC, TV.\n- Browse presets: every preset with a small picture, by group or search, and a large picture. Nothing changes until Use.\n- Pick over the game: a small panel at the bottom left of the game's screen. Try presets or CRT models live with the arrow keys; Keep or Undo.\n- New in-game shortcuts: Ctrl+F7 and Ctrl+F8 step to the previous and next preset, also in fullscreen games.\n- The little character in the sample pictures wears a blue shirt now.\n",
+  "zip": "Phosphor-0.37.0-portable.zip",
+  "sha256": "0b74a8eed36e46904440f47d8cf6cbecd86ae5ea32cccf938ffa95de43c326e0"
 }

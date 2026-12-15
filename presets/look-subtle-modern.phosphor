@@ -1,0 +1,41 @@
+; Phosphor preset. To use it: Phosphor > CRT filter > Presets > Import preset from file.
+[preset]
+format=1
+name=Look: Subtle, for modern games
+author=Phosphor
+description=A light touch for HD games: faint lines and a fine grille that keep detail. Set Resolution to 720p.
+made_with=0.35.0
+
+[look]
+crt_model=1
+model_shape=0
+scanline_strength=0.45
+beam_min=0.22
+beam_max=0.46
+mask_type=1
+mask_size=2
+mask_bgr=0
+mask_strength=0.18
+mask_highlights=1.00
+blur=0.00
+glow=0.03
+cable=0
+ringing=0.00
+gamma=2.20
+color_temperature=6500
+saturation=1.00
+phosphors=0
+brightness=1.05
+screen_curve=0.00
+curve_type=0
+convergence=0.00
+bezel=0
+bezel_size=1.00
+bezel_reflection=1.00
+bezel_glow=0.30
+bezel_extended=0
+black_level=0.000
+video_levels=0
+bezel_color=0
+bezel_fit=0
+mask_soft=0
