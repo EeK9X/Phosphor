@@ -2352,6 +2352,20 @@ void PaintGamesShapes(gp::Graphics& g, const CardView& card) {
         if (const Widget* w = Find(id)) DrawButtonShape(g, *w, id == W_ADD);
 }
 
+// A right-aligned text link, underlined on hover.
+void RightLink(HDC dc, const Widget& w, const wchar_t* link) {
+    Text(dc, link, w.rc, g_fontBody, col::accent, kLine | DT_RIGHT);
+    if (!Hot(w.id)) return;
+    SelectObject(dc, g_fontBody);
+    SIZE sz;
+    GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
+    const int base = (w.rc.top + w.rc.bottom) / 2 + sz.cy / 2;
+    RECT u{w.rc.right - sz.cx, base, w.rc.right, base + std::max(1, Px(1))};
+    HBRUSH b = CreateSolidBrush(col::accent);
+    FillRect(dc, &u, b);
+    DeleteObject(b);
+}
+
 void PaintGamesText(HDC dc, const CardView& card) {
     const float textX = card.dot != CLR_INVALID ? kMargin + kPad + 18 : kMargin + kPad;
     const float rightEdge = Find(W_GAME_TOGGLE) ? kWidth - kMargin - kPad - 260 : kWidth - kMargin - kPad;
@@ -2370,17 +2384,7 @@ void PaintGamesText(HDC dc, const CardView& card) {
             const Widget* w = Find(id);
             if (!w) continue;
             const wchar_t* link = id == W_SUGGEST_NOT ? L"Not now" : sug.preset < 0 ? L"Get it" : L"Try it";
-            Text(dc, link, w->rc, g_fontBody, col::accent, kLine | DT_RIGHT);
-            if (Hot(id)) {   // underlined on hover, like the other links
-                SelectObject(dc, g_fontBody);
-                SIZE sz;
-                GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
-                const int base = (w->rc.top + w->rc.bottom) / 2 + sz.cy / 2;
-                RECT u{w->rc.right - sz.cx, base, w->rc.right, base + std::max(1, Px(1))};
-                HBRUSH b = CreateSolidBrush(col::accent);
-                FillRect(dc, &u, b);
-                DeleteObject(b);
-            }
+            RightLink(dc, *w, link);
         }
     } else {
         Text(dc, card.status, Rc(kMargin + kPad, kCardY + 66, statusRight - kMargin - kPad, 36), g_fontBody, card.statusColor,
@@ -2717,20 +2721,7 @@ void PaintOptionsText(HDC dc) {
                  col::text, kLine | DT_CENTER);
         }
     }
-    if (const Widget* w = Find(W_KEY_RESET)) {   // right-aligned link, underlined on hover
-        const wchar_t* link = L"Reset shortcuts";
-        Text(dc, link, w->rc, g_fontBody, col::accent, kLine | DT_RIGHT);
-        if (Hot(w->id)) {
-            SelectObject(dc, g_fontBody);
-            SIZE sz;
-            GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
-            const int base = (w->rc.top + w->rc.bottom) / 2 + sz.cy / 2;
-            RECT u{w->rc.right - sz.cx, base, w->rc.right, base + std::max(1, Px(1))};
-            HBRUSH b = CreateSolidBrush(col::accent);
-            FillRect(dc, &u, b);
-            DeleteObject(b);
-        }
-    }
+    if (const Widget* w = Find(W_KEY_RESET)) RightLink(dc, *w, L"Reset shortcuts");
 
     Heading(dc, L"Appearance", lx, kLowerY + 12, cw);
     Text(dc, L"Theme", Rc(lx, kLowerY + 40, cw, 20), g_fontBody, col::text, kLine);
@@ -2741,20 +2732,7 @@ void PaintOptionsText(HDC dc) {
         std::swprintf(buf, 16, L"%d%%", kTextSizes[TextSizeShown()]);
         Text(dc, buf, Rc(lx + 72, kLowerY + 108, cw - 72, 20), g_fontStrong, col::text, kLine);
     }
-    if (const Widget* w = Find(W_WIN_RESET)) {   // right-aligned link, underlined on hover
-        const wchar_t* link = L"Reset window size";
-        Text(dc, link, w->rc, g_fontBody, col::accent, kLine | DT_RIGHT);
-        if (Hot(w->id)) {
-            SelectObject(dc, g_fontBody);
-            SIZE sz;
-            GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
-            const int base = (w->rc.top + w->rc.bottom) / 2 + sz.cy / 2;
-            RECT u{w->rc.right - sz.cx, base, w->rc.right, base + std::max(1, Px(1))};
-            HBRUSH b = CreateSolidBrush(col::accent);
-            FillRect(dc, &u, b);
-            DeleteObject(b);
-        }
-    }
+    if (const Widget* w = Find(W_WIN_RESET)) RightLink(dc, *w, L"Reset window size");
 
     Heading(dc, L"Game profiles", rx, kLowerY + 12, cw);
     SelectObject(dc, g_fontBody);
