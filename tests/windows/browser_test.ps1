@@ -29,6 +29,12 @@ public static class U {
     [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    public static void CtrlF10() {   // Phosphor's "filter on/off" shortcut
+        keybd_event(0x11, 0, 0, UIntPtr.Zero); keybd_event(0x79, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(80);
+        keybd_event(0x79, 0, 2, UIntPtr.Zero); keybd_event(0x11, 0, 2, UIntPtr.Zero);
+    }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int n);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
     public static string Front() {
@@ -83,7 +89,9 @@ function OverlayVisible() {
     return ($o -ne [IntPtr]::Zero) -and [U]::IsWindowVisible($o)
 }
 
-function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [string]$procName) {
+# $quick: only the start and the five seconds with the mouse still, reported without checks (the control run with the
+# overlay fully opaque, as up to 0.30, shows what the 254 alpha fixes).
+function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [string]$procName, [switch]$quick) {
     "===== $name ====="
     if (-not (Test-Path $exe)) { Check "$name is installed on the runner" $false; return }
     $work = Join-Path $Dir $name
@@ -128,6 +136,8 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
 
     $pg = WaitPage 8 60
     "page at start: $(if ($pg) { "frames $($pg.frames), t $($pg.t)" } else { 'no title' })"
+    # Pictures from here on only (the first ones can show the browser's start-up screen).
+    Remove-Item -ErrorAction SilentlyContinue (Join-Path $work "pic-*.bmp")
     Check "$name plays the video (the page reports frames)" ($pg -and $pg.frames -gt 0)
     $logText = Get-Content -ErrorAction SilentlyContinue $log | Out-String
     "in front: $([U]::Front()); $name process $($browser.Id)"
@@ -142,6 +152,12 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Start-Sleep 5
     $d2 = Drawn; $p2 = Page
     "5 s, mouse still: filter drew $($d2.drawn - $d1.drawn) frames (copied $($d2.copied - $d1.copied), looked $($d2.looks - $d1.looks) times); page drew $($p2.frames - $p1.frames) video frames; visibility $($p2.vis), hidden $($p2.hidden)"
+    if ($quick) {
+        Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Stop-Process -Id $screen.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep 2
+        return
+    }
     Check "${name}, mouse still: the filter keeps drawing new frames (8 or more in 5 s)" (($d2.drawn - $d1.drawn) -ge 8)
     Check "${name}, mouse still: the video keeps playing under the overlay (60 or more frames in 5 s)" (($p2.frames - $p1.frames) -ge 60)
     Check "${name}: the page stays visible under the overlay" ($p2.vis -eq "visible" -and $p2.hidden -eq 0)
@@ -161,6 +177,17 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Check "${name}: the picture holds still (the video's frame moves 1 pixel at most)" ($edges.Count -ge 6 -and ($edges -notcontains -1) -and $spread -le 1)
     Check "${name}: the filtered picture follows the video" (($sigs | Select-Object -Unique).Count -ge [Math]::Min(4, $sigs.Count))
     Check "${name}: the copy gets scanlines" ($step -gt 4)
+
+    # Ctrl+F10: the filter goes off (the overlay hides, the copy goes on) and comes back on with the newest picture.
+    [U]::CtrlF10(); Start-Sleep 2
+    $offHidden = -not (OverlayVisible); $o1 = Drawn
+    Start-Sleep 2
+    $o2 = Drawn
+    [U]::CtrlF10(); Start-Sleep 2
+    $o3 = Drawn
+    "Ctrl+F10 off: overlay hidden $offHidden, copied $($o2.copied - $o1.copied) and drew $($o2.drawn - $o1.drawn) in 2 s; on again: overlay visible $(OverlayVisible), drew $($o3.drawn - $o2.drawn)"
+    Check "${name}, Ctrl+F10: the filter goes off and the overlay hides" ($offHidden -and ($o2.drawn - $o1.drawn) -eq 0)
+    Check "${name}, Ctrl+F10 again: the filter is back with new pictures" ((OverlayVisible) -and ($o3.drawn - $o2.drawn) -ge 1)
 
     # Clicks go through the overlay to the page.
     "before the click, in front: $([U]::Front())"
@@ -215,10 +242,23 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
 $url = "file:///" + ((Join-Path $Dir "video.html") -replace '\\', '/')
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 if (-not (Test-Path $edge)) { $edge = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" }
-Run-Browser "Edge" $edge @("--kiosk", $url, "--edge-kiosk-type=fullscreen", "--no-first-run", "--no-default-browser-check",
-    "--autoplay-policy=no-user-gesture-required", "--user-data-dir=`"$(Join-Path $Dir 'edge-profile')`"") "msedge"
+function EdgeArgs([string]$dirName) {
+    return @("--kiosk", $url, "--edge-kiosk-type=fullscreen", "--no-first-run", "--no-default-browser-check",
+        "--autoplay-policy=no-user-gesture-required", "--user-data-dir=`"$(Join-Path $Dir $dirName)`"")
+}
+# Control: the overlay fully opaque, as up to 0.30 (not a check; the numbers go in the pull request).
+$env:PHOSPHOR_SCREEN_TEST_ALPHA = "255"
+Run-Browser "Edge-opaque-overlay" $edge (EdgeArgs "edge-profile-control") "msedge" -quick
+Remove-Item Env:\PHOSPHOR_SCREEN_TEST_ALPHA
+Run-Browser "Edge" $edge (EdgeArgs "edge-profile") "msedge"
 
-# Firefox: a fresh profile that starts straight on the page.
+# Firefox: a fresh profile that starts straight on the page, with no first-run screens (the Terms of Use screen covered
+# the page in the first runs). Enterprise policies (distribution\policies.json) and profile settings.
+$ffDir = "$env:ProgramFiles\Mozilla Firefox"
+if (Test-Path $ffDir) {
+    New-Item -ItemType Directory -Force (Join-Path $ffDir "distribution") | Out-Null
+    Set-Content -Path (Join-Path $ffDir "distribution\policies.json") -Value '{"policies":{"SkipTermsOfUse":true,"DontCheckDefaultBrowser":true,"OverrideFirstRunPage":"","OverridePostUpdatePage":"","DisableTelemetry":true,"UserMessaging":{"WhatsNew":false,"ExtensionRecommendations":false,"FeatureRecommendations":false,"SkipOnboarding":true,"MoreFromMozilla":false,"FirefoxLabs":false}}}'
+}
 $ffProfile = Join-Path $Dir "firefox-profile"
 New-Item -ItemType Directory -Force $ffProfile | Out-Null
 Set-Content -Path (Join-Path $ffProfile "user.js") -Value @'
@@ -228,6 +268,12 @@ user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
 user_pref("media.autoplay.default", 0);
 user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("browser.preonboarding.enabled", false);
+user_pref("termsofuse.bypassNotification", true);
+user_pref("termsofuse.acceptedVersion", 999);
+user_pref("termsofuse.acceptedDate", "1735689600000");
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
 '@
 Run-Browser "Firefox" "$env:ProgramFiles\Mozilla Firefox\firefox.exe" @("-kiosk", "-no-remote", "-profile", "`"$ffProfile`"", $url) "firefox"
 exit $script:fail

@@ -446,7 +446,7 @@ struct WindowCopy {
 };
 
 // Test files (all optional): PHOSPHOR_SCREEN_DUMP=<file.bmp> saves the first filtered picture (the 30th of the test
-// card); with %d in the name it saves every 30th one (PHOSPHOR_SCREEN_DUMP_EVERY=<n>: every nth), up to 12 (geometry
+// card); with %d in the name it saves every 30th one (PHOSPHOR_SCREEN_DUMP_EVERY=<n>: every nth), up to 24 (geometry
 // over time). PHOSPHOR_SCREEN_STATS=<file> gets "drawn=<n> copied=<n> aside=<0|1> looks=<n>" once a second.
 struct TestFiles {
     wchar_t dump[MAX_PATH] = {}, stats[MAX_PATH] = {};
@@ -463,7 +463,7 @@ struct TestFiles {
     void AfterDraw(ID3D11Device* dev, ID3D11DeviceContext* ctx, IDXGISwapChain1* swap, UINT64 drawn) {
         if (!dump[0]) return;
         const UINT64 first = g_testSource ? 30u : 1u;
-        if (series ? (drawn % every != 0 || drawn > every * 12) : drawn != first) return;
+        if (series ? (drawn % every != 0 || drawn > every * 24) : drawn != first) return;
         wchar_t path[MAX_PATH];
         if (series) swprintf(path, MAX_PATH, dump, (int)(drawn / every));
         else wcscpy(path, dump);
@@ -822,7 +822,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     g_overlay = CreateWindowExW(WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
                                     WS_EX_NOREDIRECTIONBITMAP,
                                 wc.lpszClassName, L"Phosphor screen copy", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, inst, nullptr);
-    SetLayeredWindowAttributes(g_overlay, 0, 255, LWA_ALPHA);
+    // Not quite opaque (254 of 255): Windows and the browsers then never count the overlay as covering the app, so
+    // the app keeps drawing every frame under it. Fully opaque, Edge stopped drawing into its window on GitHub's
+    // Windows runner (only its first frame reached the copy), which is how 0.22 to 0.30 froze until the mouse moved.
+    // The app's own picture shows through at 0.4 %, the same picture a frame earlier: nothing to see.
+    // PHOSPHOR_SCREEN_TEST_ALPHA=<1..255> sets another value (tests: 255 shows the old behavior).
+    BYTE alpha = 254;
+    if (GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_ALPHA", buf, 8)) alpha = (BYTE)std::clamp(_wtoi(buf), 1, 255);
+    SetLayeredWindowAttributes(g_overlay, 0, alpha, LWA_ALPHA);
     // Screenshots and recordings leave the window out (Windows 10 2004 and later), so they show the app as it is.
     // The filter's own copy never holds it: it copies the app's window alone.
     SetWindowDisplayAffinity(g_overlay, WDA_EXCLUDEFROMCAPTURE);
