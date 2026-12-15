@@ -7,7 +7,7 @@
      with a white frame (fixed edges, to see that the filtered picture holds still), and the page writes what it sees
      into its title four times a second: frames the browser drew (requestVideoFrameCallback), clicks, whether the page
      was ever hidden, and seconds since it opened. Timeline: plays until 30 s, black from 30 to 36 s (a stand-in for
-     copy-protected video, which a window copy gets as black), plays again until 44 s, then pauses (a still page). -->
+     copy-protected video, which a window copy gets as black), plays again until 44 s, then pauses (a still page; the title stops at 47 s). -->
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
 #v { position: absolute; left: 50%; top: 50%; height: 70vh; transform: translate(-50%, -50%); border: 6px solid #fff; background: #000; }
@@ -29,6 +29,7 @@ setInterval(() => {
     const t = (performance.now() - t0) / 1000;
     cover.style.display = t >= 30 && t < 36 ? "block" : "none";
     if (t >= 44 && !v.paused) v.pause();
+    if (t >= 47 && v.paused) return;   // a still page: nothing changes from here on, not even the title
     document.title = `frames=${frames} clicks=${clicks} vis=${document.visibilityState} hidden=${hidden} t=${t.toFixed(1)}`;
 }, 250);
 </script>

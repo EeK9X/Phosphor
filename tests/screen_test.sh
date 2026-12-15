@@ -64,6 +64,7 @@ leftedge() {
 EXTRA= DUMP_SUFFIX= ; listed; run fullscreen
 EXTRA= DUMP_SUFFIX=-%d; listed; run series
 EXTRA=PHOSPHOR_SCREEN_TEST_BLANK=1 DUMP_SUFFIX= ; listed; run blank
+EXTRA= DUMP_SUFFIX= ; listed; run shortcut --ctrl-f10 9
 EXTRA= DUMP_SUFFIX= ; listed; run windowed --windowed
 rm -f "$OUT/screen_apps.txt"; run unlisted
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
@@ -82,6 +83,9 @@ echo "blank log:"; grep -E 'steps aside|is back|overlay' "$OUT/blank.log"
 check "a black picture: the filter steps aside" "grep -q 'the filter steps aside' '$OUT/blank.log'"
 check "a black picture: the overlay hides" "grep -q 'overlay hidden' '$OUT/blank.log'"
 check "the picture comes back: the filter is on it again" "grep -q 'the filter is on it again' '$OUT/blank.log' && [ \$(grep -c 'overlay shown' '$OUT/blank.log') -ge 2 ]"
+echo "shortcut log:"; grep -E 'shortcut|overlay' "$OUT/shortcut.log"
+check "Ctrl+F10 in the filtered app turns the filter off" "grep -q 'Filter off (shortcut' '$OUT/shortcut.log'"
+check "Ctrl+F10 again turns it back on" "grep -q 'Filter on (shortcut' '$OUT/shortcut.log'"
 check "a listed app in a window is left alone" "! grep -q 'Screen copy started' '$OUT/windowed.log' && [ ! -e '$OUT/windowed.bmp' ]"
 check "an app that isn't listed is left alone" "! grep -q 'Screen copy started' '$OUT/unlisted.log' && [ ! -e '$OUT/unlisted.bmp' ]"
 exit $fail

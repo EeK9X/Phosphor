@@ -566,6 +566,11 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
         rt::Log("Screen copy started: %ux%u, %s (window class %s, picture %dx%d at %ld,%ld).", w, h,
                 g_testSource ? "test card" : "window copy", cls, copy.size.Width, copy.size.Height, at.x, at.y);
 
+        // Ctrl+F10 and the other shortcuts work while the filtered app has the focus (it always has, not this one).
+        DWORD appPid = 0;
+        GetWindowThreadProcessId(window, &appPid);
+        rt::SetShortcutProcess(appPid);
+
         bool noticed = false, asideLogged = false;
         bool pending = false;   // the back buffer holds a copy not drawn yet (filter off, or aside, when it came)
         const ULONGLONG started = GetTickCount64();
@@ -654,6 +659,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
     if (shown) PostMessageW(g_main, WM_SCREEN_SHOW, 0, 0);
     delete pass;
     blank.Release();
+    rt::SetShortcutProcess(0);
     copy.Stop();
     SafeRelease(visual);
     SafeRelease(target);

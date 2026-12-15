@@ -1,7 +1,8 @@
 // Stands in for a browser playing a video in full screen (tests/screen_test.sh, tests/windows/screen_test.ps1):
 // a window that covers the primary screen (or, with --windowed, part of it) and shows a still test card: gray, with
-// white and colored bars. Clicks on it are written to the file given with --clicks.
-//   fullscreen_app.exe <seconds open> [--windowed] [--clicks <file>]
+// white and colored bars. Clicks on it are written to the file given with --clicks. With --ctrl-f10 <s> it presses
+// Ctrl+F10 itself after s seconds and again 3 s later (the filter's on/off shortcut, while this app has the focus).
+//   fullscreen_app.exe <seconds open> [--windowed] [--clicks <file>] [--ctrl-f10 <s>]
 #include <windows.h>
 
 #include <cstdio>
@@ -10,6 +11,15 @@
 
 namespace {
 const wchar_t* g_clicks = nullptr;
+int g_presses = 0;
+
+void CtrlF10() {
+    keybd_event(VK_CONTROL, 0, 0, 0);
+    keybd_event(VK_F10, 0, 0, 0);
+    Sleep(300);   // held long enough for a filter that looks every 50 ms
+    keybd_event(VK_F10, 0, KEYEVENTF_KEYUP, 0);
+    keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0);
+}
 
 LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_PAINT) {
@@ -37,6 +47,12 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         return 0;
     }
+    if (m == WM_TIMER && w == 2) {
+        CtrlF10();
+        if (++g_presses == 2) KillTimer(h, 2);
+        else SetTimer(h, 2, 3000, nullptr);
+        return 0;
+    }
     if (m == WM_TIMER) {
         PostQuitMessage(0);
         return 0;
@@ -49,9 +65,11 @@ int wmain(int argc, wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const int seconds = argc > 1 ? _wtoi(argv[1]) : 30;
     bool windowed = false;
+    int shortcutAt = 0;
     for (int i = 2; i < argc; ++i) {
         if (wcscmp(argv[i], L"--windowed") == 0) windowed = true;
         else if (wcscmp(argv[i], L"--clicks") == 0 && i + 1 < argc) g_clicks = argv[++i];
+        else if (wcscmp(argv[i], L"--ctrl-f10") == 0 && i + 1 < argc) shortcutAt = _wtoi(argv[++i]);
     }
     WNDCLASSW wc{};
     wc.lpfnWndProc = Proc;
@@ -66,6 +84,7 @@ int wmain(int argc, wchar_t** argv) {
                                         nullptr, nullptr, wc.hInstance, nullptr);
     SetForegroundWindow(w);
     SetTimer(w, 1, (UINT)seconds * 1000, nullptr);
+    if (shortcutAt > 0) SetTimer(w, 2, (UINT)shortcutAt * 1000, nullptr);
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
     return 0;

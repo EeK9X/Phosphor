@@ -89,21 +89,21 @@ function OverlayVisible() {
     return ($o -ne [IntPtr]::Zero) -and [U]::IsWindowVisible($o)
 }
 
-# $quick: only the start and the five seconds with the mouse still, reported without checks (the control run with the
-# overlay fully opaque, as up to 0.30, shows what the 254 alpha fixes).
-function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [string]$procName, [switch]$quick) {
+# $quick: only the start and the five seconds with the mouse still, reported without checks (the Edge variants).
+# $startOn 0: the filter starts off (no overlay; the copy still counts the window's new pictures).
+function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [string]$procName, [switch]$quick, [int]$startOn = 1) {
     "===== $name ====="
     if (-not (Test-Path $exe)) { Check "$name is installed on the runner" $false; return }
     $work = Join-Path $Dir $name
     $data = Join-Path $work "Data"
     New-Item -ItemType Directory -Force $data | Out-Null
     # The shared video look as it comes (Trinitron TV, 480 lines, Auto shape), no OLED pixel shift.
-    Set-Content -Path (Join-Path $data "phosphor.ini") -Value "[video]`r`nenabled_at_start = 1`r`n[app]`r`nvideos = 1`r`nexp.screen_filter = 1`r`ntest.filter_without_app = 1`r`noled_care = 0`r`n" -NoNewline
+    Set-Content -Path (Join-Path $data "phosphor.ini") -Value "[video]`r`nenabled_at_start = $startOn`r`n[app]`r`nvideos = 1`r`nexp.screen_filter = 1`r`ntest.filter_without_app = 1`r`noled_care = 0`r`n" -NoNewline
     $leaf = Split-Path -Leaf $exe
     Set-Content -Path (Join-Path $data "screen_apps.txt") -Value "# apps`r`n133000000000000000`t$exe`t$name`r`n" -NoNewline
     $env:PHOSPHOR_CONFIG = Join-Path $data "phosphor.ini"
     $env:PHOSPHOR_SCREEN_DUMP = Join-Path $work "pic-%d.bmp"
-    $env:PHOSPHOR_SCREEN_DUMP_EVERY = "5"   # GitHub's runner has no GPU: the filter draws a few frames a second there
+    $env:PHOSPHOR_SCREEN_DUMP_EVERY = "4"   # GitHub's runner has no GPU: the filter draws a few frames a second there
     $env:PHOSPHOR_SCREEN_STATS = Join-Path $work "stats.txt"
     $log = Join-Path $data "phosphor.log"
 
@@ -246,10 +246,17 @@ function EdgeArgs([string]$dirName) {
     return @("--kiosk", $url, "--edge-kiosk-type=fullscreen", "--no-first-run", "--no-default-browser-check",
         "--autoplay-policy=no-user-gesture-required", "--user-data-dir=`"$(Join-Path $Dir $dirName)`"")
 }
-# Control: the overlay fully opaque, as up to 0.30 (not a check; the numbers go in the pull request).
-$env:PHOSPHOR_SCREEN_TEST_ALPHA = "255"
-Run-Browser "Edge-opaque-overlay" $edge (EdgeArgs "edge-profile-control") "msedge" -quick
-Remove-Item Env:\PHOSPHOR_SCREEN_TEST_ALPHA
+# Edge variants (not checks; the numbers say what makes Edge's window copy stop): the filter off (no overlay, the
+# copy still counts frames), Edge's own full screen instead of kiosk, no GPU process, no DirectComposition, and no
+# occlusion check.
+if ($env:PHOSPHOR_EDGE_VARIANTS) {
+    Run-Browser "Edge-filter-off" $edge (EdgeArgs "edge-profile-v1") "msedge" -quick -startOn 0
+    Run-Browser "Edge-start-fullscreen" $edge @("--start-fullscreen", $url, "--no-first-run", "--no-default-browser-check",
+        "--autoplay-policy=no-user-gesture-required", "--user-data-dir=`"$(Join-Path $Dir "edge-profile-v2")`"") "msedge" -quick
+    Run-Browser "Edge-disable-gpu" $edge ((EdgeArgs "edge-profile-v3") + "--disable-gpu") "msedge" -quick
+    Run-Browser "Edge-no-dcomp" $edge ((EdgeArgs "edge-profile-v4") + "--disable-direct-composition") "msedge" -quick
+    Run-Browser "Edge-no-occlusion" $edge ((EdgeArgs "edge-profile-v5") + "--disable-features=CalculateNativeWinOcclusion") "msedge" -quick
+}
 Run-Browser "Edge" $edge (EdgeArgs "edge-profile") "msedge"
 
 # Firefox: a fresh profile that starts straight on the page, with no first-run screens (the Terms of Use screen covered

@@ -270,6 +270,8 @@ jobs:
       - name: "Screen copy: a real video in full-screen Edge and Firefox"
         if: always()
         shell: powershell
+        env:
+          PHOSPHOR_EDGE_VARIANTS: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_only && '1' || '' }}
         run: powershell -ExecutionPolicy Bypass -File screen\browser_test.ps1 screen
       - name: Upload screenshots
         if: always()
