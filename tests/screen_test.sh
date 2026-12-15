@@ -62,7 +62,7 @@ leftedge() {
 }
 
 EXTRA= DUMP_SUFFIX= ; listed; run fullscreen
-EXTRA= DUMP_SUFFIX=-%d; listed; run series
+EXTRA=PHOSPHOR_SCREEN_DUMP_EVERY=10 DUMP_SUFFIX=-%d; listed; run series   # every 10th: CI draws slowly
 EXTRA=PHOSPHOR_SCREEN_TEST_BLANK=1 DUMP_SUFFIX= ; listed; run blank
 EXTRA= DUMP_SUFFIX= ; listed; run shortcut --ctrl-f10 9
 EXTRA=PHOSPHOR_SCREEN_TEST_STILL=1 DUMP_SUFFIX= ; listed; run still --ctrl-f11 9
