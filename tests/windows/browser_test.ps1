@@ -32,7 +32,7 @@ public static class U {
     [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     public static void CtrlF10() {   // Phosphor's "filter on/off" shortcut
         keybd_event(0x11, 0, 0, UIntPtr.Zero); keybd_event(0x79, 0, 0, UIntPtr.Zero);
-        System.Threading.Thread.Sleep(80);
+        System.Threading.Thread.Sleep(700);   // the runner draws with the CPU: one filter loop takes up to 0.3 s there
         keybd_event(0x79, 0, 2, UIntPtr.Zero); keybd_event(0x11, 0, 2, UIntPtr.Zero);
     }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int n);
@@ -41,6 +41,30 @@ public static class U {
         IntPtr w = GetForegroundWindow(); var s = new System.Text.StringBuilder(128); GetClassName(w, s, 128);
         uint pid; GetWindowThreadProcessId(w, out pid);
         return s.ToString() + " (process " + pid + ")";
+    }
+    // Visible top-level windows and their child windows, with class, size and extended style (to see where a browser
+    // draws).
+    public delegate bool EnumProc(IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out RECT r);
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr w, int i);
+    static string Describe(IntPtr w, string indent) {
+        var s = new System.Text.StringBuilder(128); GetClassName(w, s, 128); RECT r; GetWindowRect(w, out r);
+        uint pid; GetWindowThreadProcessId(w, out pid);
+        return indent + s + " " + (r.R - r.L) + "x" + (r.B - r.T) + " at " + r.L + "," + r.T + " visible " + IsWindowVisible(w) +
+            " exstyle 0x" + GetWindowLong(w, -20).ToString("x") + " process " + pid + (w == GetForegroundWindow() ? " (front)" : "");
+    }
+    public static string Windows() {
+        var o = new System.Text.StringBuilder();
+        EnumWindows((w, l) => {
+            if (!IsWindowVisible(w)) return true;
+            o.AppendLine(Describe(w, ""));
+            EnumChildWindows(w, (c, l2) => { o.AppendLine(Describe(c, "    ")); return true; }, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+        return o.ToString();
     }
 }
 "@
@@ -103,7 +127,7 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     Set-Content -Path (Join-Path $data "screen_apps.txt") -Value "# apps`r`n133000000000000000`t$exe`t$name`r`n" -NoNewline
     $env:PHOSPHOR_CONFIG = Join-Path $data "phosphor.ini"
     $env:PHOSPHOR_SCREEN_DUMP = Join-Path $work "pic-%d.bmp"
-    $env:PHOSPHOR_SCREEN_DUMP_EVERY = "4"   # GitHub's runner has no GPU: the filter draws a few frames a second there
+    $env:PHOSPHOR_SCREEN_DUMP_EVERY = "2"   # GitHub's runner has no GPU: the filter draws a few frames a second there
     $env:PHOSPHOR_SCREEN_STATS = Join-Path $work "stats.txt"
     $log = Join-Path $data "phosphor.log"
 
@@ -153,9 +177,11 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     $d2 = Drawn; $p2 = Page
     "5 s, mouse still: filter drew $($d2.drawn - $d1.drawn) frames (copied $($d2.copied - $d1.copied), looked $($d2.looks - $d1.looks) times); page drew $($p2.frames - $p1.frames) video frames; visibility $($p2.vis), hidden $($p2.hidden)"
     if ($quick) {
+        "windows on the screen:"; [U]::Windows()
         Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Stop-Process -Id $screen.Id -Force -ErrorAction SilentlyContinue
         Start-Sleep 2
+        "log:"; Get-Content -ErrorAction SilentlyContinue $log | Select-String "Screen copy" | Out-String
         return
     }
     Check "${name}, mouse still: the filter keeps drawing new frames (8 or more in 5 s)" (($d2.drawn - $d1.drawn) -ge 8)

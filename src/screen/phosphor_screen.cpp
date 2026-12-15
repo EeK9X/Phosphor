@@ -346,6 +346,8 @@ struct WindowCopy {
     wgc::IDirect3D11CaptureFramePool* pool = nullptr;
     wgc::IGraphicsCaptureSession* session = nullptr;
     wgc::SizeInt32 size{};
+    UINT64 frames = 0;            // frames Windows handed over (the log compares them with the pictures used)
+    wgc::SizeInt32 lastContent{};
 
     HRESULT Start(ID3D11Device* dev, HWND window) {
         wgc::IGraphicsCaptureSessionStatics* sessions = nullptr;
@@ -403,6 +405,7 @@ struct WindowCopy {
             wgc::IDirect3D11CaptureFrame* newer = nullptr;
             *error = pool->TryGetNextFrame(&newer);
             if (FAILED(*error) || !newer) break;
+            ++frames;
             CloseRelease(frame);
             frame = newer;
         }
@@ -411,6 +414,7 @@ struct WindowCopy {
         ID3D11Texture2D* tex = nullptr;
         wgc::IDirect3DSurface* surface = nullptr;
         frame->get_ContentSize(content);
+        lastContent = *content;
         if (SUCCEEDED(frame->get_Surface(&surface))) {
             wgc::IDirect3DDxgiInterfaceAccess* access = nullptr;
             if (SUCCEEDED(surface->QueryInterface(wgc::IID_IDirect3DDxgiInterfaceAccess, (void**)&access))) {
@@ -572,6 +576,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
         rt::SetShortcutProcess(appPid);
 
         bool noticed = false, asideLogged = false;
+        bool misfitLogged = false;
         bool pending = false;   // the back buffer holds a copy not drawn yet (filter off, or aside, when it came)
         const ULONGLONG started = GetTickCount64();
         bool summary = false;   // one line in the log after 10 s: is the copy keeping up?
@@ -603,6 +608,10 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
                         ctx->CopySubresourceRegion(back, 0, (UINT)dxp, (UINT)dyp, 0, tex, 0, &box);
                         fresh = true;
                         blank.Push(dev, ctx, back, w, h);
+                    } else if (!misfitLogged) {
+                        misfitLogged = true;
+                        rt::Log("Screen copy: a picture of the window doesn't fit (content %dx%d, texture %ux%u, format %d).",
+                                content.Width, content.Height, td.Width, td.Height, (int)td.Format);
                     }
                     copy.Done(tex);
                 } else if (FAILED(err)) {
@@ -643,8 +652,9 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
             files.Stats(drawn, copied, aside, ++looks);
             if (!summary && GetTickCount64() - started >= 10000) {
                 summary = true;
-                rt::Log("Screen copy: %llu new pictures of the window in the first 10 s, %llu filtered.", (unsigned long long)copied,
-                        (unsigned long long)drawn);
+                rt::Log("Screen copy: %llu new pictures of the window in the first 10 s, %llu filtered (%llu frames from "
+                        "Windows, the last %dx%d).", (unsigned long long)copied, (unsigned long long)drawn,
+                        (unsigned long long)copy.frames, copy.lastContent.Width, copy.lastContent.Height);
             }
             // Show the overlay once it holds a filtered picture; hide it while the filter is off (Ctrl+F10) or aside.
             const bool want = on && drawn > 0;
