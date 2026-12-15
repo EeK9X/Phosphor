@@ -73,6 +73,8 @@ bool HdrOutputOn();
 // Once per present, before drawing: hotkeys, settings from the app. The first call opens the status block
 // (api = kApiVulkan, kApiD3D12, ...) and tells the app the game is running with Phosphor.
 void PollHotkeys(uint32_t api);
+// Shortcuts also count while this other process has the focus (the screen copy: the filtered browser's). 0: none.
+void SetShortcutProcess(unsigned long pid);
 // Once per present, after drawing. gpuMs < 0 when unknown or the filter did not draw.
 void NoteFrame(bool drawing, double gpuMs);
 // What the status block reports as output: 0 no swapchain yet, 1 filtered, 2 not supported.

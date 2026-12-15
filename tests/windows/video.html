@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Phosphor test</title>
+<!-- Test page for tests/windows/browser_test.ps1: a real video in a full-screen browser. The video sits in the middle
+     with a white frame (fixed edges, to see that the filtered picture holds still), and the page writes what it sees
+     into its title four times a second: frames the browser drew (requestVideoFrameCallback), clicks, whether the page
+     was ever hidden, and seconds since it opened. Timeline: plays until 30 s, black from 30 to 36 s (a stand-in for
+     copy-protected video, which a screen copy gets as black), plays again until 44 s, then pauses (a still page; the title stops at 47 s). -->
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+#v { position: absolute; left: 50%; top: 50%; height: 70vh; transform: translate(-50%, -50%); border: 6px solid #fff; background: #000; }
+#cover { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: #000; display: none; }
+</style>
+</head>
+<body>
+<video id="v" src="video.webm" autoplay muted loop playsinline></video>
+<div id="cover"></div>
+<script>
+const v = document.getElementById("v"), cover = document.getElementById("cover");
+const t0 = performance.now();
+let frames = 0, clicks = 0, hidden = 0;
+function count() { frames++; v.requestVideoFrameCallback(count); }
+v.requestVideoFrameCallback(count);
+document.addEventListener("visibilitychange", () => { if (document.hidden) hidden++; });
+document.addEventListener("mousedown", () => clicks++);
+setInterval(() => {
+    const t = (performance.now() - t0) / 1000;
+    cover.style.display = t >= 30 && t < 36 ? "block" : "none";
+    if (t >= 44 && !v.paused) v.pause();
+    if (t >= 47 && v.paused) return;   // a still page: nothing changes from here on, not even the title
+    document.title = `frames=${frames} clicks=${clicks} vis=${document.visibilityState} hidden=${hidden} t=${t.toFixed(1)}`;
+}, 250);
+</script>
+</body>
+</html>

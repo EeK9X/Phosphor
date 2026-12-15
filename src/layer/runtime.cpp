@@ -278,12 +278,14 @@ void NotifyApp(int event) {
 }
 
 #ifdef _WIN32
+std::atomic<DWORD> gShortcutProcess{0};
+
 bool OurWindowHasFocus() {
     HWND fg = GetForegroundWindow();
     if (!fg) return false;
     DWORD pid = 0;
     GetWindowThreadProcessId(fg, &pid);
-    return pid == GetCurrentProcessId();
+    return pid == GetCurrentProcessId() || (pid != 0 && pid == gShortcutProcess.load());
 }
 
 bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -451,6 +453,12 @@ bool HdrOutputOn() {
     std::lock_guard<std::mutex> lock(gState.mutex);
     return gState.settings.hdrOutput;
 }
+#ifdef _WIN32
+void SetShortcutProcess(unsigned long pid) { gShortcutProcess = (DWORD)pid; }
+#else
+void SetShortcutProcess(unsigned long) {}
+#endif
+
 void PollHotkeys(uint32_t api) {
     PollHotkeysImpl(api);
     // HDR output works in Direct3D 11 and 12 games only (hdr_output.cpp, which sets the state for those after this):

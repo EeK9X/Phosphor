@@ -112,11 +112,16 @@ Videos tab appears:
   Phosphor then offers to add the line that loads it to mpv.conf, and copies that line to the clipboard either
   way. Export again after changing the video look. Use either the export or the filter for mpv, not both, or the
   look is drawn twice. On videos with non-square pixels (some DVDs) the mask looks a little softer.
-- Browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player): not filtered for now. The screen copy that
-  filtered them in the Experimental build is paused while it is rebuilt and tested on real Windows with a real
-  browser. Phosphor can't go into these apps, so it can't filter them any other way.
+- Browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player), Experimental build only: switch on
+  "Filter browsers and Store apps" on the Videos tab and Add the app. While a listed app is in front and fills
+  the screen (a video in full screen, F11), Phosphor copies the screen, filters the copy and shows it on top;
+  clicks go through to the app, and Ctrl+F10 turns the filter off and on. A window, the taskbar or any other app
+  is left alone. Phosphor can't go into these apps, so this is the only way it can filter them. Windows may draw
+  a thin yellow frame around the screen while it's being copied (always on Windows 10; Phosphor asks Windows 11
+  to leave it off).
 - Not filtered: videos with copy protection (DRM, for example Netflix, Disney+ or paid YouTube movies). Windows
-  hides them from other programs on purpose ("copy protected"), and Phosphor never tries to get around it.
+  hides them from other programs on purpose (the copy is black), so the browser filter steps aside and the video
+  plays as it is; Phosphor never tries to get around it.
 Switching "Videos and other apps" off hides the tab and turns the filter off in players; your list is kept.
 
 OPTIONS TAB
@@ -200,7 +205,8 @@ Update channel (About tab): Stable, the default, or Experimental. Experimental b
 are widely tested, and something may not work. They say "Experimental" after the version in the title bar. Pick
 Experimental, then press "Check for updates" to install that build. To go back, pick Stable and press "Check for
 updates": Phosphor offers the Stable build even if its version is the same or lower, and keeps your settings.
-Only in the Experimental build now: HDR output (CRT filter tab > Picture) and Real composite (Signal page, for the Composite and RF cables: Off; PlayStation, Saturn, N64; NES and SNES;
+Only in the Experimental build now: HDR output (CRT filter tab > Picture), Filter browsers and Store apps (Videos
+tab) and Real composite (Signal page, for the Composite and RF cables: Off; PlayStation, Saturn, N64; NES and SNES;
 Mega Drive / Genesis). Real composite sends the color on a carrier wave like a composite cable and decodes it like a
 TV: rainbows, crawling dots at color edges, and dithering that blends into see-through or new colors. It works while
 the Experimental app is open; Direct3D 9 games keep the plain composite look.
