@@ -537,7 +537,7 @@ struct ScreenCopy {
         }
         return session->StartCapture();
     }
-    // The newest frame (null if none; older waiting ones are skipped), as a texture, and the size of the window's
+    // The newest frame (null if none; older waiting ones are skipped), as a texture, and the size of the screen's
     // picture in it. The caller copies from it and then calls Done, which hands the frame back to Windows.
     wgc::IDirect3D11CaptureFrame* frame = nullptr;
     ID3D11Texture2D* Next(wgc::SizeInt32* content, HRESULT* error) {
@@ -568,10 +568,9 @@ struct ScreenCopy {
     }
     void Done(ID3D11Texture2D* tex) {
         SafeRelease(tex);
-        wgc::SizeInt32 content{};
-        if (frame) frame->get_ContentSize(&content);
         CloseRelease(frame);
-        // The window changed size: new buffers for the next frames.
+        // The screen changed size: new buffers for the next frames.
+        const wgc::SizeInt32 content = lastContent;
         if (content.Width > 0 && content.Height > 0 && (content.Width != size.Width || content.Height != size.Height)) {
             size = content;
             pool->Recreate(device, wgc::kPixelFormatB8G8R8A8, 2, size);
@@ -629,6 +628,13 @@ struct TestFiles {
         }
     }
 };
+
+// The look the pass draws with, as bytes to compare (the frame counter left out).
+std::string LookOf(UINT w, UINT h) {
+    rt::PassParams p = rt::MakeParams(w, h, false, false);
+    p.signal.frame = 0;
+    return std::string((const char*)&p, sizeof p);
+}
 
 // window: the app's window (in front, filling the screen); w x h: the screen and the overlay.
 void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT w, UINT h) {
@@ -724,7 +730,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
 
         bool noticed = false, asideLogged = false;
         bool misfitLogged = false;
-        rt::PassParams lastLook{};   // the look of the last drawn picture
+        std::string lastLook;   // the look of the last drawn picture (LookOf)
         bool pending = false;   // the back buffer holds a copy not drawn yet (filter off, or aside, when it came)
         const ULONGLONG started = GetTickCount64();
         bool summary = false;   // one line in the log after 10 s: is the copy keeping up?
@@ -735,6 +741,18 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
             ID3D11Texture2D* back = nullptr;
             if (FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) break;
             bool fresh = false;
+            // A new picture of the whole screen in src: into the back buffer, unless it's the same as the one before
+            // (the overlay changed, or a paused video): then there's nothing to do.
+            auto take = [&](ID3D11Texture2D* src) {
+                const D3D11_BOX box{0, 0, 0, w, h, 1};
+                if (comparing && !change.Take(ctx, src, box)) {
+                    ++unchanged;
+                    return;
+                }
+                ctx->CopySubresourceRegion(back, 0, 0, 0, 0, src, 0, &box);
+                fresh = true;
+                blank.Push(dev, ctx, back, w, h);
+            };
             if (g_testSource) {
                 if (!card) {
                     D3D11_TEXTURE2D_DESC d{};
@@ -749,34 +767,18 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
                     }
                 }
                 DrawTestCard(ctx, card, w, h, copied);
-                const D3D11_BOX box{0, 0, 0, w, h, 1};
-                if (!comparing || change.Take(ctx, card, box)) {
-                    ctx->CopyResource(back, card);
-                    fresh = true;
-                    blank.Push(dev, ctx, back, w, h);
-                } else {
-                    ++unchanged;
-                }
+                take(card);
             } else {
                 wgc::SizeInt32 content{};
                 HRESULT err = S_OK;
                 if (ID3D11Texture2D* tex = copy.Next(&content, &err)) {
                     D3D11_TEXTURE2D_DESC td;
                     tex->GetDesc(&td);
-                    const UINT ww = std::min({(UINT)std::max(content.Width, 0), td.Width, w});
-                    const UINT hh = std::min({(UINT)std::max(content.Height, 0), td.Height, h});
                     // Only whole pictures of the screen (a smaller one, during a resolution change, would leave
                     // older filtered pixels around it); the copy restarts with the new size.
-                    if (ww == w && hh == h && td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
-                        D3D11_BOX box{0, 0, 0, ww, hh, 1};
-                        // The same picture as before (the overlay changed, or a paused video): nothing to do.
-                        if (!comparing || change.Take(ctx, tex, box)) {
-                            ctx->CopySubresourceRegion(back, 0, 0, 0, 0, tex, 0, &box);
-                            fresh = true;
-                            blank.Push(dev, ctx, back, w, h);
-                        } else {
-                            ++unchanged;
-                        }
+                    if (content.Width == (LONG)w && content.Height == (LONG)h && td.Width >= w && td.Height >= h &&
+                        td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
+                        take(tex);
                     } else if (!misfitLogged) {
                         misfitLogged = true;
                         rt::Log("Screen copy: a picture of the screen doesn't fit (content %dx%d, texture %ux%u, format %d).",
@@ -811,9 +813,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
             // picture) over a window that hasn't changed since, so the overlay never shows an older picture.
             const bool on = rt::Enabled() && !aside;
             // A new look (the app, a shortcut) over a still picture: draw the newest copy again with it.
-            rt::PassParams look = rt::MakeParams(w, h, false, false);
-            look.signal.frame = 0;
-            if (drawn && !pending && comparing && change.have && std::memcmp(&look, &lastLook, sizeof look) != 0) {
+            if (drawn && !pending && comparing && change.have && LookOf(w, h) != lastLook) {
                 ID3D11Texture2D* again = nullptr;
                 if (SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&again))) {
                     ctx->CopyResource(again, change.Newest());
@@ -822,7 +822,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
                 }
             }
             if (pending && on) {
-                lastLook = look;
+                if (comparing) lastLook = LookOf(w, h);
                 pass->Draw(swap, dx::ColorInfo{});
                 files.AfterDraw(dev, ctx, swap, ++drawn);
                 swap->Present(0, 0);
