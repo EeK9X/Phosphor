@@ -197,6 +197,11 @@ jobs:
         timeout-minutes: 10
         run: bash tests/preset_library_test.sh
 
+      - name: "UI test: preset suggestions and a look per console in RetroArch"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/suggest_test.sh
+
       - name: "Export for mpv: the shader in a real mpv"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15

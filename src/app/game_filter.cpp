@@ -110,7 +110,12 @@ bool IsEmulator(const std::wstring& exe) {
         L"duckstation.exe", L"ppssppwindows64.exe", L"ppssppwindows.exe", L"vita3k.exe", L"shadps4.exe", L"flycast.exe",
         L"redream.exe", L"melonds.exe", L"mame.exe", L"mame64.exe", L"mednafen.exe", L"ares.exe", L"bsnes.exe",
         L"mesen.exe", L"snes9x.exe", L"snes9x-x64.exe", L"project64.exe", L"mgba.exe", L"scummvm.exe", L"dosbox.exe",
-        L"dosbox-x.exe", L"dosbox-staging.exe", L"86box.exe", L"pcem.exe"};
+        L"dosbox-x.exe", L"dosbox-staging.exe", L"86box.exe", L"pcem.exe",
+        // 0.38: the rest of presets/suggest.txt's emulators (a unit test keeps the two in step)
+        L"mameui64.exe", L"fbneo.exe", L"fbneo64.exe", L"stella.exe", L"stella64.exe", L"nestopia.exe", L"punes.exe",
+        L"punes64.exe", L"fceux.exe", L"fceux64.exe", L"simple64-gui.exe", L"rmg.exe", L"sudachi.exe", L"sameboy.exe",
+        L"nanoboyadvance.exe", L"visualboyadvance-m.exe", L"desmume.exe", L"blastem.exe", L"yabasanshiro.exe",
+        L"kronos.exe", L"winuae.exe", L"winuae64.exe", L"x64sc.exe"};
     return names.count(FileNameOf(exe)) != 0;
 }
 

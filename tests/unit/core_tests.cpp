@@ -9,6 +9,7 @@
 #include "../../src/common/mpv_shader.h"
 #include "../../src/common/preset.h"
 #include "../../src/common/settings.h"
+#include "../../src/common/suggest.h"
 #include "../../src/common/version.h"
 #include "../../src/layer/runtime.h"
 #include "check.h"
@@ -164,6 +165,17 @@ TEST("games kept in phosphor.ini by 0.6 and older still load") {
     // A profile file wins over the old section.
     Write(g_dir / "profiles" / "oldgame.exe.ini", "[profile]\nsource_lines=360\n");
     CHECK_EQ(LoadSettings("oldgame.exe").sourceLines, 360);
+}
+
+TEST("a console in a multi-system emulator has its own look, else the emulator's (0.38)") {
+    UseIni("[default]\nsource_lines=480\n");
+    Write(g_dir / "profiles" / "retroarch.exe.ini", "[profile]\nsource_lines=240\n");
+    CHECK_EQ(LoadSettings("retroarch.exe@nes").sourceLines, 240);   // no NES look yet: RetroArch's
+    Write(g_dir / "profiles" / "retroarch.exe@nes.ini", "[profile]\nsource_lines=224\n");
+    CHECK_EQ(LoadSettings("RetroArch.exe@nes").sourceLines, 224);
+    CHECK_EQ(LoadSettings("retroarch.exe").sourceLines, 240);        // the emulator's own look is unchanged
+    CHECK_EQ(LoadSettings("retroarch.exe@snes").sourceLines, 240);
+    CHECK_EQ(LoadSettings("me@home.exe").sourceLines, 480);           // '@' in a program's own name: not a console
 }
 
 TEST("profiles folder can be moved with [paths] profiles=") {
@@ -1557,6 +1569,166 @@ TEST("golden: every CRT model's sample picture matches its reference") {
         if (off) std::printf("  model %d: %d values differ, by up to %d\n", m, off, worst);
         CHECK_EQ(off, 0);
     }
+}
+
+// ---------------------------------------------------------------- preset suggestions (0.38)
+
+namespace {
+std::string ReadRepoFile(const char* path) {
+    std::ifstream f(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), {});
+}
+const char* kSmallList =
+    "[suggest]\nformat=1\nversion=3\nlegacy_api=pc\n"
+    "[consoles]\nmd=Sega Genesis|console-genesis-composite.phosphor\nps=PlayStation|console-playstation-composite.phosphor\n"
+    "gb=Game Boy|\npc=Older PC game|pc-trinitron-monitor.phosphor\n"
+    "[programs]\nretroarch.exe=cores\nduckstation*=ps\nduckstation-gb.exe=gb\n"
+    "[cores]\ngenesis_plus_gx*=md\npcsx_rearmed=ps\n"
+    "[folders]\nsega classics=md\n";
+}  // namespace
+
+TEST("suggest: the list this repository publishes reads cleanly and names only presets in the library") {
+    const SuggestList list = ParseSuggestList(ReadRepoFile("presets/suggest.txt"));
+    CHECK(list.ok());
+    CHECK(list.version >= 1);
+    CHECK(list.consoles.size() >= 20);
+    const LibraryIndex lib = ParseLibraryIndex(ReadRepoFile("presets/library.txt"));
+    CHECK(lib.ok());
+    for (const auto& c : list.consoles) {
+        if (c.preset.empty()) continue;
+        const bool listed = std::any_of(lib.presets.begin(), lib.presets.end(), [&](const LibraryEntry& e) { return e.file == c.preset; });
+        if (!listed) check::Fail(__FILE__, __LINE__, "not in the library: " + c.preset);
+    }
+    // The library publishes the list too, so "Get new presets" can bring a newer one.
+    CHECK(std::any_of(lib.data.begin(), lib.data.end(), [](const LibraryEntry& e) { return e.file == "suggest.txt"; }));
+    // Every emulator the list names is also one the Games tab treats as a game (game_filter.cpp IsEmulator).
+    for (const auto& r : list.programs) {
+        if (r.pattern.back() == '*') continue;
+        if (!IsEmulator(std::wstring(r.pattern.begin(), r.pattern.end())))
+            check::Fail(__FILE__, __LINE__, "not in IsEmulator: " + r.pattern);
+    }
+    // Spot checks on the shipped list.
+    auto console = [&](const char* path, const char* core = "") {
+        SuggestFacts f;
+        f.exePath = path;
+        f.core = core;
+        const SuggestMatch m = MatchConsole(list, f);
+        return m.console ? m.console->id : std::string("-");
+    };
+    CHECK_EQ(console("C:\\Emu\\Dolphin-x64\\Dolphin.exe"), std::string("gamecube"));
+    CHECK_EQ(console("C:\\Emu\\DuckStation\\duckstation-qt-x64-ReleaseLTCG.exe"), std::string("playstation"));
+    CHECK_EQ(console("C:\\RetroArch-Win64\\retroarch.exe", "genesis_plus_gx"), std::string("mega_drive"));
+    CHECK_EQ(console("C:\\RetroArch-Win64\\retroarch.exe", "snes9x"), std::string("snes"));
+    CHECK_EQ(console("C:\\RetroArch-Win64\\retroarch.exe", "mupen64plus_next_gles3"), std::string("n64"));
+    CHECK_EQ(console("D:\\SteamLibrary\\steamapps\\common\\Sega Classics\\SEGAGameRoom.exe"), std::string("mega_drive"));
+    CHECK_EQ(console("C:\\Games\\Cyberpunk 2077\\bin\\x64\\Cyberpunk2077.exe"), std::string("-"));
+}
+
+TEST("suggest: program, core, folder and old DirectX rules find the console; exact names beat '*'") {
+    const SuggestList list = ParseSuggestList(kSmallList);
+    CHECK(list.ok());
+    CHECK_EQ(list.version, 3L);
+    auto match = [&](const char* path, const char* core, bool legacy) {
+        SuggestFacts f;
+        f.exePath = path;
+        f.core = core;
+        f.legacyApi = legacy;
+        return MatchConsole(list, f);
+    };
+    SuggestMatch m = match("C:/Emu/RetroArch/RetroArch.EXE", "Genesis_Plus_GX_Wide", false);
+    CHECK(m.perConsole);
+    CHECK(m.console && m.console->id == "md");
+    m = match("C:\\Emu\\RetroArch\\retroarch.exe", "", false);   // no core loaded yet: per console, none known
+    CHECK(m.perConsole);
+    CHECK(m.console == nullptr);
+    m = match("C:\\Emu\\RetroArch\\retroarch.exe", "unknown_core", true);   // RetroArch never falls back to the API
+    CHECK(m.console == nullptr);
+    m = match("C:\\Emu\\duckstation-gb.exe", "", false);   // the exact rule wins over duckstation*
+    CHECK(m.console && m.console->id == "gb");
+    CHECK(!m.perConsole);
+    m = match("C:\\Emu\\DuckStation-Qt.exe", "", false);
+    CHECK(m.console && m.console->id == "ps");
+    m = match("E:\\steam\\steamapps\\common\\Sega Classics\\SEGAGameRoom.exe", "", true);   // folder before the API
+    CHECK(m.console && m.console->id == "md");
+    m = match("C:\\sega classics", "", false);   // the program's own name is not a folder
+    CHECK(m.console == nullptr);
+    m = match("C:\\Games\\Old\\game.exe", "", true);
+    CHECK(m.console && m.console->id == "pc");
+    m = match("C:\\Games\\New\\game.exe", "", false);
+    CHECK(m.console == nullptr);
+    CHECK(!MatchConsole(SuggestList{}, SuggestFacts{}).console);
+}
+
+TEST("suggest: a list with a broken line is refused whole; unknown sections and keys are skipped") {
+    auto err = [](const std::string& text) { return ParseSuggestList(text).error; };
+    const std::string head = "[suggest]\nformat=1\nversion=1\n[consoles]\nmd=Sega Genesis|console-genesis-composite.phosphor\n";
+    CHECK(err(head) == SuggestError::None);
+    CHECK(err(head + "[programs]\nx.exe=nope\n") == SuggestError::BadEntry);          // unknown console
+    CHECK(err(head + "[programs]\nx.exe=md\nx.exe=md\n") == SuggestError::BadEntry);  // listed twice
+    CHECK(err(head + "[programs]\nX.exe=md\n") == SuggestError::BadEntry);            // upper case
+    CHECK(err(head + "[programs]\na*b.exe=md\n") == SuggestError::BadEntry);          // '*' not at the end
+    CHECK(err(head + "[programs]\n*=md\n") == SuggestError::BadEntry);                // matches everything
+    CHECK(err(head + "[programs]\n..\\x.exe=md\n") == SuggestError::BadEntry);        // a path
+    CHECK(err(head + "[cores]\nsnes=cores\n") == SuggestError::BadEntry);              // "cores" only in [programs]
+    CHECK(err(head + "[consoles]\nMD2=X|\n") == SuggestError::BadEntry);              // id
+    CHECK(err(head + "[consoles]\nmd2=X|../evil.phosphor\n") == SuggestError::BadEntry);   // preset file name
+    CHECK(err(head + "[consoles]\nmd2=" + std::string(41, 'x') + "|\n") == SuggestError::BadEntry);   // name too long
+    CHECK(err(head + "[consoles]\nmd=Again|\n") == SuggestError::BadEntry);           // console listed twice
+    CHECK(err("[suggest]\nformat=1\nversion=1\nlegacy_api=nope\n") == SuggestError::BadEntry);
+    CHECK(err("[suggest]\nformat=2\nversion=9\n") == SuggestError::NewerFormat);
+    CHECK(err("[suggest]\nversion=9\n") == SuggestError::NotList);
+    CHECK(err("") == SuggestError::Empty);
+    CHECK(err(std::string("[suggest]\0format=1", 18)) == SuggestError::NotList);
+    CHECK(err(head + std::string(kSuggestMaxBytes, ';')) == SuggestError::TooBig);
+    const SuggestList later = ParseSuggestList(head + "future_key=1\n[titles]\nanything goes here=md\n[programs]\nx.exe=md\n");
+    CHECK(later.ok());
+    CHECK_EQ(later.programs.size(), (size_t)1);
+    // A rule may come before the console it names.
+    CHECK(err("[suggest]\nformat=1\nversion=1\n[programs]\nx.exe=md\n[consoles]\nmd=Sega Genesis|\n") == SuggestError::None);
+}
+
+TEST("suggest: the downloaded list is used only when it reads cleanly and is newer than the built-in one") {
+    const SuggestList builtIn = ParseSuggestList("[suggest]\nformat=1\nversion=4\n");
+    const SuggestList newer = ParseSuggestList("[suggest]\nformat=1\nversion=5\n");
+    const SuggestList older = ParseSuggestList("[suggest]\nformat=1\nversion=3\n");
+    const SuggestList broken = ParseSuggestList("[suggest]\nformat=1\nversion=9\n[programs]\nx.exe=nope\n");
+    CHECK(&PickSuggestList(builtIn, newer) == &newer);
+    CHECK(&PickSuggestList(builtIn, older) == &builtIn);
+    CHECK(&PickSuggestList(builtIn, builtIn) == &builtIn);
+    CHECK(&PickSuggestList(builtIn, broken) == &builtIn);
+    CHECK(&PickSuggestList(broken, older) == &older);
+}
+
+TEST("suggest: console sections, core names and the Not now list") {
+    CHECK_EQ(ConsoleSection("RetroArch.exe", "mega_drive"), std::string("retroarch.exe@mega_drive"));
+    CHECK_EQ(SectionProgram("retroarch.exe@mega_drive"), std::string("retroarch.exe"));
+    CHECK_EQ(SectionConsole("retroarch.exe@mega_drive"), std::string("mega_drive"));
+    CHECK_EQ(SectionProgram("retroarch.exe"), std::string("retroarch.exe"));
+    CHECK_EQ(SectionConsole("retroarch.exe"), std::string());
+    CHECK_EQ(SectionProgram("me@home.exe"), std::string("me@home.exe"));   // '@' in a program's own name
+    CHECK_EQ(SectionConsole("me@home.exe"), std::string());
+    CHECK_EQ(SectionConsole("@nes"), std::string());
+    CHECK_EQ(LibretroCore("Genesis_Plus_GX_libretro.dll"), std::string("genesis_plus_gx"));
+    CHECK_EQ(LibretroCore("_libretro.dll"), std::string());
+    CHECK_EQ(LibretroCore("d3d11.dll"), std::string());
+    const auto list = ParseSectionList(" Dolphin.exe, retroarch.exe@nes,,dolphin.exe ");
+    CHECK_EQ(list.size(), (size_t)2);
+    CHECK_EQ(JoinSectionList(list), std::string("dolphin.exe, retroarch.exe@nes"));
+    CHECK_EQ(JoinSectionList({"a,b", "c"}), std::string("c"));
+}
+
+TEST("library: [data] lists the suggestions file; other names are skipped, a bad checksum refuses the index") {
+    const std::string head = "[library]\nformat=1\nversion=5\n[presets]\na.phosphor=" + std::string(64, 'a') + "\n";
+    LibraryIndex x = ParseLibraryIndex(head + "[data]\nsuggest.txt=" + std::string(64, 'b') + "\nlater.bin=" + std::string(64, 'c') + "\n");
+    CHECK(x.ok());
+    CHECK_EQ(x.data.size(), (size_t)1);
+    CHECK_EQ(x.presets.size(), (size_t)1);
+    if (!x.data.empty()) CHECK_EQ(x.data[0].file, std::string("suggest.txt"));
+    CHECK(ParseLibraryIndex(head + "[data]\nsuggest.txt=xyz\n").error == LibraryError::BadEntry);
+    CHECK(ParseLibraryIndex(head + "[data]\nsuggest.txt=" + std::string(64, 'b') + "\nsuggest.txt=" + std::string(64, 'b') + "\n").error ==
+          LibraryError::BadEntry);
+    CHECK(LibraryDataNameOk("suggest.txt"));
+    CHECK(!LibraryDataNameOk("../suggest.txt"));
 }
 
 int main() {

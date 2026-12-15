@@ -13,6 +13,8 @@
 //   version=3                goes up with every change; Phosphor refuses an index older than the one it last used
 //   [presets]
 //   sony-pvm-sharp.phosphor=<sha256 of the file, 64 lower-case hex digits>
+//   [data]                   0.38: other files of the library, by name and SHA-256 (older versions skip the section)
+//   suggest.txt=<sha256>     the preset suggestions list (suggest.h)
 //
 // Only data: a preset holds setting values, never a path, a command or shader code (see preset.h). File names are
 // checked here and never come from a preset's own name. Downloads go to Presets\Downloaded, which only this feature
@@ -54,6 +56,7 @@ struct LibraryIndex {
     int format = 0;
     long version = 0;
     std::vector<LibraryEntry> presets;   // in the order listed
+    std::vector<LibraryEntry> data;      // [data]: only names LibraryDataNameOk allows
     bool ok() const { return error == LibraryError::None; }
 };
 
@@ -61,6 +64,9 @@ LibraryIndex ParseLibraryIndex(const std::string& bytes);
 // A file name the library may use: 1..kLibraryFileMax characters of a-z, 0-9, '-' and '_' (starting with a letter
 // or digit), then ".phosphor". Lower case only, so it is the same file on every file system.
 bool LibraryFileNameOk(const std::string& file);
+
+// A [data] file name this Phosphor knows: suggest.txt. Others are skipped (a later version's files).
+bool LibraryDataNameOk(const std::string& file);
 
 // What the person's copy remembers (Presets\Downloaded\library.ini).
 struct LibraryState {

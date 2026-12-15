@@ -17,6 +17,7 @@
 #include "../common/library.h"
 #include "../common/preset.h"
 #include "../common/settings.h"
+#include "../common/suggest.h"
 #include "../common/version.h"
 #include "games.h"
 
@@ -666,6 +667,21 @@ LibraryResult* CheckLibrary() {
         out->items.clear();
         out->needsNewer = 0;
         return out;
+    }
+    // 0.38: the suggestions list. Data only (src/common/suggest.h), so a newer one is kept at once; a missing or
+    // broken one is skipped without failing the preset check, and the list already in use stays.
+    for (const auto& e : index.data) {
+        if (e.file != kSuggestFile) continue;
+        const std::wstring path = LibraryDir() + L"\\" + Utf8ToWide(e.file);
+        const std::string have = ReadSmallFile(path, kSuggestMaxBytes);
+        if (!have.empty() && Sha256(have) == e.sha256) continue;
+        const Response r = GetBuildFile(L"presets/" + Utf8ToWide(e.file));
+        if (r.status != 200 || r.body.size() > kSuggestMaxBytes || Sha256(r.body) != e.sha256) continue;
+        const SuggestList fresh = ParseSuggestList(r.body), old = ParseSuggestList(have);
+        if (!fresh.ok() || (old.ok() && fresh.version <= old.version)) continue;
+        CreateDirectoryW(Utf8ToWide(PresetsDir()).c_str(), nullptr);
+        CreateDirectoryW(LibraryDir().c_str(), nullptr);
+        if (WriteFileAtomic(path, r.body)) out->suggestUpdated = true;
     }
     // Remember the check (nothing else changes until the person adds presets).
     LibraryState next = state;

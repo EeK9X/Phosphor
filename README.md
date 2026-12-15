@@ -14,6 +14,7 @@ and emulators on Windows. You switch it on per game, and the filter runs inside 
   colors, including Japanese TVs (NTSC-J, 9300 K).
 - Optional screen curve, color fringing and bezels that reflect the picture.
 - Profiles per game, presets you can save, share as small `.phosphor` files and import, and a preset library.
+- Preset suggestions for emulators and retro collections (the console is recognized on your PC; nothing is sent anywhere), and a saved look per console inside RetroArch.
 - Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
 - Hotkeys in game: Ctrl+F10 turns the filter on or off.
 

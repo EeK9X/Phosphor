@@ -375,7 +375,13 @@ Settings LoadSettings(const std::string& exeName) {
     const std::string game = Lower(exeName);
     if (!game.empty()) {
         const std::string profile = ReadText(ProfilePath(game));
+        // 0.38: a console in a multi-system emulator ("retroarch.exe@nes", suggest.h) without its own look uses the
+        // emulator's.
+        const size_t at = game.find_last_of('@');
+        const bool console = at != std::string::npos && at > 0 && at + 1 < game.size() &&
+                             game.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_", at + 1) == std::string::npos;
         if (!profile.empty()) ForSection(profile, "profile", apply);
+        else if (console) return LoadSettings(game.substr(0, at));
         else ForSection(text, game, apply);   // Phosphor 0.6 and older kept games in phosphor.ini
     }
     if (s.beamMax < s.beamMin) s.beamMax = s.beamMin;

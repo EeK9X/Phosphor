@@ -3,6 +3,8 @@
 //   fakegame.exe --dll NAME a window that loads NAME instead (for example d3d8.dll: an old DirectX game)
 //   fakegame.exe --layer    also behaves like the layer: status block, messages to the app, reads the control block
 //                           (F10: like Ctrl+F10; F7 / F8: like the previous / next preset shortcuts)
+//   fakegame.exe --core A --core2 B   like RetroArch (0.38): also loads core DLL A, titles the window "RetroArch A 1.0",
+//                           and F6 swaps to core B (unloads one, loads the other, retitles), as loading other content does
 // With --layer it appends every settings change it receives to fakegame.log next to itself.
 
 #include <windows.h>
@@ -24,6 +26,25 @@ uint64_t g_frames = 0;
 bool g_on = true;
 int g_mask = 1;
 std::string g_log;
+std::wstring g_cores[2];
+HMODULE g_core = nullptr;
+int g_coreIndex = 0;
+
+std::wstring Arg(const wchar_t* cmd, const wchar_t* name) {
+    const wchar_t* d = wcsstr(cmd, name);
+    if (!d) return {};
+    std::wstring v = d + wcslen(name);
+    return v.substr(0, v.find(L' '));
+}
+
+void LoadCore(HWND w, int index) {
+    if (g_cores[index].empty()) return;
+    if (g_core) FreeLibrary(g_core);
+    g_core = LoadLibraryW(g_cores[index].c_str());
+    g_coreIndex = index;
+    std::wstring name = g_cores[index].substr(0, g_cores[index].find(L"_libretro"));
+    SetWindowTextW(w, (L"RetroArch " + name + L" 1.0").c_str());
+}
 
 void Log(const char* text) {
     FILE* f = std::fopen(g_log.c_str(), "a");
@@ -69,6 +90,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == 2) Notify(phosphor::kEventTick);
         return 0;
     }
+    if (m == WM_KEYDOWN && w == VK_F6) {   // other content: RetroArch swaps its core
+        LoadCore(h, 1 - g_coreIndex);
+        return 0;
+    }
     if (m == WM_KEYDOWN && w == VK_F10) {   // like Ctrl+F10
         g_on = !g_on;
         Frame();
@@ -98,10 +123,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmd, int) {
     g_log = g_log.substr(0, g_log.find_last_of("\\/")) + "\\fakegame.log";
 
     std::wstring dll = L"vulkan-1.dll";
-    if (const wchar_t* d = wcsstr(cmd, L"--dll ")) {
-        dll = d + 6;
-        dll = dll.substr(0, dll.find(L' '));
-    }
+    if (wcsstr(cmd, L"--dll ")) dll = Arg(cmd, L"--dll ");
+    g_cores[0] = Arg(cmd, L"--core ");
+    g_cores[1] = Arg(cmd, L"--core2 ");
     LoadLibraryW(dll.c_str());
     WNDCLASSW wc{};
     wc.lpfnWndProc = Proc;
@@ -111,6 +135,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmd, int) {
     RegisterClassW(&wc);
     HWND w = CreateWindowW(L"FakeGame", L"Conker: Live & Reloaded", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 900, 600,
                            nullptr, nullptr, inst, nullptr);
+    LoadCore(w, 0);
     if (g_layer) {
         g_status = phosphor::OpenStatusBlock(phosphor::kApiVulkan);
         Notify(phosphor::kEventStarted);

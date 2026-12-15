@@ -64,6 +64,8 @@ bool LibraryFileNameOk(const std::string& file) {
     return true;
 }
 
+bool LibraryDataNameOk(const std::string& file) { return file == "suggest.txt"; }
+
 LibraryIndex ParseLibraryIndex(const std::string& bytes) {
     LibraryIndex x;
     if (bytes.empty()) { x.error = LibraryError::Empty; return x; }
@@ -95,16 +97,25 @@ LibraryIndex ParseLibraryIndex(const std::string& bytes) {
                 return x;
             }
             x.presets.push_back({key, value});
+        } else if (section == "[data]") {
+            if (!LibraryDataNameOk(key)) continue;   // a later version's file
+            if (!Hex64(value) || !seen.insert(key).second) {
+                x.error = LibraryError::BadEntry;
+                return x;
+            }
+            x.data.push_back({key, value});
         }
     }
     if (!hasFormat || !hasVersion || x.format < 1) {
         x.error = LibraryError::NotLibrary;
         x.presets.clear();
+        x.data.clear();
         return x;
     }
     if (x.format > kLibraryFormat) {
         x.error = LibraryError::NewerFormat;
         x.presets.clear();
+        x.data.clear();
     }
     return x;
 }
