@@ -1,4 +1,4 @@
-// Windows.Graphics.Capture (window capture, Windows 10 1903 and later) for phosphor_screen.exe, declared at the ABI
+// Windows.Graphics.Capture (screen capture, Windows 10 1903 and later) for phosphor_screen.exe, declared at the ABI
 // level because MinGW-w64 ships no complete header for it. The layouts and IIDs follow the Windows SDK metadata
 // (windows.graphics.capture.idl, windows.graphics.capture.interop.idl, windows.graphics.directx.direct3d11.idl and
 // its interop header); each interface lists every method in metadata order, so the vtables match.
@@ -105,6 +105,31 @@ constexpr GUID IID_IAgileObject = {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee
 constexpr GUID IID_IClosable = {0x30d5a829, 0x7fa4, 0x4026, {0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e}};
 struct IClosable : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE Close() = 0;
+};
+
+// Dirty regions (Windows 11 24H2, Windows Server 2025 and later): each frame says which parts of the picture changed.
+// A frame with none is a picture that didn't change (DWM drew the screen again for another window, such as the
+// overlay, which the copy leaves out).
+struct RectInt32 {
+    int32_t X, Y, Width, Height;
+};
+constexpr int32_t kDirtyRegionReportOnly = 0;   // GraphicsCaptureDirtyRegionMode::ReportOnly: whole pictures, regions listed
+// {AE99813C-C257-5759-8ED0-668C9B557ED4}
+constexpr GUID IID_IGraphicsCaptureSession4 = {0xae99813c, 0xc257, 0x5759, {0x8e, 0xd0, 0x66, 0x8c, 0x9b, 0x55, 0x7e, 0xd4}};
+struct IGraphicsCaptureSession4 : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_DirtyRegionMode(int32_t* value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_DirtyRegionMode(int32_t value) = 0;
+};
+// Windows.Foundation.Collections.IVectorView<RectInt32> (the first two methods are all this uses)
+struct IRectVectorView : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE GetAt(uint32_t index, RectInt32* item) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Size(uint32_t* size) = 0;
+};
+// {37869CFA-2B48-5EBF-9AFB-DFFD805DEFDB}
+constexpr GUID IID_IDirect3D11CaptureFrame2 = {0x37869cfa, 0x2b48, 0x5ebf, {0x9a, 0xfb, 0xdf, 0xfd, 0x80, 0x5d, 0xef, 0xdb}};
+struct IDirect3D11CaptureFrame2 : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_DirtyRegions(IRectVectorView** value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_DirtyRegionMode(int32_t* value) = 0;
 };
 
 }  // namespace wgc

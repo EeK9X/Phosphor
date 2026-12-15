@@ -1,4 +1,4 @@
-# Screen-copy filter (0.36) on a real Windows desktop (GitHub's windows-2022 runner) with a stand-in app: the window copy,
+# Screen-copy filter (0.36) on a real Windows desktop (GitHub's windows-2025 runner) with a stand-in app: the screen copy,
 # the overlay on top, clicks passing through it, and the overlay left out of screenshots.
 # Run from a folder holding phosphor_screen.exe and the stand-in browser msedge.exe (tests/fullscreen_app.cpp).
 #   powershell -ExecutionPolicy Bypass -File screen_test.ps1 <folder>
@@ -48,7 +48,7 @@ Start-Sleep 10
 
 $log = Get-Content -ErrorAction SilentlyContinue (Join-Path $data "phosphor.log") | Out-String
 $log
-Check "the screen copy starts for a listed app in full screen" ($log -match "Screen copy started: \d+x\d+, window copy \(")
+Check "the screen copy starts for a listed app in full screen" ($log -match "Screen copy started: \d+x\d+, screen copy \(")
 # [NullString]::Value: PowerShell turns $null into "" for a string parameter, and FindWindow would then look for an
 # empty title and find nothing.
 $overlay = [U]::FindWindow("PhosphorScreenOverlay", [NullString]::Value)

@@ -3,14 +3,15 @@
 //
 // Phosphor.exe starts it only while Videos > "Screen copy for browsers and apps" is on, and it quits with Phosphor.
 // While an app on the list (screen_apps.txt) is in front and fills its screen (a video in full screen), it copies
-// that app's window with Windows.Graphics.Capture (0.36; a copy of the whole screen with Desktop Duplication up to
-// 0.31 only updated while the mouse moved on some PCs and could take in the taskbar), runs the same Direct3D 11 pass
-// as in games over the copy, and shows the result in a window on top that clicks pass through and that screenshots
-// leave out. Anything else on screen, or the app in a window, is left alone. Videos with copy protection (DRM) come
+// that screen with Windows.Graphics.Capture (0.36; Desktop Duplication up to 0.31 only updated while the mouse moved
+// on some PCs), runs the same Direct3D 11 pass as in games over the copy, and shows the result in a window on top that
+// clicks pass through and that every screen copy leaves out (its own too). Not a copy of the app's window: Edge and
+// Chrome send a window copy no new pictures while a video plays (GitHub's Windows runner, 0.36 tests). Where Windows
+// says which parts of each picture changed (Windows 11 24H2 and later), pictures that didn't change are skipped. Anything else on screen, or the app in a window, is left alone. Videos with copy protection (DRM) come
 // through the copy black: the filter then steps aside and says so, so protected video always shows as it is.
 // It uses the shared video look ([video]); Ctrl+F10 and the other in-game shortcuts work while it's showing.
 //
-// Tests (no window copy under Wine): PHOSPHOR_SCREEN_TEST_SOURCE=1 draws a test card instead (with
+// Tests (no screen copy under Wine): PHOSPHOR_SCREEN_TEST_SOURCE=1 draws a test card instead (with
 // PHOSPHOR_SCREEN_TEST_BLANK=1 it goes black for a while); PHOSPHOR_SCREEN_DUMP and PHOSPHOR_SCREEN_STATS: TestFiles.
 
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
@@ -102,7 +103,7 @@ std::wstring WindowExe(HWND w) {
 }
 
 // A listed app's window in front that covers its whole screen, or null. rect: the screen; bounds: the window's
-// picture (without the invisible resize border, as a window copy holds it).
+// picture (without the invisible resize border).
 HWND FilterTarget(HMONITOR* monitor, RECT* rect, RECT* bounds) {
     HWND w = GetForegroundWindow();
     if (!w || w == g_overlay || !IsWindowVisible(w) || IsIconic(w)) return nullptr;
@@ -337,7 +338,7 @@ void CloseRelease(T*& p) {
 // A Windows.Graphics.Capture copy of one window (0.36). Unlike a copy of the whole screen (Desktop Duplication, up
 // to 0.31) it holds only that window's own picture: never the overlay on top, the taskbar or anything else, and it
 // gets every new frame of the window whether or not the mouse moves.
-struct WindowCopy {
+struct ScreenCopy {
     HANDLE arrived = CreateEventW(nullptr, FALSE, FALSE, nullptr);   // set by Windows for each new frame
     wgc::EventToken token{};
     bool hooked = false;
@@ -347,10 +348,13 @@ struct WindowCopy {
     wgc::IGraphicsCaptureSession* session = nullptr;
     wgc::SizeInt32 size{};
     UINT64 frames = 0;            // frames Windows handed over (the log compares them with the pictures used)
+    UINT64 unchanged = 0;         // ...and how many of them Windows said were the same picture
     wgc::SizeInt32 lastContent{};
+    bool dirtyRegions = false;    // Windows says which parts changed (Windows 11 24H2 and later)
+    bool changed = false;         // a frame taken since the last Done had changes (or Windows can't say)
 
-    // The window's own picture, or (screen set) everything on that screen, which leaves out the overlay.
-    HRESULT Start(ID3D11Device* dev, HWND window, HMONITOR screen) {
+    // Everything on that screen except the overlay (and other windows that ask to stay out of screen copies).
+    HRESULT Start(ID3D11Device* dev, HMONITOR screen) {
         wgc::IGraphicsCaptureSessionStatics* sessions = nullptr;
         HRESULT hr = Factory(L"Windows.Graphics.Capture.GraphicsCaptureSession", wgc::IID_IGraphicsCaptureSessionStatics, &sessions);
         if (FAILED(hr)) return hr;
@@ -361,8 +365,7 @@ struct WindowCopy {
         wgc::IGraphicsCaptureItemInterop* interop = nullptr;
         hr = Factory(L"Windows.Graphics.Capture.GraphicsCaptureItem", wgc::IID_IGraphicsCaptureItemInterop, &interop);
         if (FAILED(hr)) return hr;
-        hr = screen ? interop->CreateForMonitor(screen, wgc::IID_IGraphicsCaptureItem, (void**)&item)
-                    : interop->CreateForWindow(window, wgc::IID_IGraphicsCaptureItem, (void**)&item);
+        hr = interop->CreateForMonitor(screen, wgc::IID_IGraphicsCaptureItem, (void**)&item);
         interop->Release();
         if (FAILED(hr)) return hr;
         if (FAILED(hr = item->get_Size(&size))) return hr;
@@ -392,7 +395,15 @@ struct WindowCopy {
             s2->put_IsCursorCaptureEnabled(0);
             s2->Release();
         }
-        wgc::IGraphicsCaptureSession3* s3 = nullptr;   // no yellow frame around the window (Windows 11)
+        wgc::IGraphicsCaptureSession4* s4 = nullptr;
+        if (SUCCEEDED(session->QueryInterface(wgc::IID_IGraphicsCaptureSession4, (void**)&s4))) {
+            // PHOSPHOR_SCREEN_TEST_NO_DIRTY=1: as on Windows without the report (tests).
+            wchar_t no[4] = L"";
+            dirtyRegions = !GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_TEST_NO_DIRTY", no, 4) &&
+                           SUCCEEDED(s4->put_DirtyRegionMode(wgc::kDirtyRegionReportOnly));
+            s4->Release();
+        }
+        wgc::IGraphicsCaptureSession3* s3 = nullptr;   // no yellow frame around the screen (Windows 11)
         if (SUCCEEDED(session->QueryInterface(wgc::IID_IGraphicsCaptureSession3, (void**)&s3))) {
             s3->put_IsBorderRequired(0);
             s3->Release();
@@ -408,6 +419,8 @@ struct WindowCopy {
             *error = pool->TryGetNextFrame(&newer);
             if (FAILED(*error) || !newer) break;
             ++frames;
+            if (Changed(newer)) changed = true;
+            else ++unchanged;
             CloseRelease(frame);
             frame = newer;
         }
@@ -428,8 +441,23 @@ struct WindowCopy {
         if (!tex) Done(nullptr);
         return tex;
     }
+    // Whether a frame holds changes: no listed region means the same picture as the one before (with dirty regions).
+    bool Changed(wgc::IDirect3D11CaptureFrame* f) {
+        if (!dirtyRegions) return true;
+        wgc::IDirect3D11CaptureFrame2* f2 = nullptr;
+        if (FAILED(f->QueryInterface(wgc::IID_IDirect3D11CaptureFrame2, (void**)&f2))) return true;
+        wgc::IRectVectorView* regions = nullptr;
+        uint32_t count = 1;
+        if (SUCCEEDED(f2->get_DirtyRegions(&regions)) && regions) {
+            if (FAILED(regions->get_Size(&count))) count = 1;
+            regions->Release();
+        }
+        f2->Release();
+        return count > 0;
+    }
     void Done(ID3D11Texture2D* tex) {
         SafeRelease(tex);
+        changed = false;
         wgc::SizeInt32 content{};
         if (frame) frame->get_ContentSize(&content);
         CloseRelease(frame);
@@ -493,13 +521,13 @@ struct TestFiles {
 };
 
 // window: the app's window; at: where its picture starts, from the overlay's top left (the screen's).
-void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND overlay, UINT w, UINT h) {
+void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT w, UINT h) {
     RoInitialize(RO_INIT_MULTITHREADED);
     IDXGIAdapter1* adapter = nullptr;
     IDXGIOutput1* output = nullptr;
     ID3D11Device* dev = nullptr;
     ID3D11DeviceContext* ctx = nullptr;
-    WindowCopy copy;
+    ScreenCopy copy;
     BlankCheck blank;
     IDXGISwapChain1* swap = nullptr;
     IDCompositionDevice* dcomp = nullptr;
@@ -520,13 +548,10 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
             rt::Log("Screen copy: no Direct3D 11 device (0x%08lx).", (unsigned long)hr);
             break;
         }
-        wchar_t mode[16] = L"";
-        const bool wholeScreen = GetEnvironmentVariableW(L"PHOSPHOR_SCREEN_COPY", mode, 16) && wcscmp(mode, L"screen") == 0;
-        if (wholeScreen) at = POINT{0, 0};
         if (!g_testSource) {
-            hr = copy.Start(dev, window, wholeScreen ? monitor : nullptr);
+            hr = copy.Start(dev, monitor);
             if (FAILED(hr)) {
-                rt::Log("Screen copy: Windows can't copy this window (0x%08lx; Windows 10 1903 or later needed).", (unsigned long)hr);
+                rt::Log("Screen copy: Windows can't copy this screen (0x%08lx; Windows 10 1903 or later needed).", (unsigned long)hr);
                 break;
             }
         }
@@ -572,8 +597,9 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
         failed = false;
         char cls[64] = "";
         GetClassNameA(window, cls, sizeof(cls));
-        rt::Log("Screen copy started: %ux%u, %s (window class %s, picture %dx%d at %ld,%ld).", w, h,
-                g_testSource ? "test card" : wholeScreen ? "screen copy" : "window copy", cls, copy.size.Width, copy.size.Height, at.x, at.y);
+        rt::Log("Screen copy started: %ux%u, %s (window class %s, copy %dx%d; %s).", w, h, g_testSource ? "test card" : "screen copy",
+                cls, copy.size.Width, copy.size.Height,
+                copy.dirtyRegions ? "unchanged pictures skipped" : "every picture filtered: Windows doesn't say what changed");
 
         // Ctrl+F10 and the other shortcuts work while the filtered app has the focus (it always has, not this one).
         DWORD appPid = 0;
@@ -586,7 +612,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
         const ULONGLONG started = GetTickCount64();
         bool summary = false;   // one line in the log after 10 s: is the copy keeping up?
         while (!cap->stop.load()) {
-            // Wait for a new frame of the window (Windows says when), or 50 ms for the shortcuts and the black check.
+            // Wait for a new frame of the screen (Windows says when), or 50 ms for the shortcuts and the black check.
             if (g_testSource) Sleep(16);
             else WaitForSingleObject(copy.arrived, 50);
             ID3D11Texture2D* back = nullptr;
@@ -599,23 +625,22 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
             } else {
                 wgc::SizeInt32 content{};
                 HRESULT err = S_OK;
-                if (ID3D11Texture2D* tex = copy.Next(&content, &err)) {
+                ID3D11Texture2D* tex = copy.Next(&content, &err);
+                if (tex && !copy.changed) {
+                    copy.Done(tex);   // the same picture again (DWM drew the screen for the overlay): nothing to do
+                } else if (tex) {
                     D3D11_TEXTURE2D_DESC td;
                     tex->GetDesc(&td);
-                    // The part of the window's picture that is on this screen (a full-screen window: all of it).
-                    const LONG sx = std::max(0L, -at.x), sy = std::max(0L, -at.y);
-                    const LONG dxp = std::max(0L, at.x), dyp = std::max(0L, at.y);
-                    const LONG cw = std::min<LONG>({(LONG)content.Width, (LONG)td.Width}) - sx;
-                    const LONG ch = std::min<LONG>({(LONG)content.Height, (LONG)td.Height}) - sy;
-                    const LONG ww = std::min(cw, (LONG)w - dxp), hh = std::min(ch, (LONG)h - dyp);
+                    const UINT ww = std::min({(UINT)std::max(content.Width, 0), td.Width, w});
+                    const UINT hh = std::min({(UINT)std::max(content.Height, 0), td.Height, h});
                     if (ww > 0 && hh > 0 && td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
-                        D3D11_BOX box{(UINT)sx, (UINT)sy, 0, (UINT)(sx + ww), (UINT)(sy + hh), 1};
-                        ctx->CopySubresourceRegion(back, 0, (UINT)dxp, (UINT)dyp, 0, tex, 0, &box);
+                        D3D11_BOX box{0, 0, 0, ww, hh, 1};
+                        ctx->CopySubresourceRegion(back, 0, 0, 0, 0, tex, 0, &box);
                         fresh = true;
                         blank.Push(dev, ctx, back, w, h);
                     } else if (!misfitLogged) {
                         misfitLogged = true;
-                        rt::Log("Screen copy: a picture of the window doesn't fit (content %dx%d, texture %ux%u, format %d).",
+                        rt::Log("Screen copy: a picture of the screen doesn't fit (content %dx%d, texture %ux%u, format %d).",
                                 content.Width, content.Height, td.Width, td.Height, (int)td.Format);
                     }
                     copy.Done(tex);
@@ -657,9 +682,10 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, POINT at, HWND ove
             files.Stats(drawn, copied, aside, ++looks);
             if (!summary && GetTickCount64() - started >= 10000) {
                 summary = true;
-                rt::Log("Screen copy: %llu new pictures of the window in the first 10 s, %llu filtered (%llu frames from "
-                        "Windows, the last %dx%d).", (unsigned long long)copied, (unsigned long long)drawn,
-                        (unsigned long long)copy.frames, copy.lastContent.Width, copy.lastContent.Height);
+                rt::Log("Screen copy: %llu new pictures in the first 10 s, %llu filtered (%llu frames from Windows, %llu of them "
+                        "unchanged; the last %dx%d).", (unsigned long long)copied, (unsigned long long)drawn,
+                        (unsigned long long)copy.frames, (unsigned long long)copy.unchanged, copy.lastContent.Width,
+                        copy.lastContent.Height);
             }
             // Show the overlay once it holds a filtered picture; hide it while the filter is off (Ctrl+F10) or aside.
             const bool want = on && drawn > 0;
@@ -705,8 +731,7 @@ void StartCapture(HWND target, HMONITOR monitor, const RECT& r, const RECT& boun
     g_targetRect = bounds;
     SetWindowPos(g_overlay, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_HIDEWINDOW);
     g_capture = new Capture();
-    const POINT at{bounds.left - r.left, bounds.top - r.top};
-    g_capture->thread = std::thread(CaptureLoop, g_capture, monitor, target, at, g_overlay, (UINT)(r.right - r.left), (UINT)(r.bottom - r.top));
+    g_capture->thread = std::thread(CaptureLoop, g_capture, monitor, target, g_overlay, (UINT)(r.right - r.left), (UINT)(r.bottom - r.top));
 }
 
 // Looks at the window in front again: start, keep or stop the filter.

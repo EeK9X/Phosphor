@@ -3,8 +3,8 @@
 # (PHOSPHOR_SCREEN_TEST_SOURCE) and saves its filtered picture (PHOSPHOR_SCREEN_DUMP). Checks: it starts only while a
 # listed app is in front and fills the screen; the picture gets the video look (scanlines at the [video] line count);
 # its size and place hold steady from frame to frame (0.31 shook left and right); a picture that turns black (as
-# copy-protected video does in a window copy) makes the filter step aside, and it comes back with the picture; a
-# windowed or unlisted app is left alone. The real window copy is tested on Windows with a real video in Edge and
+# copy-protected video does in a screen copy) makes the filter step aside, and it comes back with the picture; a
+# windowed or unlisted app is left alone. The real screen copy is tested on Windows with a real video in Edge and
 # Firefox (tests/windows/browser_test.ps1) and with a stand-in app (tests/windows/screen_test.ps1).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
 set -uo pipefail

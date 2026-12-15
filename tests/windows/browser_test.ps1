@@ -1,4 +1,4 @@
-# Screen-copy filter (0.36) with a real video in a real browser on GitHub's windows-2022 runner: Microsoft Edge, then
+# Screen-copy filter (0.36) with a real video in a real browser on GitHub's windows-2025 runner: Microsoft Edge, then
 # Mozilla Firefox, each in full screen (kiosk) playing tests/windows/video.html (a VP9 test video, no copy protection).
 # Checks, for EeK's real-PC problems with 0.22 to 0.30 (the filter only updated while the mouse moved, and the
 # picture shook left and right):
@@ -9,7 +9,9 @@
 #   - the picture gets scanlines, and changes with the video
 #   - clicks go through the overlay to the page
 #   - a black picture (the stand-in for copy-protected video) makes the filter step aside, and it comes back after
-#   - a still page draws no new frames (the filter never copies itself)
+#   - a still page draws no new frames (the filter never copies itself; Windows 11 24H2 and Server 2025 say which
+#     pictures changed)
+#   - Edge once more without that report (as on Windows 10 and older Windows 11): the filter still follows the video
 #   - another window in front hides the overlay; closing the browser hides it too
 # Run from a folder holding phosphor_screen.exe, video.html and video.webm:
 #   powershell -ExecutionPolicy Bypass -File browser_test.ps1 <folder>
@@ -41,30 +43,6 @@ public static class U {
         IntPtr w = GetForegroundWindow(); var s = new System.Text.StringBuilder(128); GetClassName(w, s, 128);
         uint pid; GetWindowThreadProcessId(w, out pid);
         return s.ToString() + " (process " + pid + ")";
-    }
-    // Visible top-level windows and their child windows, with class, size and extended style (to see where a browser
-    // draws).
-    public delegate bool EnumProc(IntPtr w, IntPtr l);
-    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
-    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
-    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
-    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out RECT r);
-    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr w, int i);
-    static string Describe(IntPtr w, string indent) {
-        var s = new System.Text.StringBuilder(128); GetClassName(w, s, 128); RECT r; GetWindowRect(w, out r);
-        uint pid; GetWindowThreadProcessId(w, out pid);
-        return indent + s + " " + (r.R - r.L) + "x" + (r.B - r.T) + " at " + r.L + "," + r.T + " visible " + IsWindowVisible(w) +
-            " exstyle 0x" + GetWindowLong(w, -20).ToString("x") + " process " + pid + (w == GetForegroundWindow() ? " (front)" : "");
-    }
-    public static string Windows() {
-        var o = new System.Text.StringBuilder();
-        EnumWindows((w, l) => {
-            if (!IsWindowVisible(w)) return true;
-            o.AppendLine(Describe(w, ""));
-            EnumChildWindows(w, (c, l2) => { o.AppendLine(Describe(c, "    ")); return true; }, IntPtr.Zero);
-            return true;
-        }, IntPtr.Zero);
-        return o.ToString();
     }
 }
 "@
@@ -113,16 +91,15 @@ function OverlayVisible() {
     return ($o -ne [IntPtr]::Zero) -and [U]::IsWindowVisible($o)
 }
 
-# $quick: only the start and the five seconds with the mouse still, reported without checks (the Edge variants).
-# $startOn 0: the filter starts off (no overlay; the copy still counts the window's new pictures).
-function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [string]$procName, [switch]$quick, [int]$startOn = 1) {
+# $quick: only the start and the five seconds with the mouse still (Edge without the report of what changed).
+function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [string]$procName, [switch]$quick) {
     "===== $name ====="
     if (-not (Test-Path $exe)) { Check "$name is installed on the runner" $false; return }
     $work = Join-Path $Dir $name
     $data = Join-Path $work "Data"
     New-Item -ItemType Directory -Force $data | Out-Null
     # The shared video look as it comes (Trinitron TV, 480 lines, Auto shape), no OLED pixel shift.
-    Set-Content -Path (Join-Path $data "phosphor.ini") -Value "[video]`r`nenabled_at_start = $startOn`r`n[app]`r`nvideos = 1`r`nexp.screen_filter = 1`r`ntest.filter_without_app = 1`r`noled_care = 0`r`n" -NoNewline
+    Set-Content -Path (Join-Path $data "phosphor.ini") -Value "[video]`r`nenabled_at_start = 1`r`n[app]`r`nvideos = 1`r`nexp.screen_filter = 1`r`ntest.filter_without_app = 1`r`noled_care = 0`r`n" -NoNewline
     $leaf = Split-Path -Leaf $exe
     Set-Content -Path (Join-Path $data "screen_apps.txt") -Value "# apps`r`n133000000000000000`t$exe`t$name`r`n" -NoNewline
     $env:PHOSPHOR_CONFIG = Join-Path $data "phosphor.ini"
@@ -166,8 +143,11 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     $logText = Get-Content -ErrorAction SilentlyContinue $log | Out-String
     "in front: $([U]::Front()); $name process $($browser.Id)"
     Shot "${name}-under-overlay.png"
-    Check "$name in full screen: the filter starts with a window copy" ($logText -match "Screen copy started: \d+x\d+, window copy \(")
+    Check "$name in full screen: the filter starts with a screen copy" ($logText -match "Screen copy started: \d+x\d+, screen copy \(")
     Check "$name in full screen: the overlay shows" (OverlayVisible)
+    if (-not $env:PHOSPHOR_SCREEN_TEST_NO_DIRTY) {
+        Check "${name}: Windows reports which pictures changed (Server 2025), so unchanged ones are skipped" ($logText -match "unchanged pictures skipped")
+    }
 
     # Five seconds with the mouse still.
     # The runner draws with the CPU (no GPU), where one filtered frame takes about 0.25 s; a real GPU takes about 1 ms.
@@ -177,7 +157,7 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     $d2 = Drawn; $p2 = Page
     "5 s, mouse still: filter drew $($d2.drawn - $d1.drawn) frames (copied $($d2.copied - $d1.copied), looked $($d2.looks - $d1.looks) times); page drew $($p2.frames - $p1.frames) video frames; visibility $($p2.vis), hidden $($p2.hidden)"
     if ($quick) {
-        "windows on the screen:"; [U]::Windows()
+        Check "${name}, mouse still: the filter keeps drawing new frames (8 or more in 5 s)" (($d2.drawn - $d1.drawn) -ge 8)
         Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Stop-Process -Id $screen.Id -Force -ErrorAction SilentlyContinue
         Start-Sleep 2
@@ -272,15 +252,10 @@ function EdgeArgs([string]$dirName) {
     return @("--kiosk", $url, "--edge-kiosk-type=fullscreen", "--no-first-run", "--no-default-browser-check",
         "--autoplay-policy=no-user-gesture-required", "--user-data-dir=`"$(Join-Path $Dir $dirName)`"")
 }
-# Variants (PHOSPHOR_EDGE_VARIANTS): Edge with the filter off (no overlay; the window copy still counts frames), and
-# Edge and Firefox with a copy of the whole screen (PHOSPHOR_SCREEN_COPY=screen) instead of the window.
-if ($env:PHOSPHOR_EDGE_VARIANTS) {
-    Run-Browser "Edge-filter-off" $edge (EdgeArgs "edge-profile-v1") "msedge" -quick -startOn 0
-    $env:PHOSPHOR_SCREEN_COPY = "screen"
-    Run-Browser "Edge-screen-copy" $edge (EdgeArgs "edge-profile-v2") "msedge"
-    Remove-Item Env:\PHOSPHOR_SCREEN_COPY
-}
 Run-Browser "Edge" $edge (EdgeArgs "edge-profile") "msedge"
+$env:PHOSPHOR_SCREEN_TEST_NO_DIRTY = "1"
+Run-Browser "Edge-every-picture" $edge (EdgeArgs "edge-profile-2") "msedge" -quick
+Remove-Item Env:\PHOSPHOR_SCREEN_TEST_NO_DIRTY
 
 # Firefox: a fresh profile that starts straight on the page, with no first-run screens (the Terms of Use screen covered
 # the page in the first runs). Enterprise policies (distribution\policies.json) and profile settings.
@@ -306,9 +281,4 @@ user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
 user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
 '@
 Run-Browser "Firefox" "$env:ProgramFiles\Mozilla Firefox\firefox.exe" @("-kiosk", "-no-remote", "-profile", "`"$ffProfile`"", $url) "firefox"
-if ($env:PHOSPHOR_EDGE_VARIANTS) {
-    $env:PHOSPHOR_SCREEN_COPY = "screen"
-    Run-Browser "Firefox-screen-copy" "$env:ProgramFiles\Mozilla Firefox\firefox.exe" @("-kiosk", "-no-remote", "-profile", "`"$ffProfile`"", $url) "firefox"
-    Remove-Item Env:\PHOSPHOR_SCREEN_COPY
-}
 exit $script:fail
