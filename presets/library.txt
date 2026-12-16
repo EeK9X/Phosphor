@@ -1,7 +1,7 @@
 ; Phosphor preset library
 [library]
 format=1
-version=4
+version=5
 [presets]
 arcade-bold-lines.phosphor=cb5257a982be7d5d94019c0fc932b99541b930f16b84b75a589317c451cd810d
 arcade-european.phosphor=b05ff6e0a93acc5bab6c176426db5b77879b0ccf67d26f0d12b8741b9dd8f3f6
@@ -47,3 +47,5 @@ tv-jvc-d-series.phosphor=0a9788af3f0994c029ff96ce0abaff7c46c0f84980f9a19801389f8
 tv-living-room-composite.phosphor=12670eebd73ec1bc0cea663b2920c20a6df8c8d370568c825a99b628715f5626
 tv-portable-rf.phosphor=6b6056e6bf9d09de9ccf6085671394f91a8765b1eb334dd3f32cd79415603517
 tv-trinitron-wega-flat.phosphor=a3f74bbe6be8ffe09394e742e4051a083dc3317020c3b58554ea1ed2314ae7ba
+[data]
+suggest.txt=6823c4a6fd9d9274475ecadec7649e486525ae780eba2b936f7aec5f26acee76

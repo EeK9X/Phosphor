@@ -1,7 +1,7 @@
 {
-  "version": "0.37.0",
-  "notes": "- Same as Stable 0.37.0, no new experimental changes.\n- 44 presets in the preset library (Get new presets): real TVs, monitors, arcade cabinets, consoles, PCs and a few games. The Presets menu groups them in submenus: Arcade, Console, Game, Look, Monitor, PC, TV.\n- Browse presets: every preset with a small picture, by group or search, and a large picture. Nothing changes until Use.\n- Pick over the game: a small panel at the bottom left of the game's screen. Try presets or CRT models live with the arrow keys; Keep or Undo.\n- New in-game shortcuts: Ctrl+F7 and Ctrl+F8 step to the previous and next preset, also in fullscreen games.\n- The little character in the sample pictures wears a blue shirt now.\n- Test features, all off by default: Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab).\n",
-  "zip": "Phosphor-0.37.0-experimental-portable.zip",
-  "sha256": "0871c57540bef72a317f3efa4f1f4b377513929ccb16205f590e89e42a132acd",
+  "version": "0.38.0",
+  "notes": "- Same as Stable 0.38.0, no new experimental changes.\n- Preset suggestions for emulators: when Phosphor runs in RetroArch, Dolphin, DuckStation, PCSX2, MAME and about 45 other emulators, or in a retro collection on Steam, the game card names the console and suggests a preset for it. Try it uses it at once, Undo takes it back, Not now hides it. Nothing changes until you click.\n- RetroArch keeps a look for each console: save a look while a Genesis game runs and it comes back whenever RetroArch runs a Genesis game, while SNES games keep theirs.\n- Get new presets also brings an updated list of emulators, so new ones don't need a Phosphor update.\n- Presets > Suggest presets for emulators turns the suggestions off (and back on).\n- Test features, all off by default: Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab).\n",
+  "zip": "Phosphor-0.38.0-experimental-portable.zip",
+  "sha256": "01449192321b2a20c1b992be35ed1da4cfbaa69275987a6b2ca94459e991e8d6",
   "channel": "experimental"
 }

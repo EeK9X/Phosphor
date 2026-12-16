@@ -1,6 +1,6 @@
 {
-  "version": "0.37.0",
-  "notes": "- 44 presets in the preset library (Get new presets): real TVs, monitors, arcade cabinets, consoles, PCs and a few games. The Presets menu groups them in submenus: Arcade, Console, Game, Look, Monitor, PC, TV.\n- Browse presets: every preset with a small picture, by group or search, and a large picture. Nothing changes until Use.\n- Pick over the game: a small panel at the bottom left of the game's screen. Try presets or CRT models live with the arrow keys; Keep or Undo.\n- New in-game shortcuts: Ctrl+F7 and Ctrl+F8 step to the previous and next preset, also in fullscreen games.\n- The little character in the sample pictures wears a blue shirt now.\n",
-  "zip": "Phosphor-0.37.0-portable.zip",
-  "sha256": "0b74a8eed36e46904440f47d8cf6cbecd86ae5ea32cccf938ffa95de43c326e0"
+  "version": "0.38.0",
+  "notes": "- Preset suggestions for emulators: when Phosphor runs in RetroArch, Dolphin, DuckStation, PCSX2, MAME and about 45 other emulators, or in a retro collection on Steam, the game card names the console and suggests a preset for it. Try it uses it at once, Undo takes it back, Not now hides it. Nothing changes until you click.\n- RetroArch keeps a look for each console: save a look while a Genesis game runs and it comes back whenever RetroArch runs a Genesis game, while SNES games keep theirs.\n- Get new presets also brings an updated list of emulators, so new ones don't need a Phosphor update.\n- Presets > Suggest presets for emulators turns the suggestions off (and back on).\n",
+  "zip": "Phosphor-0.38.0-portable.zip",
+  "sha256": "d73b45471e6a093b53dc779226630522d97115152f38a491498b42355806c3ea"
 }
