@@ -37,6 +37,7 @@
 #include "../common/mpv_shader.h"
 #include "../common/preset.h"
 #include "../common/settings.h"
+#include "../common/suggest.h"
 #include "../common/uifont.h"
 #include "../common/version.h"
 #include "../layer/status.h"
@@ -50,6 +51,7 @@
 #include "dialog.h"
 #include "picker.h"
 #include "update.h"
+#include "suggest_builtin.h"
 
 #include <memory>
 
@@ -268,6 +270,8 @@ enum WidgetId : int {
     W_BEZEL_COLOR,     // 0.31: Bezel page, black or dark gray plastic
     W_PAGE_RESET,      // 0.31: "Reset page" under each settings page
     W_MASK_SOFT,       // 0.35: Screen page, soft stripes (aperture grille)
+    W_SUGGEST_TRY,     // 0.38: Games tab, the suggested preset's "Try it" (or "Get it")
+    W_SUGGEST_NOT,     // 0.38: Games tab, "Not now" for the suggestion
     W_ROW = 100,      // + row index (0 = defaults)
     W_REMOVE = 300,   // + row index
     W_MODEL_ROW = 400,   // + model (CRT model list)
@@ -658,7 +662,7 @@ bool IsVideoSection();
 // Sends the settings being edited to running games.
 void PushLive() {
     if (IsVideoSection()) PushVideoLive(g_edit);
-    else PushTo(g_section == L"default" ? std::string() : WideToUtf8(g_section), g_edit);
+    else PushTo(g_section == L"default" ? std::string() : SectionProgram(WideToUtf8(g_section)), g_edit);
 }
 
 // ---------------------------------------------------------------- settings being edited
@@ -674,6 +678,12 @@ Settings* Pending(const std::wstring& section) {
     for (auto& [sec, st] : g_pending)
         if (sec == section) return &st;
     return nullptr;
+}
+
+// What a section's settings are now: unsaved changes first, else its file.
+Settings SettingsOf(const std::wstring& section) {
+    if (const Settings* p = Pending(section)) return *p;
+    return LoadSettings(WideToUtf8(section));
 }
 
 void DropPending(const std::wstring& section) {
@@ -750,6 +760,50 @@ void SaveForGame() {
 }
 
 std::wstring SectionFor(const std::wstring& path) { return Lower(FileName(path)); }
+
+// ---------------------------------------------------------------- preset suggestions (0.38, suggest.h)
+
+SuggestList g_suggestBuiltIn, g_suggestDownloaded;
+bool g_suggestRead = false;
+bool g_suggestOn = true;                 // [app] suggest_presets: the Presets menu's "Suggest presets for emulators"
+std::vector<std::string> g_suggestOff;   // [app] suggest_off: sections the person said "Not now" for
+
+std::string ReadBytes(const std::wstring& path);
+// The list in use: the one built into Phosphor.exe, or a newer one the preset library brought.
+const SuggestList& Suggestions() {
+    if (!g_suggestRead) {
+        g_suggestRead = true;
+        g_suggestBuiltIn = ParseSuggestList(kSuggestBuiltin);
+        const std::wstring file = LibraryDir() + L"\\" + Utf8ToWide(kSuggestFile);
+        WIN32_FILE_ATTRIBUTE_DATA a{};
+        g_suggestDownloaded = GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) && !a.nFileSizeHigh &&
+                                      a.nFileSizeLow <= kSuggestMaxBytes
+                                  ? ParseSuggestList(ReadBytes(file))
+                                  : SuggestList{};
+    }
+    return PickSuggestList(g_suggestBuiltIn, g_suggestDownloaded);
+}
+
+SuggestMatch ConsoleOf(const ProcInfo& p) {
+    SuggestFacts f;
+    f.exePath = WideToUtf8(p.path);
+    f.core = WideToUtf8(p.core);
+    f.legacyApi = p.legacy;
+    return MatchConsole(Suggestions(), f);
+}
+
+// The settings section a running program uses: its own, or in a multi-system emulator (RetroArch) the console's.
+std::wstring SectionForProc(const ProcInfo& p) {
+    const SuggestMatch m = ConsoleOf(p);
+    if (m.perConsole && m.console) return Utf8ToWide(ConsoleSection(WideToUtf8(SectionFor(p.path)), m.console->id));
+    return SectionFor(p.path);
+}
+
+// The console a section is for, or null ("retroarch.exe@nes" -> NES).
+const SuggestConsole* SectionConsoleOf(const std::wstring& section) {
+    const std::string id = SectionConsole(WideToUtf8(section));
+    return id.empty() ? nullptr : Suggestions().Find(id);
+}
 
 // ---------------------------------------------------------------- game list -> Vulkan loader
 
@@ -853,6 +907,8 @@ VOID CALLBACK OnProcessExit(PVOID ctx, BOOLEAN) {
     PostMessageW(g_hwnd, kMsgProcessExit, (WPARAM)(uintptr_t)ctx, 0);
 }
 
+std::wstring g_consoleSent;   // the section whose look the current program shows
+
 void ClearCurrent() {
     if (g_wait) UnregisterWait(g_wait), g_wait = nullptr;
     if (g_procHandle) CloseHandle(g_procHandle), g_procHandle = nullptr;
@@ -860,6 +916,7 @@ void ClearCurrent() {
     g_hasCurrent = false;
     g_current = ProcInfo{};
     g_statusValid = false;
+    g_consoleSent.clear();
     SyncWindowsHdr();
 }
 
@@ -1014,6 +1071,24 @@ void OnDxLoaded(DWORD pid, DWORD error) {
     }
 }
 
+// 0.38: a multi-system emulator (RetroArch) gets the look of the console it runs: that console's saved look, else the
+// emulator's own. Sent when the console changes (the emulator's window title changes with its core), never per frame.
+Settings SettingsOf(const std::wstring& section);
+void SyncConsoleLook() {
+    if (!g_hasCurrent || !ConsoleOf(g_current).perConsole) return;
+    const std::wstring sec = SectionForProc(g_current);
+    if (sec == g_consoleSent) return;
+    const std::wstring program = SectionFor(g_current.path);
+    // A console's own look (saved or unsaved) differs from the emulator's: send it, or send the emulator's look back
+    // when the console shown until now had its own. The game starts with the emulator's look, so a console without
+    // one needs nothing.
+    auto own = [&](const std::wstring& s) { return !s.empty() && s != program && (HasProfile(s) || Pending(s)); };
+    if (g_games.Contains(g_current.path) && (own(sec) || own(g_consoleSent))) PushTo(WideToUtf8(program), SettingsOf(sec));
+    g_consoleSent = sec;
+    // The CRT filter tab follows when it shows this emulator.
+    if (g_section != sec && SectionProgram(WideToUtf8(g_section)) == WideToUtf8(program)) Select(sec, g_current.path);
+}
+
 void SetCurrent(const ProcInfo& p) {
     const bool same = g_hasCurrent && g_current.pid == p.pid;
     if (!same) {
@@ -1031,8 +1106,9 @@ void SetCurrent(const ProcInfo& p) {
     MaybeLoadDx(p);
     if (!same) {
         // Edit the game that just came up, if Phosphor is on for it; otherwise keep the current selection.
-        if (g_games.Contains(p.path)) Select(SectionFor(p.path), p.path);
+        if (g_games.Contains(p.path)) Select(SectionForProc(p), p.path);
     }
+    SyncConsoleLook();
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -1118,7 +1194,17 @@ void OnGameEvent(DWORD pid, int event) {
     if (g_hasCurrent && pid == g_current.pid) {
         OpenStatus(pid);
         ReadStatus();
-        if (event == kEventHotkey && g_section == SectionFor(g_current.path) && g_statusValid) {
+        // 0.38: RetroArch's title names its core ("RetroArch Genesis Plus GX 1.7.4"); a new title, a new console.
+        if (event == kEventTick && g_current.window && ConsoleOf(g_current).perConsole) {
+            wchar_t title[256] = {};
+            GetWindowTextW(g_current.window, title, 256);
+            ProcInfo fresh;
+            if (g_current.title != title && InspectProcess(pid, g_current.window, fresh)) {
+                g_current = fresh;
+                SyncConsoleLook();
+            }
+        }
+        if (event == kEventHotkey && g_section == SectionForProc(g_current) && g_statusValid) {
             // Follow Ctrl+F10 / Ctrl+F11 so the next change in the app doesn't undo them.
             g_edit.enabledAtStart = g_lastStatus.filterOn != 0;
             if (g_lastStatus.mask >= 0 && g_lastStatus.mask <= 3) g_edit.mask = g_lastStatus.mask;
@@ -1323,7 +1409,7 @@ CardView BuildCard() {
 // ---------------------------------------------------------------- settings shown (live values when the game runs)
 
 bool SelectedIsLive() {
-    return g_hasCurrent && g_statusValid && g_section == SectionFor(g_current.path) && g_games.Contains(g_current.path);
+    return g_hasCurrent && g_statusValid && g_section == SectionForProc(g_current) && g_games.Contains(g_current.path);
 }
 
 bool ShownFilterOn() { return SelectedIsLive() ? g_lastStatus.filterOn != 0 : g_edit.enabledAtStart; }
@@ -1474,7 +1560,7 @@ int SelectedRow() {
     if (IsDefaults()) return 0;
     const auto rows = Rows();
     for (int i = 1; i < (int)rows.size(); ++i)
-        if (g_section == SectionFor(rows[i].path)) return i;
+        if (Utf8ToWide(SectionProgram(WideToUtf8(g_section))) == SectionFor(rows[i].path)) return i;
     return -1;
 }
 
@@ -1497,6 +1583,17 @@ float TabWidth(int tab) {
     return widths[tab];
 }
 
+struct PresetSuggestion {
+    bool show = false;
+    std::wstring text;      // "Suggested for Sega Genesis: Genesis, composite"
+    std::wstring section;   // where Try it puts the preset
+    int preset = -1;        // index in Presets(); -1: not downloaded yet ("Get it")
+};
+PresetSuggestion CurrentSuggestion(const CardView& card);
+void TrySuggestion();
+void DismissSuggestion();
+constexpr float kSuggestNotW = 64, kSuggestTryW = 56;   // "Not now" and "Try it" / "Get it" links
+
 void LayoutGames() {
     const CardView card = BuildCard();
     if (card.toggleVisible) {
@@ -1508,6 +1605,12 @@ void LayoutGames() {
             g_widgets.push_back({W_OPEN_CRT, kButton, Rc(kWidth - kMargin - kPad - 140, kCardY + kCardH - 16 - kButtonH, 140, kButtonH)});
         else if (g_hasCurrent)   // 0.31: the program shown isn't a game: never show it again
             g_widgets.push_back({W_NOT_GAME, kButton, Rc(kWidth - kMargin - kPad - 140, kCardY + kCardH - 16 - kButtonH, 140, kButtonH)});
+        // 0.38: the suggested preset's links, at the right end of the line under the status
+        if (CurrentSuggestion(card).show) {
+            const float right = kWidth - kMargin - kPad - 156;
+            g_widgets.push_back({W_SUGGEST_NOT, kLink, Rc(right - kSuggestNotW, kCardY + 80, kSuggestNotW, 24)});
+            g_widgets.push_back({W_SUGGEST_TRY, kLink, Rc(right - kSuggestNotW - 8 - kSuggestTryW, kCardY + 80, kSuggestTryW, 24)});
+        }
     }
     const auto rows = Rows();
     const int maxScroll = std::max(0, (int)rows.size() - kVisibleRows);
@@ -2249,14 +2352,44 @@ void PaintGamesShapes(gp::Graphics& g, const CardView& card) {
         if (const Widget* w = Find(id)) DrawButtonShape(g, *w, id == W_ADD);
 }
 
+// A right-aligned text link, underlined on hover.
+void RightLink(HDC dc, const Widget& w, const wchar_t* link) {
+    Text(dc, link, w.rc, g_fontBody, col::accent, kLine | DT_RIGHT);
+    if (!Hot(w.id)) return;
+    SelectObject(dc, g_fontBody);
+    SIZE sz;
+    GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
+    const int base = (w.rc.top + w.rc.bottom) / 2 + sz.cy / 2;
+    RECT u{w.rc.right - sz.cx, base, w.rc.right, base + std::max(1, Px(1))};
+    HBRUSH b = CreateSolidBrush(col::accent);
+    FillRect(dc, &u, b);
+    DeleteObject(b);
+}
+
 void PaintGamesText(HDC dc, const CardView& card) {
     const float textX = card.dot != CLR_INVALID ? kMargin + kPad + 18 : kMargin + kPad;
     const float rightEdge = Find(W_GAME_TOGGLE) ? kWidth - kMargin - kPad - 260 : kWidth - kMargin - kPad;
     Text(dc, card.name, Rc(textX, kCardY + 16, rightEdge - textX, 26), g_fontName, col::text, kLine);
     Text(dc, card.detail, Rc(textX, kCardY + 42, rightEdge - textX, 20), g_fontBody, col::muted, kLine);
     const float statusRight = Find(W_OPEN_CRT) || Find(W_NOT_GAME) ? kWidth - kMargin - kPad - 156 : kWidth - kMargin - kPad;
-    Text(dc, card.status, Rc(kMargin + kPad, kCardY + 66, statusRight - kMargin - kPad, 36), g_fontBody, card.statusColor,
-         DT_WORDBREAK | DT_END_ELLIPSIS);
+    if (const Widget* tryIt = Find(W_SUGGEST_TRY)) {
+        // 0.38: status on one line, the suggestion under it (the links at its right end)
+        Text(dc, card.status, Rc(kMargin + kPad, kCardY + 60, statusRight - kMargin - kPad, 20), g_fontBody, card.statusColor,
+             kLine | DT_END_ELLIPSIS);
+        const PresetSuggestion sug = CurrentSuggestion(card);
+        RECT t = Rc(kMargin + kPad, kCardY + 80, 0, 24);
+        t.right = tryIt->rc.left - Px(8);
+        Text(dc, sug.text, t, g_fontBody, col::text, kLine | DT_END_ELLIPSIS);
+        for (const int id : {W_SUGGEST_TRY, W_SUGGEST_NOT}) {
+            const Widget* w = Find(id);
+            if (!w) continue;
+            const wchar_t* link = id == W_SUGGEST_NOT ? L"Not now" : sug.preset < 0 ? L"Get it" : L"Try it";
+            RightLink(dc, *w, link);
+        }
+    } else {
+        Text(dc, card.status, Rc(kMargin + kPad, kCardY + 66, statusRight - kMargin - kPad, 36), g_fontBody, card.statusColor,
+             DT_WORDBREAK | DT_END_ELLIPSIS);
+    }
     if (Find(W_GAME_TOGGLE))
         Text(dc, L"Use Phosphor in this game", Rc(kWidth - kMargin - kPad - 44 - 200, kCardY + 12, 192, 32), g_fontStrong,
              card.toggleEnabled ? col::text : col::disabled, kLine | DT_RIGHT);
@@ -2588,20 +2721,7 @@ void PaintOptionsText(HDC dc) {
                  col::text, kLine | DT_CENTER);
         }
     }
-    if (const Widget* w = Find(W_KEY_RESET)) {   // right-aligned link, underlined on hover
-        const wchar_t* link = L"Reset shortcuts";
-        Text(dc, link, w->rc, g_fontBody, col::accent, kLine | DT_RIGHT);
-        if (Hot(w->id)) {
-            SelectObject(dc, g_fontBody);
-            SIZE sz;
-            GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
-            const int base = (w->rc.top + w->rc.bottom) / 2 + sz.cy / 2;
-            RECT u{w->rc.right - sz.cx, base, w->rc.right, base + std::max(1, Px(1))};
-            HBRUSH b = CreateSolidBrush(col::accent);
-            FillRect(dc, &u, b);
-            DeleteObject(b);
-        }
-    }
+    if (const Widget* w = Find(W_KEY_RESET)) RightLink(dc, *w, L"Reset shortcuts");
 
     Heading(dc, L"Appearance", lx, kLowerY + 12, cw);
     Text(dc, L"Theme", Rc(lx, kLowerY + 40, cw, 20), g_fontBody, col::text, kLine);
@@ -2612,20 +2732,7 @@ void PaintOptionsText(HDC dc) {
         std::swprintf(buf, 16, L"%d%%", kTextSizes[TextSizeShown()]);
         Text(dc, buf, Rc(lx + 72, kLowerY + 108, cw - 72, 20), g_fontStrong, col::text, kLine);
     }
-    if (const Widget* w = Find(W_WIN_RESET)) {   // right-aligned link, underlined on hover
-        const wchar_t* link = L"Reset window size";
-        Text(dc, link, w->rc, g_fontBody, col::accent, kLine | DT_RIGHT);
-        if (Hot(w->id)) {
-            SelectObject(dc, g_fontBody);
-            SIZE sz;
-            GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
-            const int base = (w->rc.top + w->rc.bottom) / 2 + sz.cy / 2;
-            RECT u{w->rc.right - sz.cx, base, w->rc.right, base + std::max(1, Px(1))};
-            HBRUSH b = CreateSolidBrush(col::accent);
-            FillRect(dc, &u, b);
-            DeleteObject(b);
-        }
-    }
+    if (const Widget* w = Find(W_WIN_RESET)) RightLink(dc, *w, L"Reset window size");
 
     Heading(dc, L"Game profiles", rx, kLowerY + 12, cw);
     SelectObject(dc, g_fontBody);
@@ -3226,8 +3333,12 @@ void RemoveRow(int index) {
         return;
     g_games.Remove(path);
     DeleteProfile(SectionFor(path));
+    DeleteConsoleProfiles(SectionFor(path));   // 0.38: RetroArch's console looks go with it
     DropPending(SectionFor(path));
-    if (g_section == SectionFor(path)) LoadEdit();
+    if (SectionProgram(WideToUtf8(g_section)) == WideToUtf8(SectionFor(path))) {
+        g_section = SectionFor(path);
+        LoadEdit();
+    }
     ApplyGames();
     if (g_section == SectionFor(path) && !(g_hasCurrent && _wcsicmp(g_current.path.c_str(), path.c_str()) == 0))
         Select(L"default", L"");
@@ -4049,7 +4160,7 @@ void StepPresetForGame(int dir) {
 
 // The ids are kept from older versions for the UI tests: Manage (9103) opens Browse presets now, More (9104) opens it
 // at the person's own presets.
-enum { kMenuSave = 9100, kMenuImport, kMenuPaste, kMenuBrowse, kMenuMore, kMenuLibrary, kMenuPick, kMenuFirst = 9200 };
+enum { kMenuSave = 9100, kMenuImport, kMenuPaste, kMenuBrowse, kMenuMore, kMenuLibrary, kMenuPick, kMenuSuggest, kMenuFirst = 9200 };
 void GetNewPresets();
 void PresetCommand(int pick);
 constexpr int kMenuPresets = 10;   // the person's own presets shown in the menu; the rest are in Browse presets
@@ -4114,6 +4225,7 @@ void OpenPresetsMenu() {
     AppendMenuW(menu, MF_STRING, kMenuPaste, L"Paste preset from clipboard\u2026");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuLibrary, L"Get new presets\u2026");
+    AppendMenuW(menu, MF_STRING | (g_suggestOn ? MF_CHECKED : 0), kMenuSuggest, L"Suggest presets for emulators");   // 0.38
     POINT pt{w->rc.right, ClientY(w->rc.bottom) + Px(2)};
     ClientToScreen(g_hwnd, &pt);
     HideTip();
@@ -4246,7 +4358,63 @@ void GetNewPresets() {
     g_libraryChecking = false;
     if (!g_libraryResult) return;   // canceled before the answer came
     std::unique_ptr<LibraryResult> r = std::move(g_libraryResult);
+    if (r->suggestUpdated) g_suggestRead = false;   // 0.38: a newer suggestions list came with it
     ShowLibraryResult(*r);
+}
+
+// ---------------------------------------------------------------- preset suggestion on the game card (0.38)
+
+// The library preset for the console the game shown runs, when it should be suggested: the person wants
+// suggestions, Phosphor is on for the game, the filter runs without a problem to report, the game (or, in RetroArch,
+// the console) has no look of its own or unsaved changes yet, and the person hasn't said "Not now" for it.
+PresetSuggestion CurrentSuggestion(const CardView& card) {
+    PresetSuggestion v;
+    if (!g_suggestOn || !g_hasCurrent || !g_games.Contains(g_current.path) || card.dot != col::ok) return v;
+    const SuggestMatch m = ConsoleOf(g_current);
+    if (!m.console || m.console->preset.empty()) return v;
+    const std::wstring sec = SectionForProc(g_current);
+    if (HasProfile(sec) || Pending(sec)) return v;
+    if (std::find(g_suggestOff.begin(), g_suggestOff.end(), WideToUtf8(sec)) != g_suggestOff.end()) return v;
+    if (!g_presetsRead) ReadPresets();
+    const auto& list = Presets();
+    for (int i = 0; i < (int)list.size(); ++i)
+        if (list[i].downloaded && _wcsicmp(FileName(list[i].path).c_str(), Utf8ToWide(m.console->preset).c_str()) == 0)
+            v.preset = i;
+    std::wstring presetName = v.preset >= 0 ? Utf8ToWide(SplitPresetName(list[v.preset].p.name).title) : L"";
+    if (presetName.empty()) {   // not downloaded yet: name it from the file ("console-genesis-composite")
+        presetName = Utf8ToWide(m.console->preset.substr(0, m.console->preset.size() - 9));
+        std::replace(presetName.begin(), presetName.end(), L'-', L' ');
+    }
+    v.show = true;
+    v.section = sec;
+    v.text = L"Suggested for " + Utf8ToWide(m.console->name) + L": " + presetName;
+    return v;
+}
+
+// "Try it": the preset goes on this game's (or console's) settings like a pick in the Presets menu, so it shows in
+// the game at once, Undo on the CRT model card takes it back, and "Save for this game" keeps it. "Get it" first
+// downloads the preset library (the person chooses what to add), then tries it when the preset came.
+void TrySuggestion() {
+    PresetSuggestion v = CurrentSuggestion(BuildCard());
+    if (!v.show) return;
+    if (v.preset < 0) {
+        GetNewPresets();
+        ReadPresets();
+        v = CurrentSuggestion(BuildCard());
+        if (!v.show || v.preset < 0) return;
+    }
+    const Preset p = Presets()[v.preset].p;
+    Select(v.section, g_current.path);
+    SetTab(1);
+    UsePreset(p);
+}
+
+void DismissSuggestion() {
+    const PresetSuggestion v = CurrentSuggestion(BuildCard());
+    if (!v.show) return;
+    g_suggestOff.push_back(WideToUtf8(v.section));
+    WriteAppValue(L"app", L"suggest_off", Utf8ToWide(JoinSectionList(g_suggestOff)));
+    InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
 void PresetCommand(int pick) {
@@ -4260,6 +4428,14 @@ void PresetCommand(int pick) {
     else if (pick == kMenuPick) PickOverGameWindow();
     else if (pick == kMenuLibrary) GetNewPresets();
     else if (pick == kMenuMore) BrowsePresetsWindow(true);
+    else if (pick == kMenuSuggest) {   // 0.38: on brings back the suggestions the person said "Not now" for too
+        g_suggestOn = !g_suggestOn;
+        WriteAppValue(L"app", L"suggest_presets", g_suggestOn ? L"1" : L"0");
+        if (g_suggestOn) {
+            g_suggestOff.clear();
+            WriteAppValue(L"app", L"suggest_off", L"");
+        }
+    }
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -4368,7 +4544,9 @@ bool Confirm(const std::wstring& title, const std::wstring& body, const wchar_t*
 std::wstring SelectedName() {
     if (IsDefaults()) return L"Default settings";
     if (IsVideoSection()) return L"Video players";
-    return g_sectionPath.empty() ? g_section : GameName(g_sectionPath, L"");
+    std::wstring name = g_sectionPath.empty() ? g_section : GameName(g_sectionPath, L"");
+    if (const SuggestConsole* c = SectionConsoleOf(g_section)) name += L": " + Utf8ToWide(c->name);   // 0.38
+    return name;
 }
 
 void ResetSettings() {
@@ -4517,8 +4695,12 @@ void Activate(int id, int x) {
     } else if (id == W_NOT_GAME) {
         MarkCurrentNotGame();
     } else if (id == W_OPEN_CRT) {
-        Select(SectionFor(g_current.path), g_current.path);
+        Select(SectionForProc(g_current), g_current.path);
         SetTab(1);
+    } else if (id == W_SUGGEST_TRY) {
+        TrySuggestion();
+    } else if (id == W_SUGGEST_NOT) {
+        DismissSuggestion();
     } else if (id == W_EDIT) SetTab(1);
     else if (id == W_REMOVE_SEL) RemoveRow(SelectedRow());
     else if (w->kind == kDropdown) OpenDropdown(id);
@@ -4855,6 +5037,11 @@ const wchar_t* TipText(int id) {
     case W_PHOS: return L"The colors of the tube's phosphors. US TVs (SMPTE-C) look a little softer in reds and greens than a modern screen. Japanese TVs (NTSC-J) add a bluish 9300 K white: picking them sets White point to 9300 K. European TVs (EBU) are close to modern colors.";
     case W_GAME_TOGGLE: return L"On: the filter loads every time this game starts. Off: the game runs untouched.";
     case W_OPEN_CRT: return L"Change how the filter looks in this game.";
+    case W_SUGGEST_TRY:
+        return CurrentSuggestion(BuildCard()).preset < 0
+                   ? L"Get it\nThis preset isn't on your PC yet. Get new presets downloads Phosphor's preset library; then Phosphor tries the preset in this game."
+                   : L"Try it\nUses the suggested preset in this game now. Undo on the CRT model card takes it back; Save for this game keeps it.";
+    case W_SUGGEST_NOT: return L"Not now\nNo suggestion for this game again. Presets > Suggest presets for emulators turns all suggestions off.";
     case W_NOT_GAME: return L"Not a game\nThis program isn't a game: Phosphor won't show it here again. Options > General > Programs that aren't games brings it back.";
     case W_EDIT: return L"Change the CRT settings of the selected game.";
     case W_REMOVE_SEL: return L"Stops Phosphor loading in the selected game and deletes its settings.";
@@ -5697,6 +5884,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     // 0.31 removed "Filter after Phosphor quits": its value goes, and the Vulkan loader setting is always removed on exit.
     if (!ReadAppValue(L"filter_when_closed", L"").empty()) WriteAppValue(L"app", L"filter_when_closed", L"");
     g_notGames = ReadAppValue(L"not_games", L"");
+    g_suggestOn = ReadAppValue(L"suggest_presets", L"1") != L"0";   // 0.38
+    g_suggestOff = ParseSectionList(WideToUtf8(ReadAppValue(L"suggest_off", L"")));
     // Windows HDR that Phosphor turned on before it ended without turning it off again (a crash): off now.
     g_hdrTurnedOn = ReadAppValue(L"exp.hdr_restore", L"");
     RestoreWindowsHdr();

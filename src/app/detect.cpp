@@ -181,6 +181,8 @@ bool InspectProcess(DWORD pid, HWND window, ProcInfo& out) {
         else if (_wcsicmp(n, L"d3d9.dll") == 0) out.d3d9 = true;
         else if (_wcsicmp(n, L"d3d8.dll") == 0 || _wcsicmp(n, L"ddraw.dll") == 0) out.legacy = true;
         else if (_wcsicmp(n, L"phosphor_dx.dll") == 0 || _wcsicmp(n, L"phosphor_dx32.dll") == 0) out.dxModule = true;
+        else if (out.core.empty() && lower.size() > 13 && lower.compare(lower.size() - 13, 13, L"_libretro.dll") == 0)
+            out.core = lower.substr(0, lower.size() - 13);   // RetroArch keeps one core loaded at a time
     }
     if (!out.path.empty()) out.antiCheat = DetectAntiCheat(out.path, modules, NearbyEntries(out.path));
     out.evidence = FindGameEvidence(out.path, modules);

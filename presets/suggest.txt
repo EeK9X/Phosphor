@@ -1,0 +1,195 @@
+; Phosphor preset suggestions: which console an emulator or a retro collection runs, and the library preset for it.
+; Format: src/common/suggest.h. Built into Phosphor.exe and published with the preset library (library.txt [data]).
+; Raise version with every change; tools/lint.sh checks that library.txt lists this file's SHA-256.
+[suggest]
+format=1
+version=1
+legacy_api=pc_90s
+
+[consoles]
+; id=name shown|preset file (empty: no suggestion, but RetroArch still keeps a look per console)
+arcade=Arcade|arcade-bold-lines.phosphor
+neo_geo=Neo Geo|arcade-fighting.phosphor
+vectrex=Vectrex|arcade-vector-glow.phosphor
+atari_2600=Atari 2600|console-atari-2600-rf.phosphor
+nes=NES|console-nes-composite.phosphor
+snes=SNES|console-snes-rgb-pvm.phosphor
+n64=Nintendo 64|console-n64-s-video.phosphor
+gamecube=GameCube and Wii|consumer-tv-s-video.phosphor
+wii_u=Wii U|
+switch=Nintendo Switch|
+game_boy=Game Boy|
+gba=Game Boy Advance|
+nds=Nintendo DS|
+n3ds=Nintendo 3DS|
+master_system=Sega Master System|console-master-system.phosphor
+mega_drive=Sega Genesis|console-genesis-composite.phosphor
+saturn=Sega Saturn|console-saturn-composite.phosphor
+dreamcast=Dreamcast|console-dreamcast-vga.phosphor
+pc_engine=TurboGrafx-16|console-turbografx-rf.phosphor
+playstation=PlayStation|console-playstation-composite.phosphor
+ps2=PlayStation 2|consumer-tv-s-video.phosphor
+psp=PSP|
+ps_vita=PlayStation Vita|
+ps3=PlayStation 3|
+ps4=PlayStation 4|
+xbox=Xbox|tv-hd-crt-480p.phosphor
+xbox_360=Xbox 360|
+3do=3DO|tv-living-room-composite.phosphor
+amiga=Amiga|monitor-commodore-1084s.phosphor
+c64=Commodore 64|monitor-commodore-1702.phosphor
+pc_98=PC-98|pc-japanese-98.phosphor
+msx=MSX|tv-japanese-rgb.phosphor
+dos=DOS PC|pc-dos-vga.phosphor
+pc_90s=Older PC game|pc-trinitron-monitor.phosphor
+
+[programs]
+; program file name=console id, or "cores": RetroArch names the console by the core it loads
+retroarch.exe=cores
+; Arcade
+mame.exe=arcade
+mame64.exe=arcade
+mameui64.exe=arcade
+fbneo.exe=arcade
+fbneo64.exe=arcade
+; Atari
+stella.exe=atari_2600
+stella64.exe=atari_2600
+; Nintendo
+mesen.exe=nes
+nestopia.exe=nes
+punes.exe=nes
+punes64.exe=nes
+fceux.exe=nes
+fceux64.exe=nes
+bsnes.exe=snes
+snes9x.exe=snes
+snes9x-x64.exe=snes
+project64.exe=n64
+simple64-gui.exe=n64
+rmg.exe=n64
+dolphin.exe=gamecube
+cemu.exe=wii_u
+ryujinx.exe=switch
+yuzu.exe=switch
+suyu.exe=switch
+citron.exe=switch
+eden.exe=switch
+sudachi.exe=switch
+mgba.exe=gba
+sameboy.exe=game_boy
+nanoboyadvance.exe=gba
+visualboyadvance-m.exe=gba
+melonds.exe=nds
+desmume.exe=nds
+azahar.exe=n3ds
+citra-qt.exe=n3ds
+lime3ds.exe=n3ds
+; Sega
+blastem.exe=mega_drive
+clownmdemu*=mega_drive
+yabasanshiro.exe=saturn
+kronos.exe=saturn
+flycast.exe=dreamcast
+redream.exe=dreamcast
+; Sony
+duckstation*=playstation
+pcsx2*=ps2
+ppssppwindows.exe=psp
+ppssppwindows64.exe=psp
+vita3k.exe=ps_vita
+rpcs3.exe=ps3
+shadps4.exe=ps4
+; Microsoft
+xemu.exe=xbox
+xenia.exe=xbox_360
+xenia_canary.exe=xbox_360
+; Computers
+winuae.exe=amiga
+winuae64.exe=amiga
+x64sc.exe=c64
+dosbox.exe=dos
+dosbox-x.exe=dos
+dosbox-staging.exe=dos
+86box.exe=pc_90s
+pcem.exe=pc_90s
+
+[cores]
+; libretro core (file name before _libretro.dll)=console id
+mame*=arcade
+fbneo=arcade
+fbalpha*=arcade
+fbalpha2012*=arcade
+fb_alpha*=arcade
+neocd=neo_geo
+vecx=vectrex
+stella*=atari_2600
+fceumm=nes
+nestopia=nes
+quicknes=nes
+mesen=nes
+bnes=nes
+snes9x*=snes
+bsnes*=snes
+mesen-s=snes
+mednafen_supafaust=snes
+mupen64plus_next*=n64
+parallel_n64=n64
+dolphin=gamecube
+gambatte=game_boy
+sameboy=game_boy
+gearboy=game_boy
+tgbdual=game_boy
+mgba=gba
+vba_next=gba
+vbam=gba
+gpsp=gba
+mednafen_gba=gba
+melonds*=nds
+desmume*=nds
+citra*=n3ds
+genesis_plus_gx*=mega_drive
+picodrive=mega_drive
+blastem=mega_drive
+clownmdemu=mega_drive
+smsplus=master_system
+gearsystem=master_system
+mednafen_saturn=saturn
+yabause=saturn
+yabasanshiro=saturn
+kronos=saturn
+flycast*=dreamcast
+mednafen_pce*=pc_engine
+mednafen_supergrafx=pc_engine
+geargrafx=pc_engine
+mednafen_psx*=playstation
+swanstation=playstation
+pcsx_rearmed*=playstation
+duckstation=playstation
+pcsx2=ps2
+lrps2=ps2
+ppsspp=psp
+opera=3do
+puae*=amiga
+vice_x64*=c64
+frodo=c64
+np2kai=pc_98
+bluemsx=msx
+fmsx=msx
+dosbox*=dos
+
+[folders]
+; a folder in the program's path (Steam installs each game in steamapps\common\<its name>)=console id
+sega classics=mega_drive
+capcom arcade stadium=arcade
+capcom arcade 2nd stadium=arcade
+capcom fighting collection*=arcade
+capcom beat 'em up bundle=arcade
+street fighter 30th anniversary collection=arcade
+snk 40th anniversary collection=arcade
+aca neogeo*=neo_geo
+mega man legacy collection*=nes
+castlevania anniversary collection=nes
+contra anniversary collection=nes
+the disney afternoon collection=nes
+atari 50*=atari_2600

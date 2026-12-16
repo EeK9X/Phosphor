@@ -70,6 +70,8 @@ void DeleteSettingsSection(const std::wstring& section);
 // A game's profile (exe = lower-case file name): Profiles\<exe>.ini, see settings.h.
 bool SaveProfile(const std::wstring& exe, const Settings& s);
 void DeleteProfile(const std::wstring& exe);
+// 0.38: every console look of a multi-system emulator ("retroarch.exe@nes.ini" and so on).
+void DeleteConsoleProfiles(const std::wstring& program);
 bool HasProfile(const std::wstring& exe);
 std::wstring ProfilesDirW();
 // Moves 0.6's per-game sections of phosphor.ini into profile files.

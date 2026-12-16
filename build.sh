@@ -53,11 +53,13 @@ embed "$GEN/crt_frag.glsl" "$GEN/crt_frag_glsl.h" crt_frag_glsl
 # Direct3D 9: a hand-written shader model 3.0 port of crt.frag
 embed src/shaders/crt_sm3.hlsl "$GEN/crt_ps30_hlsl.h" crt_ps30_hlsl
 embed src/shaders/signal_sm3.hlsl "$GEN/signal_ps30_hlsl.h" signal_ps30_hlsl
+# The preset suggestions list built into Phosphor.exe (0.38; the library may bring a newer one)
+embed presets/suggest.txt "$GEN/suggest_builtin.h" kSuggestBuiltin
 
 LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
-    src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp"
+    src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
 APP_LIBS="-lgdiplus -lgdi32 -ldxgi -ldwmapi -lcomdlg32 -lversion -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -lwinhttp -lcrypt32 -lbcrypt"
 CXXFLAGS="-O2 -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter -Wno-cast-function-type -I$GEN -I$GEN/inc"
 

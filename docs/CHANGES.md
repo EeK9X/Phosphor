@@ -4,6 +4,12 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.38.0
+- Preset suggestions for emulators: when Phosphor runs in RetroArch, Dolphin, DuckStation, PCSX2, MAME and about 45 other emulators, or in a retro collection on Steam, the game card names the console and suggests a preset for it. Try it uses it at once, Undo takes it back, Not now hides it. Nothing changes until you click.
+- RetroArch keeps a look for each console: save a look while a Genesis game runs and it comes back whenever RetroArch runs a Genesis game, while SNES games keep theirs.
+- Get new presets also brings an updated list of emulators, so new ones don't need a Phosphor update.
+- Presets > Suggest presets for emulators turns the suggestions off (and back on).
+
 ## 0.37.0
 - 44 presets in the preset library (Get new presets): real TVs, monitors, arcade cabinets, consoles, PCs and a few games. The Presets menu groups them in submenus: Arcade, Console, Game, Look, Monitor, PC, TV.
 - Browse presets: every preset with a small picture, by group or search, and a large picture. Nothing changes until Use.

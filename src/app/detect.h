@@ -35,6 +35,7 @@ struct ProcInfo {
     bool is32bit = false;
     bool fullscreen = false;     // window covers its whole monitor
     uint64_t created = 0;        // process start, FILETIME
+    std::wstring core;           // 0.38: the libretro core RetroArch has loaded ("genesis_plus_gx"), or empty
     std::wstring antiCheat;      // anti-cheat found, or empty
     GameEvidence evidence = GameEvidence::None;   // signs of a game (game_filter.h)
 };

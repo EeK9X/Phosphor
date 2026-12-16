@@ -76,6 +76,7 @@ struct LibraryResult {
     long version = 0;                  // index version
     std::vector<LibraryItem> items;    // new, changed and removed presets this Phosphor can use
     int needsNewer = 0;                // presets that need a newer Phosphor (not downloaded)
+    bool suggestUpdated = false;       // 0.38: a newer suggestions list was saved (Presets\Downloaded\suggest.txt)
 };
 // Runs on a worker thread and posts `msg` to `hwnd` with a heap LibraryResult* in lParam (the receiver deletes it).
 void StartPresetLibraryCheck(HWND hwnd, UINT msg);

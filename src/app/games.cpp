@@ -403,6 +403,17 @@ void DeleteProfile(const std::wstring& exe) {
     MirrorBackup();
 }
 
+void DeleteConsoleProfiles(const std::wstring& program) {
+    const std::wstring dir = ProfilesDirW();
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\" + Lower(program) + L"@*.ini").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do DeleteFileW((dir + L"\\" + fd.cFileName).c_str());
+    while (FindNextFileW(h, &fd));
+    FindClose(h);
+    MirrorBackup();
+}
+
 bool HasProfile(const std::wstring& exe) {
     return GetFileAttributesW(ProfileFile(exe).c_str()) != INVALID_FILE_ATTRIBUTES;
 }
