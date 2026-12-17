@@ -6,14 +6,14 @@ name: Build and test
 #   The UI and filter tests under Wine run once the pull request is marked ready, on
 #   every push after that, on main, and on request (Actions > Build and test > Run workflow).
 # - A newer push to a pull request cancels its build that is still running.
-# - Changes to Markdown files and docs/ alone start no build.
+# - Changes to Markdown files and docs/ alone start no build on main; on a pull request they
+#   skip the build and tests, and only "gate" runs (the one check the main-branch rule requires).
 on:
   push:
     branches: [main]
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
     inputs:
       windows_only:
@@ -31,8 +31,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Docs-only pull requests (Markdown and docs/) skip the build and tests; "gate" still reports.
+  changes:
+    name: Find changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          code=true
+          if [ -n "$PR" ]; then
+            files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename')
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '(\.md$|^docs/)'; then code=false; fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Code changed: $code"
+
   build-and-test:
     name: Build, unit tests and UI tests (Wine)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -284,3 +308,18 @@ jobs:
           path: screen/*.png
           if-no-files-found: warn
           retention-days: 7
+
+  # The one check the main-branch rule requires. It always runs, so docs-only pull requests
+  # aren't left waiting, and it fails if any job it follows failed or was canceled.
+  gate:
+    name: gate
+    needs: [changes, build-and-test, screen-copy-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          case " $RESULTS " in *" failure "*|*" cancelled "*) echo "A job failed or was canceled"; exit 1;; esac

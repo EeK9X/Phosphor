@@ -45,4 +45,5 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 # Phosphor notes
 
 - CI: drafts run the build and backend unit tests only. Run the full Wine suite (`tests/*.sh`) in the session before marking the PR ready; the full suite then runs on CI.
+- Branch rule (2026-12-17): `main` requires the `gate` check, so every change, docs included, goes through a pull request; Claude merges a docs-only one once `gate` passes. Never make `gate` conditional or require any other job.
 - Quick check (after each batch of edits): `bash tools/lint.sh && ./build.sh && bash tests/unit/run.sh`. Full gate (once, before ready, in the background): every `tests/*.sh` under Wine.
