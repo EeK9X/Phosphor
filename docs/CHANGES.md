@@ -4,6 +4,9 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.39.1
+- The little character in the sample pictures wears a red shirt and blue pants again.
+
 ## 0.39.0
 - Phosphor looks for a newer version when it starts, at most once a day. If one exists, the About tab says so and gets a small dot; nothing is downloaded or installed until you click Check for updates.
 - About > Check at startup turns it off. Off means Phosphor only checks when you click.
