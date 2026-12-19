@@ -5,6 +5,7 @@
 #include "../../src/app/games.h"
 #include "../../src/app/textsize.h"
 #include "../../src/app/update.h"
+#include "../../src/common/uifont.h"
 #include "../../src/common/version.h"
 #include "check.h"
 
@@ -18,6 +19,22 @@ using namespace phosphor;
 
 namespace {
 std::wstring g_dir;
+}
+
+TEST("Semibold text asks for the installed Semibold face at normal weight, not the family's Bold") {
+    // Windows 11: GDI lists Segoe UI Variable's Semibold as its own family; FW_SEMIBOLD on the main family gives Bold.
+    UiFontChoice f = PickUiFont(L"Segoe UI Variable Text", FW_SEMIBOLD, true);
+    CHECK_EQ(std::wstring(f.face), std::wstring(L"Segoe UI Variable Text Semibold"));
+    CHECK_EQ(f.weight, FW_NORMAL);
+    f = PickUiFont(L"Segoe UI", FW_SEMIBOLD, true);   // Windows 10
+    CHECK_EQ(std::wstring(f.face), std::wstring(L"Segoe UI Semibold"));
+    CHECK_EQ(f.weight, FW_NORMAL);
+    f = PickUiFont(L"Segoe UI", FW_SEMIBOLD, false);   // no Semibold face: the family at FW_SEMIBOLD
+    CHECK_EQ(std::wstring(f.face), std::wstring(L"Segoe UI"));
+    CHECK_EQ(f.weight, FW_SEMIBOLD);
+    f = PickUiFont(L"Segoe UI Variable Text", FW_NORMAL, true);   // other weights are unchanged
+    CHECK_EQ(std::wstring(f.face), std::wstring(L"Segoe UI Variable Text"));
+    CHECK_EQ(f.weight, FW_NORMAL);
 }
 
 TEST("Text size: 5 stops, 100% exactly in the middle") {

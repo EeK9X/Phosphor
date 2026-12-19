@@ -4,6 +4,8 @@
 #   ./build.sh linux     Linux build of the layer, used for automated tests on a software Vulkan device
 #   ./build.sh experimental  after a Windows build: the Experimental edition (dist/Phosphor-<version>-experimental-portable.zip
 #                        and dist/latest-experimental.json)
+#   ./build.sh screenshots   after a Windows build: dist/Phosphor-<version>-screenshots/, the screenshot build for the
+#                        README pictures (Phosphor.exe --screenshot-demo <tab>, made-up games). Never zipped or published.
 #   ./build.sh           both (Linux and Windows)
 # Needs: x86_64- and i686-w64-mingw32-g++-posix, x86_64-w64-mingw32-windres, glslangValidator, g++, zip, Vulkan headers.
 set -euo pipefail
@@ -131,6 +133,7 @@ package() {
     [ "$edition" = experimental ] && dx=build/win/exp
     if [ -n "$edition" ]; then suffix="-$edition"; json=dist/latest-$edition.json; channel=$(printf ',\n  "channel": "%s"' "$edition"); fi
     local dist="dist/Phosphor-$VERSION$suffix" zipname="Phosphor-$VERSION$suffix-portable.zip"
+    no_screenshot_mode "$2"
     rm -rf "$dist" "dist/$zipname" "$json"
     mkdir -p "$dist"
     cp "$2" "$out/phosphor_layer.dll" "$out/phosphor_layer.json" "$dx/phosphor_dx.dll" \
@@ -172,6 +175,27 @@ build_experimental() {
     package experimental "$out/exp/Phosphor.exe"
 }
 
+# A release must never hold the screenshot mode (APP_RULES "README screenshots").
+no_screenshot_mode() {
+    if python3 -c 'import sys; sys.exit("--screenshot-demo".encode("utf-16-le") in open(sys.argv[1], "rb").read())' "$1"; then
+        return 0
+    fi
+    echo "$1 holds the screenshot mode (--screenshot-demo): a release can't be built from it" >&2
+    exit 1
+}
+
+# The screenshot build (README pictures): the Stable files with Phosphor.exe built with -DPHOSPHOR_SCREENSHOTS=1.
+build_screenshots() {
+    local out=build/win/shots dist="dist/Phosphor-$VERSION-screenshots"
+    mkdir -p "$out"
+    x86_64-w64-mingw32-g++-posix $CXXFLAGS -DPHOSPHOR_SCREENSHOTS=1 -municode -mwindows $APP_SRC build/win/app.res \
+        -o "$out/Phosphor.exe" -static -static-libgcc -static-libstdc++ -s $APP_LIBS
+    rm -rf "$dist"
+    cp -r "dist/Phosphor-$VERSION" "$dist"
+    cp "$out/Phosphor.exe" "$dist/"
+    echo "Built $dist (screenshot build, not for release)"
+}
+
 build_linux() {
     local out=build/linux
     mkdir -p "$out"
@@ -184,6 +208,7 @@ case "$TARGET" in
     windows) build_windows ;;
     linux) build_linux ;;
     experimental) build_experimental ;;
+    screenshots) build_screenshots ;;
     all) build_linux; build_windows ;;
-    *) echo "usage: $0 [windows|linux|experimental|all]"; exit 1 ;;
+    *) echo "usage: $0 [windows|linux|experimental|screenshots|all]"; exit 1 ;;
 esac

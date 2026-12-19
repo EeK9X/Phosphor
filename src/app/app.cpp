@@ -494,6 +494,7 @@ HANDLE g_procHandle = nullptr;
 HANDLE g_wait = nullptr;
 StatusBlock g_lastStatus{};
 bool g_statusValid = false;
+bool g_screenshotDemo = false;   // the screenshot build's made-up game stays; nothing is scanned
 
 std::wstring g_section = L"default";   // settings section being edited: lower-case exe name or "default"
 std::wstring g_sectionPath;            // path of the selected game (empty for defaults)
@@ -1149,6 +1150,7 @@ HWND MainWindowOf(DWORD pid) {
 }
 
 void Rescan() {
+    if (g_screenshotDemo) return;
     if (g_hasCurrent) {
         ProcInfo fresh;
         if (InspectProcess(g_current.pid, MainWindowOf(g_current.pid), fresh) && Score(fresh) > 0) {
@@ -1896,18 +1898,18 @@ void LayoutAbout() {
     g_widgets.push_back({W_SUPPORT, kLink, Rc(kLeftX + kPad, 178, kSupportW, 26)});
     g_widgets.push_back({W_LICENSE, kButton, Rc(kLeftX + kPad, 214, 140, kButtonH)});
     {
-        Widget ch{W_UPD_CHANNEL, kSegmented, Rc(kRightX + kPad + 112, 146, kColW - 2 * kPad - 112, kButtonH)};
+        Widget ch{W_UPD_CHANNEL, kSegmented, Rc(kRightX + kPad + 112, 170, kColW - 2 * kPad - 112, kButtonH)};
         ch.segments = 2;
         ch.enabled = g_updState == kUpdIdle;
         g_widgets.push_back(ch);
-        AddLabel(kRightX + kPad, 146, 104, kButtonH, W_UPD_CHANNEL);
+        AddLabel(kRightX + kPad, 170, 104, kButtonH, W_UPD_CHANNEL);
     }
-    Widget check{W_UPD_CHECK, kButton, Rc(kRightX + kPad, 190, 190, 36)};
+    Widget check{W_UPD_CHECK, kButton, Rc(kRightX + kPad, 214, 190, 36)};
     check.enabled = g_updState == kUpdIdle;
     g_widgets.push_back(check);
-    g_widgets.push_back({W_UPD_AUTO, kSwitch, Rc(kRightX + kPad + 184, 298, 44, 24)});
-    AddLabel(kRightX + kPad, 290, 176, 40, W_UPD_AUTO);
-    g_widgets.push_back({W_SOURCE, kLink, Rc(kRightX + kPad, 420, kSourceW, 26)});
+    g_widgets.push_back({W_UPD_AUTO, kSwitch, Rc(kRightX + kPad + 184, 322, 44, 24)});
+    AddLabel(kRightX + kPad, 314, 176, 40, W_UPD_AUTO);
+    g_widgets.push_back({W_SOURCE, kLink, Rc(kRightX + kPad, 444, kSourceW, 26)});
 }
 
 // ---------------------------------------------------------------- Videos tab (0.16)
@@ -2742,7 +2744,7 @@ void PaintOptionsText(HDC dc) {
 
     Heading(dc, L"Game profiles", rx, kLowerY + 12, cw);
     SelectObject(dc, g_fontBody);
-    Text(dc, FitPath(dc, ProfilesDirW(), Px(cw)), Rc(rx, kLowerY + 38, cw, 24), g_fontBody, col::text, kLine);
+    Text(dc, FitPath(dc, g_screenshotDemo ? std::wstring(L"C:\\Games\\Phosphor\\Profiles") : ProfilesDirW(), Px(cw)), Rc(rx, kLowerY + 38, cw, 24), g_fontBody, col::text, kLine);
     Text(dc, L"Each saved game gets a file here.", Rc(rx, kLowerY + 62, cw, 22), g_fontSmall, col::muted, kLine);
     if (const Widget* w = Find(W_PROF_OPEN)) Text(dc, L"Open folder", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
     if (const Widget* w = Find(W_PROF_CHANGE)) Text(dc, L"Change…", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
@@ -2829,8 +2831,8 @@ void PaintVideosText(HDC dc) {
 
 void PaintAboutShapes(gp::Graphics& g) {
     Card(g, kLeftX, 60, kColW, kBodyBottom - 60);
-    Card(g, kRightX, 60, kColW, 280);
-    Card(g, kRightX, 356, kColW, kBodyBottom - 356);
+    Card(g, kRightX, 60, kColW, 304);   // Updates: three lines of text at the top (0.39.2)
+    Card(g, kRightX, 380, kColW, kBodyBottom - 380);
     HLine(g, kLeftX + kPad, kLeftX + kColW - kPad, 264);
     for (const auto& w : g_widgets)
         if (w.kind == kButton) DrawButtonShape(g, w, w.id == W_UPD_CHECK && w.enabled);
@@ -2870,24 +2872,24 @@ void PaintAboutText(HDC dc) {
          Rc(lx, 306, cw, kBodyBottom - 320), g_fontBody, col::muted, DT_WORDBREAK);
 
     Heading(dc, L"Updates", rx, 72, cw);
-    Text(dc, L"Phosphor looks for a newer version when it starts, at most once a day, and when you click Check for updates. It never installs by itself.", Rc(rx, 98, cw, 44), g_fontBody,
+    Text(dc, L"Phosphor looks for a newer version when it starts, at most once a day, and when you click Check for updates. It never installs by itself.", Rc(rx, 98, cw, 66), g_fontBody,
          col::muted, DT_WORDBREAK);
-    Text(dc, L"Update channel", Rc(rx, 146, 104, kButtonH), g_fontBody, col::text, kLine);
+    Text(dc, L"Update channel", Rc(rx, 170, 104, kButtonH), g_fontBody, col::text, kLine);
     if (const Widget* w = Find(W_UPD_CHANNEL)) DrawSegmentedText(dc, *w, kChannelLabels, SegmentIndex(W_UPD_CHANNEL));
     if (const Widget* w = Find(W_UPD_CHECK))
         Text(dc, g_updState == kUpdChecking ? L"Checking…" : g_updState == kUpdDownloading ? L"Downloading…"
                                                                                              : L"Check for updates",
              w->rc, g_fontStrong, w->enabled ? col::onAccent : col::disabled, kLine | DT_CENTER);
-    Text(dc, !g_updText.empty() ? g_updText : L"Not checked yet.", Rc(rx, 234, cw, 58), g_fontBody,
+    Text(dc, !g_updText.empty() ? g_updText : L"Not checked yet.", Rc(rx, 258, cw, 58), g_fontBody,
          g_updWarn ? col::warn : g_updText.empty() ? col::muted : col::text, DT_WORDBREAK);
 
-    Text(dc, L"Check at startup", Rc(rx, 290, 176, 40), g_fontBody, col::text, kLine);
+    Text(dc, L"Check at startup", Rc(rx, 314, 176, 40), g_fontBody, col::text, kLine);
     if (const Widget* w = Find(W_UPD_AUTO))
         Text(dc, AutoCheckEnabled() ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
              g_fontBody, col::muted, kLine);
 
-    Heading(dc, L"Source code", rx, 368, cw);
-    Text(dc, L"Free and open source, on GitHub.", Rc(rx, 394, cw, 22), g_fontBody, col::muted, kLine);
+    Heading(dc, L"Source code", rx, 392, cw);
+    Text(dc, L"Free and open source, on GitHub.", Rc(rx, 418, cw, 22), g_fontBody, col::muted, kLine);
     link(W_SOURCE, kSourceText);
 }
 
@@ -5834,7 +5836,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_CLOSE:
         if (g_dirty && !g_uninstalled) CommitEdit();
-        if (g_closeToTray && !g_quitting && !g_uninstalled) {
+        if (g_closeToTray && !g_quitting && !g_uninstalled && !g_screenshotDemo) {   // the screenshot build adds no tray icon
             HideTip();
             AddTray();
             ShowWindow(hwnd, SW_HIDE);
@@ -5869,6 +5871,75 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// ---------------------------------------------------------------- screenshot build (README pictures)
+
+#ifndef PHOSPHOR_SCREENSHOTS
+#define PHOSPHOR_SCREENSHOTS 0
+#endif
+#if PHOSPHOR_SCREENSHOTS
+// Screenshot build only (./build.sh screenshots; build.sh fails if a packed Phosphor.exe holds "--screenshot-demo"):
+// `Phosphor.exe --screenshot-demo games|videos|filter|options|about` opens the normal window on that tab with made-up
+// games and a made-up running game. It touches nothing outside its own folder: no Vulkan loader setting, Apps entry,
+// tray icon, foreground hook, process scan, game module or update check.
+int ScreenshotDemoTab(int argc, wchar_t** argv) {
+    if (argc < 3 || _wcsicmp(argv[1], L"--screenshot-demo") != 0) return -1;
+    const wchar_t* names[] = {L"games", L"filter", L"options", L"about", L"videos"};
+    for (int i = 0; i < 5; ++i)
+        if (_wcsicmp(argv[2], names[i]) == 0) return i;
+    return -1;
+}
+
+void ShowScreenshotDemo(int tab) {
+    g_screenshotDemo = true;
+    struct Sample { const wchar_t* path; const wchar_t* name; int model; int lines; bool on; };
+    const Sample games[] = {
+        {L"C:\\Games\\Pixel Knight Saga\\PixelKnight.exe", L"Pixel Knight Saga", kModelPvm, 240, true},
+        {L"C:\\Games\\Neon Drift\\NeonDrift.exe", L"Neon Drift", kModelArcade, 240, true},
+        {L"C:\\Games\\Moonbase Tactics\\Moonbase.exe", L"Moonbase Tactics", kModelPc, 480, true},
+        {L"C:\\Games\\Starfall Racer\\StarfallRacer.exe", L"Starfall Racer", kModelTrinitron, 240, false},
+        {L"C:\\Games\\Harbor Lights\\HarborLights.exe", L"Harbor Lights", kModelConsumer, 240, true},
+    };
+    for (const Sample& g : games) {
+        g_games.Add(g.path, g.name);
+        Settings st;
+        ApplyModel(st, g.model);
+        st.model = g.model;
+        st.sourceLines = g.lines;
+        st.enabledAtStart = g.on;
+        SaveProfile(SectionFor(g.path), st);
+    }
+    if (tab == kTabVideos) {
+        g_videosOn = true;
+        g_players.Add(L"C:\\Program Files\\mpv\\mpv.exe", L"mpv");
+        g_players.Add(L"C:\\Program Files\\MPC-HC\\mpc-hc64.exe", L"MPC-HC");
+    }
+    // The first game runs with the filter on, in Direct3D 11.
+    g_current = ProcInfo{};
+    g_current.pid = 1;
+    g_current.path = games[0].path;
+    g_current.title = games[0].name;
+    g_current.readable = g_current.d3d11 = g_current.dxModule = g_current.fullscreen = true;
+    g_hasCurrent = true;
+    g_lastStatus = StatusBlock{};
+    g_lastStatus.magic = 0x534F4850;
+    g_lastStatus.version = 4;
+    g_lastStatus.enabled = g_lastStatus.filterOn = g_lastStatus.output = 1;
+    g_lastStatus.mask = 1;
+    g_lastStatus.gpuMs = 0.18f;
+    g_lastStatus.sourceLines = 240;
+    g_lastStatus.frames = 36000;
+    g_lastStatus.api = kApiD3D11;
+    g_lastStatus.hdr = kHdrOff;
+    g_statusValid = true;
+    Select(SectionFor(games[0].path), games[0].path);
+    g_tab = tab;
+    Resize();
+}
+#else
+int ScreenshotDemoTab(int, wchar_t**) { return -1; }
+void ShowScreenshotDemo(int) {}
+#endif
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
@@ -5897,6 +5968,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
             CloseHandle(old);
         }
     }
+    const int demoTab = ScreenshotDemoTab(argc, argv);   // -1 except in the screenshot build
+    const bool demo = demoTab >= 0;
     LocalFree(argv);
 
     HANDLE single = CreateMutexW(nullptr, FALSE, L"Local\\PhosphorApp");
@@ -5927,6 +6000,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         g_dxModule32 = dir + L"\\phosphor_dx32.dll";
         g_loader32 = dir + L"\\phosphor_load32.exe";
     }
+    if (demo) CreateDirectoryW((dir + L"\\Data").c_str(), nullptr);   // portable, no first-run questions
     if (!FirstRunSetup()) return 0;
     CleanUpAfterUpdate();   // files an earlier update left: *.old, Data\update
     EnsureSettingsFile();
@@ -5954,12 +6028,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     g_textSize = textsize::Normalize(g_textSize);   // 175% and 200% (older versions) open as 150%
     g_zoom = g_textSize / 100.f;
     if (!ReadAppValue(L"zoom", L"").empty()) WriteAppValue(L"app", L"zoom", L"");   // the old saved window size
-    RemoveOldRegistration();
-    UpdateAppsEntry();
+    if (!demo) {
+        RemoveOldRegistration();
+        UpdateAppsEntry();
+    }
     g_games.Load();
     g_players.Load();
     g_screenApps.Load();
-    ApplyGames();   // also refreshes the layer path if this folder moved
+    if (!demo) ApplyGames();   // also refreshes the layer path if this folder moved
     OpenControl();
     LoadEdit();
 
@@ -5984,6 +6060,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     if (!hwnd) return 1;
     ApplyZoom(OpeningZoom());
     SizeWindow(hwnd, nullptr);
+    if (demo) {
+        ShowScreenshotDemo(demoTab);
+        ShowWindow(hwnd, show);
+        UpdateWindow(hwnd);
+        MSG m;
+        while (GetMessageW(&m, nullptr, 0, 0)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        return 0;
+    }
     SetControlWindow(hwnd);
     PushLive();   // running games get the current shortcuts
     if (!PlayersActive() && !g_players.Empty()) PushVideoLive(LoadVideoSettings());   // players stay off on reopen
