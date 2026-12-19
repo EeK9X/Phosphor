@@ -202,7 +202,7 @@ click 714 66                                    # CRT filter
 shot 10-filter-light
 click 1265 66                                   # About
 shot 11-about-light
-click 1902 486 2                                # Update channel: Experimental (asks first)
+click 1902 558 2                                # Update channel: Experimental (asks first)
 shot 12-channel-question-light 3840x2160+0+0
 drive Phosphor button 2 > "$OUT/channel-dialog.txt"   # Cancel
 sleep 1

@@ -66,7 +66,7 @@ kofi=$(convert "$OUT/4-tab-about-dark.png" -crop 760x80+780+690 +repage -fuzz 12
 check "About shows the Ko-fi support link ($kofi link pixels)" "[ \${kofi:-0} -gt 1000 ]"
 # About: the project link (github.com/EeK9X/Phosphor) under "Source code" on the right, 344 DIP right and 226 DIP
 # below the Ko-fi link (202 before 0.39.2's taller Updates card), also in the link color.
-src=$(convert "$OUT/4-tab-about-dark.png" -crop 700x80+1990+1592 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
+src=$(convert "$OUT/4-tab-about-dark.png" -crop 700x80+1990+1640 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
     -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null)
 check "About shows the source code link ($src link pixels)" "[ \${src:-0} -gt 1000 ]"
 cmp -s "$OUT/4-tab-games-dark.png" "$OUT/4-tab-options-dark.png" && { echo "FAIL tabs show different pages"; fail=1; } || echo "PASS tabs show different pages"
