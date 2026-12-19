@@ -10,6 +10,7 @@ VERSION=$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/ve
 rm -rf "$OUT"
 mkdir -p "$OUT/app/Data"
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
 # A window size saved by an older version: no longer used.
 printf '[app]\r\nzoom=0.700\r\n' > "$OUT/app/Data/phosphor.ini"

@@ -60,8 +60,11 @@ offers to restore them.
 
 ## Updates
 
-Phosphor never checks for updates on its own. Open the About tab and click **Check for updates**; if there is a new
-version, click **Install update**. Your settings are kept. The About tab also has an opt-in Experimental channel
+When Phosphor starts, it waits a few seconds and looks once for a newer version, at most once a day. That contacts
+GitHub (a single small file), so GitHub sees your IP address; it runs only while Phosphor is open, and nothing runs
+between starts. A newer version is only announced on the About tab, never downloaded or installed without you. Turn it
+off with **Check at startup** on the About tab. You can also open the About tab and click **Check for updates**; if
+there is a new version, click **Install update**. Your settings are kept. The About tab also has an opt-in Experimental channel
 with features that are still being tested.
 
 ## Uninstall

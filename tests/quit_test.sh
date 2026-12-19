@@ -11,6 +11,7 @@ OUT=$(realpath -m "${1:-build/test/quit}")
 BIN=$(pwd)/build/win
 mkdir -p "$OUT" /run/user/0 2>/dev/null
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
 x86_64-w64-mingw32-g++-posix -O2 -std=c++17 -municode tests/fakeapp.cpp -o "$OUT/fakeapp.exe" -static -luser32 || exit 1
 cp "$BIN/dx11game.exe" "$BIN/phosphor_dx.dll" "$OUT/"

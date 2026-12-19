@@ -9,6 +9,7 @@ OUT=$(realpath -m "${1:-build/test/dx12}")
 BIN=$(pwd)/build/win
 mkdir -p "$OUT"
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 # Wine's DXGI starts an OpenGL context when a second thread makes a factory; on Xvfb that deadlocks with Vulkan
 # presents (a Wine/Mesa issue, not Windows). The Vulkan renderer avoids it.
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1

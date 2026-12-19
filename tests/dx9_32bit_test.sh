@@ -14,6 +14,7 @@ BIN=$(pwd)/build/win
 rm -rf "$OUT"
 mkdir -p "$OUT/x86"
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 cp "$BIN/dx9game.exe" "$BIN/sm3check.exe" "$BIN/phosphor_dx.dll" "$OUT/"
 cp "$BIN/x86/dx9game.exe" "$BIN/x86/dx11game.exe" "$BIN/x86/glgame.exe" "$BIN/x86/phosphor_dx32.dll" \
     "$BIN/phosphor_load32.exe" "$OUT/x86/"

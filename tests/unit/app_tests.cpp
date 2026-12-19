@@ -120,6 +120,59 @@ TEST("update channel: saved in update.ini, and the file goes when nothing is lef
     CHECK(GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES);   // nothing left: the file goes
 }
 
+TEST("start-up check: once a day, and only when on") {
+    const long long day = 24 * 3600, now = 1800000000;
+    CHECK(AutoCheckDue(true, 0, now));                   // never checked
+    CHECK(!AutoCheckDue(true, now - 60, now));           // a minute ago
+    CHECK(!AutoCheckDue(true, now - day + 1, now));      // just under a day
+    CHECK(AutoCheckDue(true, now - day, now));           // exactly a day
+    CHECK(AutoCheckDue(true, now - 5 * day, now));
+    CHECK(AutoCheckDue(true, now + 3600, now));          // the clock went back: don't wait years
+    CHECK(!AutoCheckDue(false, 0, now));                 // off: never
+    CHECK(!AutoCheckDue(false, now - 5 * day, now));
+}
+
+TEST("start-up check: on by default, saved in update.ini next to the channel") {
+    const std::wstring ini = g_dir + L"\\update.ini";
+    DeleteFileW(ini.c_str());
+    CHECK(AutoCheckEnabled());                           // no file: on
+    CHECK(LastAutoCheck() == 0);
+    CHECK(SetExperimentalChannel(true));
+    CHECK(SetAutoCheckEnabled(false));
+    CHECK(!AutoCheckEnabled());
+    CHECK(ExperimentalChannel());                        // the channel line is kept
+    CHECK(SetAutoCheckEnabled(true));
+    CHECK(AutoCheckEnabled());                           // on again: the AutoCheck line goes
+    CHECK(SetExperimentalChannel(false));
+    CHECK(GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES);
+    // A bad saved day (text, negative, huge) counts as never checked, so the check just runs.
+    for (const char* bad : {"LastCheck=abc\r\n", "LastCheck=-5\r\n", "LastCheck=99999999999999999999\r\n", "LastCheck=\r\n"}) {
+        FILE* f = _wfopen(ini.c_str(), L"wb");
+        fputs(bad, f);
+        fclose(f);
+        CHECK(LastAutoCheck() == 0);
+    }
+    FILE* f = _wfopen(ini.c_str(), L"wb");
+    fputs("LastCheck=1800000000\r\n", f);
+    fclose(f);
+    CHECK(LastAutoCheck() == 1800000000);
+    DeleteFileW(ini.c_str());
+}
+
+TEST("start-up check: only a newer version on the person's own channel gets a notice") {
+    UpdateResult r;
+    r.kind = UpdateResult::kNewer;
+    CHECK(AutoNoticeWanted(r));
+    r.channelSwitch = true;                              // an offer to switch channel would nag every day
+    CHECK(!AutoNoticeWanted(r));
+    r.channelSwitch = false;
+    r.kind = UpdateResult::kUpToDate;
+    CHECK(!AutoNoticeWanted(r));
+    r.kind = UpdateResult::kError;                       // offline, bad JSON, GitHub down: silent
+    CHECK(!AutoNoticeWanted(r));
+    CHECK(AutoCheckDelayMs() == 10000);
+}
+
 TEST("a token left by an earlier build is removed, the channel kept, even while update.ini is open elsewhere") {
     // The About tab reads update.ini while the update check writes it; a delete-then-write used to fail there.
     const std::wstring ini = g_dir + L"\\update.ini";
