@@ -1,6 +1,6 @@
 {
-  "version": "0.38.0",
-  "notes": "- Preset suggestions for emulators: when Phosphor runs in RetroArch, Dolphin, DuckStation, PCSX2, MAME and about 45 other emulators, or in a retro collection on Steam, the game card names the console and suggests a preset for it. Try it uses it at once, Undo takes it back, Not now hides it. Nothing changes until you click.\n- RetroArch keeps a look for each console: save a look while a Genesis game runs and it comes back whenever RetroArch runs a Genesis game, while SNES games keep theirs.\n- Get new presets also brings an updated list of emulators, so new ones don't need a Phosphor update.\n- Presets > Suggest presets for emulators turns the suggestions off (and back on).\n",
-  "zip": "Phosphor-0.38.0-portable.zip",
-  "sha256": "d73b45471e6a093b53dc779226630522d97115152f38a491498b42355806c3ea"
+  "version": "0.39.0",
+  "notes": "- Phosphor looks for a newer version when it starts, at most once a day. If one exists, the About tab says so and gets a small dot; nothing is downloaded or installed until you click Check for updates.\n- About > Check at startup turns it off. Off means Phosphor only checks when you click.\n- It reads one small file from GitHub on your own channel (Stable or Experimental), waits about 10 seconds after start, and stays silent when you are offline.\n",
+  "zip": "Phosphor-0.39.0-portable.zip",
+  "sha256": "4d3d7ad5db3cd2e2a937f2a200d5f584bde4e7a288466e080d2765e3a90a7905"
 }

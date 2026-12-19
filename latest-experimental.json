@@ -1,7 +1,7 @@
 {
-  "version": "0.38.0",
-  "notes": "- Same as Stable 0.38.0, no new experimental changes.\n- Preset suggestions for emulators: when Phosphor runs in RetroArch, Dolphin, DuckStation, PCSX2, MAME and about 45 other emulators, or in a retro collection on Steam, the game card names the console and suggests a preset for it. Try it uses it at once, Undo takes it back, Not now hides it. Nothing changes until you click.\n- RetroArch keeps a look for each console: save a look while a Genesis game runs and it comes back whenever RetroArch runs a Genesis game, while SNES games keep theirs.\n- Get new presets also brings an updated list of emulators, so new ones don't need a Phosphor update.\n- Presets > Suggest presets for emulators turns the suggestions off (and back on).\n- Test features, all off by default: Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab).\n",
-  "zip": "Phosphor-0.38.0-experimental-portable.zip",
-  "sha256": "01449192321b2a20c1b992be35ed1da4cfbaa69275987a6b2ca94459e991e8d6",
+  "version": "0.39.0",
+  "notes": "- Same as Stable 0.39.0, no new experimental changes.\n- Phosphor looks for a newer version when it starts, at most once a day. If one exists, the About tab says so and gets a small dot; nothing is downloaded or installed until you click Check for updates.\n- About > Check at startup turns it off. Off means Phosphor only checks when you click.\n- It reads one small file from GitHub on your own channel (Stable or Experimental), waits about 10 seconds after start, and stays silent when you are offline.\n- Test features, all off by default: Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab).\n",
+  "zip": "Phosphor-0.39.0-experimental-portable.zip",
+  "sha256": "7a39f73ad158269a71b0779e0f51eb38326bbf6ad7d76519a17615f13734e1b4",
   "channel": "experimental"
 }
