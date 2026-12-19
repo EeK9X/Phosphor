@@ -4,8 +4,13 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
-## 0.38.1
+## 0.39.1
 - The little character in the sample pictures wears a red shirt and blue pants again.
+
+## 0.39.0
+- Phosphor looks for a newer version when it starts, at most once a day. If one exists, the About tab says so and gets a small dot; nothing is downloaded or installed until you click Check for updates.
+- About > Check at startup turns it off. Off means Phosphor only checks when you click.
+- It reads one small file from GitHub on your own channel (Stable or Experimental), waits about 10 seconds after start, and stays silent when you are offline.
 
 ## 0.38.0
 - Preset suggestions for emulators: when Phosphor runs in RetroArch, Dolphin, DuckStation, PCSX2, MAME and about 45 other emulators, or in a retro collection on Steam, the game card names the console and suggests a preset for it. Try it uses it at once, Undo takes it back, Not now hides it. Nothing changes until you click.

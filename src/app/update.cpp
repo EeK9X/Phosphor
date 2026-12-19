@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <ctime>
 #include <string>
 #include <thread>
 #include <vector>
@@ -92,6 +93,8 @@ struct Response {
 
 // One GET of `host`+`path`, with no credentials. Redirects are returned, not followed.
 // Tests: PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:<port> sends every request there over plain HTTP.
+thread_local bool t_quick = false;   // 0.39: the start-up check gives up sooner than a button press
+
 std::wstring TestServer() {
     wchar_t v[64] = {};
     return GetEnvironmentVariableW(L"PHOSPHOR_TEST_UPDATE_SERVER", v, 64) ? v : L"";
@@ -103,7 +106,8 @@ Response Get(const std::wstring& host, const std::wstring& path, bool raw) {
     HINTERNET s = WinHttpOpen(kAgent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) s = WinHttpOpen(kAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) return r;
-    WinHttpSetTimeouts(s, 15000, 15000, 60000, 60000);
+    if (t_quick) WinHttpSetTimeouts(s, 5000, 5000, 8000, 8000);
+    else WinHttpSetTimeouts(s, 15000, 15000, 60000, 60000);
     HINTERNET c = test.empty() ? WinHttpConnect(s, host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0)
                                : WinHttpConnect(s, test.substr(0, test.find(L':')).c_str(),
                                                 (INTERNET_PORT)_wtoi(test.c_str() + test.find(L':') + 1), 0);
@@ -707,6 +711,30 @@ bool ExperimentalChannelEmpty(bool haveExperimental, const std::wstring& experim
 
 const wchar_t* NoExperimentalText() { return L"No experimental features right now, so the Experimental channel gives you the Stable build."; }
 
+// ---------------------------------------------------------------- check when Phosphor starts (0.39)
+bool AutoCheckEnabled() { return ReadIniLine("AutoCheck") != "0"; }
+bool SetAutoCheckEnabled(bool on) { return SetIniLine("AutoCheck", on ? "" : "0"); }
+long long LastAutoCheck() {
+    const std::string v = ReadIniLine("LastCheck");
+    if (v.empty() || v.size() > 12 || v.find_first_not_of("0123456789") != std::string::npos) return 0;
+    return atoll(v.c_str());
+}
+bool AutoCheckDue(bool enabled, long long last, long long now) {
+    if (!enabled) return false;
+    // Never checked, a day has passed, or the clock was set back before the last check (it would wait for years).
+    return last <= 0 || last > now || now - last >= 24 * 3600;
+}
+bool AutoNoticeWanted(const UpdateResult& r) { return r.kind == UpdateResult::kNewer && !r.channelSwitch; }
+unsigned AutoCheckDelayMs() {
+    wchar_t v[16] = {};
+    if (GetEnvironmentVariableW(L"PHOSPHOR_TEST_AUTO_CHECK_DELAY_MS", v, 16)) return (unsigned)_wtoi(v);
+    return 10000;
+}
+bool AutoCheckAllowedHere() {   // tests that don't test this set PHOSPHOR_TEST_NO_AUTO_CHECK
+    wchar_t v[4] = {};
+    return GetEnvironmentVariableW(L"PHOSPHOR_TEST_NO_AUTO_CHECK", v, 4) == 0;
+}
+
 bool ExperimentalChannel() { return ReadIniLine("Channel") == "experimental"; }
 bool SetExperimentalChannel(bool on) { return SetIniLine("Channel", on ? "experimental" : ""); }
 
@@ -777,6 +805,20 @@ std::wstring LibraryLastChecked() {
 
 void StartUpdateCheck(HWND hwnd, UINT msg) {
     std::thread([hwnd, msg] { Post(hwnd, msg, Check()); }).detach();
+}
+
+bool StartAutoUpdateCheck(HWND hwnd, UINT msg) {
+    if (!AutoCheckAllowedHere() || !AutoCheckDue(AutoCheckEnabled(), LastAutoCheck(), (long long)time(nullptr))) return false;
+    std::thread([hwnd, msg] {
+        // Background mode: low CPU, I/O and memory priority, so it never competes with a game starting alongside.
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+        t_quick = true;
+        UpdateResult* r = Check();
+        // Only an answer counts as a check; a failed one (offline, GitHub down) tries again at the next start.
+        if (r->kind != UpdateResult::kError) SetIniLine("LastCheck", std::to_string((long long)time(nullptr)));
+        Post(hwnd, msg, r);
+    }).detach();
+    return true;
 }
 
 void StartUpdateDownload(HWND hwnd, UINT msg, const UpdateResult& newer) {

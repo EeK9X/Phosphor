@@ -1,4 +1,5 @@
-// Manual update check and install. Nothing here runs unless the person presses a button in the About tab.
+// Update check and install. The check runs when the person presses a button in the About tab, and (0.39, can be turned
+// off) once a day when Phosphor starts. Nothing downloads or installs without the person's click.
 //
 // The channel is the `builds` branch of Phosphor's GitHub repository: latest.json names the newest version, its notes,
 // the portable zip and the zip's SHA-256. Both are read through GitHub's contents API of the public repository, with no
@@ -31,6 +32,21 @@ struct UpdateResult {
 
 // Both run on a worker thread and post `msg` to `hwnd` with a heap UpdateResult* in lParam (the receiver deletes it).
 void StartUpdateCheck(HWND hwnd, UINT msg);
+// 0.39: the start-up check. On by default; at most one a day; it only notes that a newer version exists and never
+// downloads or installs. Settings live in update.ini: AutoCheck=0 (off) and LastCheck=<unix seconds of the last answer>.
+bool AutoCheckEnabled();
+bool SetAutoCheckEnabled(bool on);
+long long LastAutoCheck();   // 0 when never
+// Whether a start-up check is due: on, and never done, a day ago, or the clock went back past the last one.
+bool AutoCheckDue(bool enabled, long long last, long long now);
+// Whether a check result deserves a notice: a newer build on the person's own channel (not an offer to switch channel).
+bool AutoNoticeWanted(const UpdateResult& r);
+// Milliseconds to wait after start (10000; tests may shorten it with PHOSPHOR_TEST_AUTO_CHECK_DELAY_MS).
+unsigned AutoCheckDelayMs();
+// Starts the check on a low-priority worker thread when one is due (same message and result as StartUpdateCheck, with
+// shorter timeouts); returns false, doing nothing, when it is off, not due yet, or PHOSPHOR_TEST_NO_AUTO_CHECK is set.
+bool StartAutoUpdateCheck(HWND hwnd, UINT msg);
+
 // Downloads, verifies and unpacks `newer` (a kNewer result) into Data\update\new, and backs up the settings.
 void StartUpdateDownload(HWND hwnd, UINT msg, const UpdateResult& newer);
 

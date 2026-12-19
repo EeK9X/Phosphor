@@ -13,6 +13,7 @@ VERSION=$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/ve
 rm -rf "$OUT"
 mkdir -p "$OUT/app/Data" "$OUT/files"
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
 # Made-up custom values: a slot mask at 55 %, 240 lines.
 printf '[app]\r\n[default]\r\ncrt_model=0\r\nsource_lines=240\r\nmask_type=2\r\nmask_size=4\r\nmask_strength=0.55\r\nglow=0.12\r\n' > "$OUT/app/Data/phosphor.ini"

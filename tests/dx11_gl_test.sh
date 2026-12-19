@@ -10,6 +10,7 @@ OUT=$(realpath -m "${1:-build/test/dx11gl}")
 BIN=$(pwd)/build/win
 mkdir -p "$OUT"
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
 cp "$BIN/dx11game.exe" "$BIN/glgame.exe" "$BIN/phosphor_dx.dll" "$OUT/"
 

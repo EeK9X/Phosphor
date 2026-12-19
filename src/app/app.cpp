@@ -204,6 +204,7 @@ enum WidgetId : int {
     W_TAB_ABOUT,
     W_UPD_CHECK,       // About tab
     W_UPD_CHANNEL,     // 0.22: Update channel, Stable or Experimental
+    W_UPD_AUTO,        // 0.39: check for a newer version when Phosphor starts, at most once a day
     W_SOURCE,          // public release: link to the GitHub project (was the token's Paste button)
     W_UNUSED_1,        // were the token's Remove and help link; kept so later ids don't move
     W_UNUSED_2,
@@ -540,6 +541,9 @@ UINT g_taskbarCreated = 0;
 constexpr UINT kMsgTray = WM_APP + 0x53;
 constexpr UINT_PTR kTipTimer = 1;
 constexpr UINT_PTR kTipHideTimer = 2;
+constexpr UINT_PTR kAutoCheckTimer = 3;   // 0.39: once, a few seconds after start
+constexpr UINT kMsgAutoUpdate = WM_APP + 0x6A;   // lParam: UpdateResult* from the start-up check
+bool g_updNotice = false;              // a newer version was found at start: a dot on the About tab until it is opened
 RECT g_tipAnchor{};                    // the control (and label) the tooltip is about
 
 int Px(float dip) { return (int)std::lround(dip * g_scale); }
@@ -1901,7 +1905,9 @@ void LayoutAbout() {
     Widget check{W_UPD_CHECK, kButton, Rc(kRightX + kPad, 190, 190, 36)};
     check.enabled = g_updState == kUpdIdle;
     g_widgets.push_back(check);
-    g_widgets.push_back({W_SOURCE, kLink, Rc(kRightX + kPad, 380, kSourceW, 26)});
+    g_widgets.push_back({W_UPD_AUTO, kSwitch, Rc(kRightX + kPad + 184, 298, 44, 24)});
+    AddLabel(kRightX + kPad, 290, 176, 40, W_UPD_AUTO);
+    g_widgets.push_back({W_SOURCE, kLink, Rc(kRightX + kPad, 420, kSourceW, 26)});
 }
 
 // ---------------------------------------------------------------- Videos tab (0.16)
@@ -2823,12 +2829,13 @@ void PaintVideosText(HDC dc) {
 
 void PaintAboutShapes(gp::Graphics& g) {
     Card(g, kLeftX, 60, kColW, kBodyBottom - 60);
-    Card(g, kRightX, 60, kColW, 240);
-    Card(g, kRightX, 316, kColW, kBodyBottom - 316);
+    Card(g, kRightX, 60, kColW, 280);
+    Card(g, kRightX, 356, kColW, kBodyBottom - 356);
     HLine(g, kLeftX + kPad, kLeftX + kColW - kPad, 264);
     for (const auto& w : g_widgets)
         if (w.kind == kButton) DrawButtonShape(g, w, w.id == W_UPD_CHECK && w.enabled);
         else if (w.kind == kSegmented) DrawSegmentedShapes(g, w, SegmentIndex(w.id));
+        else if (w.id == W_UPD_AUTO) DrawSwitch(g, w, AutoCheckEnabled());
 }
 
 void PaintAboutText(HDC dc) {
@@ -2863,7 +2870,7 @@ void PaintAboutText(HDC dc) {
          Rc(lx, 306, cw, kBodyBottom - 320), g_fontBody, col::muted, DT_WORDBREAK);
 
     Heading(dc, L"Updates", rx, 72, cw);
-    Text(dc, L"Phosphor never checks by itself, only when you click Check for updates.", Rc(rx, 98, cw, 44), g_fontBody,
+    Text(dc, L"Phosphor looks for a newer version when it starts, at most once a day, and when you click Check for updates. It never installs by itself.", Rc(rx, 98, cw, 44), g_fontBody,
          col::muted, DT_WORDBREAK);
     Text(dc, L"Update channel", Rc(rx, 146, 104, kButtonH), g_fontBody, col::text, kLine);
     if (const Widget* w = Find(W_UPD_CHANNEL)) DrawSegmentedText(dc, *w, kChannelLabels, SegmentIndex(W_UPD_CHANNEL));
@@ -2874,8 +2881,13 @@ void PaintAboutText(HDC dc) {
     Text(dc, !g_updText.empty() ? g_updText : L"Not checked yet.", Rc(rx, 234, cw, 58), g_fontBody,
          g_updWarn ? col::warn : g_updText.empty() ? col::muted : col::text, DT_WORDBREAK);
 
-    Heading(dc, L"Source code", rx, 328, cw);
-    Text(dc, L"Free and open source, on GitHub.", Rc(rx, 354, cw, 22), g_fontBody, col::muted, kLine);
+    Text(dc, L"Check at startup", Rc(rx, 290, 176, 40), g_fontBody, col::text, kLine);
+    if (const Widget* w = Find(W_UPD_AUTO))
+        Text(dc, AutoCheckEnabled() ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
+             g_fontBody, col::muted, kLine);
+
+    Heading(dc, L"Source code", rx, 368, cw);
+    Text(dc, L"Free and open source, on GitHub.", Rc(rx, 394, cw, 22), g_fontBody, col::muted, kLine);
     link(W_SOURCE, kSourceText);
 }
 
@@ -2942,6 +2954,17 @@ void Paint(HDC target, const RECT& client) {
     for (int i : VisibleTabs())
         if (const Widget* w = Find(TabWidget(i)))
             Text(dc, TabName(i), w->rc, g_tab == i ? g_fontStrong : g_fontBody, g_tab == i ? col::text : col::muted, kLine | DT_CENTER);
+
+    if (g_updNotice && g_tab != 3)   // a newer version was found at start: a small dot after "About"
+        if (const Widget* w = Find(W_TAB_ABOUT)) {
+            const int r = Px(4), cx = w->rc.right - Px(10), cy = w->rc.top + Px(18);
+            HBRUSH b = CreateSolidBrush(col::accent);
+            HGDIOBJ oldB = SelectObject(dc, b), oldP = SelectObject(dc, GetStockObject(NULL_PEN));
+            Ellipse(dc, cx - r, cy - r, cx + r, cy + r);
+            SelectObject(dc, oldP);
+            SelectObject(dc, oldB);
+            DeleteObject(b);
+        }
 
     if (g_tab == 0) PaintGamesText(dc, card);
     else if (g_tab == 1) PaintFilterText(dc);
@@ -3033,6 +3056,7 @@ void SetTextSize(int percent);
 void ResetWindowSize();
 
 void SetChannel(bool experimental);
+void SetAutoCheck(bool on);
 
 void SetSegment(int id, int index) {
     switch (id) {
@@ -4708,6 +4732,7 @@ void Activate(int id, int x) {
     else if (id == W_MODEL_UNDO) UndoModel();
     else if (id == W_PRESETS) OpenPresetsMenu();
     else if (id == W_UPD_CHECK) CheckForUpdates();
+    else if (id == W_UPD_AUTO) SetAutoCheck(!AutoCheckEnabled());
     else if (id == W_SOURCE) ShellExecuteW(g_hwnd, L"open", kSourceUrl, nullptr, nullptr, SW_SHOWNORMAL);
     else if (id == W_SUPPORT) ShellExecuteW(g_hwnd, L"open", kSupportUrl, nullptr, nullptr, SW_SHOWNORMAL);
     else if (id == W_LICENSE) {
@@ -4808,6 +4833,7 @@ void HideTip();
 void SetTab(int tab) {
     if (g_dirty) CommitEdit();
     g_tab = tab;
+    if (tab == 3) g_updNotice = false;
     g_capture = W_NONE;
     g_captureNote.clear();
     HideTip();
@@ -4849,6 +4875,27 @@ void CheckForUpdates() {
     g_updText = L"Looking for a newer Phosphor\u2026";
     g_updWarn = false;
     StartUpdateCheck(g_hwnd, kMsgUpdate);
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+// Check at startup (About): a switch, on by default. Turning it off keeps the last check's date.
+void SetAutoCheck(bool on) {
+    if (!SetAutoCheckEnabled(on)) {
+        g_updText = L"Phosphor couldn't save this choice in its Data folder.";
+        g_updWarn = true;
+    }
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+// The check at start (0.39) found its answer: only a newer version on the person's own channel shows anything, as a
+// line on the About tab and a dot on its tab. No dialog, no sound, nothing downloaded. Everything else stays silent.
+void OnAutoUpdateResult(UpdateResult* r) {
+    std::unique_ptr<UpdateResult> owned(r);
+    if (g_updState != kUpdIdle || !AutoNoticeWanted(*r)) return;   // the person is already using the button
+    g_updNotice = true;
+    g_updWarn = false;
+    g_updText = L"Phosphor " + r->version + (r->experimental ? L" Experimental" : L"") +
+                L" is available. Press Check for updates to see what's new and install it.";
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -5093,6 +5140,7 @@ const wchar_t* TipText(int id) {
         return L"Click, then press the new keys. Steps through your presets and the downloaded ones in the Presets menu's "
                L"order, also in fullscreen games. Phosphor must be open.";
     case W_KEY_RESET: return L"Back to Ctrl+F10, Ctrl+F11, Ctrl+F9, Ctrl+F7 and Ctrl+F8.";
+    case W_UPD_AUTO: return L"On (the default): when Phosphor starts, it waits a few seconds and looks once for a newer version, at most once a day. It only tells you on this tab; nothing is downloaded or installed until you press Check for updates. Off: Phosphor never looks by itself. It contacts GitHub, so GitHub sees your IP address.";
     case W_UPD_CHANNEL: return L"Stable: tested builds (the default). Experimental: new features before they are widely tested. Changing it downloads nothing; press Check for updates.";
     case W_SOURCE: return L"Opens Phosphor's page on GitHub in your browser.";
     case W_SUPPORT: return L"Opens ko-fi.com/eek9x in your browser.";
@@ -5545,7 +5593,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         { const RECT gr = GripRect(); InvalidateRect(hwnd, &gr, FALSE); }   // the grip lights up under the pointer
         break;
     case WM_TIMER:
-        if (wp == kTipTimer) {
+        if (wp == kAutoCheckTimer) {
+            KillTimer(hwnd, kAutoCheckTimer);
+            if (g_updState == kUpdIdle) StartAutoUpdateCheck(hwnd, kMsgAutoUpdate);
+        } else if (wp == kTipTimer) {
             KillTimer(hwnd, kTipTimer);
             ShowTip();
         } else if (wp == kTipHideTimer) {
@@ -5758,6 +5809,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_quitting = true;
         PostMessageW(hwnd, WM_CLOSE, 0, 0);
         return 0;
+    case kMsgAutoUpdate:
+        OnAutoUpdateResult(reinterpret_cast<UpdateResult*>(lp));
+        return 0;
     case kMsgUpdate:
         OnUpdateResult(reinterpret_cast<UpdateResult*>(lp));
         return 0;
@@ -5946,6 +6000,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         ShowWindow(hwnd, show);
         UpdateWindow(hwnd);
     }
+    SetTimer(hwnd, kAutoCheckTimer, AutoCheckDelayMs(), nullptr);   // one look at the newest version, once a day (0.39)
     if (updated) {
         ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
