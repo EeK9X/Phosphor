@@ -13,6 +13,7 @@ VERSION=$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/ve
 rm -rf "$OUT"
 mkdir -p "$OUT"
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32
 Xvfb :94 -screen 0 3840x2160x24 >/dev/null 2>&1 &
 XPID=$!
@@ -65,7 +66,7 @@ kofi=$(convert "$OUT/4-tab-about-dark.png" -crop 760x80+780+690 +repage -fuzz 12
 check "About shows the Ko-fi support link ($kofi link pixels)" "[ \${kofi:-0} -gt 1000 ]"
 # About: the project link (github.com/EeK9X/Phosphor) under "Source code" on the right, 344 DIP right and 202 DIP
 # below the Ko-fi link, also in the link color.
-src=$(convert "$OUT/4-tab-about-dark.png" -crop 700x80+1990+1400 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
+src=$(convert "$OUT/4-tab-about-dark.png" -crop 700x80+1990+1520 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
     -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null)
 check "About shows the source code link ($src link pixels)" "[ \${src:-0} -gt 1000 ]"
 cmp -s "$OUT/4-tab-games-dark.png" "$OUT/4-tab-options-dark.png" && { echo "FAIL tabs show different pages"; fail=1; } || echo "PASS tabs show different pages"

@@ -20,6 +20,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/filter" "$OUT/app/Data" /run/user/0 2>/dev/null
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 export DISPLAY=:95   # every Wine process, wine reg add too, must start on the virtual display
 fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }

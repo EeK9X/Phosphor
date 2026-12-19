@@ -205,7 +205,10 @@ DIRECTX AND OPENGL NOTES
 
 ABOUT AND UPDATES
 The About tab shows the version, the license (GPL-3.0), credits and a link to Phosphor's GitHub page.
-Phosphor never goes online by itself. To update, press "Check for updates" (no GitHub account needed). If there is a newer version, Phosphor shows what's new;
+When Phosphor starts it waits a few seconds and looks once for a newer version, at most once a day (one small file from
+GitHub, so GitHub sees your IP address; nothing runs between starts). It only announces a newer version on the About
+tab and never installs by itself. Turn it off with "Check at startup" on the About tab. To update, press "Check for
+updates" (no GitHub account needed). If there is a newer version, Phosphor shows what's new;
 "Install update" downloads it, checks it, backs up your settings (Data\settings.pre-update.ini), swaps the files and
 restarts. If anything goes wrong it puts the old files back and says what happened.
 Restart running games afterward so they use the new filter.

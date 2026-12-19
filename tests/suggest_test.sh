@@ -18,6 +18,7 @@ VERSION=$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/ve
 rm -rf "$OUT"
 mkdir -p "$OUT/app/Data" "$OUT/app/Presets/Downloaded" "$OUT/game" "$OUT/srv"
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 mkdir -p /run/user/0 2>/dev/null && export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
 cp presets/*.phosphor "$OUT/app/Presets/Downloaded/"

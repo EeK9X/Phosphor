@@ -39,7 +39,12 @@ fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 settle() { for _ in $(seq 40); do eval "$1" && return; sleep 0.5; done; }   # waits up to 20 s for a file the app writes
 drive() { DISPLAY=:94 timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; }
-start() { (cd "$OUT/app" && DISPLAY=:94 PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:$PORT wine Phosphor.exe >/dev/null 2>&1 &); sleep 10; }
+start() { (cd "$OUT/app" && DISPLAY=:94 PHOSPHOR_TEST_NO_AUTO_CHECK=1 PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:$PORT wine Phosphor.exe >/dev/null 2>&1 &); sleep 10; }
+# The check at start (0.39) after a short delay, with the real once-a-day rule.
+start_auto() { (cd "$OUT/app" && DISPLAY=:94 PHOSPHOR_TEST_AUTO_CHECK_DELAY_MS=500 PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:$PORT wine Phosphor.exe >/dev/null 2>&1 &); sleep 8; }
+quit_app() { DISPLAY=:94 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 4; }
+reqs() { grep -c 'latest.json?ref=builds' "$OUT/server.log"; }
+dialog_shows() { DISPLAY=:94 timeout 30 wine "$OUT/uidrive.exe" Phosphor wait >/dev/null 2>&1; [ $? -ne 2 ]; }   # exit 2: no dialog in 10 s
 shot() { DISPLAY=:94 import -window root "$OUT/$1.png" 2>/dev/null; }
 # About tab, then Check for updates (client pixels at 100%).
 about() { drive - click 334 22 >/dev/null; sleep 1; }
@@ -116,7 +121,51 @@ channel 572
 check "Stable again: no question, the channel line goes" "! grep -q '^Channel=' '$OUT/app/Data/update.ini' 2>/dev/null"
 check "no request ever carried a token" "! grep -q 'auth=yes' '$OUT/server.log'"
 
+# Check at startup (0.39): once a day, silent apart from a line and a dot on About, never downloads, can be turned off.
+quit_app
+rm -f "$OUT/app/Data/update.ini"
+latest 99.0.0 "$GOOD"
+n0=$(reqs); z0=$(grep -c '^GET /cdn/' "$OUT/server.log")
+start_auto
+shot 5a-startup-check-found
+check "start-up check: the first start asks GitHub once, without a token" "[ \$(( \$(reqs) - n0 )) -eq 1 ] && ! grep -q 'auth=yes' '$OUT/server.log'"
+check "start-up check: only the day is saved (the check is on by default)" "grep -q '^LastCheck=[0-9]' '$OUT/app/Data/update.ini' && ! grep -q AutoCheck '$OUT/app/Data/update.ini'"
+check "start-up check: a newer version shows no dialog and downloads nothing" "! dialog_shows && [ \$(grep -c '^GET /cdn/' '$OUT/server.log') -eq $z0 ]"
+ORIGIN=$(drive - origin | sed -n 's/origin //p'); OX=${ORIGIN% *}; OY=${ORIGIN#* }
+# Accent-blue pixels in the tab strip around About (the dot; the tab names are not blue).
+dotpix() { shot dotcheck; convert "$OUT/dotcheck.png" -crop 260x30+$((OX+250))+$((OY+6)) +repage -fuzz 6% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
+    -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null; }
+dot=$(dotpix)
+check "start-up check: a dot on the About tab says a newer version exists ($dot dot pixels)" "[ \${dot:-0} -gt 20 ]"
+about
+dot2=$(dotpix)
+check "start-up check: opening About clears the dot" "[ \${dot2:-0} -lt 5 ]"
+quit_app
+n1=$(reqs)
+start_auto
+check "start-up check: a second start the same day asks nothing" "[ \$(reqs) -eq $n1 ]"
+quit_app
+# A day later (the saved day moved back 25 hours): it asks again. The check being off: it never asks.
+printf '# Update settings.\r\nLastCheck=%s\r\n' $(( $(date +%s) - 90000 )) > "$OUT/app/Data/update.ini"
+start_auto
+check "start-up check: a day later it asks again and saves the new day" "[ \$(reqs) -eq $((n1+1)) ] && [ \$(sed -n 's/^LastCheck=//p' '$OUT/app/Data/update.ini' | tr -d '\r') -gt \$(( \$(date +%s) - 120 )) ]"
+quit_app
+printf '# Update settings.\r\nAutoCheck=0\r\n' > "$OUT/app/Data/update.ini"
+n2=$(reqs)
+start_auto
+check "start-up check: turned off, a start asks nothing" "[ \$(reqs) -eq $n2 ]"
+about
+drive - click 590 310 >/dev/null; sleep 2       # the Check at startup switch (About, right column): on again
+check "the Check at startup switch turns it back on (the AutoCheck line goes)" "! grep -q AutoCheck '$OUT/app/Data/update.ini' 2>/dev/null"
+shot 5b-check-at-startup-switch
+quit_app
+rm -f "$OUT/app/Data/update.ini"
+# Offline at start: silent, and no day saved, so the next start tries again.
 kill $SPID 2>/dev/null; sleep 1
+start_auto
+check "start-up check: offline is silent and saves no day" "! dialog_shows && ! grep -q LastCheck '$OUT/app/Data/update.ini' 2>/dev/null"
+quit_app
+start
 about
 press_check
 sleep 4

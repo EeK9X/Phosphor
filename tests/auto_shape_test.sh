@@ -10,6 +10,7 @@ BIN=$(pwd)/build/win
 rm -rf "$OUT"
 mkdir -p "$OUT"
 export WINEDEBUG=-all
+export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 export DISPLAY=:95   # every Wine process, wine reg add too, must start on the virtual display
 cp "$BIN/dx11game.exe" "$BIN/glgame.exe" "$BIN/dx9game.exe" "$BIN/phosphor_dx.dll" "$OUT/"
 
