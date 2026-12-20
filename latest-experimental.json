@@ -1,7 +1,7 @@
 {
-  "version": "0.39.1",
-  "notes": "- Same as Stable 0.39.1, no new experimental changes.\n- The little character in the sample pictures wears a red shirt and blue pants again.\n- Test features, all off by default: Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab).\n",
-  "zip": "Phosphor-0.39.1-experimental-portable.zip",
-  "sha256": "7fcd7a605dd6c072b5d3e6a0bd3f0ef5977db3b514ff5aee555c8903d60e0034",
+  "version": "0.39.2",
+  "notes": "- Same as Stable 0.39.2, no new experimental changes.\n- Headings and bold labels ask Windows for Segoe UI Semibold by name, so they no longer come out in full Bold.\n- About: the note under Updates is no longer cut off at the third line.\n- Test features, all off by default: Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab).\n",
+  "zip": "Phosphor-0.39.2-experimental-portable.zip",
+  "sha256": "374f9a2577836d43e6a096c243f3d3b5cf8bbc4974aa59359595feca7a76464f",
   "channel": "experimental"
 }
