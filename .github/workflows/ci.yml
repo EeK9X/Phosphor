@@ -20,6 +20,10 @@ on:
         description: "Only the build, unit tests and the Windows screen-copy tests (real browsers), no Wine UI tests"
         type: boolean
         default: false
+      screenshots:
+        description: "Also build the screenshot build (README pictures, made-up games; never published)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -279,6 +283,19 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
           retention-days: 30
+
+      # README pictures: `Phosphor.exe --screenshot-demo <tab>` (dev-rules APP_RULES "README screenshots"). Only on
+      # request; build.sh refuses to pack a release Phosphor.exe that holds the option.
+      - name: Build the screenshot build
+        if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+        run: ./build.sh screenshots
+      - name: Upload the screenshot build
+        if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: Phosphor-screenshot-build
+          path: dist/Phosphor-*-screenshots/
+          retention-days: 7
 
   # The screen-copy filter needs a real Windows desktop (Wine can't copy the screen). Full set (or windows_only by
   # hand) only, after the Linux job passed (app rules: Windows runners only where real Windows behavior is needed).

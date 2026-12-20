@@ -48,8 +48,8 @@ dialog_shows() { DISPLAY=:94 timeout 30 wine "$OUT/uidrive.exe" Phosphor wait >/
 shot() { DISPLAY=:94 import -window root "$OUT/$1.png" 2>/dev/null; }
 # About tab, then Check for updates (client pixels at 100%).
 about() { drive - click 334 22 >/dev/null; sleep 1; }
-press_check() { drive - click 479 208 >/dev/null; sleep 4; }
-channel() { drive - click "$1" 162 >/dev/null; sleep 2; }   # Update channel: 572 Stable, 634 Experimental
+press_check() { drive - click 479 232 >/dev/null; sleep 4; }
+channel() { drive - click "$1" 186 >/dev/null; sleep 2; }   # Update channel: 572 Stable, 634 Experimental
 
 start
 about
@@ -155,7 +155,7 @@ n2=$(reqs)
 start_auto
 check "start-up check: turned off, a start asks nothing" "[ \$(reqs) -eq $n2 ]"
 about
-drive - click 590 310 >/dev/null; sleep 2       # the Check at startup switch (About, right column): on again
+drive - click 590 334 >/dev/null; sleep 2       # the Check at startup switch (About, right column): on again
 check "the Check at startup switch turns it back on (the AutoCheck line goes)" "! grep -q AutoCheck '$OUT/app/Data/update.ini' 2>/dev/null"
 shot 5b-check-at-startup-switch
 quit_app

@@ -4,6 +4,10 @@ The build script copies the section for the version it builds into latest.json, 
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
 dialog lists them as bullets (six at most).
 
+## 0.39.2
+- Headings and bold labels ask Windows for Segoe UI Semibold by name, so they no longer come out in full Bold.
+- About: the note under Updates is no longer cut off at the third line.
+
 ## 0.39.1
 - The little character in the sample pictures wears a red shirt and blue pants again.
 
