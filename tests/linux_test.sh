@@ -99,7 +99,8 @@ wine_game() {  # $1 name, $2 display, $3 exe
     check "$1: its own profile applies (scanlines)" "awk 'BEGIN{exit !($(spread filtered) > 0.15)}'"
     link set game.exe 240 1
     check "$1: the window's changes reach it" "wait_link '^game.exe running lines=240 filter=1'"
-    wineserver -k 2>/dev/null   # of this part's prefix
+    wineserver -k 2>/dev/null; wineserver -w   # of this part's prefix
+    rm -rf "$WINEPREFIX"   # it links to the whole disk, which CI's upload of the pictures would follow
 }
 
 opengl() {
