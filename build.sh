@@ -160,10 +160,10 @@ package() {
     local sha notes
     sha=$(sha256sum "dist/$zipname" | cut -d' ' -f1)
     local raw
-    raw=$(sed -n "/^## $VERSION\$/,/^## /{/^## /d;p}" docs/CHANGES.md | sed '/^$/d')
+    raw=$(sed -n "/^## $VERSION\$/,/^## /{/^## /d;/^Experimental only\$/d;p}" docs/CHANGES.md | sed '/^$/d')
     if [ "$edition" = experimental ]; then
         # Experimental notes (0.32): a release with no experimental change says so, and the test features are listed.
-        grep -q '^- Experimental:' <<<"$raw" || raw=$(printf -- '- Same as Stable %s, no new experimental changes.\n%s' "$VERSION" "$raw")
+        sed -n "/^## $VERSION\$/,/^## /p" docs/CHANGES.md | grep -qx 'Experimental only' || grep -q '^- Experimental:' <<<"$raw" || raw=$(printf -- '- Same as Stable %s, no new experimental changes.\n%s' "$VERSION" "$raw")
         raw=$(printf '%s\n- Test features, all off by default: %s' "$raw" "$EXP_FEATURES")
     fi
     notes=$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' <<<"$raw" | awk '{printf "%s\\n", $0}')

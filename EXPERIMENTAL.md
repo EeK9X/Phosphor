@@ -12,7 +12,7 @@ None right now.
 Publishing: an Experimental build is published only while this table has shipped features. Then every Stable release also gets an Experimental build (Stable plus the test features, same version);
 `build.sh` writes its notes: "Same as Stable x.y, no new experimental changes" (unless a `docs/CHANGES.md` line starts with
 "Experimental:") and the list in `EXP_FEATURES`, which says where each feature is turned on. When the table is empty,
-publish no Experimental build and delete `latest-experimental.json` and the old Experimental zip from `builds`: the app
+set `EXP_FEATURES` to "": publishing then makes no Experimental build and takes the old one off `builds`, and the app
 then gives the Experimental channel Stable and says "No experimental features right now" (0.32).
 
 ## Moved to Stable
