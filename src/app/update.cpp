@@ -556,11 +556,13 @@ UpdateResult* Check() {
 }
 
 UpdateResult* Download(const UpdateResult& newer) {
+    if (newer.sha256.empty())
+        return Fail(L"This update has no published checksum to check the download against, so Phosphor didn't install it. Try again later.");
     const Response r = GetBuildFile(newer.zip);
     // Each publish replaces the zip, so a missing one means the offer was already out of date.
     if (r.status == 404) return Fail(L"A newer version has just replaced this one. Check for updates again in 5 minutes.");
     if (r.status != 200) return Fail(HttpError(r));
-    if (!newer.sha256.empty() && Sha256(r.body) != newer.sha256)
+    if (Sha256(r.body) != newer.sha256)
         return Fail(L"The downloaded update doesn't match its published checksum, so Phosphor didn't install it. Try again later.");
     const std::wstring dir = UpdateDir();
     DeleteTree(dir);

@@ -21,7 +21,7 @@ struct UpdateResult {
     std::wstring notes;     // its release notes
     std::wstring message;   // kError: one plain sentence; kUpToDate: "Phosphor 0.8.1 is up to date."
     std::wstring zip;       // file name of the portable zip
-    std::string sha256;     // lower-case hex, may be empty
+    std::string sha256;     // lower-case hex; when empty, the download is refused
     std::wstring newDir;    // kReady: the unpacked new files
     bool experimental = false;   // the offered build is the Experimental one
     bool channelSwitch = false;  // it's the other channel's build (offered whatever its version)

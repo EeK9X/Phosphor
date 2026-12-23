@@ -75,6 +75,15 @@ check "newer version offered with its notes" "grep -q 'Phosphor 99.0.0 is availa
 check "zip fetched from the file host without a token" "grep -q 'GET /cdn/Phosphor-99.0.0-portable.zip auth=no' '$OUT/server.log'"
 check "wrong checksum: nothing replaced" "! grep -q UPDATED-PACKAGE-MARKER '$OUT/app/README.txt' && ! ls '$OUT/app/'*.old >/dev/null 2>&1"
 
+# No published checksum: refused before anything is downloaded.
+latest 99.0.0 ""
+n=$(wc -l < "$OUT/server.log")
+press_check
+drive Phosphor button 1 > "$OUT/dialog-no-checksum.txt"   # Install update
+sleep 5
+shot 3b-no-checksum
+check "no published checksum: nothing downloaded or replaced" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-no-checksum.txt' && [ \$(sed -n '$((n + 1)),\$p' '$OUT/server.log' | grep -c '\.zip') -eq 0 ] && ! grep -q UPDATED-PACKAGE-MARKER '$OUT/app/README.txt' && ! ls '$OUT/app/'*.old >/dev/null 2>&1"
+
 cp "$OUT/app/Data/phosphor.ini" "$OUT/settings-before.ini"
 latest 99.0.0 "$GOOD"
 press_check
