@@ -1,7 +1,0 @@
-{
-  "version": "0.39.2",
-  "notes": "- Same as Stable 0.39.2, no new experimental changes.\n- Headings and bold labels ask Windows for Segoe UI Semibold by name, so they no longer come out in full Bold.\n- About: the note under Updates is no longer cut off at the third line.\n- Test features, all off by default: Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab).\n",
-  "zip": "Phosphor-0.39.2-experimental-portable.zip",
-  "sha256": "374f9a2577836d43e6a096c243f3d3b5cf8bbc4974aa59359595feca7a76464f",
-  "channel": "experimental"
-}
