@@ -45,12 +45,12 @@ struct Settings {
     float blackLevel = 0.0f;     // 0..0.1: the tube's brightness knob lifts black (0 = true black; not set by models)
     int   videoLevels = 0;       // 0 full range (PC), 1 limited range 16..235 (video): stretched to full range
     bool  verticalGame = false;  // TATE: a vertical arcade game shown upright, lines run up and down
-    bool  hdrOutput = false;     // 0.25, Experimental build only: HDR output for SDR Direct3D 11 games (src/dx/hdr_output.cpp)
-    // Real composite (0.26, Experimental build only; EXPERIMENTAL.md): the composite and RF cables are modulated onto
+    bool  hdrOutput = false;     // 0.25: HDR output for SDR Direct3D 11 and 12 games (src/dx/hdr_output.cpp)
+    // Real composite (0.26): the composite and RF cables are modulated onto
     // a color subcarrier and decoded like a TV, which makes rainbows, dot crawl and blends dithering. 0 off (blur only),
     // 1 most consoles (PS1, Saturn, N64), 2 NES and SNES, 3 Mega Drive / Genesis: how the subcarrier's phase moves from
-    // line to line and frame to frame. phosphor.ini exp.composite; the filter uses it only while the Experimental app
-    // is open (control block `experimental`), so the Stable build keeps the value but never shows its effect.
+    // line to line and frame to frame. phosphor.ini exp.composite (the name is from the Experimental builds,
+    // 0.26 to 0.39, so their setting carries over).
     int   composite = 0;
     // Tube and bezel (0.14): all off by default, kept apart from the look values, and set by a CRT model only when
     // modelShape is on.
@@ -127,7 +127,7 @@ std::string ProfilePath(const std::string& exeName);
 Settings VideoFactorySettings();
 // Screen-copy filter (0.22): phosphor_screen.exe filters the apps in screen_apps.txt (browsers, Store apps) by copying
 // the screen, while Options > "Videos and other apps" and Videos > "Screen copy for browsers and apps" are on
-// ([app] videos=1, exp.screen_filter=1, Experimental build). It draws the [video] look.
+// ([app] videos=1, exp.screen_filter=1). It draws the [video] look.
 constexpr const char* kScreenExe = "phosphor_screen.exe";
 std::string ScreenAppsPath();
 bool IsScreenApp(const std::string& exeName);

@@ -83,7 +83,8 @@ std::string MpvShader(const Settings& in, const char* version) {
     out += "        vec4(" + sigma(0) + ", " + sigma(1) + ", " + (rf ? "max(2.0, floor(0.015 * srcW + 0.5))" : "0.0") + ", " +
            F(rf ? 0.12 : 0.0) + "),\n";
     // mpv hands over full-range video, so no limited-range stretch; no vertical games.
-    out += "        1, " + I(st.lineAverage ? 1 : 0) + ", int(frame), " + F(std::clamp(st.blackLevel, 0.0f, 0.1f)) + ", 0, 0, 0, 0);\n";
+    out += "        1, " + I(st.lineAverage ? 1 : 0) + ", int(frame), " + F(std::clamp(st.blackLevel, 0.0f, 0.1f)) + ", 0, 0, " +
+           I(cable >= 3 ? std::clamp(st.composite, 0, 3) : 0) + ", 0);\n";   // real composite: composite and RF only
     out += "    phosphor_uv = HOOKED_pos;\n    phosphor_main();\n    return phosphor_out;\n}\n\n";
 
     // Pass 2, CRT: drawn at the size the video will have on screen (the window, keeping the video's shape), so the

@@ -184,28 +184,17 @@ jobs:
         timeout-minutes: 15
         run: bash tests/videos_test.sh
 
-      # The Experimental build (app rules, "Update channels"; EXPERIMENTAL.md): Phosphor.exe built with
-      # -DPHOSPHOR_EXPERIMENTAL. Full set only: its start-up and Videos tab, and its features' tests.
-      - name: "Experimental build"
-        if: env.FULL_TESTS == 'true' || github.event_name != 'pull_request'
-        run: ./build.sh experimental
-
-      - name: "Experimental build: Videos tab with the browser and Store app filter (UI)"
-        if: env.FULL_TESTS == 'true'
-        timeout-minutes: 15
-        run: PHOSPHOR_EDITION=experimental bash tests/videos_test.sh build/test/videos-experimental
-
-      - name: "Experimental build: real composite (filter and UI)"
+      - name: "Filter and UI test: real composite"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15
         run: bash tests/composite_test.sh
 
-      - name: "Experimental build: screen copy under Wine"
+      - name: "Filter test: screen copy under Wine"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10
         run: bash tests/screen_test.sh
 
-      - name: "Experimental build: HDR output (Direct3D 11 under Wine, Tube page switch)"
+      - name: "Filter and UI test: HDR output (Direct3D 11 and 12, Picture page switch)"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15
         run: bash tests/hdr_output_test.sh

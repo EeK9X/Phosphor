@@ -151,7 +151,7 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
             }
             float Y = ySum / yW;
             float I = iSum / cW, Q = qSum / cW;
-            if (composite) {   // real composite (Experimental): the TV's decoding replaces the cable's blur
+            if (composite) {   // real composite: the TV's decoding replaces the cable's blur
                 struct Row { const std::vector<V3>* yiq; int w, y; } ctx{&yiq, cellsW, y};
                 float c[3];
                 CompositeDecode([](const void* p, int k, float out[3]) {

@@ -437,7 +437,7 @@ TEST("dither step follows the back buffer; black level and limited range reach t
     CHECK_NEAR(pf.signal.black, 0.1, 1e-6);
 }
 
-// ---------------------------------------------------------------- 0.25: HDR output (Experimental build)
+// ---------------------------------------------------------------- 0.25: HDR output
 
 TEST("HDR output: off by default, read from the file, sent to the game, and a model never changes it") {
     UseIni("[default]\nsource_lines=240\n");
@@ -794,6 +794,20 @@ TEST("Export for mpv: two passes that compile, for every cable, bezel and line s
             }
     s.sourceWidth = 640;
     CHECK(MpvShader(s, "1").find("//!WIDTH 640\n") != std::string::npos);
+}
+
+TEST("Export for mpv: Real composite goes into the shader, for the composite and RF cables only (0.40)") {
+    Settings s = VideoFactorySettings();
+    s.composite = 2;
+    auto has = [&](int cable, const char* args) {   // the signal pass's last parameters: ..., composite, padding
+        s.cable = cable;
+        return MpvPasses(MpvShader(s, "1")).at(0).find(args) != std::string::npos;
+    };
+    CHECK(has(3, ", 0, 0, 2, 0);"));
+    CHECK(has(4, ", 0, 0, 2, 0);"));
+    CHECK(has(2, ", 0, 0, 0, 0);"));   // S-Video keeps the color apart
+    s.cable = 3;
+    CHECK(CompilesForMpv(MpvPasses(MpvShader(s, "1")).at(0), "mpv-composite"));
 }
 
 // ---------------------------------------------------------------- settings values that are not plain numbers (0.20)

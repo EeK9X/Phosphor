@@ -25,7 +25,7 @@ float MaskedChannel(float c, float m, float strength, float highlights, float av
 // softPeak 1 (mSoft = m) is the hard mask: MaskedChannel.
 float MaskedChannelSoft(float c, float m, float mSoft, float softPeak, float strength, float highlights, float avg);
 
-// Real composite (signal.frag compositeYiq, 0.26 Experimental): decodes cell x of one line the way a TV takes the
+// Real composite (signal.frag compositeYiq, 0.26): decodes cell x of one line the way a TV takes the
 // composite signal apart. `row(k)` gives the console's Y, I, Q of cell k of this line (k may be out of range: clamp
 // it); `columns` is the original grid's width; timing 1 most consoles, 2 NES/SNES, 3 Mega Drive. out: Y, I, Q.
 using YiqAt = void (*)(const void* ctx, int k, float yiq[3]);

@@ -92,8 +92,12 @@ a model brings your own values back. The values are split over four pages:
   areas instead of fading it out), Soft stripes (Grille only: a bright color's extra light fades out softly from its
   stripe instead of lighting the next stripes evenly), Glow (light spreading inside the glass).
 - Signal: Cable (RGB is cleanest; component, S-Video, composite and RF get softer and blurrier color, like the
-  real cables), Edge ringing (light and dark edges next to sharp edges), Blur. Video levels: Full suits almost every
+  real cables), Real composite (for Composite and RF: Off; PlayStation, Saturn, N64; NES and SNES; Mega Drive /
+  Genesis), Edge ringing (light and dark edges next to sharp edges), Blur. Video levels: Full suits almost every
   game; pick Limited only if blacks look gray and whites look dull.
+  Real composite sends the color on a carrier wave like a composite cable and decodes it like a TV: rainbows, crawling
+  dots at color edges, and dithering that blends into see-through or new colors. Direct3D 9 games keep the plain
+  composite look.
 - Color: CRT gamma (2.2 neutral; higher is darker and richer), White point (6500 K neutral; lower is warmer,
   9300 K is the bluish white of Japanese TVs), Saturation, Phosphors (modern sRGB, US TVs, Japanese TVs with their 9300 K white, European TVs),
   Brightness. Black level (Tube page): the TV's brightness knob, lifts the blacks a little; CRT models don't
@@ -120,7 +124,7 @@ Videos tab appears:
   Phosphor then offers to add the line that loads it to mpv.conf, and copies that line to the clipboard either
   way. Export again after changing the video look. Use either the export or the filter for mpv, not both, or the
   look is drawn twice. On videos with non-square pixels (some DVDs) the mask looks a little softer.
-- Browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player), Experimental build only: switch on
+- Browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player), off by default: switch on
   "Filter browsers and Store apps" on the Videos tab and Add the app. While a listed app is in front and fills
   the screen (a video in full screen, F11), Phosphor copies the screen, filters the copy and shows it on top;
   clicks go through to the app, and Ctrl+F10 turns the filter off and on. A window, the taskbar or any other app
@@ -176,13 +180,12 @@ LIMITS OF THIS VERSION
     d3d8to9 (DirectX 8 -> DirectX 9): copy its d3d8.dll next to the game's exe.
   DirectDraw and Glide games need dgVoodoo2; DXVK doesn't cover them. Then add the game in Phosphor as usual.
 - SDR only. If a game runs in its own HDR mode, the filter stays off for it and the app says so.
-- HDR output (Experimental build only, "HDR (experimental)" on the Picture page, off by default; for video players
-  too): shows a DirectX 11 or 12 SDR game in HDR so the mask and scanlines don't darken it. It turns Windows HDR on
-  for that screen while the game runs (if the screen supports HDR) and back off when the game closes. It starts the
-  next time the game changes resolution or window mode; press Alt+Enter twice if it doesn't. The Games tab says
-  "HDR on." when it works. It stays off when Flatline's
-  SDR to HDR, RenoDX, Luma or Special K already make the game HDR. DirectX 10, 9, OpenGL and Vulkan games stay SDR
-  for now.
+- HDR output ("HDR" on the Picture page, off by default; for video players too): shows a DirectX 11 or 12 SDR game
+  in HDR so the mask and scanlines don't darken it. It turns Windows HDR on for that screen while the game runs (if
+  the screen supports HDR) and back off when the game closes. It starts the next time the game changes resolution or
+  window mode; press Alt+Enter twice if it doesn't. The Games tab says "HDR on." when it works. It stays off when
+  Flatline's SDR to HDR, RenoDX, Luma or Special K already make the game HDR. DirectX 10, 9, OpenGL and Vulkan games
+  stay SDR for now.
 - Phosphor refuses games with anti-cheat. Don't use it with online games.
 - Games run as administrator can't be filtered.
 
@@ -216,11 +219,7 @@ Update channel (About tab): Stable, the default, or Experimental. Experimental b
 are widely tested, and something may not work. They say "Experimental" after the version in the title bar. Pick
 Experimental, then press "Check for updates" to install that build. To go back, pick Stable and press "Check for
 updates": Phosphor offers the Stable build even if its version is the same or lower, and keeps your settings.
-Only in the Experimental build now: HDR output (CRT filter tab > Picture), Filter browsers and Store apps (Videos
-tab) and Real composite (Signal page, for the Composite and RF cables: Off; PlayStation, Saturn, N64; NES and SNES;
-Mega Drive / Genesis). Real composite sends the color on a carrier wave like a composite cable and decodes it like a
-TV: rainbows, crawling dots at color edges, and dithering that blends into see-through or new colors. It works while
-the Experimental app is open; Direct3D 9 games keep the plain composite look.
+There are no experimental features right now, so the Experimental channel gives you the Stable build.
 
 UNINSTALL
 Click "Uninstall..." at the bottom right of Phosphor (standard: or use Windows' Apps list). Close your

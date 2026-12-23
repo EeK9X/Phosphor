@@ -28,7 +28,7 @@ struct SignalParams {
     int32_t decodeSrgb, lineAverage, frame;
     float black;                       // black level 0..0.1
     int32_t limited, transpose;   // limited-range video; vertical game (the grid is transposed)
-    int32_t composite, pad2;      // real composite (Experimental): 0 off, 1..3 console timing (settings.h)
+    int32_t composite, pad2;      // real composite: 0 off, 1..3 console timing (settings.h)
 };
 static_assert(sizeof(SignalParams) == 128, "layout must match signal.frag");
 
@@ -67,7 +67,7 @@ bool Active();
 // The user's on/off state (settings, Ctrl+F10, the app).
 bool Enabled();
 Settings CurrentSettings();
-// The game's "HDR (experimental)" switch, without copying the settings (asked once per present).
+// The game's "HDR" switch, without copying the settings (asked once per present).
 bool HdrOutputOn();
 
 // Once per present, before drawing: hotkeys, settings from the app. The first call opens the status block
@@ -147,7 +147,7 @@ PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool dec
 // The same for given settings (tests).
 PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8);
 
-// HDR output (0.25, Experimental build): the CRT pass writes linear scRGB into a 16-bit float swap chain. Paper
+// HDR output (0.25): the CRT pass writes linear scRGB into a 16-bit float swap chain. Paper
 // white comes from Windows' SDR content brightness, the headroom from the display's peak (crt.frag: encodeSrgb
 // carries 2 + paper white in nits, ditherStep the headroom). Headroom is peak / paper white, 1 to 8.
 float HdrHeadroom(float peakNits, float paperNits);

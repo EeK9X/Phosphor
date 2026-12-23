@@ -7,7 +7,7 @@
 //    grid is the frame turned on its side, so the lines run up and down the screen as on a rotated arcade monitor.
 // 2. Cable: the picture is turned into the video signal (gamma encoded, luma and chroma) and band-limited the way
 //    RGB, component, S-Video, composite or RF carried it, with optional ringing, RF ghost and noise. Real composite
-//    (Experimental build) puts the color on a subcarrier and decodes it like a TV instead: rainbows, dot crawl, and
+//    puts the color on a subcarrier and decodes it like a TV instead: rainbows, dot crawl, and
 //    dithering that blends into see-through or new colors.
 // 3. Tube: the signal is decoded with the tube's own gamma, then the color matrix (phosphor colors, color
 //    temperature, saturation) gives the light the tube emits. Limited-range video (16..235) is stretched to full
@@ -33,7 +33,7 @@ layout(push_constant) uniform Params {
     float black;        // black level 0..0.1: the tube's brightness knob lifts black (0 = true black)
     int   limited;      // 1 = the game sends limited-range video (16..235): stretch it to full range
     int   transpose;    // 1 = vertical game (TATE): lines run up and down; the grid is the frame's transpose
-    int   composite;    // real composite (Experimental build): 0 off, 1 most consoles, 2 NES/SNES, 3 Mega Drive
+    int   composite;    // real composite: 0 off, 1 most consoles, 2 NES/SNES, 3 Mega Drive
     int   pad2;
 } P;
 
@@ -70,7 +70,7 @@ vec3 signalYiq(float cx, float cy) {
                 dot(e, vec3(0.2115, -0.5227, 0.3112)));
 }
 
-// Real composite (0.26, Experimental build). The console adds the color to the brightness as a 3.58 MHz subcarrier:
+// Real composite (0.26). The console adds the color to the brightness as a 3.58 MHz subcarrier:
 // signal(t) = Y + I cos(theta) + Q sin(theta), with each source pixel held for its whole width. The TV takes it apart
 // again: brightness through a filter one subcarrier cycle wide (a notch that removes the carrier but also softens fine
 // detail and blends 1-pixel dithering), color by multiplying with the carrier and smoothing over about two cycles.

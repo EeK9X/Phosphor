@@ -353,10 +353,10 @@ void WriteSettings(const std::wstring& ini, const std::wstring& section, const S
     put(L"black_level", num3(s.blackLevel));
     put(L"video_levels", std::to_wstring(s.videoLevels));
     put(L"vertical_game", s.verticalGame ? L"1" : L"0");
-    // 0.25 Experimental: the key is there only while on. The Stable build reads it too, so it keeps it as it was.
+    // The key is there only while on (0.25).
     if (s.hdrOutput) put(L"hdr_output", L"1");
     else WritePrivateProfileStringW(section.c_str(), L"hdr_output", nullptr, ini.c_str());
-    put(L"exp.composite", std::to_wstring(s.composite));   // both builds keep it; only Experimental uses it
+    put(L"exp.composite", std::to_wstring(s.composite));
     put(L"screen_curve", num(s.curve));
     put(L"curve_type", std::to_wstring(s.curveType));
     put(L"convergence", num(s.convergence));

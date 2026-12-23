@@ -1,5 +1,5 @@
 #pragma once
-// HDR output for SDR Direct3D 11 and 12 games (0.25 and 0.27, Experimental build only). See hdr_output.cpp.
+// HDR output for SDR Direct3D 11 and 12 games (0.25 and 0.27). See hdr_output.cpp.
 
 #include "dx_common.h"
 
