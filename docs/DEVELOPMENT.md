@@ -228,7 +228,7 @@ with the zips, `SHA256SUMS.txt` and the notes from `docs/CHANGES.md` (`tools/rel
 
 ## Linux version
 
-In progress: built and tested, not published yet, no settings window. Notes for players: `docs/README-linux.txt`.
+Each Stable version has it as a preview: `latest-linux.json` and its `.tar.xz` go out with the Windows files. Notes for players: `docs/README-linux.txt`.
 
 - The filter is the same Vulkan layer. Proton and Wine draw through the system's Vulkan loader, so a native layer
   filters Windows games too. `phosphor --opengl` runs OpenGL games on Mesa's Zink, which draws through Vulkan.
@@ -241,6 +241,12 @@ In progress: built and tested, not published yet, no settings window. Notes for 
 - `src/linux/link.cpp`: the settings window and running games talk through mapped files in `Data/Running`. A game keeps
   its file locked, so an unlocked one is from a game that ended.
 - `src/linux/store.cpp` reads and writes the window's files: `phosphor.ini`, `Profiles`, `games.txt`.
+- `src/linux/window/` is the settings window, in Qt 6 Widgets without moc: `window.cpp` draws each tab from what
+  `src/linux/editor.cpp` holds and draws it again after a change, `widgets.cpp` has the colors and the controls,
+  `github.cpp` the update check and the preset library. The launcher opens it when it's started without a game.
+- `tools/linux/build-qt.sh` builds Qt from its own source on Debian 12 (about 10 minutes; CI keeps the result) and
+  `tools/linux/add-window.sh` puts the window and the parts of Qt it needs in the download.
+- Uninstall deletes only the files in `window/files.txt`, which `build.sh` writes: the folder may hold other things.
 - `src/linux/glibc_compat.cpp` and a check in `build.sh` keep the files working on glibc 2.35 and newer.
 - Untested: Steam, Proton, DXVK, gamescope, real graphics cards.
 
@@ -248,8 +254,10 @@ In progress: built and tested, not published yet, no settings window. Notes for 
 
 ```
 ./build.sh windows   # dist/Phosphor-<version>-portable.zip and dist/latest.json, cross-compiled with MinGW-w64
-./build.sh linux     # dist/Phosphor-<version>-linux.tar.gz (64- and 32-bit filter, launcher), also used by vkcube_test
+./build.sh linux     # dist/Phosphor-<version>-linux.tar.xz (64- and 32-bit filter, launcher), also used by vkcube_test.
+                     # The settings window is in it when Qt is in build/qt or $PHOSPHOR_QT (tools/linux/build-qt.sh)
 ./tests/linux_test.sh    # the Linux version as it ships: launcher, Wine, Zink, X11 and Wayland shortcuts, anti-cheat
+./tests/linux_window_test.sh   # the Linux settings window; --pictures <folder> saves a picture of each tab
 ./tests/vkcube_test.sh   # runs vkcube on lavapipe with the layer above Khronos validation, saves screenshots
 ./tests/dx12_test.sh     # runs a Direct3D 12 test game under Wine (vkd3d on lavapipe), loads phosphor_dx.dll into it
 ./tests/dx11_gl_test.sh  # the same for Direct3D 11, Direct3D 10 and OpenGL test games (Wine, lavapipe, llvmpipe)
@@ -260,7 +268,7 @@ In progress: built and tested, not published yet, no settings window. Notes for 
 The Wine tests need a prefix with 32-bit support: `WINEPREFIX=<dir> wineboot -i`, then run them with that
 `WINEPREFIX`.
 
-Packages (Ubuntu 24.04): `g++-multilib libx11-dev libxcb1-dev libwayland-dev mingw-w64 glslang-tools spirv-cross libvulkan-dev vulkan-tools mesa-vulkan-drivers vulkan-validationlayers xvfb imagemagick zip`, plus `wine64`, `wine32:i386` and `libgl1-mesa-dri` (also `:i386`, with `mesa-vulkan-drivers:i386`) for the Direct3D and OpenGL tests.
+Packages (Ubuntu 24.04): `g++-multilib libx11-dev libxcb1-dev libwayland-dev mingw-w64 glslang-tools spirv-cross libvulkan-dev vulkan-tools mesa-vulkan-drivers vulkan-validationlayers xvfb imagemagick zip`, plus `wine64`, `wine32:i386` and `libgl1-mesa-dri` (also `:i386`, with `mesa-vulkan-drivers:i386`) for the Direct3D and OpenGL tests. For the Linux window: `g++-12 patchelf locales xdotool`.
 
 ## Tests
 
@@ -272,6 +280,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | --- | --- |
 | `tests/unit/run.sh` | Backend: settings defaults, CRT models, `phosphor.ini` and per-game profiles, old keys, clamping, shortcuts, anti-cheat signs, where the filter draws the picture, the CRT model sample picture, preset files (reading untrusted bytes, canonical writing, safe file names) and NaN or hex values refused (Linux); update version compare, game list save and load, ignored programs (Wine); the mpv shader's passes compile with glslangValidator |
 | `tests/firstrun_uninstall_test.sh` | UI at 300%: first-start questions and their answer on disk, version in the title, every tab, dark and Light theme, uninstall Cancel, keep and delete everything |
+| `tests/linux_window_test.sh` | The Linux settings window on Qt's offscreen screen: every tab and settings page at all five text sizes, both themes and four window widths has no cut-off text; first start, a running game, anti-cheat note, models, sliders by mouse and keyboard, shortcuts, theme, Uninstall deletes only its own files, a system with a decimal comma. Then the download opens its window on X11 |
 | `tests/model_preview_test.sh` | UI at 300%: the CRT model sample picture, pointing at a model changes nothing, the sample shown while pointing is the one you get, Undo, Custom brings its values back, light theme at 150% |
 | `tests/preset_library_test.sh` | UI at 300% against a local stand-in for GitHub: nothing fetched at start, no-token message, new presets listed and added to `Presets\Downloaded`, one needing a newer Phosphor counted, Downloaded group, nothing new, an update, a wrong checksum and an older library refused, Remove and Bring back, own presets untouched; light theme |
 | `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |

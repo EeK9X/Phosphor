@@ -264,14 +264,6 @@ build_linux() {
     done
     g++ $CXXFLAGS src/linux/launcher.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp src/common/settings.cpp \
         -o "$out/phosphor" -static-libgcc -static-libstdc++ -s
-    # Runs on Ubuntu 22.04 and newer, SteamOS 3 and others of that age (src/linux/glibc_compat.cpp)
-    local f newest
-    for f in "$out"/libphosphor_layer{64,32}.so "$out/phosphor"; do
-        newest=$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
-        if [ "$(printf '%s\nGLIBC_2.35\n' "$newest" | sort -V | tail -1)" != GLIBC_2.35 ]; then
-            echo "$f needs $newest, newer than GLIBC_2.35" >&2; exit 1
-        fi
-    done
     # The folder as it ships
     local dist="dist/Phosphor-$VERSION-linux" layers
     layers="$dist/share/vulkan/implicit_layer.d"
@@ -291,11 +283,31 @@ d["layer"].update(name="VK_LAYER_PHOSPHOR_crt_" + sys.argv[3], library_arch=sys.
 json.dump(d, open(sys.argv[2], "w"), indent=4)
 PY
     done
-    tar -C dist --owner=0 --group=0 -czf "$dist.tar.gz" "${dist#dist/}"
+    # The settings window needs Qt, made by tools/linux/build-qt.sh
+    local qt=${PHOSPHOR_QT:-build/qt}
+    if [ -d "$qt/lib" ]; then
+        bash tools/linux/add-window.sh "$qt" "$dist"
+        (cd "$dist" && find * -type f ! -path window/files.txt; echo window/files.txt) > "$out/files.txt"
+        mv "$out/files.txt" "$dist/window/files.txt"   # what Uninstall deletes
+    else echo "No Qt in $qt: this Linux build has no settings window (tools/linux/build-qt.sh makes it)." >&2; fi
+    # Runs on Ubuntu 22.04 and newer, SteamOS 3 and others of that age (src/linux/glibc_compat.cpp)
+    local f newest
+    while read -r f; do
+        newest=$(objdump -T "$f" | grep -oE 'GLIBC_[0-9.]+|GLIBCXX_[0-9.]+' | sort -Vu)
+        if [ "$(printf '%s\nGLIBC_2.35\n' "$newest" | grep GLIBC_ | sort -V | tail -1)" != GLIBC_2.35 ] ||
+           [ "$(printf '%s\nGLIBCXX_3.4.30\n' "$newest" | grep GLIBCXX_ | sort -V | tail -1)" != GLIBCXX_3.4.30 ]; then
+            echo "$f needs a newer system than glibc 2.35 and GCC 12's C++ library:" $newest >&2; exit 1
+        fi
+    done < <(find "$dist" -type f \( -name '*.so*' -o -name phosphor -o -name phosphor-window \))
+    tar -C dist --owner=0 --group=0 -I "xz -9" -cf "$dist.tar.xz" "${dist#dist/}"
+    # What the Linux window's update check reads. Without its window, the Linux version isn't published.
+    rm -f dist/latest-linux.json
+    [ ! -d "$dist/window" ] || printf '{"version": "%s", "file": "%s", "sha256": "%s"}\n' "$VERSION" "${dist#dist/}.tar.xz" \
+        "$(sha256sum "$dist.tar.xz" | cut -d" " -f1)" > dist/latest-linux.json
     # For tests that load the layer by its path (tests/vkcube_test.sh)
     cp "$out/libphosphor_layer64.so" "$out/libphosphor_layer.so"
     manifest './libphosphor_layer.so' "$out/phosphor_layer.json"
-    echo "Built $dist.tar.gz"
+    echo "Built $dist.tar.xz"
 }
 
 case "$TARGET" in

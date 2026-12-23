@@ -18,8 +18,9 @@ fi
 
 if [ $only = yes ]; then
   [ -f "$1/latest-experimental.json" ] || { echo "$version is Experimental only, but there is no Experimental build (EXP_FEATURES in build.sh)"; exit 1; }
-  rm -f "$1/latest.json" "$1/Phosphor-$version-portable.zip"
+  rm -f "$1/latest.json" "$1/Phosphor-$version-portable.zip" "$1/latest-linux.json" "$1/Phosphor-$version-linux.tar.xz"
   exit   # new presets may need this version, so Stable users get them with the next Stable one
 fi
+[ -f "$1/latest-linux.json" ] || { echo "The Linux version was built without its window (Qt, tools/linux/build-qt.sh)"; exit 1; }
 mkdir -p "$1/presets"
 cp presets/*.phosphor presets/library.txt presets/suggest.txt "$1/presets/"

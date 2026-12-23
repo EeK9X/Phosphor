@@ -5,6 +5,7 @@
 # <dist> holds latest.json and its zip (Stable), latest-experimental.json and its zip (Experimental), or both:
 # - both, or Stable alone (no experimental features: the Experimental files leave the branch): a normal release;
 # - Experimental alone: a pre-release, so "Latest" and the branch's Stable files stay as they are.
+# With Stable, latest-linux.json and the Linux download it names go along, as a preview.
 # <dist>/presets, when there is one, replaces the branch's presets folder.
 # A release someone already made is left alone. Tests: tests/publish_test.sh.
 # Usage: tools/publish.sh <app> <line> <dist>   (needs gh, GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA)
@@ -38,6 +39,11 @@ check_files() {
     [ -n "$(jq -r '.notes // ""' "$dir/$json.json")" ] || fail "$json.json has no notes"
     [ "$(sha256sum "$dir/$zip" | cut -d' ' -f1)" = "$(jq -r .sha256 "$dir/$json.json")" ] || fail "$zip doesn't match the checksum in $json.json"
   done
+  if [ -f "$dir/latest-linux.json" ]; then
+    v=$(version "$dir/latest-linux.json"); zip=$(jq -r .file "$dir/latest-linux.json")
+    [ "$zip" = "$app-$v-linux.tar.xz" ] && [ "$v" = "$(version "$dir/latest.json")" ] || fail "latest-linux.json: unexpected file name $zip for version $v"
+    [ "$(sha256sum "$dir/$zip" | cut -d' ' -f1)" = "$(jq -r .sha256 "$dir/latest-linux.json")" ] || fail "$zip doesn't match the checksum in latest-linux.json"
+  fi
 }
 
 cd "$root"
@@ -49,7 +55,7 @@ cd "$work/builds"
 # branch's last commit says what they were built from; files put there by hand don't.
 # <what to do when GitHub refuses the tag>: fail or warn
 make_release() {
-  local commit v zips kind tag refused=$1
+  local commit v zips windows kind tag refused=$1
   commit=$(git log -1 --format=%B | sed -n 's/^Built from \([0-9a-f]\{40\}\)$/\1/p')
   [ -n "$commit" ] || { echo "The builds branch was last changed by hand: no release made"; return; }
   check_files .
@@ -62,11 +68,13 @@ make_release() {
   zips=() kind=--prerelease
   if [ "$(version latest.json)" = "$v" ]; then zips+=("$app-$v-portable.zip"); kind=--latest; fi
   if [ "$(version latest-experimental.json)" = "$v" ]; then zips+=("$app-$v-experimental-portable.zip"); fi
+  windows=${#zips[@]}
+  if [ "$(version latest-linux.json)" = "$v" ]; then zips+=("$app-$v-linux.tar.xz"); fi
   sha256sum "${zips[@]}" > "$work/SHA256SUMS.txt"
   {
     if [ $kind = --latest ]; then
       printf "## What's new\n\n"; notes latest.json
-      if [ ${#zips[@]} = 2 ]; then
+      if [ $windows = 2 ]; then
         printf '\n## In the Experimental zip\n\n'
         notes latest-experimental.json | grep -vxF -f <(notes latest.json) || echo "- The same changes"
       fi
@@ -75,11 +83,14 @@ make_release() {
       notes latest-experimental.json
     fi
     printf '\n## Download\n\n'
-    if [ ${#zips[@]} = 2 ]; then
+    if [ $windows = 2 ]; then
       printf -- '- `%s` is the one most people want.\n' "${zips[0]}"
       printf -- '- `%s` adds the test features, all off by default: [EXPERIMENTAL.md](https://github.com/%s/blob/main/EXPERIMENTAL.md).\n' "${zips[1]}" "$GITHUB_REPOSITORY"
-    else printf -- '`%s`\n' "${zips[0]}"; fi
-    printf '\nUnzip it anywhere and run `%s.exe`. Windows may warn you the first time: [First run on Windows](https://github.com/%s#first-run-on-windows).\n' "$app" "$GITHUB_REPOSITORY"
+    else printf -- '- `%s`\n' "${zips[0]}"; fi
+    if [ ${#zips[@]} -gt $windows ]; then
+      printf -- '- `%s` is a preview for Linux. It has not been tried with real games yet. Unpack it in your home folder and run `phosphor`.\n' "${zips[-1]}"
+    fi
+    printf '\nOn Windows, unzip it anywhere and run `%s.exe`. Windows may warn you the first time: [First run on Windows](https://github.com/%s#first-run-on-windows).\n' "$app" "$GITHUB_REPOSITORY"
     printf '\n## SHA-256\n\n```\n'; cat "$work/SHA256SUMS.txt"; printf '```\n'
   } > "$work/notes.md"
 
@@ -114,9 +125,10 @@ if [ $published = no ]; then
     [ "$(printf '%s\n' "$v" "$new" | sort -V | tail -1)" = "$new" ] || fail "$new is older than the published $v"
   done
   make_release warn   # an earlier version whose release failed gets it before its files leave the branch
-  if [ -f "$dist/latest.json" ]; then rm -f latest*.json "$app"-*-portable.zip
+  if [ -f "$dist/latest.json" ]; then rm -f latest*.json "$app"-*-portable.zip "$app"-*-linux.tar.xz
   else rm -f latest-experimental.json "$app"-*-experimental-portable.zip; fi
   cp "$dist"/latest*.json "$dist/$app"-*-portable.zip .
+  if [ -f "$dist/latest-linux.json" ]; then cp "$dist/$app"-*-linux.tar.xz .; fi
   if [ -d "$dist/presets" ]; then rm -rf presets; cp -r "$dist/presets" .; fi
   git add -A
   git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

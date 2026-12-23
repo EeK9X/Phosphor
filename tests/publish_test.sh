@@ -50,6 +50,10 @@ put() {   # <folder> <version> <suffix>
   jq -n --arg v "$2" --arg z "App-$2$3-portable.zip" --arg s "$(sha256sum "$1/App-$2$3-portable.zip" | cut -d' ' -f1)" --arg n "- notes $2$3" \
     '{version:$v,zip:$z,sha256:$s,notes:$n}' > "$1/latest$3.json"
 }
+put_linux() {   # <folder> <version>
+  echo "linux $2" > "$1/App-$2-linux.tar.xz"
+  jq -n --arg v "$2" --arg s "$(sha256sum "$1/App-$2-linux.tar.xz" | cut -d' ' -f1)" '{version:$v,file:"App-\($v)-linux.tar.xz",sha256:$s}' > "$1/latest-linux.json"
+}
 publish() { bash "$src/tools/publish.sh" App "$1" "$t/dist" > "$t/out" 2>&1; }
 builds() { git -C "$t/origin" ls-tree --name-only builds | tr '\n' ' '; }
 tip() { git -C "$t/origin" rev-parse builds; }
@@ -87,6 +91,16 @@ for e in "" -experimental; do jq '.notes = "- shared\n- only'"$e"'"' "$t/dist/la
 mkdir "$t/dist/presets"; echo new > "$t/dist/presets/b.txt"; publish 1.92
 check "a line in both editions' notes shows once" '[ "$(grep -cx -- "- shared" "$RELEASES/v1.92.5/notes")" = 1 ] && grep -qx -- "- only-experimental" "$RELEASES/v1.92.5/notes"'
 check "a new presets folder replaces the old one" '[ "$(git -C "$t/origin" ls-tree --name-only builds presets/)" = presets/b.txt ]'
+
+setup; put "$t/dist" 1.92.5 ""; put_linux "$t/dist" 1.92.5; publish 1.92; rc=$?
+r=$RELEASES/v1.92.5
+check "the Linux download goes along, marked as a preview" '[ $rc = 0 ] && cmp "$r/App-1.92.5-linux.tar.xz" "$t/dist/App-1.92.5-linux.tar.xz" && grep -q "linux.tar.xz. is a preview" "$r/notes" && ! grep -q "Experimental zip" "$r/notes" && (cd "$r" && sha256sum -c --quiet SHA256SUMS.txt && [ "$(wc -l < SHA256SUMS.txt)" = 2 ])'
+rm -rf "$t/dist"; put "$t/dist" 1.93.6 -experimental; publish 1.93
+check "an Experimental-only version keeps the Linux download on the branch" '[ "$(builds)" = "App-1.92.5-linux.tar.xz App-1.92.5-portable.zip App-1.93.6-experimental-portable.zip latest-experimental.json latest-linux.json latest.json presets " ] && [ ! -e "$RELEASES/v1.93.6/App-1.92.5-linux.tar.xz" ]'
+rm -rf "$t/dist"; put "$t/dist" 1.94.7 ""; put_linux "$t/dist" 1.94.7; publish 1.94
+check "the next one replaces it" '[ "$(builds)" = "App-1.94.7-linux.tar.xz App-1.94.7-portable.zip latest-linux.json latest.json presets " ]'
+before=$(tip); rm -rf "$t/dist"; put "$t/dist" 1.95.8 ""; put_linux "$t/dist" 1.95.8; echo changed > "$t/dist/App-1.95.8-linux.tar.xz"; publish 1.95; rc=$?
+check "a Linux download that doesn't match its checksum is refused" '[ $rc != 0 ] && [ "$(tip)" = "$before" ]'
 
 setup; put "$t/dist" 1.92.5 ""
 FAIL_CREATE=1 publish 1.92; rc=$?

@@ -24,7 +24,7 @@ wait_link() { for _ in $(seq 20); do link list | grep -q "$1" && return 0; sleep
 part() {  # $1 name, $2 display
     P=$OUT/$1 D=:$2
     mkdir -p "$P"
-    tar -C "$P" --strip-components=1 -xzf "dist/Phosphor-$VERSION-linux.tar.gz"
+    tar -C "$P" --strip-components=1 -xf "dist/Phosphor-$VERSION-linux.tar.xz"
     LOG=$P/Data/phosphor.log
     "$P/phosphor" --help > "$P/help.txt"
     printf '[default]\nsource_lines = 120\nmask = 1\nmask_strength = 0.5\n' > "$P/Data/phosphor.ini"
@@ -99,7 +99,8 @@ wine_game() {  # $1 name, $2 display, $3 exe
     check "$1: its own profile applies (scanlines)" "awk 'BEGIN{exit !($(spread filtered) > 0.15)}'"
     link set game.exe 240 1
     check "$1: the window's changes reach it" "wait_link '^game.exe running lines=240 filter=1'"
-    wineserver -k 2>/dev/null   # of this part's prefix
+    wineserver -k 2>/dev/null; wineserver -w   # of this part's prefix
+    rm -rf "$WINEPREFIX"   # it links to the whole disk, which CI's upload of the pictures would follow
 }
 
 opengl() {

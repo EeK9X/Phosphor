@@ -53,6 +53,12 @@ int main(int argc, char** argv) {
     int first = 1;
     const bool opengl = argc > 1 && std::strcmp(argv[1], "--opengl") == 0;
     if (opengl) ++first;
+    const std::string window = folder + "/window/phosphor-window";
+    if (argc == 1 && (std::getenv("DISPLAY") || std::getenv("WAYLAND_DISPLAY")) && access(window.c_str(), X_OK) == 0) {
+        execl(window.c_str(), window.c_str(), nullptr);
+        std::fprintf(stderr, "phosphor: can't open the window: %s\n", std::strerror(errno));
+        return 1;
+    }
     if (first >= argc || std::strcmp(argv[first], "--help") == 0) {
         std::printf(kUsage, folder.c_str(), settings.c_str());
         return first >= argc && opengl ? 2 : 0;
@@ -65,6 +71,7 @@ int main(int argc, char** argv) {
         if (argv[i][0] == '/' && access(argv[i], F_OK) == 0)
             antiCheat = phosphor::linux_game::AntiCheatOf(argv[i], appId ? appId : "");
     if (!antiCheat.empty()) {
+        unsetenv("PHOSPHOR_ENABLE");   // set when this start is inside another one: the filter would still load
         std::fprintf(stderr, "phosphor: this game uses %s, so it starts without the filter.\n", antiCheat.c_str());
         const std::string game = phosphor::linux_game::GameArgument({argv + first, argv + argc});
         phosphor::linux_link::OpenGame(phosphor::linux_game::FileName(game), game, antiCheat, true);   // so the window can say it
