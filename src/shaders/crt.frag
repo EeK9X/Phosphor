@@ -463,6 +463,9 @@ void main() {
             float n = (top - knee) / (H - knee);
             float t = clamp((peak - knee) / (top - knee), 0.0, 1.0);
             col *= (knee + (H - knee) * (1.0 - pow(1.0 - t, n))) / peak;
+        } else if (hdrGame() && peak > H) {
+            // Brighter than the screen: as bright as it goes in the same color, not clipped channel by channel.
+            col *= H / peak;
         }
         outEnc = toEncoded(clamp(col, 0.0, H)) * inside;
     }

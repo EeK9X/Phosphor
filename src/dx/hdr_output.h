@@ -39,7 +39,9 @@ bool HoldColorSpace(IDXGISwapChain* swap, DXGI_COLOR_SPACE_TYPE space);
 // Whether HDR output can take a swap chain of this format.
 bool CanConvert(DXGI_FORMAT format);
 // Whether the display under the swap chain's window has Windows HDR on; its peak and paper white.
-bool DisplayHdr(IDXGISwapChain* swap, HWND window, Output& out);
+bool DisplayHdr(HWND window, Output& out);
+// The same for checking often: looks again only when Windows says the screens changed or the window is on another one.
+bool DisplayHdrNow(HWND window, Output& out);
 #endif
 
 }  // namespace phosphor::dx::hdr

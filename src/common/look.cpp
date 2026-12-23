@@ -6,17 +6,6 @@
 namespace phosphor {
 namespace {
 
-// 3x3 matrices, row-major.
-struct M3 { double m[3][3]; };
-
-M3 Mul(const M3& a, const M3& b) {
-    M3 r{};
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            for (int k = 0; k < 3; ++k) r.m[i][j] += a.m[i][k] * b.m[k][j];
-    return r;
-}
-
 M3 Inverse(const M3& a) {
     const auto& m = a.m;
     double det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +

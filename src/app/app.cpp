@@ -874,9 +874,11 @@ void ReadStatus() {
 }
 
 // ---- Windows HDR (0.31; windows_hdr.h): on while a filtered game with HDR output on runs.
-std::wstring g_hdrTurnedOn;   // the screen Phosphor turned HDR on for (MonitorDeviceName), empty if none
+std::wstring g_hdrScreen;     // the current game's screen (MonitorDeviceName) if Phosphor turned HDR on for it
 bool g_hdrWanted = false;     // the last state SyncWindowsHdr acted on
 HANDLE g_hdrGuard = nullptr;  // Phosphor.exe --hdr-guard, while HDR is on because of Phosphor
+
+constexpr wchar_t kSingleInstance[] = L"Local\\PhosphorApp";   // held while Phosphor is open
 
 HWND MainWindowOf(DWORD pid);
 
@@ -898,30 +900,28 @@ void StopHdrGuard() {
     g_hdrGuard = nullptr;
 }
 // The guard itself. If Windows refuses (a screen that is off or being switched), it tries for 10 seconds; after that
-// the next start of Phosphor does.
+// the next start of Phosphor does. A Phosphor that is open again looks after the note itself.
 int RunHdrGuard(DWORD pid) {
     if (HANDLE app = OpenProcess(SYNCHRONIZE, FALSE, pid)) {
         WaitForSingleObject(app, INFINITE);
         CloseHandle(app);
     }
     for (int i = 0; i < 10; ++i) {
-        const std::wstring screen = ReadAppValue(L"exp.hdr_restore", L"");
-        if (screen.empty()) return 0;   // Phosphor turned it off itself
-        if (SetWindowsHdrByName(screen, false)) {
-            WriteAppValue(L"app", L"exp.hdr_restore", L"");
+        if (HANDLE open = OpenMutexW(SYNCHRONIZE, FALSE, kSingleInstance)) {
+            CloseHandle(open);
             return 0;
         }
+        if (RestoreHdrNote()) return 0;
         Sleep(1000);
     }
     return 1;
 }
 
-// Keeps the note when Windows refuses, so it's tried again when the screens change and at the next start.
+// Turns HDR off on every screen Phosphor turned it on for, except the current game's. What Windows refuses is tried
+// again when the screens change, by the guard and at the next start.
 void RestoreWindowsHdr() {
-    if (g_hdrTurnedOn.empty() || !SetWindowsHdrByName(g_hdrTurnedOn, false)) return;
-    g_hdrTurnedOn.clear();
-    WriteAppValue(L"app", L"exp.hdr_restore", L"");
-    StopHdrGuard();
+    if (RestoreHdrNote(g_hdrScreen)) StopHdrGuard();
+    else if (!g_hdrGuard) StartHdrGuard();
 }
 
 // Called when the game's status changes and when the game shown goes away. Acts only when "wanted" changes, so a
@@ -935,21 +935,22 @@ void SyncWindowsHdr() {
     if (wanted == g_hdrWanted) return;
     g_hdrWanted = wanted;
     if (!wanted) {
+        g_hdrScreen.clear();
         RestoreWindowsHdr();
         return;
     }
     HWND w = g_current.window ? g_current.window : MainWindowOf(g_current.pid);
     HMONITOR m = MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY);
+    g_hdrScreen = MonitorDeviceName(m);   // if HDR is still on there because of Phosphor, it stays on
+    RestoreWindowsHdr();
     if (WindowsHdrOn(m) || !WindowsHdrSupported(m)) return;   // on already, or can't
     // The note first: a crash between the two is undone as well.
-    g_hdrTurnedOn = MonitorDeviceName(m);
-    WriteAppValue(L"app", L"exp.hdr_restore", g_hdrTurnedOn);
+    AddToHdrNote(g_hdrScreen);
     if (SetWindowsHdr(m, true)) {
         if (!g_hdrGuard) StartHdrGuard();
-        return;
+    } else {
+        RemoveFromHdrNote(g_hdrScreen);
     }
-    g_hdrTurnedOn.clear();
-    WriteAppValue(L"app", L"exp.hdr_restore", L"");
 }
 
 VOID CALLBACK OnProcessExit(PVOID ctx, BOOLEAN) {
@@ -4597,12 +4598,14 @@ void UninstallFromApp() {
     if (g_dirty) CommitEdit();   // keep the latest settings if they're kept
     StopScreenFilter();
     g_hdrWanted = false;   // Windows HDR off now, while its note can still be read and cleared
+    g_hdrScreen.clear();
     RestoreWindowsHdr();
     if (!Uninstall(g_hwnd)) {
         SyncWindowsHdr();
         SyncScreenFilter();
         return;
     }
+    StopHdrGuard();
     g_uninstalled = true;
     DestroyWindow(g_hwnd);
 }
@@ -5912,7 +5915,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         DestroyWindow(hwnd);
         return 0;
     case WM_DISPLAYCHANGE:
-        if (!g_hdrWanted) RestoreWindowsHdr();   // HDR that couldn't be turned off while its screen was away
+        RestoreWindowsHdr();   // HDR that couldn't be turned off while its screen was away
         break;
     case WM_ENDSESSION:
         // Windows is signing out or shutting down: the process ends as soon as this returns, so the message loop's
@@ -5921,6 +5924,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_quitting = true;
             SetControlWindow(nullptr);
             if (!g_uninstalled) UnregisterAll();
+            g_hdrScreen.clear();
             RestoreWindowsHdr();
         }
         return 0;
@@ -6045,7 +6049,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     const bool demo = demoTab >= 0;
     LocalFree(argv);
 
-    HANDLE single = CreateMutexW(nullptr, FALSE, L"Local\\PhosphorApp");
+    HANDLE single = CreateMutexW(nullptr, FALSE, kSingleInstance);
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         if (HWND other = FindWindowW(kClass, nullptr)) {
             if (!atStartup) {
@@ -6088,7 +6092,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     g_suggestOn = ReadAppValue(L"suggest_presets", L"1") != L"0";   // 0.38
     g_suggestOff = ParseSectionList(WideToUtf8(ReadAppValue(L"suggest_off", L"")));
     // Windows HDR that Phosphor turned on before it ended without turning it off again (a crash): off now.
-    g_hdrTurnedOn = ReadAppValue(L"exp.hdr_restore", L"");
     RestoreWindowsHdr();
     SetNotGameList(g_notGames);
     g_videosOn = ReadAppValue(L"videos", L"0") == L"1";
@@ -6177,7 +6180,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     gp::GdiplusShutdown(g_gdiplusToken);
     // The Vulkan loader setting lives only while the app is open.
     if (!g_uninstalled) UnregisterAll();
-    RestoreWindowsHdr();   // Windows HDR goes back off if Phosphor turned it on
+    g_hdrScreen.clear();
+    if (!g_uninstalled) RestoreWindowsHdr();   // Windows HDR goes back off if Phosphor turned it on
     if (g_control) UnmapViewOfFile(g_control);
     if (g_controlMap) CloseHandle(g_controlMap);
     CloseHandle(single);

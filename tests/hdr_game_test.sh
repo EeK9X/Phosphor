@@ -25,7 +25,7 @@ check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 (cd "$BIN" && timeout 300 wine hdrcheck.exe 2>/dev/null | tr -d '\r') > "$OUT/hdrcheck.txt"
 grep '^FAIL' "$OUT/hdrcheck.txt"
 check "brightness and color of known patches are kept, HDR10 and scRGB" \
-    "! grep -q '^FAIL' '$OUT/hdrcheck.txt' && [ \$(grep -c '^PASS' '$OUT/hdrcheck.txt') = 32 ]"
+    "! grep -q '^FAIL' '$OUT/hdrcheck.txt' && [ \$(grep -c '^PASS' '$OUT/hdrcheck.txt') = 48 ]"
 
 # $1 name, $2 build (exp or stable), $3 game, $4 settings, then the game's options
 shot() {

@@ -12,6 +12,16 @@ constexpr float kNtscJKelvin = 9300.0f;
 
 // The tube's light (in its phosphors' RGB) -> the screen's linear Rec.709 RGB, with white point and saturation.
 // Row-major.
+// 3x3 matrices, row-major.
+struct M3 { double m[3][3]; };
+inline M3 Mul(const M3& a, const M3& b) {
+    M3 r{};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            for (int k = 0; k < 3; ++k) r.m[i][j] += a.m[i][k] * b.m[k][j];
+    return r;
+}
+
 void TubeColorMatrix(const Settings& st, double out[3][3]);
 
 // One color channel under the mask (crt.frag, per channel): light c (0..1 before the brightness gain), the mask's

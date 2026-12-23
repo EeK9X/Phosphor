@@ -17,6 +17,7 @@
 #include "../common/version.h"
 #include "dialog.h"
 #include "games.h"
+#include "windows_hdr.h"
 
 namespace phosphor {
 
@@ -500,6 +501,12 @@ bool Uninstall(HWND owner) {
         kept = dest;
         break;
     }
+    // Windows HDR that Phosphor turned on and Windows wouldn't turn off yet: a last try, before its note goes.
+    bool hdrOff = RestoreHdrNote();
+    for (int i = 0; i < 5 && !hdrOff; ++i) {
+        Sleep(1000);
+        hdrOff = RestoreHdrNote();
+    }
     if (kept.empty() && !backup.empty()) DeleteKept(backup);
     // A copy kept somewhere other than the old backup: the old one is out of date, so remove it.
     if (!kept.empty() && !backup.empty() && !SamePath(kept, backup)) DeleteKept(backup);
@@ -561,6 +568,9 @@ bool Uninstall(HWND owner) {
     } else {
         done.text = L"Nothing of Phosphor's is kept.";
     }
+    if (!hdrOff)
+        done.text += L"\n\nPhosphor couldn't turn HDR back off on a screen, maybe because it is off. If it still shows HDR, "
+                     L"press Win+Alt+B there.";
     if (!started) done.text += L"\n\nDelete Phosphor's folder yourself to finish: " + dir;
     else if (inUse) done.text += L"\n\nA game still has Phosphor loaded. Its last files go when you close that game.";
     ShowDialog(owner, done);

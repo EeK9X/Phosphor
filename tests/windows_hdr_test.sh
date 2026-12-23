@@ -65,6 +65,20 @@ check "and it is tried again (here by the guard, after Phosphor ends)" "becomes 
 reset; printf 'exp.hdr_restore=\\\\?\\DISPLAY#TEST#1\r\n' >> "$OUT/app/Data/phosphor.ini"; echo on > "$SCREEN"; app
 check "a note left by an earlier crash is undone at the next start" "becomes off && no_note"
 
+reset; game; app; becomes on; sleep 1
+touch "$SCREEN.refuse"
+wine taskkill /f /pid "$(pids | head -1)" >/dev/null 2>&1
+app; sleep 4; rm "$SCREEN.refuse"; sleep 11
+check "Phosphor opened again right after a crash: HDR stays on for its game" "[ \"\$(screen)\" = on ] && [ -n \"\$(note)\" ]"
+end_game
+check "and goes off when that game closes" "becomes off && no_note"
+
+GONE='\\?\DISPLAY#GONE#2'
+reset; printf 'exp.hdr_restore=%s\r\n' "$GONE" >> "$OUT/app/Data/phosphor.ini"; game; app; becomes on; sleep 1
+check "a screen that is away stays noted next to the game's" "[ \"\$(note)\" = '$GONE|\\\\?\\DISPLAY#TEST#1' ]"
+end_game
+check "the game's screen goes off, the other one stays noted" "becomes off && sleep 1 && [ \"\$(note)\" = '$GONE' ]"
+
 reset on; game; app; sleep 6
 check "HDR the user turned on: Phosphor notes nothing" "[ -z \"\$(note)\" ] && [ \$(processes) = 1 ]"
 end_game; sleep 3

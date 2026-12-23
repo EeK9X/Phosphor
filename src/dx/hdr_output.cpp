@@ -215,29 +215,22 @@ float SdrWhiteNits(const wchar_t* gdiName) {
     return 0.0f;
 }
 
-}  // namespace
+// Tests under Wine (PHOSPHOR_TEST_HDR_DISPLAY=1), which has no HDR displays; Windows never sets it.
+bool TestDisplay(Output& out) {
+    if (GetEnvironmentVariableW(L"PHOSPHOR_TEST_HDR_DISPLAY", nullptr, 0) == 0) return false;
+    out.paperNits = 203.0f;
+    out.peakNits = 1000.0f;
+    return true;
+}
 
-// Whether the display under the swap chain's window has Windows HDR on; its peak and paper white.
-bool DisplayHdr(IDXGISwapChain* swap, HWND window, Output& out) {
-    // Tests under Wine (PHOSPHOR_TEST_HDR_DISPLAY=1), which has no HDR displays; Windows never sets it.
-    if (GetEnvironmentVariableW(L"PHOSPHOR_TEST_HDR_DISPLAY", nullptr, 0) > 0) {
-        out.paperNits = 203.0f;
-        out.peakNits = 1000.0f;
-        return true;
-    }
-    const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
-    IDXGIFactory1* factory = nullptr;
-    if (FAILED(swap->GetParent(__uuidof(IDXGIFactory1), (void**)&factory)) || !factory) return false;
-    if (!factory->IsCurrent()) {
-        // The game's factory still knows the displays as they were before Windows HDR went on or off.
-        using CreateFn = HRESULT(WINAPI*)(REFIID, void**);
-        auto create = (CreateFn)(void*)GetProcAddress(GetModuleHandleW(L"dxgi.dll"), "CreateDXGIFactory1");
-        IDXGIFactory1* fresh = nullptr;
-        if (create && SUCCEEDED(create(__uuidof(IDXGIFactory1), (void**)&fresh)) && fresh) {
-            factory->Release();
-            factory = fresh;
-        }
-    }
+IDXGIFactory1* NewFactory() {
+    using CreateFn = HRESULT(WINAPI*)(REFIID, void**);
+    auto create = (CreateFn)(void*)GetProcAddress(GetModuleHandleW(L"dxgi.dll"), "CreateDXGIFactory1");
+    IDXGIFactory1* fresh = nullptr;
+    return create && SUCCEEDED(create(__uuidof(IDXGIFactory1), (void**)&fresh)) ? fresh : nullptr;
+}
+
+bool LookUpDisplay(IDXGIFactory1* factory, HMONITOR monitor, Output& out) {
     bool found = false, hdr = false;
     IDXGIAdapter1* adapter = nullptr;
     for (UINT a = 0; !found && factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
@@ -257,10 +250,46 @@ bool DisplayHdr(IDXGISwapChain* swap, HWND window, Output& out) {
         }
         adapter->Release();
     }
-    factory->Release();
     if (!(out.paperNits > 0.0f)) out.paperNits = 203.0f;   // the HDR reference white (ITU-R BT.2408)
     if (!(out.peakNits > 0.0f)) out.peakNits = 1000.0f;
     return found && hdr;
+}
+
+}  // namespace
+
+// Whether the display under the swap chain's window has Windows HDR on; its peak and paper white.
+// The game's own DXGI factory may still know the displays as they were before Windows HDR went on, so not that one.
+bool DisplayHdr(HWND window, Output& out) {
+    if (TestDisplay(out)) return true;
+    IDXGIFactory1* factory = NewFactory();
+    if (!factory) return false;
+    const bool hdr = LookUpDisplay(factory, MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), out);
+    factory->Release();
+    return hdr;
+}
+
+bool DisplayHdrNow(HWND window, Output& out) {
+    if (TestDisplay(out)) return true;
+    static std::mutex lock;
+    static IDXGIFactory1* factory = nullptr;   // kept while the screens stay as they are
+    static HMONITOR seen = nullptr;
+    static Output last;
+    static bool hdr = false;
+    std::lock_guard<std::mutex> hold(lock);
+    const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    const bool current = factory && factory->IsCurrent();
+    if (!current || monitor != seen) {
+        if (!current) {
+            SafeRelease(factory);
+            factory = NewFactory();
+            if (!factory) return false;
+        }
+        last = Output{};
+        hdr = LookUpDisplay(factory, monitor, last);
+        seen = monitor;
+    }
+    out = last;
+    return hdr;
 }
 
 namespace {
@@ -390,7 +419,7 @@ bool Wanted(IDXGISwapChain* swap, DXGI_FORMAT format, Output& out) {
         Log("HDR output: another HDR tool runs in this game; Phosphor stays SDR.");
         return false;
     }
-    if (!DisplayHdr(swap, d.OutputWindow, out)) {
+    if (!DisplayHdr(d.OutputWindow, out)) {
         Log("HDR output: Windows HDR is off on this display.");
         return false;
     }

@@ -794,10 +794,10 @@ void UpdateHdrKind(Chain* c, const DXGI_SWAP_CHAIN_DESC& d, const rt::HdrSetting
         return;
     c->kindAge = 0;
     hdr::Output screen;
-    clues.displayHdr = mayBeHdr && hdr::DisplayHdr(c->swap, d.OutputWindow, screen);
-    // An 8-bit picture, or a 10-bit one while Windows HDR is off, is SDR: from here on the color space is known, because a
-    // game that turns its HDR on sets another one.
-    if (!color.known && clues.pixels != PixelKind::kFloat && !clues.displayHdr) {
+    clues.displayHdr = mayBeHdr && hdr::DisplayHdrNow(d.OutputWindow, screen);
+    // An 8-bit picture is SDR: from here on the color space is known, because a game that turns its HDR on sets another
+    // one. Not a 10-bit one while Windows HDR is off: the game may have set HDR10 before Phosphor came.
+    if (!color.known && clues.pixels == PixelKind::k8Bit) {
         color.known = true;
         color.space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
     }

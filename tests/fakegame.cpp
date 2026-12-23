@@ -21,7 +21,8 @@
 namespace {
 
 bool g_layer = false;
-bool g_hdr = false;
+bool g_hdr = false;     // --hdr
+bool g_hdrOn = true;    // the HDR switch in the settings Phosphor sent last
 phosphor::StatusBlock* g_status = nullptr;
 phosphor::ControlBlock* g_control = nullptr;
 uint32_t g_generation = 0;
@@ -79,14 +80,14 @@ void Frame() {
                       g_control->exe, s.enabled, s.sourceLines, s.decimateX, s.mask, s.scanStrength, s.maskStrength,
                       s.blur, s.brightness);
         Log(buf);
-        if (g_hdr) g_hdr = s.hdrOutput != 0;
+        g_hdrOn = s.hdrOutput != 0;
         if (std::strcmp(g_control->exe, "conker.exe") == 0) {
             g_on = s.enabled != 0;
             g_mask = s.mask;
         }
     }
     phosphor::WriteStatus(g_status, g_on, g_on ? 0.42f : -1.0f, 480, g_frames, g_on, g_mask, 1,
-                          g_hdr ? phosphor::kHdrWaiting : phosphor::kHdrOff);
+                          g_hdr && g_hdrOn ? phosphor::kHdrWaiting : phosphor::kHdrOff);
 }
 
 LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {

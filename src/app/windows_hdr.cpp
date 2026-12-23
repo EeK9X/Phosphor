@@ -1,9 +1,13 @@
 #include "windows_hdr.h"
 
+#include "games.h"
+
 #include <dxgi1_6.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <sstream>
 #include <vector>
 
 namespace phosphor {
@@ -178,5 +182,44 @@ bool SetWindowsHdrByName(const std::wstring& device, bool on) {
 #endif
 
 bool SetWindowsHdr(HMONITOR monitor, bool on) { return SetWindowsHdrByName(MonitorDeviceName(monitor), on); }
+
+namespace {
+std::vector<std::wstring> HdrNote() {
+    std::vector<std::wstring> screens;
+    std::wstringstream note(ReadAppValue(L"exp.hdr_restore", L""));
+    for (std::wstring s; std::getline(note, s, L'|');)
+        if (!s.empty()) screens.push_back(s);
+    return screens;
+}
+void WriteHdrNote(const std::vector<std::wstring>& screens) {
+    std::wstring note;
+    for (const auto& s : screens) note += (note.empty() ? L"" : L"|") + s;
+    WriteAppValue(L"app", L"exp.hdr_restore", note);
+}
+}  // namespace
+
+void RemoveFromHdrNote(const std::wstring& device) {
+    auto screens = HdrNote();
+    const auto end = std::remove(screens.begin(), screens.end(), device);
+    if (end == screens.end()) return;
+    screens.erase(end, screens.end());
+    WriteHdrNote(screens);
+}
+
+void AddToHdrNote(const std::wstring& device) {
+    auto screens = HdrNote();
+    if (std::find(screens.begin(), screens.end(), device) != screens.end()) return;
+    screens.push_back(device);
+    WriteHdrNote(screens);
+}
+
+bool RestoreHdrNote(const std::wstring& keep) {
+    const auto screens = HdrNote();
+    std::vector<std::wstring> left;
+    for (const auto& s : screens)
+        if (s == keep || !SetWindowsHdrByName(s, false)) left.push_back(s);
+    if (left.size() != screens.size()) WriteHdrNote(left);
+    return left.empty();
+}
 
 }  // namespace phosphor

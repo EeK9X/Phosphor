@@ -72,7 +72,7 @@ TEST("Text size: saved values load as a stop; 175% and 200% become 150%") {
     CHECK_EQ(textsize::IndexOf(175), 2);   // not a stop: the middle one
 }
 
-TEST("HDR output: switching it off takes the key out of the file") {
+TEST("HDR output: switched off for a game, it stays off when the default settings have it on") {
     const std::wstring ini = g_dir + L"\\phosphor.ini";
     auto read = [&]() {
         wchar_t v[16] = {};
@@ -85,7 +85,7 @@ TEST("HDR output: switching it off takes the key out of the file") {
     CHECK(read() == L"1");
     s.hdrOutput = false;
     SaveSettingsSection(L"hdrgame.exe", s);
-    CHECK(read().empty());   // off: gone, not left at 1
+    CHECK(read() == L"0");   // written, or the game would take over [default]'s 1 (0.44)
     DeleteSettingsSection(L"hdrgame.exe");
 }
 

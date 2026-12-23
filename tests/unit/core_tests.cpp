@@ -566,7 +566,7 @@ TEST("HDR games: the passes get the game's format, its normal white and the scre
     CHECK_NEAR(p.crt.ditherStep, 1.0, 1e-9);
 }
 
-TEST("HDR games and corner focus: settings are kept, sent to the game, reset with their page, and hdr keys go when unused") {
+TEST("HDR games and corner focus: settings are kept, sent to the game, reset with their page, and and written to go back") {
     UseIni("[default]\nhdr_output=1\nhdr_game=2\nhdr_white=300\ncorner_focus=0.4\n");
     Settings s = LoadSettings("game.exe");
     CHECK_EQ(s.hdrGame, 2);
@@ -584,8 +584,11 @@ TEST("HDR games and corner focus: settings are kept, sent to the game, reset wit
     CHECK_EQ(s.hdrGame, 0);
     CHECK_NEAR(s.hdrWhite, 203.0, 1e-6);
     CHECK_NEAR(s.cornerFocus, 0.0, 1e-9);
+    // Written even when unchanged: a game set back to them must not take over the default settings' values.
+    int written = 0;
     for (const auto& [key, value] : SettingsValues(s))
-        if (key == "hdr_game" || key == "hdr_white") CHECK(value.empty());
+        if ((key == "hdr_game" && value == "0") || (key == "hdr_white" && value == "203") || (key == "hdr_output" && value == "1")) ++written;
+    CHECK_EQ(written, 3);
     UseIni("[default]\nhdr_game=7\nhdr_white=5\ncorner_focus=9\n");   // out of range
     s = LoadSettings("game.exe");
     CHECK_EQ(s.hdrGame, 2);

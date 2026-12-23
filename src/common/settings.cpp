@@ -172,10 +172,10 @@ std::vector<std::pair<std::string, std::string>> SettingsValues(const Settings& 
     put("black_level", num3(s.blackLevel));
     put("video_levels", std::to_string(s.videoLevels));
     put("vertical_game", s.verticalGame ? "1" : "0");
-    // These keys are there only while changed (0.25, 0.44).
-    put("hdr_output", s.hdrOutput ? "1" : "");
-    put("hdr_game", s.hdrGame ? std::to_string(s.hdrGame) : "");
-    put("hdr_white", s.hdrWhite != Settings().hdrWhite ? std::to_string((int)std::lround(s.hdrWhite)) : "");
+    // Always written, so a game can be set back to these when the default settings hold something else.
+    put("hdr_output", s.hdrOutput ? "1" : "0");
+    put("hdr_game", std::to_string(s.hdrGame));
+    put("hdr_white", std::to_string((int)std::lround(s.hdrWhite)));
     put("exp.composite", std::to_string(s.composite));
     put("screen_curve", num(s.curve));
     put("curve_type", std::to_string(s.curveType));

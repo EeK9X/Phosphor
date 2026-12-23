@@ -1,6 +1,7 @@
 // Checks the filter's math for games that run in their own HDR (0.44): the real parameters (rt::ApplyGameHdr) and both
 // shaders on a picture with patches of known brightness, in HDR10 and in scRGB. Over whole scanlines and mask groups every
-// patch must keep its brightness in nits and its color, highlights far above normal white included. Runs under Wine or on
+// patch must keep its brightness in nits and its color, highlights far above normal white included. What is brighter than
+// the screen can show comes out as bright as the screen goes, in the same color. Runs under Wine or on
 // Windows. Exit code 0 when every case matches.
 
 #include <windows.h>
@@ -35,7 +36,6 @@ VSOut main(uint id : SV_VertexID) {
 }
 )";
 constexpr int W = 1920, H = 1080;   // 240 lines, 4.5 pixels each
-constexpr float kPeak = 1000.0f;
 
 ID3D11Device* gDev;
 ID3D11DeviceContext* gCtx;
@@ -174,7 +174,7 @@ int main() {
 
     int failures = 0;
     for (const bool hdr10 : {true, false})
-        for (const float white : {203.0f, 100.0f}) {
+        for (const auto& [white, screen] : {std::pair{203.0f, 1000.0f}, {100.0f, 1000.0f}, {203.0f, 465.0f}}) {
             const DXGI_FORMAT format = hdr10 ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R16G16B16A16_FLOAT;
             // The game's frame. scRGB goes in as 32-bit float: the same values without a half-float writer here.
             std::vector<uint32_t> ten;
@@ -193,7 +193,7 @@ int main() {
             ID3D11Texture2D* game = hdr10 ? Texture(format, W, H, D3D11_BIND_SHADER_RESOURCE, ten.data(), W * 4)
                                           : Texture(DXGI_FORMAT_R32G32B32A32_FLOAT, W, H, D3D11_BIND_SHADER_RESOURCE, flt.data(), W * 16);
             rt::PassParams p = rt::MakeParamsFor(st, W, H, true, true, 10);
-            rt::ApplyGameHdr(p, hdr10, white, kPeak);
+            rt::ApplyGameHdr(p, hdr10, white, screen);
             ID3D11Texture2D* signal = Texture(DXGI_FORMAT_R16G16B16A16_FLOAT, rt::kSignalTexW, rt::kSignalTexH,
                                               D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, nullptr, 0);
             ID3D11Texture2D* out = Texture(format, W, H, D3D11_BIND_RENDER_TARGET, nullptr, 0);
@@ -225,12 +225,14 @@ int main() {
                         sum[2] += c.b;
                         peak = std::max({peak, c.r, c.g, c.b});
                     }
-                const Color want = kPatches[i].c;
+                Color want = kPatches[i].c;
+                const double fit = std::min(1.0, screen / std::max({want.r, want.g, want.b, 1.0}));
+                want = {want.r * fit, want.g * fit, want.b * fit};
                 const double got[3] = {sum[0] / 162000, sum[1] / 162000, sum[2] / 162000}, need[3] = {want.r, want.g, want.b};
-                bool ok = peak <= kPeak * 1.02;
+                bool ok = peak <= screen * 1.02;
                 for (int k = 0; k < 3; ++k) ok = ok && std::fabs(got[k] - need[k]) <= 0.5 + 0.05 * std::max({want.r, want.g, want.b});
-                std::printf("%s %s, normal white %.0f, %s: %.1f %.1f %.1f nits (%.0f %.0f %.0f in, peak %.0f)\n", ok ? "PASS" : "FAIL",
-                            hdr10 ? "HDR10" : "scRGB", white, kPatches[i].name, got[0], got[1], got[2], need[0], need[1], need[2], peak);
+                std::printf("%s %s, normal white %.0f, screen %.0f, %s: %.1f %.1f %.1f nits (%.0f %.0f %.0f in, peak %.0f)\n", ok ? "PASS" : "FAIL",
+                            hdr10 ? "HDR10" : "scRGB", white, screen, kPatches[i].name, got[0], got[1], got[2], need[0], need[1], need[2], peak);
                 failures += !ok;
             }
             gCtx->Unmap(read, 0);
