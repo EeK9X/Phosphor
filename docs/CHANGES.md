@@ -5,6 +5,9 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.43.0
+- The text size slider is now a plain line with the circle, without a dot at each step. The five sizes are the same.
+
 ## 0.42.0
 - When you bring settings back from a copy that kept game profiles on another computer, the profiles now go in Phosphor's own folder. Phosphor tells you, and Options can point back to the other computer.
 - Phosphor loads Windows components only from the Windows folder.
