@@ -4,7 +4,6 @@
 #include <limits.h>
 #include <unistd.h>
 
-#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -37,13 +36,7 @@ std::wstring Widen(const std::string& s) {
     return out;
 }
 
-std::string ProcExe() {
-    char buf[PATH_MAX] = {};
-    const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-    return n > 0 ? std::string(buf, (size_t)n) : std::string();
-}
-
-// Every file mapped into this process, once.
+// The files mapped into this process. Each has several lines in a row.
 std::vector<std::string> MappedFiles() {
     std::vector<std::string> out;
     std::ifstream maps("/proc/self/maps");
@@ -51,12 +44,18 @@ std::vector<std::string> MappedFiles() {
         const size_t slash = line.find('/');
         if (slash == std::string::npos) continue;
         std::string file = line.substr(slash);
-        if (std::find(out.begin(), out.end(), file) == out.end()) out.push_back(std::move(file));
+        if (out.empty() || out.back() != file) out.push_back(std::move(file));
     }
     return out;
 }
 
 }  // namespace
+
+std::string ProcExe() {
+    char buf[PATH_MAX] = {};
+    const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    return n > 0 ? std::string(buf, (size_t)n) : std::string();
+}
 
 std::string FileName(const std::string& path) {
     const size_t slash = path.find_last_of("/\\");

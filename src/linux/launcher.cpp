@@ -4,7 +4,6 @@
 // what it starts get it. Steam's container looks in the same places and brings the filter along.
 
 #include <cerrno>
-#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -34,12 +33,11 @@ const char* kUsage =
 }  // namespace
 
 int main(int argc, char** argv) {
-    char self[PATH_MAX] = {};
-    if (readlink("/proc/self/exe", self, sizeof(self) - 1) <= 0) {
+    std::string folder = phosphor::linux_game::ProcExe();
+    if (folder.empty()) {
         std::perror("phosphor: /proc/self/exe");
         return 1;
     }
-    std::string folder = self;
     folder.resize(folder.find_last_of('/'));
 
     if (!std::getenv("PHOSPHOR_CONFIG")) setenv("PHOSPHOR_CONFIG", (folder + "/Data/phosphor.ini").c_str(), 1);

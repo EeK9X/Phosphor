@@ -7,6 +7,8 @@
 
 namespace phosphor::linux_game {
 
+// This process's program file, empty if it can't be read.
+std::string ProcExe();
 // This process's game: its file, or empty when it is a Windows game whose file can't be told.
 std::string GamePath();
 // The same from given values (tests): /proc/self/exe, the first entry of /proc/self/cmdline, and the mapped files.
