@@ -332,6 +332,7 @@ jobs:
           name: Phosphor-portable
           path: |
             dist/*.zip
+            dist/*-linux.tar.xz
             dist/latest*.json
           if-no-files-found: error
           retention-days: 30

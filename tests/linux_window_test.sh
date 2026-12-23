@@ -18,7 +18,7 @@ g++-12 -O1 -std=c++20 -fPIC -Wall -Wextra -isystem "$QT/include" $(printf -- "-i
 PHOSPHOR_CONFIG=$OUT/Data/phosphor.ini QT_QPA_PLATFORM=offscreen QT_PLUGIN_PATH=$QT/plugins LC_NUMERIC=de_DE.UTF-8 LOCPATH=$OUT/locale "$OUT/test" "$@"
 [ $# = 0 ] || exit 0
 
-tar -C "$OUT/app" --strip-components=1 -xzf "dist/Phosphor-$VERSION-linux.tar.gz"
+tar -C "$OUT/app" --strip-components=1 -xf "dist/Phosphor-$VERSION-linux.tar.xz"
 env -u WAYLAND_DISPLAY -u PHOSPHOR_CONFIG xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
     "$1/phosphor" & pid=$!
     for _ in $(seq 40); do xdotool search --name "^Phosphor $2$" >/dev/null 2>&1 && found=1 && break; sleep 0.25; done

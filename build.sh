@@ -299,11 +299,15 @@ PY
             echo "$f needs a newer system than glibc 2.35 and GCC 12's C++ library:" $newest >&2; exit 1
         fi
     done < <(find "$dist" -type f \( -name '*.so*' -o -name phosphor -o -name phosphor-window \))
-    tar -C dist --owner=0 --group=0 -czf "$dist.tar.gz" "${dist#dist/}"
+    tar -C dist --owner=0 --group=0 -I "xz -9" -cf "$dist.tar.xz" "${dist#dist/}"
+    # What the Linux window's update check reads. Without its window, the Linux version isn't published.
+    rm -f dist/latest-linux.json
+    [ ! -d "$dist/window" ] || printf '{"version": "%s", "file": "%s", "sha256": "%s"}\n' "$VERSION" "${dist#dist/}.tar.xz" \
+        "$(sha256sum "$dist.tar.xz" | cut -d" " -f1)" > dist/latest-linux.json
     # For tests that load the layer by its path (tests/vkcube_test.sh)
     cp "$out/libphosphor_layer64.so" "$out/libphosphor_layer.so"
     manifest './libphosphor_layer.so' "$out/phosphor_layer.json"
-    echo "Built $dist.tar.gz"
+    echo "Built $dist.tar.xz"
 }
 
 case "$TARGET" in

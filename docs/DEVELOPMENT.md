@@ -219,7 +219,7 @@ with the zips, `SHA256SUMS.txt` and the notes from `docs/CHANGES.md` (`tools/rel
 
 ## Linux version
 
-Built and tested, not published yet. Notes for players: `docs/README-linux.txt`.
+Each Stable version has it as a preview: `latest-linux.json` and its `.tar.xz` go out with the Windows files. Notes for players: `docs/README-linux.txt`.
 
 - The filter is the same Vulkan layer. Proton and Wine draw through the system's Vulkan loader, so a native layer
   filters Windows games too. `phosphor --opengl` runs OpenGL games on Mesa's Zink, which draws through Vulkan.
@@ -245,7 +245,7 @@ Built and tested, not published yet. Notes for players: `docs/README-linux.txt`.
 
 ```
 ./build.sh windows   # dist/Phosphor-<version>-portable.zip and dist/latest.json, cross-compiled with MinGW-w64
-./build.sh linux     # dist/Phosphor-<version>-linux.tar.gz (64- and 32-bit filter, launcher), also used by vkcube_test.
+./build.sh linux     # dist/Phosphor-<version>-linux.tar.xz (64- and 32-bit filter, launcher), also used by vkcube_test.
                      # The settings window is in it when Qt is in build/qt or $PHOSPHOR_QT (tools/linux/build-qt.sh)
 ./tests/linux_test.sh    # the Linux version as it ships: launcher, Wine, Zink, X11 and Wayland shortcuts, anti-cheat
 ./tests/linux_window_test.sh   # the Linux settings window; --pictures <folder> saves a picture of each tab

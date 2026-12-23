@@ -365,7 +365,7 @@ int Network() {
     int waiting = 2;
     github.CheckUpdate(true, [&](const Github::Update& u) {
         std::printf("update: %s\n", qPrintable(u.text));
-        Check(u.ok || u.text.contains("on this channel yet"), "the update check gets an answer");
+        Check(u.ok || u.text.contains("is published yet"), "the update check gets an answer");
         --waiting;
     });
     github.CheckLibrary([&](const Github::Library& l) {
