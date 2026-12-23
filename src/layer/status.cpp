@@ -7,32 +7,51 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <cwchar>
+#else
+#include <unistd.h>
 #endif
 
 namespace phosphor {
 
-StatusBlock* OpenStatusBlock(uint32_t api) {
-#ifdef _WIN32
-    wchar_t name[64];
-    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)GetCurrentProcessId());
-    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(StatusBlock), name);
-    if (!h) return nullptr;
-    // The handle stays open for the life of the process so the block stays visible.
-    auto* s = (StatusBlock*)MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, sizeof(StatusBlock));
-    if (!s) return nullptr;
-    std::memset(s, 0, sizeof(*s));
+void InitStatus(StatusBlock* s, uint32_t api) {
     s->magic = 0x534F4850;
     s->version = 4;
     s->api = api;
+#ifdef _WIN32
     s->pid = (uint32_t)GetCurrentProcessId();
+#else
+    s->pid = (uint32_t)getpid();
+#endif
     s->gpuMs = -1.0f;
     std::strncpy(s->appVersion, PHOSPHOR_VERSION_STRING, sizeof(s->appVersion) - 1);
-    return s;
-#else
-    (void)api;
-    return nullptr;
-#endif
 }
+
+#ifdef _WIN32
+static HANDLE g_statusMap;
+
+StatusBlock* OpenStatusBlock(uint32_t api, uint32_t pid) {
+    wchar_t name[64];
+    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
+    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(StatusBlock), name);
+    if (!h) return nullptr;
+    auto* s = (StatusBlock*)MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, sizeof(StatusBlock));
+    if (!s) {
+        CloseHandle(h);
+        return nullptr;
+    }
+    g_statusMap = h;   // open while the block is in use: the name goes with the last handle, not with the view
+    std::memset(s, 0, sizeof(*s));
+    InitStatus(s, api);
+    s->pid = pid;
+    return s;
+}
+
+void CloseStatusBlock(StatusBlock* s) {
+    if (s) UnmapViewOfFile(s);
+    if (g_statusMap) CloseHandle(g_statusMap);
+    g_statusMap = nullptr;
+}
+#endif
 
 void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uint64_t frames, bool filterOn, int mask,
                  uint32_t output, uint32_t hdr) {

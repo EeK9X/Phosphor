@@ -78,10 +78,17 @@ app 60 --ctrl-f10 4 --switch-on 15 dx11game.exe
 logged 'Filter off (shortcut'; sleep 1; snap keyoff5
 logged 'Filter on (Phosphor app)'; sleep 1; snap appon5
 pkill -f dx11game.exe; pkill -f fakeapp.exe; sleep 2
-cp "$OUT/phosphor.log" "$OUT/shortcut.log" 2>/dev/null
+cp "$OUT/phosphor.log" "$OUT/shortcut.log" 2>/dev/null; rm -f "$OUT/phosphor.log"
+# 6. Hold to compare (Ctrl+F6, 0.43): no filter while the keys are held, back when they're let go
+game; logged 'Filter waiting'
+app 60 --hold-ctrl-f6 12; snap_filtered before6
+for _ in $(seq 60); do snap held6; awk "BEGIN{exit !($(spread held6) < 0.05)}" && break; sleep 0.25; done
+sleep 9; snap after6
+pkill -f dx11game.exe; pkill -f fakeapp.exe; sleep 2
+cp "$OUT/phosphor.log" "$OUT/compare.log" 2>/dev/null
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 
-for s in open1 quit1 reopen1 open2 crash2 noapp3 appopen3 optin4 optquit4 keyoff5 appon5; do echo "$s spread $(spread $s)"; done
+for s in open1 quit1 reopen1 open2 crash2 noapp3 appopen3 optin4 optquit4 keyoff5 appon5 before6 held6 after6; do echo "$s spread $(spread $s)"; done
 check "filter on while the app is open" "awk 'BEGIN{exit !($(spread open1) > 0.15)}'"
 check "filter off after a clean quit" "awk 'BEGIN{exit !($(spread quit1) < 0.05)}'"
 check "filter back when the app opens again" "awk 'BEGIN{exit !($(spread reopen1) > 0.15)}'"
@@ -94,5 +101,7 @@ check "old filter_when_closed: no filter with the app closed" "awk 'BEGIN{exit !
 check "old filter_when_closed: filter off after the app quits" "awk 'BEGIN{exit !($(spread optquit4) < 0.05)}' && ! grep -q 'the filter stays' '$OUT/optin.log'"
 check "Ctrl+F10 in the game turns the filter off" "awk 'BEGIN{exit !($(spread keyoff5) < 0.05)}' && grep -q 'Filter off (shortcut' '$OUT/shortcut.log'"
 check "the app's switch turns it on again after Ctrl+F10" "awk 'BEGIN{exit !($(spread appon5) > 0.15)}' && grep -q 'Filter on (Phosphor app)' '$OUT/shortcut.log'"
+check "holding Ctrl+F6 shows the game without the filter, letting go brings it back" "awk 'BEGIN{exit !($(spread before6) > 0.15 && $(spread held6) < 0.05 && $(spread after6) > 0.15)}'"
+check "holding Ctrl+F6 doesn't switch the filter off" "! grep -q 'Filter off (shortcut' '$OUT/compare.log'"
 echo "--- logs"; cat "$OUT/clean.log" "$OUT/crash.log" "$OUT/noapp.log" "$OUT/optin.log" 2>/dev/null | grep -v "Filter cost"
 exit $fail

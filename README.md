@@ -1,7 +1,7 @@
 # <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> Phosphor
 
 Phosphor adds a real-looking CRT picture (scanlines, phosphor mask, tube glow and the signal of the cable) to PC games
-and emulators on Windows. You switch it on per game, and the filter runs inside the game itself.
+and emulators on Windows, with a preview for Linux. You switch it on per game, and the filter runs inside the game itself.
 
 ## Screenshots
 
@@ -38,7 +38,8 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
 - Optional filter for full-screen video in browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player). Video
   with copy protection, such as Netflix, stays unfiltered.
-- Hotkeys in game: Ctrl+F10 turns the filter on or off.
+- Hotkeys in game: Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it.
+- Stretch to 4:3, for emulators that draw DOS and console games with square pixels.
 
 ## Requirements
 
@@ -46,6 +47,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - A graphics card with up-to-date drivers.
 - Games using Direct3D 9, 10, 11 or 12, or OpenGL (64-bit and 32-bit), or Vulkan (64-bit). Older DirectX, DirectDraw
   and Glide games work through a wrapper such as DXVK or dgVoodoo2; the included README.txt explains how.
+  The Experimental build can also filter old DirectDraw games by copying the screen, without a wrapper.
 - SDR games. Games running in their own HDR mode are left unfiltered.
 
 Phosphor refuses games with anti-cheat. Don't use it with online multiplayer games.
@@ -62,7 +64,22 @@ Phosphor isn't code-signed yet, so Windows may warn you the first time you run i
 - **"Windows protected your PC"** (Microsoft Defender SmartScreen): click **More info**, then **Run anyway**.
 - **Smart App Control** (Windows 11): when it's on, Windows blocks apps that aren't signed. There's no Run anyway button and no way to allow a single app, so Phosphor can't run on a PC with Smart App Control on.
 
-## Install
+## Linux (preview)
+
+From version 0.43.0, [Releases](https://github.com/EeK9X/Phosphor/releases/latest) also has
+`Phosphor-<version>-linux.tar.xz`. It passes its automated tests but hasn't been tried with real games yet, so please
+[report](https://github.com/EeK9X/Phosphor/issues) what goes wrong.
+
+1. Unpack it in your home folder and run `phosphor` in it. No root rights are needed, and nothing is installed.
+2. Copy the line its window shows into the game's Launch options in Steam (Properties, General).
+3. Start the game. It appears in the window, where you pick its look.
+
+It works with Vulkan games and, through Proton or Wine, with Direct3D games. OpenGL games need Mesa's Zink driver. It
+needs glibc 2.35 or newer (Ubuntu 22.04, SteamOS 3.5) and doesn't support the Flatpak version of Steam. The Videos
+tab and HDR output are only on Windows for now. Like the Windows app, it asks GitHub for a newer version at most once
+a day; turn that off with **Check at startup** on the About tab.
+
+## Install on Windows
 
 1. Unzip the folder anywhere you can write to (for example `Documents\Phosphor`, not `Program Files`). Keep the files
    together.
@@ -115,6 +132,7 @@ EeK9X and link here as well.
 
 Developed by EeK9X. If you like Phosphor, you can [support me on Ko-fi](https://ko-fi.com/eek9x).
 
+- The Linux window uses [Qt](https://www.qt.io) 6.12.1 (LGPL-3.0). Its licenses are in the download.
 - [MinHook](https://github.com/TsudaKageyu/minhook), © 2009-2017 Tsuda Kageyu, with the Hacker Disassembler Engine,
   © 2008-2009 Vyacheslav Patkov (BSD 2-Clause). Full texts in [docs/THIRD-PARTY-NOTICES.txt](docs/THIRD-PARTY-NOTICES.txt).
 - Shader ideas from public CRT research: CRTSim and CRTSim-Renderer (CC0), RetroTink 4K and MiSTer mask layouts,

@@ -59,12 +59,15 @@ void Log(const char* fmt, ...)
 #endif
     ;
 std::string ExeName();
+// phosphor_screen.exe (Windows): draw for an old game from now on, with its own settings, status block and shortcuts,
+// as if this process were the game. An empty exe goes back to the video look. No frame may be drawn meanwhile.
+void ActFor(const std::string& exe, unsigned long pid);
 
 // Loads this game's settings once. Safe to call repeatedly.
 void EnsureSettings();
 // False in helper processes the filter must stay out of.
 bool Active();
-// The user's on/off state (settings, Ctrl+F10, the app).
+// The user's on/off state (settings, Ctrl+F10, the app); false while the compare shortcut is held.
 bool Enabled();
 Settings CurrentSettings();
 // The game's "HDR" switch, without copying the settings (asked once per present).
@@ -99,6 +102,8 @@ bool ShouldRetry(RetryGate& gate);
 // Every 4th present while Auto is on, a pass copies kProbeLines one-pixel columns and rows of the frame to memory
 // the CPU reads a few frames later (never waiting for the GPU) and hands their brightness to FeedProbe.
 constexpr int kShapeAuto = 3;
+// The same, and the picture is then drawn 4:3 (0.43): DOS games (320 x 200) and consoles whose pixels weren't square.
+constexpr int kShapeStretch = 4;
 constexpr uint32_t kProbeLines = 8;
 // Column i's x (or row i's y) in a frame n pixels wide (high): spread evenly, away from the edges.
 inline uint32_t ProbePos(uint32_t i, uint32_t n) { return (uint32_t)(((uint64_t)(2 * i + 1) * n) / (2 * kProbeLines)); }

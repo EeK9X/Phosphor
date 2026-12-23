@@ -12,6 +12,11 @@
 #include "../../src/common/suggest.h"
 #include "../../src/common/version.h"
 #include "../../src/layer/runtime.h"
+#include "../../src/linux/game_info.h"
+#include "../../src/linux/keys.h"
+#include "../../src/linux/link.h"
+#include "../../src/linux/store.h"
+#include "../../src/linux/editor.h"
 #include "check.h"
 
 #include <algorithm>
@@ -22,6 +27,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
 
@@ -41,7 +47,7 @@ void Write(const fs::path& path, const std::string& text) {
 void UseIni(const std::string& text) {
     Write(g_dir / "phosphor.ini", text);
     std::error_code ec;
-    fs::remove_all(g_dir / "profiles", ec);
+    fs::remove_all(g_dir / "Profiles", ec);
 }
 
 }  // namespace
@@ -151,7 +157,7 @@ TEST("old mask key (0.7 and older) maps to the new mask settings") {
 
 TEST("a game's profile overrides the defaults, matched in any case") {
     UseIni("[default]\nsource_lines=480\nblur=0.3\n");
-    Write(g_dir / "profiles" / "retrogame.exe.ini", "[profile]\nsource_lines=224\n");
+    Write(g_dir / "Profiles" / "retrogame.exe.ini", "[profile]\nsource_lines=224\n");
     const Settings game = LoadSettings("RetroGame.EXE");
     CHECK_EQ(game.sourceLines, 224);
     CHECK_NEAR(game.blur, 0.3, 1e-6);
@@ -163,15 +169,15 @@ TEST("games kept in phosphor.ini by 0.6 and older still load") {
     UseIni("[default]\nsource_lines=480\n[oldgame.exe]\nsource_lines=240\n");
     CHECK_EQ(LoadSettings("OldGame.exe").sourceLines, 240);
     // A profile file wins over the old section.
-    Write(g_dir / "profiles" / "oldgame.exe.ini", "[profile]\nsource_lines=360\n");
+    Write(g_dir / "Profiles" / "oldgame.exe.ini", "[profile]\nsource_lines=360\n");
     CHECK_EQ(LoadSettings("oldgame.exe").sourceLines, 360);
 }
 
 TEST("a console in a multi-system emulator has its own look, else the emulator's (0.38)") {
     UseIni("[default]\nsource_lines=480\n");
-    Write(g_dir / "profiles" / "retroarch.exe.ini", "[profile]\nsource_lines=240\n");
+    Write(g_dir / "Profiles" / "retroarch.exe.ini", "[profile]\nsource_lines=240\n");
     CHECK_EQ(LoadSettings("retroarch.exe@nes").sourceLines, 240);   // no NES look yet: RetroArch's
-    Write(g_dir / "profiles" / "retroarch.exe@nes.ini", "[profile]\nsource_lines=224\n");
+    Write(g_dir / "Profiles" / "retroarch.exe@nes.ini", "[profile]\nsource_lines=224\n");
     CHECK_EQ(LoadSettings("RetroArch.exe@nes").sourceLines, 224);
     CHECK_EQ(LoadSettings("retroarch.exe").sourceLines, 240);        // the emulator's own look is unchanged
     CHECK_EQ(LoadSettings("retroarch.exe@snes").sourceLines, 240);
@@ -219,14 +225,19 @@ TEST("default shortcuts: Ctrl+F10, Ctrl+F11, Ctrl+F9") {
     CHECK_EQ(HotkeyName(h.toggle), std::string("Ctrl+F10"));
     CHECK_EQ(HotkeyName(h.mask), std::string("Ctrl+F11"));
     CHECK_EQ(HotkeyName(h.reload), std::string("Ctrl+F9"));
+    CHECK_EQ(HotkeyName(h.compare), std::string("Ctrl+F6"));
 }
 
 TEST("shortcuts from phosphor.ini; bad ones keep the default") {
-    UseIni("[hotkeys]\ntoggle=Alt+Shift+F2\nmask=Banana\nreload=ctrl+num5\n");
+    UseIni("[hotkeys]\ntoggle=Alt+Shift+F2\nmask=Banana\nreload=ctrl+num5\ncompare=F4\n");
     const Hotkeys h = LoadHotkeys();
     CHECK_EQ(HotkeyName(h.toggle), std::string("Alt+Shift+F2"));
     CHECK_EQ(HotkeyName(h.mask), std::string("Ctrl+F11"));
     CHECK_EQ(HotkeyName(h.reload), std::string("Ctrl+Num5"));
+    CHECK_EQ(HotkeyName(h.compare), std::string("F4"));
+    UseIni("[hotkeys]\nmask=Ctrl+F6\n");   // from before 0.43: Hold to compare doesn't take its keys
+    CHECK_EQ(HotkeyName(LoadHotkeys().mask), std::string("Ctrl+F6"));
+    CHECK_EQ(LoadHotkeys().compare, 0u);
 }
 
 TEST("shortcut names round-trip through ParseHotkey") {
@@ -537,11 +548,35 @@ TEST("a listed player stays unfiltered unless Videos and other apps and the play
     fs::remove(g_dir / "players.txt", ec);
 }
 
-TEST("picture_shape 3 (Auto) is read; out of range is clamped") {
+TEST("picture_shape 3 (Auto) and 4 (Stretch to 4:3) are read; out of range is clamped") {
     UseIni("[default]\npicture_shape=3\n");
     CHECK_EQ(LoadSettings("x.exe").aspect, 3);
     UseIni("[default]\npicture_shape=9\n");
-    CHECK_EQ(LoadSettings("x.exe").aspect, 3);
+    CHECK_EQ(LoadSettings("x.exe").aspect, 4);
+}
+
+TEST("Stretch to 4:3: same height and lines, 4:3 wide; widescreen and vertical pictures are left alone") {
+    Settings st;
+    st.sourceLines = 200;
+    st.aspect = rt::kShapeStretch;
+    auto out = [&](uint32_t w, uint32_t h) { return rt::MakeParamsFor(st, w, h, true, false); };
+    // DOS 320 x 200 filling its frame: 1600 x 1000 becomes 1333 x 1000 in the middle; the input stays the whole frame.
+    const rt::PassParams dos = out(1600, 1000);
+    CHECK_NEAR(dos.crt.outRect[3], 1000, 1e-2);
+    CHECK_NEAR(dos.crt.outRect[2], 4000.0 / 3, 1e-2);
+    CHECK_NEAR(dos.crt.outRect[0], (1600 - 4000.0 / 3) / 2, 1e-2);
+    CHECK_NEAR(dos.signal.inRect[2], 1.0, 1e-6);
+    CHECK_EQ(dos.srcW, 320u);   // the game's own columns
+    // SNES 256 x 224 with no room to grow wider: smaller, still 4:3 and in the middle.
+    const rt::PassParams snes = out(1024, 896);
+    CHECK_NEAR(snes.crt.outRect[2], 1024, 1e-2);
+    CHECK_NEAR(snes.crt.outRect[3], 768, 1e-2);
+    CHECK_NEAR(snes.crt.outRect[1], 64, 1e-2);
+    CHECK_NEAR(out(1536, 896).crt.outRect[2], 896 * 4.0 / 3, 1e-2);   // CPS-2, 384 x 224
+    CHECK_NEAR(out(1920, 1080).crt.outRect[2], 1920, 1e-2);           // widescreen
+    CHECK_NEAR(out(900, 1200).crt.outRect[3], 1200, 1e-2);            // a vertical game
+    st.verticalGame = true;                                            // on its side: 3:4 on the screen
+    CHECK_NEAR(out(1000, 1600).crt.outRect[2], 4000.0 / 3, 1e-2);
 }
 
 namespace {
@@ -1762,6 +1797,305 @@ TEST("library: [data] lists the suggestions file; other names are skipped, a bad
           LibraryError::BadEntry);
     CHECK(LibraryDataNameOk("suggest.txt"));
     CHECK(!LibraryDataNameOk("../suggest.txt"));
+}
+
+TEST("linux: a Windows game in Wine goes by its .exe, anything else by its own file") {
+    using linux_game::PickGamePath;
+    const std::string wine = "/usr/lib/wine/wine64-preloader";
+    const std::vector<std::string> files = {"/usr/lib/libc.so.6", "/games/tool.exe", "/games/My Game/Game.EXE"};
+    CHECK_EQ(PickGamePath(wine, "C:\\my game\\game.exe", files), std::string("/games/My Game/Game.EXE"));
+    CHECK_EQ(PickGamePath(wine, "Game", {files[0], files[2]}), std::string("/games/My Game/Game.EXE"));   // renamed by its launcher
+    CHECK_EQ(PickGamePath(wine, "Game", {files[0]}), std::string());
+    CHECK_EQ(PickGamePath("/usr/bin/retroarch", "retroarch", files), std::string("/usr/bin/retroarch"));
+}
+
+TEST("linux: anti-cheat is found by name, Steam number, loaded libraries, and up to three folders above the game") {
+    using linux_game::AntiCheatOf;
+    const fs::path common = g_dir / "common", top = common / "game";
+    fs::create_directories(top / "a" / "b" / "c");
+    const std::string near = (top / "a" / "b" / "game.exe").string(), far = (top / "a" / "b" / "c" / "game.exe").string();
+    CHECK_EQ(AntiCheatOf(near, ""), std::string());
+    fs::create_directories(common / "BattlEye");   // another game's
+    CHECK_EQ(AntiCheatOf(near, ""), std::string());
+    fs::create_directories(top / "EasyAntiCheat");
+    CHECK_EQ(AntiCheatOf(near, ""), std::string("Easy Anti-Cheat"));
+    CHECK_EQ(AntiCheatOf(far, ""), std::string("Easy Anti-Cheat"));
+    fs::remove_all(top / "EasyAntiCheat");
+    CHECK_EQ(AntiCheatOf((top / "cs2.exe").string(), ""), std::string("Valve Anti-Cheat"));
+    CHECK_EQ(AntiCheatOf((top / "cs2").string(), ""), std::string("Valve Anti-Cheat"));   // the Linux program
+    CHECK_EQ(AntiCheatOf((top / "hl2_linux").string(), "440"), std::string("Valve Anti-Cheat"));
+    CHECK_EQ(AntiCheatOf(near, "", {"/x/easyanticheat_x64.so"}), std::string("Easy Anti-Cheat"));
+    fs::remove_all(common);
+}
+
+TEST("linux: the window sees a game's file while the game runs, and its changes reach the game") {
+    using namespace linux_link;
+    ControlBlock* window = MakeControl();
+    const ControlBlock* game = OpenControl();
+    CHECK(window && game);
+    if (!window || !game) return;
+    Settings s;
+    s.sourceLines = 240;
+    const uint32_t before = game->generation;
+    WriteControl(window, "game.exe", s, Hotkeys(), true);
+    CHECK_EQ(game->generation, before + 1);
+    CHECK_EQ(game->sequence % 2, 0u);
+    CHECK_EQ(std::string(game->exe), std::string("game.exe"));
+    CHECK_EQ(FromLive(game->settings).sourceLines, 240);
+    CHECK_EQ(MakeControl()->generation, before + 1);   // opening the window again keeps it
+
+    // A process of its own, as its lock ends with it
+    int ready[2], end[2];
+    CHECK(pipe(ready) == 0 && pipe(end) == 0);
+    const pid_t pid = fork();
+    if (pid == 0) {
+        close(end[1]);
+        GameBlock* b = OpenGame("Game.exe", "/games/Game.exe", "");
+        if (b) { InitStatus(&b->status, kApiVulkan); WriteStatus(&b->status, true, 0.2f, 240, 7, true, 1, 1); }
+        char c = b ? 1 : 0;
+        if (write(ready[1], &c, 1) != 1 || read(end[0], &c, 1) < 0) _exit(1);
+        _exit(0);
+    }
+    char ok = 0;
+    CHECK(read(ready[0], &ok, 1) == 1 && ok == 1);
+    std::vector<Game> games = Games();
+    CHECK_EQ(games.size(), (size_t)1);
+    if (games.size() == 1) {
+        CHECK(games[0].running);
+        CHECK_EQ(std::string(games[0].block.exe), std::string("Game.exe"));
+        CHECK_EQ(games[0].block.status.frames, (uint64_t)7);
+        Forget(games[0]);   // still running: kept
+        CHECK_EQ(Games().size(), (size_t)1);
+    }
+    close(end[1]);
+    waitpid(pid, nullptr, 0);
+    games = Games();
+    CHECK_EQ(games.size(), (size_t)1);
+    if (games.size() == 1) {
+        CHECK(!games[0].running);
+        Forget(games[0]);
+    }
+    CHECK(Games().empty());
+}
+
+TEST("settings: everything saved reads back the same, and the HDR key is there only while on") {
+    Settings s;
+    ApplyModel(s, kModelArcade);
+    s.sourceLines = 240; s.aspect = 1; s.decimateX = true; s.blackLevel = 0.035f; s.bezel = 2; s.maskSoft = true; s.composite = 2;
+    s.enabledAtStart = false;
+    for (bool hdr : {false, true}) {
+        s.hdrOutput = hdr;
+        Settings back;
+        for (const auto& [key, value] : SettingsValues(s))
+            if (!value.empty()) ApplySettingValue(back, key, value);
+        CHECK(SettingsValues(back) == SettingsValues(s));
+        CHECK_EQ(back.hdrOutput, hdr);
+    }
+}
+
+TEST("linux: saving a game's look keeps the rest of its file, and [default] keeps the other sections") {
+    using namespace linux_store;
+    const std::string ini = SettingsPath();
+    Write(ini, "; mine\n[default]\nblur = 0.90\n\n[app]\ntheme=1\n");
+    Settings s;
+    s.blur = 0.25f;
+    CHECK(SaveDefaults(s));
+    CHECK(SetAppValue("hotkeys", "toggle", "Ctrl+F6"));
+    const std::string text = ReadRepoFile(ini.c_str());
+    CHECK_EQ(text.find("; mine\n[default]\nblur=0.25\n"), (size_t)0);
+    CHECK(text.find("\n\n[app]\ntheme=1\n") != std::string::npos);
+    CHECK_EQ(LoadHotkeys().toggle, 0x75u | (kModCtrl << 16));
+    CHECK(SetAppValue("app", "theme", ""));
+    CHECK_EQ(ReadIniValue("app", "theme"), std::string());
+
+    CHECK(!HasProfile("Game.exe"));
+    s.sourceLines = 200;
+    CHECK(SaveProfile("Game.exe", s));
+    CHECK(SaveProfile("game.EXE", s));   // any case: one profile
+    CHECK_EQ(LoadSettings("game.exe").sourceLines, 200);
+    DeleteProfile("game.exe");
+    CHECK(!HasProfile("Game.exe"));
+    fs::remove(ini);
+}
+
+TEST("linux: games are listed once, with the name Steam has for them") {
+    using namespace linux_store;
+    const fs::path lib = g_dir / "lib" / "steamapps";
+    fs::create_directories(lib / "common" / "PK");
+    Write((lib / "appmanifest_123.acf").string(), "\"AppState\"\n{\n\t\"appid\"\t\t\"123\"\n\t\"name\"\t\t\"Pixel Knight Saga\"\n}\n");
+    linux_link::GameBlock b{};
+    std::snprintf(b.exe, sizeof(b.exe), "PK.exe");
+    std::snprintf(b.path, sizeof(b.path), "%s", (lib / "common" / "PK" / "PK.exe").c_str());
+    CHECK_EQ(Describe(b).name, std::string("PK"));
+    std::snprintf(b.steamApp, sizeof(b.steamApp), "123");
+    CHECK_EQ(Describe(b).name, std::string("Pixel Knight Saga"));
+    CHECK(Describe(b).windows);
+    std::snprintf(b.steamApp, sizeof(b.steamApp), "../1");
+    CHECK_EQ(Describe(b).name, std::string("PK"));
+    std::snprintf(b.exe, sizeof(b.exe), "a\tb");
+    CHECK(Describe(b).exe.empty());
+
+    CHECK(SaveGames({{"PK.exe", "Pixel Knight Saga", true}, {"drift", "Neon Drift", false}, {"pk.EXE", "again", true}}));
+    const auto games = LoadGames();
+    CHECK_EQ(games.size(), (size_t)2);
+    CHECK(games[0].windows && !games[1].windows);
+    CHECK_EQ(games[1].name, std::string("Neon Drift"));
+    fs::remove_all(g_dir / "lib");
+}
+
+// A game process for the window tests: runs until Stop, and does what `step` sends it (a letter each).
+struct FakeGame {
+    int to[2], from[2];
+    pid_t pid;
+    explicit FakeGame(const char* exe) {
+        CHECK(pipe(to) == 0 && pipe(from) == 0);
+        pid = fork();
+        if (pid == 0) {
+            close(to[1]);
+            linux_link::GameBlock* b = linux_link::OpenGame(exe, std::string("/games/") + exe, "");
+            if (!b) _exit(1);
+            InitStatus(&b->status, kApiVulkan);
+            bool on = true;
+            int mask = 1;
+            char c = 's';
+            do {
+                if (c == 'f') on = !on;
+                if (c == 'm') mask = 2;
+                if (c == 'n') b->presetNext++;
+                WriteStatus(&b->status, on, 0.2f, 240, 7, on, mask, 1);
+                if (write(from[1], &c, 1) != 1) _exit(1);
+            } while (read(to[0], &c, 1) == 1);
+            _exit(0);
+        }
+        close(to[0]);
+        char c;
+        CHECK(read(from[0], &c, 1) == 1);
+    }
+    void Step(char c) {
+        CHECK(write(to[1], &c, 1) == 1 && read(from[0], &c, 1) == 1);
+    }
+    void Stop() {
+        close(to[1]);
+        waitpid(pid, nullptr, 0);
+    }
+};
+
+TEST("linux window: a started game joins the list, its look is saved for it, and its shortcuts are followed") {
+    using linux_app::Editor;
+    UseIni("");
+    fs::remove_all(ProfilesDir());
+    fs::remove(DataDir() + "/games.txt");
+    Editor e;
+    CHECK(!e.HasRunning() && e.Games().empty());
+    FakeGame game("Game.exe");
+    CHECK(e.Poll());
+    CHECK(e.HasRunning() && e.IsRunning("game.EXE"));
+    CHECK_EQ(e.Games().size(), (size_t)1);
+    CHECK_EQ(e.RunningGame().name, std::string("Game"));
+    CHECK(!e.Poll());   // nothing new
+
+    e.Select("Game.exe");
+    CHECK(!e.HasOwn());
+    Settings s = e.Look();
+    s.glow = 0.31f;
+    e.Change(s, true, false);   // a slider moves: the game sees it, no file yet
+    CHECK(!e.HasOwn());
+    CHECK_EQ(linux_link::OpenControl()->settings.glow, 0.31f);
+    CHECK_EQ(std::string(linux_link::OpenControl()->exe), std::string("game.exe"));
+    e.Change(s, true);
+    CHECK_EQ(LoadSettings("game.exe").glow, 0.31f);
+    CHECK_EQ(LoadSettings("game.exe").model, (int)kModelCustom);
+    CHECK(LoadSettings("").glow != 0.31f);
+
+    game.Step('f');   // Ctrl+F10 in the game
+    CHECK(e.Poll());
+    CHECK(!e.Look().enabledAtStart && !LoadSettings("game.exe").enabledAtStart);
+    game.Step('m');   // Ctrl+F11
+    e.Poll();
+    CHECK_EQ(e.Look().mask, 2);
+    e.SetFilter("game.exe", true);
+    CHECK_EQ(linux_link::OpenControl()->settings.enabled, 1u);
+
+    // Ctrl+F8: the next preset, on the running game even while another one is shown
+    CHECK(e.Store(MakePreset(FactorySettings(), "Mine", "", "", "0.43.0")));
+    e.Select("");
+    game.Step('n');
+    CHECK(e.Poll());
+    CHECK_EQ(e.Selected(), std::string("Game.exe"));
+    CHECK_EQ(e.ActivePreset(), 0);
+    CHECK(e.CanUndo());
+
+    game.Stop();
+    CHECK(e.Poll());
+    CHECK(!e.HasRunning());
+    CHECK_EQ(Editor().Games().size(), (size_t)1);   // still listed after a restart
+    e.Remove("Game.exe");
+    CHECK(e.Games().empty() && e.Selected().empty());
+    CHECK(!linux_store::HasProfile("game.exe"));
+    fs::remove_all(PresetsDir());
+}
+
+TEST("linux window: a model pick can be undone, Custom values come back, and defaults can be reset") {
+    using linux_app::Editor;
+    UseIni("");
+    fs::remove_all(ProfilesDir());
+    Editor e;
+    e.Select("a.exe");
+    Settings s = e.Look();
+    s.blur = 0.77f;
+    e.Change(s, true);
+    e.PickModel(kModelPc);
+    CHECK(e.CanUndo() && e.Look().decimateX);   // a PC monitor: pixel art at a PC mode
+    e.PickModel(kModelArcade);
+    CHECK(!e.Look().decimateX);
+    CHECK_EQ(e.Look().sourceLines, 240);
+    e.PickModel(kModelCustom);
+    CHECK_EQ(e.Look().blur, 0.77f);
+    e.PickModel(kModelBvm);
+    e.Undo();
+    CHECK_EQ(e.Look().blur, 0.77f);
+    CHECK_EQ(e.Look().sourceLines, s.sourceLines);
+    CHECK(!e.CanUndo());
+    e.ResetPage(kPageSignal);
+    CHECK_EQ(e.Look().blur, LoadSettings("").blur);
+    CHECK(e.CanUndo());
+    CHECK(e.HasOwn());
+    e.UseDefaults();
+    CHECK(!e.HasOwn());
+    fs::remove_all(ProfilesDir());
+}
+
+TEST("linux window: presets are kept, renamed and grouped; a removed library preset is remembered") {
+    using linux_app::Editor;
+    UseIni("");
+    fs::remove_all(PresetsDir());
+    Editor e;
+    const Preset p = MakePreset(FactorySettings(), "Look", "", "", "0.43.0");
+    CHECK(e.Store(p));
+    CHECK_EQ(e.FreeName("look"), std::string("look (2)"));
+    CHECK(e.Rename(0, "Better look"));
+    CHECK_EQ(e.Presets().size(), (size_t)1);
+    CHECK_EQ(e.Presets()[0].preset.name, std::string("Better look"));
+    CHECK(e.AddDownloaded({{"tv-x.phosphor", WritePreset(MakePreset(FactorySettings(), "TV: X", "", "", "0.43.0"))}}, 3, "2026-12-23"));
+    CHECK(!e.AddDownloaded({{"../x.phosphor", "no"}}, 4, "2026-12-23"));
+    CHECK_EQ(linux_app::ReadLibraryState().version, 3L);
+    const auto groups = e.Groups();
+    CHECK_EQ(groups.size(), (size_t)2);
+    CHECK_EQ(groups[0].name + groups[1].name, std::string("YoursTV"));
+    CHECK(e.Delete(1));
+    CHECK_EQ(linux_app::ReadLibraryState().removed.size(), (size_t)1);
+    fs::remove_all(PresetsDir());
+}
+
+TEST("linux: every key a shortcut can name exists on Linux") {
+    for (unsigned vk = 1; vk < 0xFF; ++vk) {
+        if (HotkeyName(vk).rfind("Key", 0) == 0) continue;   // no name: only written as a number
+        if (!keys::EvdevCode(vk)) std::printf("no Linux key for %s\n", HotkeyName(vk).c_str());
+        CHECK(keys::EvdevCode(vk) != 0);
+    }
+    CHECK_EQ(keys::EvdevCode(0x79), 68u);          // F10
+    CHECK_EQ(keys::EvdevCode(0x7A), 87u);          // F11 isn't next to F10
+    CHECK_EQ(keys::EvdevCode(0x11, true), 97u);    // right Ctrl
 }
 
 int main() {

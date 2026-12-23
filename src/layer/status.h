@@ -1,6 +1,7 @@
 #pragma once
 // Status block that Flatline (or any tool) can read to know the filter is active in a game.
 //
+// Linux: the first part of the game's file in <data folder>/Running (src/linux/link.h).
 // Windows: a named shared-memory block "Local\PhosphorStatus-<pid>" holding StatusBlock.
 // Readers open it with OpenFileMappingW(FILE_MAP_READ, FALSE, name) for the game's process id.
 // Fields are written with plain stores once per frame; `sequence` increments on every write,
@@ -41,7 +42,11 @@ constexpr uint32_t kApiD3D10 = 4;
 constexpr uint32_t kApiOpenGL = 5;
 constexpr uint32_t kApiD3D9 = 6;
 
-StatusBlock* OpenStatusBlock(uint32_t api);
+void InitStatus(StatusBlock* s, uint32_t api);   // a block of zeros
+#ifdef _WIN32
+StatusBlock* OpenStatusBlock(uint32_t api, uint32_t pid);
+void CloseStatusBlock(StatusBlock* s);
+#endif
 void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uint64_t frames, bool filterOn, int mask,
                  uint32_t output, uint32_t hdr = kHdrOff);
 

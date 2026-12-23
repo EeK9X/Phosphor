@@ -151,6 +151,15 @@ format, its validation and canonical form are described in [`src/common/preset.h
   with a fence, Vulkan buffer copy read after the frame's fence). `BarFinder` (`src/layer/runtime.cpp`) looks for even
   black bars on both sides and needs 2 probes to grow and 6 to shrink the picture. Direct3D 12 and 10 keep the whole
   frame.
+- Stretch to 4:3 (`picture_shape = 4`, 0.43): the same bar finder; `MakeParamsFor` then keeps the picture's height and
+  draws it 4:3 (both smaller if that is wider than the frame). Only for pictures from 1:1 to 1.74:1, so a widescreen or
+  vertical game, or a frame whose bars aren't found yet, is left alone. The lines still come from the game's own shape.
+- Old games (0.43, Experimental, `exp.old_games`): for a listed game that uses only DirectDraw or Direct3D 8 and older
+  (`OldGameCopy`), the app loads no module and gives phosphor_screen.exe the game's process id (`--game`, then
+  `kMsgScreenGame`). `rt::ActFor` makes it use the game's settings, status block and shortcuts, so the card and the
+  settings pages work as for any game. It needs the game to cover the screen.
+- Hold to compare (Ctrl+F6, 0.43): `Enabled()` is false while the keys are held and the game has the focus. The on/off
+  state, the status block and the app don't change, so nothing is saved.
 - CRT models set every look value at once (`ApplyModel` in `src/common/settings.cpp`); changing any of them switches
   the model to Custom.
 - Resolution (0.23, `ResolutionChoices` in `src/common/settings.cpp`): TV line counts, then PC modes that also fix the
@@ -217,11 +226,38 @@ puts that build's zips, json files and preset library on the `builds` branch, th
 with the zips, `SHA256SUMS.txt` and the notes from `docs/CHANGES.md` (`tools/release-files.sh`, `tools/publish.sh`). An
 "Experimental only" version becomes a pre-release. If the job fails, "Re-run failed jobs" finishes it.
 
+## Linux version
+
+Each Stable version has it as a preview: `latest-linux.json` and its `.tar.xz` go out with the Windows files. Notes for players: `docs/README-linux.txt`.
+
+- The filter is the same Vulkan layer. Proton and Wine draw through the system's Vulkan loader, so a native layer
+  filters Windows games too. `phosphor --opengl` runs OpenGL games on Mesa's Zink, which draws through Vulkan.
+- `src/linux/launcher.cpp` puts the folder's `share` first in `XDG_DATA_DIRS` and sets `PHOSPHOR_ENABLE`. Every
+  Vulkan loader looks there, and Steam's container copies layers it finds there (steam-runtime-tools,
+  `_srt_load_vulkan_layers`). `VK_ADD_IMPLICIT_LAYER_PATH` would need loader 1.3.296. Nothing is installed.
+- `src/linux/keys.cpp` reads the shortcuts over its own X11 connection, or as a second keyboard on the game's Wayland
+  connection. It uses libxcb because Xlib's default error handler ends the game. Keys go by their position on a US keyboard.
+- `src/linux/game_info.cpp` finds the game's name (in Wine, `/proc/self/exe` is Wine) and anti-cheat near it.
+- `src/linux/link.cpp`: the settings window and running games talk through mapped files in `Data/Running`. A game keeps
+  its file locked, so an unlocked one is from a game that ended.
+- `src/linux/store.cpp` reads and writes the window's files: `phosphor.ini`, `Profiles`, `games.txt`.
+- `src/linux/window/` is the settings window, in Qt 6 Widgets without moc: `window.cpp` draws each tab from what
+  `src/linux/editor.cpp` holds and draws it again after a change, `widgets.cpp` has the colors and the controls,
+  `github.cpp` the update check and the preset library. The launcher opens it when it's started without a game.
+- `tools/linux/build-qt.sh` builds Qt from its own source on Debian 12 (about 10 minutes; CI keeps the result) and
+  `tools/linux/add-window.sh` puts the window and the parts of Qt it needs in the download.
+- Uninstall deletes only the files in `window/files.txt`, which `build.sh` writes: the folder may hold other things.
+- `src/linux/glibc_compat.cpp` and a check in `build.sh` keep the files working on glibc 2.35 and newer.
+- Untested: Steam, Proton, DXVK, gamescope, real graphics cards.
+
 ## Build
 
 ```
 ./build.sh windows   # dist/Phosphor-<version>-portable.zip and dist/latest.json, cross-compiled with MinGW-w64
-./build.sh linux     # layer for automated tests
+./build.sh linux     # dist/Phosphor-<version>-linux.tar.xz (64- and 32-bit filter, launcher), also used by vkcube_test.
+                     # The settings window is in it when Qt is in build/qt or $PHOSPHOR_QT (tools/linux/build-qt.sh)
+./tests/linux_test.sh    # the Linux version as it ships: launcher, Wine, Zink, X11 and Wayland shortcuts, anti-cheat
+./tests/linux_window_test.sh   # the Linux settings window; --pictures <folder> saves a picture of each tab
 ./tests/vkcube_test.sh   # runs vkcube on lavapipe with the layer above Khronos validation, saves screenshots
 ./tests/dx12_test.sh     # runs a Direct3D 12 test game under Wine (vkd3d on lavapipe), loads phosphor_dx.dll into it
 ./tests/dx11_gl_test.sh  # the same for Direct3D 11, Direct3D 10 and OpenGL test games (Wine, lavapipe, llvmpipe)
@@ -232,7 +268,7 @@ with the zips, `SHA256SUMS.txt` and the notes from `docs/CHANGES.md` (`tools/rel
 The Wine tests need a prefix with 32-bit support: `WINEPREFIX=<dir> wineboot -i`, then run them with that
 `WINEPREFIX`.
 
-Packages (Ubuntu 24.04): `mingw-w64 glslang-tools spirv-cross libvulkan-dev vulkan-tools mesa-vulkan-drivers vulkan-validationlayers xvfb imagemagick zip`, plus `wine64`, `wine32:i386` and `libgl1-mesa-dri` (also `:i386`, with `mesa-vulkan-drivers:i386`) for the Direct3D and OpenGL tests.
+Packages (Ubuntu 24.04): `g++-multilib libx11-dev libxcb1-dev libwayland-dev mingw-w64 glslang-tools spirv-cross libvulkan-dev vulkan-tools mesa-vulkan-drivers vulkan-validationlayers xvfb imagemagick zip`, plus `wine64`, `wine32:i386` and `libgl1-mesa-dri` (also `:i386`, with `mesa-vulkan-drivers:i386`) for the Direct3D and OpenGL tests. For the Linux window: `g++-12 patchelf locales xdotool`.
 
 ## Tests
 
@@ -244,20 +280,22 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | --- | --- |
 | `tests/unit/run.sh` | Backend: settings defaults, CRT models, `phosphor.ini` and per-game profiles, old keys, clamping, shortcuts, anti-cheat signs, where the filter draws the picture, the CRT model sample picture, preset files (reading untrusted bytes, canonical writing, safe file names) and NaN or hex values refused (Linux); update version compare, game list save and load, ignored programs (Wine); the mpv shader's passes compile with glslangValidator |
 | `tests/firstrun_uninstall_test.sh` | UI at 300%: first-start questions and their answer on disk, version in the title, every tab, dark and Light theme, uninstall Cancel, keep and delete everything |
+| `tests/linux_window_test.sh` | The Linux settings window on Qt's offscreen screen: every tab and settings page at all five text sizes, both themes and four window widths has no cut-off text; first start, a running game, anti-cheat note, models, sliders by mouse and keyboard, shortcuts, theme, Uninstall deletes only its own files, a system with a decimal comma. Then the download opens its window on X11 |
 | `tests/model_preview_test.sh` | UI at 300%: the CRT model sample picture, pointing at a model changes nothing, the sample shown while pointing is the one you get, Undo, Custom brings its values back, light theme at 150% |
 | `tests/preset_library_test.sh` | UI at 300% against a local stand-in for GitHub: nothing fetched at start, no-token message, new presets listed and added to `Presets\Downloaded`, one needing a newer Phosphor counted, Downloaded group, nothing new, an update, a wrong checksum and an older library refused, Remove and Bring back, own presets untouched; light theme |
 | `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
 | `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset window size, scrolling, reopening |
 | `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the Not a game list, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws (`tests/text_check.h`) |
 | `tests/update_test.sh` | Update check and install against a local stand-in for GitHub. Like the preset library and suggestion tests it runs `build/win/test/Phosphor.exe`, the only build that can use a local server |
-| `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Auto shape |
+| `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Shape list |
+| `tests/old_games_test.sh` | Old games (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |
 | `tests/screen_test.sh` | Screen copy under Wine (test card in place of the screen copy): the filter starts for a listed full-screen app, draws scanlines, keeps the picture in place over time, steps aside while the picture is black and comes back, and leaves windowed and unlisted apps alone |
 | `tests/windows/screen_test.ps1` | Screen copy on a real Windows runner with a stand-in app (job "Screen copy on Windows", full set or `windows_only`): the overlay shows over a full-screen app, has scanlines, lets clicks through, is left out of screenshots, and goes away when the app closes |
 | `tests/system_dll_test.sh`, `tests/windows/system_dll_test.ps1` | Phosphor.exe and phosphor_screen.exe start with junk files named like Windows' DLLs next to them, under Wine and on real Windows; a program linked the usual way doesn't |
 | `tests/windows/browser_test.ps1` | Screen copy with a real VP9 video (`video.html`) in full-screen Edge and Firefox on the Windows runner, mouse still: the filter keeps drawing, the video keeps playing and the page stays visible under the overlay, the picture holds still (the video's frame at the same place in every saved picture), scanlines, clicks through, steps aside on a black picture and comes back, no new frames on a still page, hides behind another window and when the browser closes |
 | `tests/mpv_test.sh` | Export for mpv: the shader loads in a real mpv (Vulkan on Mesa's software renderer, gpu-next and gpu) and shows scanlines and the bezel |
-| `tests/auto_shape_test.sh` | Auto shape finds the black bars in Direct3D 11, 9 and OpenGL, and keeps the whole frame without bars |
-| `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10 |
+| `tests/auto_shape_test.sh` | Auto shape finds the black bars in Direct3D 11, 9 and OpenGL, and keeps the whole frame without bars; Stretch to 4:3 (measured on the screen) |
+| `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
 | `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |

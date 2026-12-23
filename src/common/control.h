@@ -5,18 +5,23 @@
 // The app writes a game's settings here whenever they change (sliders apply while they move), then bumps
 // `generation`. The layer reads `generation` once per present (one memory read) and copies the settings
 // when it changes, so there is no file access in the game's present path.
+// Linux: the same block in a file both map (src/linux/link.h); guiWindow stays 0.
 // `guiWindow` is the app's window: the layer posts kMsgGameEvent to it when it starts, once a second
 // while it runs, and after a hotkey, so the app updates without polling.
 
 #include <cstdint>
+#include <cstring>
+#include <string>
 
 #include "settings.h"
 
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 11;
+constexpr uint32_t kControlVersion = 12;
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
+// App -> phosphor_screen.exe's window: wParam = the old game to filter through the screen copy, 0 for none (0.43).
+constexpr unsigned kMsgScreenGame = 0x8000 + 0x51;
 
 // kEventPresetPrev / kEventPresetNext (0.37): the in-game preset shortcuts; the app applies the preset.
 enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventSwapchain = 4, kEventPresetPrev = 5, kEventPresetNext = 6 };
@@ -123,6 +128,25 @@ struct ControlBlock {
     // version 11: the preset shortcuts (0 = none)
     uint32_t hotkeyPresetPrev;
     uint32_t hotkeyPresetNext;
+    uint32_t hotkeyCompare;       // version 12: hold to see the game without the filter
 };
+
+// Sends settings to running games: exe = a game's lower-case file name, "video" for every listed video player, or
+// empty for the defaults (they go through the settings file, written first).
+inline void WriteControl(ControlBlock* c, const std::string& exe, const Settings& s, const Hotkeys& keys, bool oledCare) {
+    __atomic_fetch_add(&c->sequence, 1u, __ATOMIC_ACQ_REL);
+    std::memset(c->exe, 0, sizeof(c->exe));
+    std::strncpy(c->exe, exe.c_str(), sizeof(c->exe) - 1);
+    c->settings = ToLive(s);
+    c->hotkeyToggle = keys.toggle;
+    c->hotkeyMask = keys.mask;
+    c->hotkeyReload = keys.reload;
+    c->hotkeyPresetPrev = keys.presetPrev;
+    c->hotkeyPresetNext = keys.presetNext;
+    c->hotkeyCompare = keys.compare;
+    c->oledCare = oledCare ? 1u : 0u;
+    __atomic_fetch_add(&c->sequence, 1u, __ATOMIC_ACQ_REL);
+    __atomic_fetch_add(&c->generation, 1u, __ATOMIC_ACQ_REL);
+}
 
 }  // namespace phosphor

@@ -76,7 +76,7 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "base_model") s.baseModel = ParseInt(value, s.baseModel, 0, kModelCount - 1);
     else if (key == "source_lines") s.sourceLines = ParseInt(value, s.sourceLines, 120, 2160);
     else if (key == "source_width") s.sourceWidth = ParseInt(value, s.sourceWidth, 0, 3840);
-    else if (key == "picture_shape") s.aspect = ParseInt(value, s.aspect, 0, 3);
+    else if (key == "picture_shape") s.aspect = ParseInt(value, s.aspect, 0, 4);
     else if (key == "even_lines") s.evenLines = ParseBool(value, s.evenLines);
     else if (key == "decimate_x") s.decimateX = ParseBool(value, s.decimateX);
     else if (key == "line_average") s.lineAverage = ParseBool(value, s.lineAverage);
@@ -124,6 +124,66 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "bezel_color") s.bezelColor = ParseInt(value, s.bezelColor, 0, 1);
     else if (key == "bezel_fit") s.bezelFit = ParseBool(value, s.bezelFit);
     else if (key == "model_shape") s.modelShape = ParseBool(value, s.modelShape);
+}
+
+std::vector<std::pair<std::string, std::string>> SettingsValues(const Settings& s) {
+    std::vector<std::pair<std::string, std::string>> out;
+    auto put = [&](const char* key, const std::string& value) { out.emplace_back(key, value); };
+    auto fixed = [](double v, int digits) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.*f", digits, v);
+        std::string text = buf;
+        std::replace(text.begin(), text.end(), ',', '.');   // a program that set its country's number format
+        return text;
+    };
+    auto num = [&](double v) { return fixed(v, 2); };
+    auto num3 = [&](double v) { return fixed(v, 3); };
+    put("enabled_at_start", s.enabledAtStart ? "1" : "0");
+    put("crt_model", std::to_string(s.model));
+    put("base_model", std::to_string(s.baseModel));
+    put("source_lines", std::to_string(s.sourceLines));
+    put("source_width", std::to_string(s.sourceWidth));
+    put("picture_shape", std::to_string(s.aspect));
+    put("even_lines", s.evenLines ? "1" : "0");
+    put("decimate_x", s.decimateX ? "1" : "0");
+    put("line_average", s.lineAverage ? "1" : "0");
+    put("scanline_strength", num(s.scanStrength));
+    put("beam_min", num(s.beamMin));
+    put("beam_max", num(s.beamMax));
+    put("mask", "");   // 0.7's key, replaced by the three below
+    put("mask_type", std::to_string(s.mask));
+    put("mask_size", std::to_string(s.maskSize));
+    put("mask_bgr", s.maskBgr ? "1" : "0");
+    put("mask_soft", s.maskSoft ? "1" : "0");
+    put("mask_strength", num(s.maskStrength));
+    put("mask_highlights", num(s.maskHighlights));
+    put("blur", num(s.blur));
+    put("glow", num(s.glow));
+    put("cable", std::to_string(s.cable));
+    put("ringing", num(s.ringing));
+    put("gamma", num(s.gamma));
+    put("color_temperature", std::to_string((int)std::lround(s.temperature)));
+    put("saturation", num(s.saturation));
+    put("phosphors", std::to_string(s.phosphors));
+    put("brightness", num(s.brightness));
+    put("black_level", num3(s.blackLevel));
+    put("video_levels", std::to_string(s.videoLevels));
+    put("vertical_game", s.verticalGame ? "1" : "0");
+    // The key is there only while on (0.25).
+    put("hdr_output", s.hdrOutput ? "1" : "");
+    put("exp.composite", std::to_string(s.composite));
+    put("screen_curve", num(s.curve));
+    put("curve_type", std::to_string(s.curveType));
+    put("convergence", num(s.convergence));
+    put("bezel", std::to_string(s.bezel));
+    put("bezel_size", num(s.bezelSize));
+    put("bezel_reflection", num(s.bezelReflect));
+    put("bezel_glow", num(s.bezelGlow));
+    put("bezel_extended", s.bezelExtended ? "1" : "0");
+    put("bezel_color", std::to_string(s.bezelColor));
+    put("bezel_fit", s.bezelFit ? "1" : "0");
+    put("model_shape", s.modelShape ? "1" : "0");
+    return out;
 }
 
 namespace {
@@ -271,7 +331,7 @@ std::string DefaultProfilesDir() {
     CoTaskMemFree(roaming);
     return out.empty() ? Join(DataDir(), "Profiles") : out;
 #else
-    return Join(DataDir(), "profiles");
+    return Join(DataDir(), "Profiles");
 #endif
 }
 
@@ -477,6 +537,7 @@ unsigned ParseHotkey(const std::string& text) {
 
 Hotkeys LoadHotkeys() {
     Hotkeys h;
+    bool compareSet = false;
     ForSection(ReadText(SettingsPath()), "hotkeys", [&](const std::string& k, const std::string& v) {
         const unsigned code = ParseHotkey(v);
         if (!code) return;
@@ -485,7 +546,11 @@ Hotkeys LoadHotkeys() {
         else if (k == "reload") h.reload = code;
         else if (k == "preset_prev") h.presetPrev = code;
         else if (k == "preset_next") h.presetNext = code;
+        else if (k == "compare") h.compare = code, compareSet = true;
     });
+    if (!compareSet && (h.compare == h.toggle || h.compare == h.mask || h.compare == h.reload || h.compare == h.presetPrev ||
+                        h.compare == h.presetNext))
+        h.compare = 0;
     return h;
 }
 
@@ -498,7 +563,7 @@ const char* DefaultSettingsText() {
         "enabled_at_start = 1      ; filter on when the game starts (Ctrl+F10 toggles)\n"
         "source_lines = 480        ; the game's original line count: 224/240 for 8/16-bit, 480 for Xbox/PS2/Dreamcast\n"
         "source_width = 0          ; original width in pixels, 0 = follow the picture's shape\n"
-        "picture_shape = 0         ; 0 = fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9, 3 = auto (finds black bars)\n"
+        "picture_shape = 0         ; 0 = fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9, 3 = auto (finds black bars), 4 = auto, stretched to 4:3\n"
         "even_lines = 0            ; 1 = every line the same height (the picture may shrink a little)\n"
         "decimate_x = 0            ; 1 = snap to the original pixel grid horizontally (pixel art)\n"
         "line_average = 1          ; 1 = average the rows inside each line (3D games rendered at high resolution)\n"
@@ -542,7 +607,8 @@ const char* DefaultSettingsText() {
         "mask = Ctrl+F11\n"
         "reload = Ctrl+F9\n"
         "preset_prev = Ctrl+F7     ; previous and next preset (Phosphor must be open)\n"
-        "preset_next = Ctrl+F8\n";
+        "preset_next = Ctrl+F8\n"
+        "compare = Ctrl+F6         ; hold to see the game without the filter\n";
 }
 
 

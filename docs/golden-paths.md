@@ -19,7 +19,20 @@ adds a feature or fixes a bug adds or changes its line.
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
 - After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`
 - After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
+- While Ctrl+F6 is held in a game, it shows without the filter; after letting go, the filter is back and still on. `quit_test`
+- With Stretch to 4:3, a DOS-shaped picture between side bars shows 4:3 at the same height; widescreen and vertical games keep their shape. `auto_shape_test`, unit tests
 - With the bezel on, its reflection is smooth and the corners stay dark. `bezel_test`
+
+## Linux
+
+- After starting a Linux or Windows game through `phosphor`: it's filtered with its own profile, 32- and 64-bit. `linux_test`
+- Shortcuts work on X11 and Wayland, and only while the game has the focus. `linux_test`
+- A game with known anti-cheat files starts without the filter. `linux_test`
+- A settings change reaches a running Linux or Windows game, and a game that ended is seen as ended. `linux_test`
+- `phosphor` without a game opens its window, and a started game shows up there by itself. `linux_window_test`
+- In the window, every setting works by mouse and keyboard, is saved, and no text is cut off at any text size. `linux_window_test`
+- Uninstall deletes only Phosphor's own files, wherever it was unpacked. `linux_window_test`
+- Saving a game's look keeps the rest of its file; games are listed once, by the name Steam has. `core_tests`
 
 ## Looks and presets
 
@@ -34,6 +47,11 @@ adds a feature or fixes a bug adds or changes its line.
 
 - Video players and browsers are left alone until you turn them on. `videos_test`
 - If the picture goes black, the screen copy steps aside, then comes back with the picture. `screen_test`
+
+## Old games (Experimental)
+
+- Off until you turn it on. Then an old DirectDraw or Direct3D 8 game you listed gets the filter with its own settings when it fills the screen, with nothing loaded into it, and the filter goes when the game ends. `old_games_test`, `tests/windows/old_games_test.ps1`
+- An old game with anti-cheat, or one Phosphor isn't on for, is left alone. `old_games_test`
 
 ## Updates
 

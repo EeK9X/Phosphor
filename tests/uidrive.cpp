@@ -203,7 +203,9 @@ int wmain(int argc, wchar_t** argv) {
             return 2;
         }
         Sleep(300);
-        for (int i = 0, n = _wtoi(argv[3]); i <= n; ++i) {
+        PostMessageW(m, WM_KEYDOWN, VK_HOME, 0);   // the item under the mouse may be marked already
+        Sleep(80);
+        for (int i = 0, n = _wtoi(argv[3]); i < n; ++i) {
             PostMessageW(m, WM_KEYDOWN, VK_DOWN, 0);
             Sleep(80);
         }
