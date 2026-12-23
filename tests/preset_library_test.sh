@@ -151,6 +151,25 @@ expect "Bring back 1 preset" 472 >/dev/null
 expect "Downloaded" 1 >/dev/null
 check "Bring back adds it and forgets the removal" "[ -f '$D/test-slot.phosphor' ] && ! grep -q '^removed=' '$D/library.ini'"
 check "the own preset is still untouched" "[ \"\$(sha256sum '$OUT/app/Presets/Test grille.phosphor' | cut -d' ' -f1)\" = '$OWN' ]"
+
+# GitHub's hourly limit (0.41): the API says 403, so the index and the presets come from the plain address, and the API
+# is asked once for the whole check. When the plain address is limited too, the message says so.
+preset test-more.phosphor "Test more" 'mask_type=1'
+index 5 test-grille.phosphor test-slot.phosphor test-more.phosphor
+echo 403 > "$OUT/srv/limited"
+n=$(wc -l < "$OUT/server.log")
+getnew
+OUTTXT=$(expect "1 new preset" 2)                       # Not now
+asked() { sed -n "$((n + 1)),\$p" "$OUT/server.log" | grep -c "$1"; }   # requests since line $n of the log
+check "at GitHub's limit a new preset is still found, from the plain address" "echo \"\$OUTTXT\" | grep -q 'Test more' && [ \$(asked '^GET /EeK9X/Phosphor/builds/presets/test-more.phosphor auth=no') -eq 1 ]"
+check "the whole preset check asks the limited API once" "[ \$(asked '^GET /repos/') -eq 1 ]"
+echo 429 > "$OUT/srv/limited-plain"
+getnew
+OUTTXT=$(expect "limiting requests" 1)
+check "when the plain address is limited too, it says so" "[ -n \"\$OUTTXT\" ]"
+rm -f "$OUT/srv/limited" "$OUT/srv/limited-plain"
+index 4 test-grille.phosphor test-slot.phosphor
+
 check "no library request carried a token, and the leftover token is gone" \
     "! grep -q 'auth=yes' '$OUT/server.log' && grep -q 'contents/presets/library.txt?ref=builds' '$OUT/server.log' && ! grep -q Token '$OUT/app/Data/update.ini' 2>/dev/null"
 quit

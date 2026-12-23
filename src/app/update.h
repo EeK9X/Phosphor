@@ -3,7 +3,7 @@
 //
 // The channel is the `builds` branch of Phosphor's GitHub repository: latest.json names the newest version, its notes,
 // the portable zip and the zip's SHA-256. Both are read through GitHub's contents API of the public repository, with no
-// account or token.
+// account or token. When the API says its hourly limit is reached, they come from raw.githubusercontent.com instead.
 #pragma once
 
 #include <windows.h>
