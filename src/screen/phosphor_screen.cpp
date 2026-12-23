@@ -914,6 +914,8 @@ void Recheck() {
         rt::Log("Screen copy stopped: no listed app or old game fills a screen.");
         StopCapture();
     }
+    // An old game that isn't in full screen yet: look again every second, as some change windows without a word.
+    if (g_game && !g_capture) SetTimer(g_main, kTimerRecheck, 1000, nullptr);
 }
 
 void CALLBACK OnWinEvent(HWINEVENTHOOK, DWORD event, HWND w, LONG obj, LONG, DWORD, DWORD) {
