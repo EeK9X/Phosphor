@@ -1,6 +1,6 @@
 {
-  "version": "0.41.0",
-  "notes": "- Updates and Get new presets keep working when GitHub's hourly limit is reached. GitHub counts everyone who shares your internet address, for example on a VPN.\n- If a newer version replaces the one you were offered, Phosphor now tells you to check again in 5 minutes.\n- An update without a published checksum is refused.\n",
-  "zip": "Phosphor-0.41.0-portable.zip",
-  "sha256": "dbe841237a9f231f9081c80f48e265865757e0b0c867b76f0179fc9c32835b08"
+  "version": "0.42.0",
+  "notes": "- When you bring settings back from a copy that kept game profiles on another computer, the profiles now go in Phosphor's own folder. Phosphor tells you, and Options can point back to the other computer.\n- Phosphor loads Windows components only from the Windows folder.\n- The option Phosphor's own tests use for updates is no longer in the released app.\n",
+  "zip": "Phosphor-0.42.0-portable.zip",
+  "sha256": "9fcef65ed307b1f532d7e811e191b5f3dfa2d1a6953a93fd4736097eb9456262"
 }
