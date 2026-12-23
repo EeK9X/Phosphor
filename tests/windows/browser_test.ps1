@@ -111,8 +111,9 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     $work = Join-Path $Dir $name
     $data = Join-Path $work "Data"
     New-Item -ItemType Directory -Force $data | Out-Null
-    # The shared video look as it comes (Trinitron TV, 480 lines, Auto shape), no OLED pixel shift.
-    Set-Content -Path (Join-Path $data "phosphor.ini") -Value "[video]`r`nenabled_at_start = 1`r`n[app]`r`nvideos = 1`r`nexp.screen_filter = 1`r`ntest.filter_without_app = 1`r`noled_care = 0`r`n" -NoNewline
+    # The shared video look (Trinitron TV, Auto shape) at 240 lines, no OLED pixel shift. The video is only 550 pixels
+    # high here: its own 480 lines leave about one pixel per line, where scanlines are too faint to measure.
+    Set-Content -Path (Join-Path $data "phosphor.ini") -Value "[video]`r`nenabled_at_start = 1`r`nsource_lines = 240`r`n[app]`r`nvideos = 1`r`nexp.screen_filter = 1`r`ntest.filter_without_app = 1`r`noled_care = 0`r`n" -NoNewline
     $leaf = Split-Path -Leaf $exe
     Set-Content -Path (Join-Path $data "screen_apps.txt") -Value "# apps`r`n133000000000000000`t$exe`t$name`r`n" -NoNewline
     $env:PHOSPHOR_CONFIG = Join-Path $data "phosphor.ini"
@@ -181,7 +182,8 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     foreach ($f in $pics) {
         $b = New-Object System.Drawing.Bitmap $f.FullName
         $edges += LeftEdge $b; $sigs += Signature $b
-        if ($f -eq $pics[0]) { $step = RowStep $b; $b.Save((Join-Path $Dir "${name}-filtered.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
+        if ($f -eq $pics[-1]) {   # the last one: Auto shape has found the video by then
+            $step = RowStep $b; $b.Save((Join-Path $Dir "${name}-filtered.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
         $b.Dispose()
     }
     "pictures: $($pics.Count), left edges: $($edges -join ' '), row-to-row change: $step"
