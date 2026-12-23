@@ -23,6 +23,14 @@ adds a feature or fixes a bug adds or changes its line.
 - With Stretch to 4:3, a DOS-shaped picture between side bars shows 4:3 at the same height; widescreen and vertical games keep their shape. `auto_shape_test`, unit tests
 - With the bezel on, its reflection is smooth and the corners stay dark. `bezel_test`
 
+## Linux
+
+- After starting a Linux or Windows game through `phosphor`: it's filtered with its own profile, 32- and 64-bit. `linux_test`
+- Shortcuts work on X11 and Wayland, and only while the game has the focus. `linux_test`
+- A game with known anti-cheat files starts without the filter. `linux_test`
+- A settings change reaches a running Linux or Windows game, and a game that ended is seen as ended. `linux_test`
+- Saving a game's look keeps the rest of its file; games are listed once, by the name Steam has. `core_tests`
+
 ## Looks and presets
 
 - After picking PC monitor and then a TV model, or pressing Undo, Game type is what it was before. `pc_monitor_test`

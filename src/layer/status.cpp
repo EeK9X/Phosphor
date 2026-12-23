@@ -7,12 +7,27 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <cwchar>
+#else
+#include <unistd.h>
 #endif
 
 namespace phosphor {
 
-StatusBlock* OpenStatusBlock(uint32_t api) {
+void InitStatus(StatusBlock* s, uint32_t api) {
+    s->magic = 0x534F4850;
+    s->version = 4;
+    s->api = api;
 #ifdef _WIN32
+    s->pid = (uint32_t)GetCurrentProcessId();
+#else
+    s->pid = (uint32_t)getpid();
+#endif
+    s->gpuMs = -1.0f;
+    std::strncpy(s->appVersion, PHOSPHOR_VERSION_STRING, sizeof(s->appVersion) - 1);
+}
+
+#ifdef _WIN32
+StatusBlock* OpenStatusBlock(uint32_t api) {
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)GetCurrentProcessId());
     HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(StatusBlock), name);
@@ -21,18 +36,10 @@ StatusBlock* OpenStatusBlock(uint32_t api) {
     auto* s = (StatusBlock*)MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, sizeof(StatusBlock));
     if (!s) return nullptr;
     std::memset(s, 0, sizeof(*s));
-    s->magic = 0x534F4850;
-    s->version = 4;
-    s->api = api;
-    s->pid = (uint32_t)GetCurrentProcessId();
-    s->gpuMs = -1.0f;
-    std::strncpy(s->appVersion, PHOSPHOR_VERSION_STRING, sizeof(s->appVersion) - 1);
+    InitStatus(s, api);
     return s;
-#else
-    (void)api;
-    return nullptr;
-#endif
 }
+#endif
 
 void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uint64_t frames, bool filterOn, int mask,
                  uint32_t output, uint32_t hdr) {

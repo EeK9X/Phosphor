@@ -61,9 +61,10 @@ embed src/shaders/signal_sm3.hlsl "$GEN/signal_ps30_hlsl.h" signal_ps30_hlsl
 embed presets/suggest.txt "$GEN/suggest_builtin.h" kSuggestBuiltin
 
 LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
+LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
-    src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
+    src/app/update.cpp src/common/settings.cpp src/common/edit.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
 # Windows looks for a program's DLLs in the program's own folder first, except for the KnownDLLs, and does so before any
 # of its code runs. The others (delay_*) load on first use instead, after UseSystemDllsOnly() (src/common/system_dll.h).
 APP_LIBS="-L$GEN/delay -lgdiplus -lgdi32 -ldelay_dxgi -ldelay_dwmapi -lcomdlg32 -ldelay_version -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -ldelay_winhttp -lcrypt32 -ldelay_bcrypt"
@@ -254,9 +255,47 @@ build_textcheck() {
 build_linux() {
     local out=build/linux
     mkdir -p "$out"
-    g++ $CXXFLAGS -fPIC -shared -fvisibility=hidden $LAYER_SRC -o "$out/libphosphor_layer.so" -lpthread
+    # Only the Vulkan entry points leave the library: a game with its own C++ library must never meet ours.
+    printf '{ global: vkNegotiateLoaderLayerInterfaceVersion; vkGetInstanceProcAddr; vkGetDeviceProcAddr; local: *; };\n' > "$out/layer.map"
+    local arch
+    for arch in 64 32; do
+        g++ -m$arch $CXXFLAGS -fPIC -shared -fvisibility=hidden $LAYER_SRC $LINUX_SRC -o "$out/libphosphor_layer$arch.so" \
+            -static-libgcc -static-libstdc++ -Wl,--version-script="$out/layer.map" -Wl,-z,defs -s -lpthread -ldl
+    done
+    g++ $CXXFLAGS src/linux/launcher.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp src/common/settings.cpp \
+        -o "$out/phosphor" -static-libgcc -static-libstdc++ -s
+    # Runs on Ubuntu 22.04 and newer, SteamOS 3 and others of that age (src/linux/glibc_compat.cpp)
+    local f newest
+    for f in "$out"/libphosphor_layer{64,32}.so "$out/phosphor"; do
+        newest=$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+        if [ "$(printf '%s\nGLIBC_2.35\n' "$newest" | sort -V | tail -1)" != GLIBC_2.35 ]; then
+            echo "$f needs $newest, newer than GLIBC_2.35" >&2; exit 1
+        fi
+    done
+    # The folder as it ships
+    local dist="dist/Phosphor-$VERSION-linux" layers
+    layers="$dist/share/vulkan/implicit_layer.d"
+    rm -rf "$dist"
+    mkdir -p "$layers" "$dist/lib"
+    cp "$out/phosphor" "$dist/"
+    cp "$out"/libphosphor_layer{64,32}.so "$dist/lib/"
+    cp LICENSE.txt docs/README-linux.txt "$dist/"
+    for arch in 64 32; do
+        manifest "../../../lib/libphosphor_layer$arch.so" "$out/phosphor_layer$arch.json"
+        python3 - "$out/phosphor_layer$arch.json" "$layers/phosphor_layer$arch.json" "$arch" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["file_format_version"] = "1.2.1"   # library_arch
+d["layer"].update(name="VK_LAYER_PHOSPHOR_crt_" + sys.argv[3], library_arch=sys.argv[3],
+                  enable_environment={"PHOSPHOR_ENABLE": "1"}, disable_environment={"PHOSPHOR_DISABLE": "1"})
+json.dump(d, open(sys.argv[2], "w"), indent=4)
+PY
+    done
+    tar -C dist --owner=0 --group=0 -czf "$dist.tar.gz" "${dist#dist/}"
+    # For tests that load the layer by its path (tests/vkcube_test.sh)
+    cp "$out/libphosphor_layer64.so" "$out/libphosphor_layer.so"
     manifest './libphosphor_layer.so' "$out/phosphor_layer.json"
-    echo "Built $out/libphosphor_layer.so"
+    echo "Built $dist.tar.gz"
 }
 
 case "$TARGET" in

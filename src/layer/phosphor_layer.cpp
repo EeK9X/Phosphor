@@ -8,6 +8,11 @@
 // through a shared-memory control block (see control.h).
 
 #define VK_NO_PROTOTYPES
+#ifndef _WIN32
+#define VK_USE_PLATFORM_XCB_KHR
+#define VK_USE_PLATFORM_XLIB_KHR
+#define VK_USE_PLATFORM_WAYLAND_KHR
+#endif
 #include <vulkan/vulkan.h>
 #include <vulkan/vk_layer.h>
 
@@ -28,8 +33,7 @@
 #include <windows.h>
 #define PHOSPHOR_EXPORT extern "C" __declspec(dllexport)
 #else
-#include <unistd.h>
-#include <limits.h>
+#include "../linux/keys.h"
 #define PHOSPHOR_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
 
@@ -69,6 +73,14 @@ struct InstanceData {
     PFN_vkGetPhysicalDeviceProperties GetProperties = nullptr;
     PFN_vkGetPhysicalDeviceFormatProperties GetFormatProperties = nullptr;
     PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR GetSurfaceCapabilities = nullptr;
+#ifndef _WIN32
+    PFN_vkCreateXcbSurfaceKHR CreateXcbSurfaceKHR = nullptr;
+    PFN_vkCreateXlibSurfaceKHR CreateXlibSurfaceKHR = nullptr;
+    PFN_vkCreateWaylandSurfaceKHR CreateWaylandSurfaceKHR = nullptr;
+    PFN_vkDestroySurfaceKHR DestroySurfaceKHR = nullptr;
+    std::unordered_map<uint64_t, uint32_t> x11Surfaces;            // surface -> window
+    std::unordered_map<uint64_t, wl_display*> waylandSurfaces;     // surface -> the game's connection
+#endif
 };
 
 struct DeviceData;
@@ -181,8 +193,9 @@ struct DeviceData {
 };
 
 std::mutex gMutex;
-std::unordered_map<void*, InstanceData*> gInstances;
-std::unordered_map<void*, DeviceData*> gDevices;
+// Never destroyed: a game can still present on another thread while its exit handlers run.
+auto& gInstances = *new std::unordered_map<void*, InstanceData*>;
+auto& gDevices = *new std::unordered_map<void*, DeviceData*>;
 
 InstanceData* GetInstance(void* key) {
     std::lock_guard<std::mutex> lock(gMutex);
@@ -847,6 +860,11 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateInstance(const VkInstanceCreateInf
     d->GetProperties = (PFN_vkGetPhysicalDeviceProperties)next(*out, "vkGetPhysicalDeviceProperties");
     d->GetFormatProperties = (PFN_vkGetPhysicalDeviceFormatProperties)next(*out, "vkGetPhysicalDeviceFormatProperties");
     d->GetSurfaceCapabilities = (PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+#ifndef _WIN32
+#define LOAD(name) d->name = (PFN_vk##name)next(*out, "vk" #name);
+    LOAD(CreateXcbSurfaceKHR) LOAD(CreateXlibSurfaceKHR) LOAD(CreateWaylandSurfaceKHR) LOAD(DestroySurfaceKHR)
+#undef LOAD
+#endif
     {
         std::lock_guard<std::mutex> lock(gMutex);
         gInstances[Key(*out)] = d;
@@ -870,6 +888,73 @@ VKAPI_ATTR void VKAPI_CALL Phosphor_DestroyInstance(VkInstance instance, const V
         delete d;
     }
 }
+
+#ifndef _WIN32
+// The game's window, for the shortcuts (src/linux/keys.h).
+void NoteX11Surface(InstanceData* d, VkSurfaceKHR surface, uint32_t window) {
+    if (!rt::Active()) return;
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        d->x11Surfaces[(uint64_t)surface] = window;
+    }
+    phosphor::keys::UseX11(window);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateXcbSurfaceKHR(VkInstance instance, const VkXcbSurfaceCreateInfoKHR* ci,
+                                                            const VkAllocationCallbacks* alloc, VkSurfaceKHR* out) {
+    InstanceData* d = GetInstance(Key(instance));
+    const VkResult r = d->CreateXcbSurfaceKHR(instance, ci, alloc, out);
+    if (r == VK_SUCCESS) NoteX11Surface(d, *out, ci->window);
+    return r;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateXlibSurfaceKHR(VkInstance instance, const VkXlibSurfaceCreateInfoKHR* ci,
+                                                             const VkAllocationCallbacks* alloc, VkSurfaceKHR* out) {
+    InstanceData* d = GetInstance(Key(instance));
+    const VkResult r = d->CreateXlibSurfaceKHR(instance, ci, alloc, out);
+    if (r == VK_SUCCESS) NoteX11Surface(d, *out, (uint32_t)ci->window);
+    return r;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateWaylandSurfaceKHR(VkInstance instance, const VkWaylandSurfaceCreateInfoKHR* ci,
+                                                                const VkAllocationCallbacks* alloc, VkSurfaceKHR* out) {
+    InstanceData* d = GetInstance(Key(instance));
+    const VkResult r = d->CreateWaylandSurfaceKHR(instance, ci, alloc, out);
+    if (r != VK_SUCCESS || !rt::Active()) return r;
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        d->waylandSurfaces[(uint64_t)*out] = ci->display;
+    }
+    phosphor::keys::UseWayland(ci->display);
+    return r;
+}
+
+VKAPI_ATTR void VKAPI_CALL Phosphor_DestroySurfaceKHR(VkInstance instance, VkSurfaceKHR surface,
+                                                      const VkAllocationCallbacks* alloc) {
+    InstanceData* d = GetInstance(Key(instance));
+    uint32_t window = 0, nextWindow = 0;
+    wl_display* display = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        if (auto it = d->x11Surfaces.find((uint64_t)surface); it != d->x11Surfaces.end()) {
+            window = it->second;
+            d->x11Surfaces.erase(it);
+            if (!d->x11Surfaces.empty()) nextWindow = d->x11Surfaces.begin()->second;
+            for (const auto& other : d->x11Surfaces)
+                if (other.second == window) { window = 0; break; }   // the game replaced its surface, not its window
+        }
+        if (auto it = d->waylandSurfaces.find((uint64_t)surface); it != d->waylandSurfaces.end()) {
+            display = it->second;
+            d->waylandSurfaces.erase(it);
+            for (const auto& other : d->waylandSurfaces)
+                if (other.second == display) { display = nullptr; break; }   // another window still uses it
+        }
+    }
+    if (window) phosphor::keys::ForgetX11(window, nextWindow);
+    if (display) phosphor::keys::ForgetWayland(display);
+    d->DestroySurfaceKHR(instance, surface, alloc);
+}
+#endif
 
 VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateDevice(VkPhysicalDevice physical, const VkDeviceCreateInfo* ci,
                                                      const VkAllocationCallbacks* alloc, VkDevice* out) {
@@ -1167,6 +1252,12 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL Phosphor_GetInstanceProcAddr(VkInstance
     if (PFN_vkVoidFunction f = DeviceHook(name)) return f;
     if (!instance) return nullptr;
     InstanceData* d = GetInstance(Key(instance));
+#ifndef _WIN32
+    // Only when the driver has them: a game may ask to learn whether it runs on X11 or Wayland.
+#define HOOK(fn) if (d && d->fn && std::strcmp(name, "vk" #fn) == 0) return (PFN_vkVoidFunction)&Phosphor_##fn;
+    HOOK(CreateXcbSurfaceKHR) HOOK(CreateXlibSurfaceKHR) HOOK(CreateWaylandSurfaceKHR) HOOK(DestroySurfaceKHR)
+#undef HOOK
+#endif
     return d ? d->gipa(instance, name) : nullptr;
 }
 

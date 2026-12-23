@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "../common/control.h"
+#include "../common/edit.h"
 #include "../common/look.h"
 #include "../common/sample.h"
 #include "../common/mpv_shader.h"
@@ -639,23 +640,8 @@ void SetControlWindow(HWND w) {
     if (g_control) __atomic_store_n(&g_control->guiWindow, (uint64_t)(uintptr_t)w, __ATOMIC_RELEASE);
 }
 
-// Sends settings to running games: exe = a game's lower-case file name, "video" for every listed video player, or
-// empty for the defaults (they go through the settings file, written first).
 void PushTo(const std::string& exe, const Settings& s) {
-    if (!g_control) return;
-    __atomic_fetch_add(&g_control->sequence, 1u, __ATOMIC_ACQ_REL);
-    std::memset(g_control->exe, 0, sizeof(g_control->exe));
-    std::strncpy(g_control->exe, exe.c_str(), sizeof(g_control->exe) - 1);
-    g_control->settings = ToLive(s);
-    g_control->hotkeyToggle = g_hotkeys.toggle;
-    g_control->hotkeyMask = g_hotkeys.mask;
-    g_control->hotkeyReload = g_hotkeys.reload;
-    g_control->hotkeyPresetPrev = g_hotkeys.presetPrev;
-    g_control->hotkeyPresetNext = g_hotkeys.presetNext;
-    g_control->hotkeyCompare = g_hotkeys.compare;
-    g_control->oledCare = g_oledCare ? 1u : 0u;
-    __atomic_fetch_add(&g_control->sequence, 1u, __ATOMIC_ACQ_REL);
-    __atomic_fetch_add(&g_control->generation, 1u, __ATOMIC_ACQ_REL);
+    if (g_control) WriteControl(g_control, exe, s, g_hotkeys, g_oledCare);
 }
 
 // The video look, to players that have Phosphor loaded. Off while video players are switched off.
@@ -1629,71 +1615,16 @@ void LayoutGames() {
 
 // ---- CRT model sample picture (0.18)
 
-// Look values: what a CRT model sets (mask, beam, signal, color), plus what changes how the sample looks.
-bool SameLook(const Settings& a, const Settings& b) {
-    return a.model == b.model && a.mask == b.mask && a.maskSize == b.maskSize && a.maskBgr == b.maskBgr &&
-           a.maskSoft == b.maskSoft && a.maskStrength == b.maskStrength && a.maskHighlights == b.maskHighlights && a.scanStrength == b.scanStrength &&
-           a.beamMin == b.beamMin && a.beamMax == b.beamMax && a.blur == b.blur && a.glow == b.glow && a.cable == b.cable &&
-           a.ringing == b.ringing && a.gamma == b.gamma && a.temperature == b.temperature && a.saturation == b.saturation &&
-           a.phosphors == b.phosphors && a.brightness == b.brightness;
-}
-// shape: also the tube and bezel values a model sets when "Use the model's tube and bezel" is on.
-bool SameSettings(const Settings& a, const Settings& b, bool shape) {
-    if (!SameLook(a, b)) return false;
-    return !shape || (a.curve == b.curve && a.curveType == b.curveType && a.convergence == b.convergence && a.bezel == b.bezel);
-}
-
-// Every value the settings pages show: a model pick, preset or page reset that changes none of them does nothing.
-bool SamePageValues(const Settings& a, const Settings& b) {
-    return SameSettings(a, b, true) && a.sourceLines == b.sourceLines && a.sourceWidth == b.sourceWidth &&
-           a.aspect == b.aspect && a.evenLines == b.evenLines && a.decimateX == b.decimateX && a.hdrOutput == b.hdrOutput &&
-           a.verticalGame == b.verticalGame && a.videoLevels == b.videoLevels && a.blackLevel == b.blackLevel &&
-           a.composite == b.composite && a.bezelColor == b.bezelColor && a.bezelFit == b.bezelFit &&
-           a.bezelExtended == b.bezelExtended && a.bezelSize == b.bezelSize && a.bezelReflect == b.bezelReflect &&
-           a.bezelGlow == b.bezelGlow;
-}
-void CopyLook(const Settings& from, Settings& to) {
-    to.mask = from.mask; to.maskSize = from.maskSize; to.maskBgr = from.maskBgr; to.maskStrength = from.maskStrength;
-    to.maskHighlights = from.maskHighlights; to.maskSoft = from.maskSoft; to.scanStrength = from.scanStrength; to.beamMin = from.beamMin;
-    to.beamMax = from.beamMax; to.blur = from.blur; to.glow = from.glow; to.cable = from.cable; to.ringing = from.ringing;
-    to.gamma = from.gamma; to.temperature = from.temperature; to.saturation = from.saturation;
-    to.phosphors = from.phosphors; to.brightness = from.brightness;
-}
-
 int ShownModel();
 bool UndoShown() { return g_undo.on && g_undo.section == g_section && ShownModel() == g_edit.model; }
 float UndoLinkW() { return 48; }
 
-// The settings a model's sample shows: the values in use for the selected model; for another model, the values
-// A PC monitor shows a PC mode: picking it for a game still on a TV line count moves the game to VGA 320 x 200, the
-// usual DOS mode, drawn as pixel art. Picking a TV model for a game on a PC mode moves it back to 240p (0.23). Both are
-// part of the pick, so Undo reverts them. The video look keeps its TV line counts. Leaving the PC monitor for a TV
-// model puts the Game type back as it was before it (0.31, it used to stay Pixel art; unchanged if Phosphor doesn't know,
-// as after a restart). remember: false for the model samples, which only look.
-std::map<std::wstring, bool> g_pixelArtBeforePc;   // per section: Game type before the PC monitor model was picked
-void ModelResolution(Settings& s, int m, bool remember = true) {
-    if (m == kModelCustom || IsVideoSection()) return;
-    int n = 0;
-    const ResolutionChoice* c = ResolutionChoices(false, &n);
-    const int r = ResolutionIndex(s, false);
-    const bool pcNow = r >= 0 && c[r].pc;
-    if (m == kModelPc && !pcNow) {
-        for (int i = 0; i < n; ++i)
-            if (c[i].pc) { ApplyResolution(s, false, i); break; }
-        if (remember) g_pixelArtBeforePc[g_section] = s.decimateX;
-        s.decimateX = true;   // Game type: Pixel art
-        s.lineAverage = false;
-    } else if (m != kModelPc && pcNow) {
-        for (int i = 0; i < n; ++i)
-            if (!c[i].pc && c[i].lines == 240) { ApplyResolution(s, false, i); break; }
-        const auto it = g_pixelArtBeforePc.find(g_section);
-        if (it != g_pixelArtBeforePc.end()) {
-            s.decimateX = it->second;
-            s.lineAverage = !s.decimateX;
-        }
-    }
+std::map<std::wstring, GameTypeBefore> g_gameTypeBefore;   // per section
+void PickResolution(Settings& s, int m) {
+    if (m != kModelCustom && !IsVideoSection()) ModelResolution(s, m, g_gameTypeBefore[g_section]);
 }
 
+// The settings a model's sample shows: the values in use for the selected model; for another model, the values
 // picking it would give (Custom: the custom values it would bring back).
 Settings SampleSettings(int m) {
     Settings s = g_edit;
@@ -1703,7 +1634,10 @@ Settings SampleSettings(int m) {
         if (it != g_customLook.end()) CopyLook(it->second, s);
         s.model = kModelCustom;
     } else ApplyModel(s, m);
-    ModelResolution(s, m, false);
+    if (m != kModelCustom && !IsVideoSection()) {
+        GameTypeBefore before = g_gameTypeBefore[g_section];   // a copy: samples only look
+        ModelResolution(s, m, before);
+    }
     return s;
 }
 
@@ -3120,19 +3054,7 @@ void SetChoice(int id, int index) {
         return;
     }
     if (id == W_CABLE) g_edit.cable = index;
-    else {
-        // Japanese TVs came with a bluish 9300 K white: picking them moves White point there, and leaving them
-        // brings back the white point from before (this session; else the 6500 K standard) if it is still 9300 K.
-        static float whiteBefore = 6500.0f;
-        const int before = g_edit.phosphors;
-        g_edit.phosphors = kPhosphorOrder[index];
-        if (g_edit.phosphors == kPhosphorsNtscJ) {
-            if (before != kPhosphorsNtscJ) whiteBefore = g_edit.temperature == kNtscJKelvin ? 6500.0f : g_edit.temperature;
-            g_edit.temperature = kNtscJKelvin;
-        } else if (before == kPhosphorsNtscJ && g_edit.temperature == kNtscJKelvin) {
-            g_edit.temperature = whiteBefore;
-        }
-    }
+    else SetPhosphors(g_edit, kPhosphorOrder[index]);
     g_edit.model = kModelCustom;
     ChangedEdit(true);
 }
@@ -3150,7 +3072,7 @@ void PickModel(int m) {
         }
         g_edit.model = kModelCustom;
     } else ApplyModel(g_edit, m);
-    ModelResolution(g_edit, m);   // Undo puts the old Resolution back with the old model
+    PickResolution(g_edit, m);   // Undo puts the old Resolution back with the old model
     if (SamePageValues(prev, g_edit))
         return;   // picked the model already in use
     if (!g_undo.on || g_undo.section != g_section) {
@@ -4598,8 +4520,7 @@ void ResetSettings() {
 void ResetPage() {
     const Settings base = IsDefaults() ? FactorySettings() : IsVideoSection() ? VideoFactorySettings() : LoadSettings("");
     const Settings prev = g_edit;
-    CopyPageValues(g_page, base, g_edit);
-    if (!SameLook(prev, g_edit)) g_edit.model = SameLook(g_edit, base) ? base.model : kModelCustom;
+    ResetPageValues(g_edit, g_page, base);
     if (SamePageValues(prev, g_edit))
         return;   // nothing to reset
     g_undo.on = true;

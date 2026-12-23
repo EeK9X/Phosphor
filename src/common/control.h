@@ -5,10 +5,13 @@
 // The app writes a game's settings here whenever they change (sliders apply while they move), then bumps
 // `generation`. The layer reads `generation` once per present (one memory read) and copies the settings
 // when it changes, so there is no file access in the game's present path.
+// Linux: the same block in a file both map (src/linux/link.h); guiWindow stays 0.
 // `guiWindow` is the app's window: the layer posts kMsgGameEvent to it when it starts, once a second
 // while it runs, and after a hotkey, so the app updates without polling.
 
 #include <cstdint>
+#include <cstring>
+#include <string>
 
 #include "settings.h"
 
@@ -125,5 +128,23 @@ struct ControlBlock {
     uint32_t hotkeyPresetNext;
     uint32_t hotkeyCompare;       // version 12: hold to see the game without the filter
 };
+
+// Sends settings to running games: exe = a game's lower-case file name, "video" for every listed video player, or
+// empty for the defaults (they go through the settings file, written first).
+inline void WriteControl(ControlBlock* c, const std::string& exe, const Settings& s, const Hotkeys& keys, bool oledCare) {
+    __atomic_fetch_add(&c->sequence, 1u, __ATOMIC_ACQ_REL);
+    std::memset(c->exe, 0, sizeof(c->exe));
+    std::strncpy(c->exe, exe.c_str(), sizeof(c->exe) - 1);
+    c->settings = ToLive(s);
+    c->hotkeyToggle = keys.toggle;
+    c->hotkeyMask = keys.mask;
+    c->hotkeyReload = keys.reload;
+    c->hotkeyPresetPrev = keys.presetPrev;
+    c->hotkeyPresetNext = keys.presetNext;
+    c->hotkeyCompare = keys.compare;
+    c->oledCare = oledCare ? 1u : 0u;
+    __atomic_fetch_add(&c->sequence, 1u, __ATOMIC_ACQ_REL);
+    __atomic_fetch_add(&c->generation, 1u, __ATOMIC_ACQ_REL);
+}
 
 }  // namespace phosphor

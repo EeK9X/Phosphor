@@ -1,0 +1,110 @@
+#pragma once
+// The settings window without its looks: which game is selected, its settings and Undo, the running game, the game list
+// and the presets. Every change is saved and sent to the running game at once. No Qt here, so it's tested on its own.
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "../common/control.h"
+#include "../common/edit.h"
+#include "../common/library.h"
+#include "../common/preset.h"
+#include "link.h"
+#include "store.h"
+
+namespace phosphor::linux_app {
+
+struct PresetEntry {
+    std::string path;
+    Preset preset;
+    bool downloaded = false;   // from the preset library: used and exported, not renamed
+};
+struct PresetGroup {
+    std::string name;          // "Yours", a category, or "Other"
+    std::vector<int> items;    // indexes into Presets()
+};
+
+LibraryState ReadLibraryState();
+
+class Editor {
+public:
+    Editor();
+
+    // ---- games
+    // Looks at the Running folder: new games join the list, shortcuts pressed in the game are followed. True when
+    // something shown changed.
+    bool Poll();
+    const std::vector<linux_store::ListedGame>& Games() const { return games_; }
+    bool HasRunning() const { return running_; }
+    const linux_link::GameBlock& Running() const { return block_; }              // while HasRunning
+    const linux_store::ListedGame& RunningGame() const { return runningGame_; }
+    bool IsRunning(const std::string& exe) const;
+    bool FilterOn(const std::string& exe) const;       // as the running game reports it, else its saved setting
+    void SetFilter(const std::string& exe, bool on);
+    Settings SettingsOf(const std::string& exe) const;
+    void Remove(const std::string& exe);               // off the list, with its look
+
+    // ---- the settings being edited; exe "" = the default settings
+    void Select(const std::string& exe);
+    const std::string& Selected() const { return exe_; }
+    std::string SelectedName() const;
+    bool HasOwn() const;                               // the selected game has its own look
+    const Settings& Look() const { return look_; }
+    // look: the value belongs to the CRT model, so changing it makes the model Custom.
+    // save false: while a slider moves. The game sees it at once, the file is written on release.
+    void Change(const Settings& s, bool look, bool save = true);
+    void PickModel(int model);
+    Settings Sample(int model) const;                  // what picking a model would give, for its sample picture
+    void ResetPage(int page);
+    void UseDefaults();                                // deletes the game's own look; for the defaults: factory settings
+    bool CanUndo() const { return undoOn_; }
+    void Undo();
+
+    // ---- presets
+    void ReadPresets();
+    const std::vector<PresetEntry>& Presets() const { return presets_; }
+    std::vector<PresetGroup> Groups() const;
+    int ActivePreset() const;                          // the preset the look equals, or -1
+    void UsePreset(const Preset& p);
+    // The person's own preset with this name or file, or -1.
+    int FindPreset(const std::string& name) const;
+    std::string FreeName(const std::string& name) const;   // "Name (2)" when "Name" is taken
+    bool Store(const Preset& p);                       // replaces the one with the same name
+    bool Rename(int index, const std::string& name);
+    bool Delete(int index);
+    // Saves presets that "Get new presets" downloaded and checked (file name, bytes), and remembers the check.
+    bool AddDownloaded(const std::vector<std::pair<std::string, std::string>>& files, long version, const std::string& today);
+
+    // ---- options
+    const Hotkeys& Keys() const { return keys_; }
+    void SetKeys(const Hotkeys& keys);
+    bool OledCare() const { return oledCare_; }
+    void SetOledCare(bool on);
+
+    bool SaveFailed() const { return saveFailed_; }   // the data folder can't be written
+
+private:
+    void Save();
+    void Send(const std::string& exe, const Settings& s);
+    void Pick(const Settings& before);                 // after a model, preset or page reset: Undo and save
+    void StepPreset(int steps);
+
+    ControlBlock* control_ = nullptr;
+    std::vector<linux_store::ListedGame> games_;
+    bool running_ = false;
+    std::string runningFile_;
+    linux_link::GameBlock block_{};
+    linux_store::ListedGame runningGame_;
+
+    std::string exe_;
+    Settings look_, undo_;
+    bool undoOn_ = false, saveFailed_ = false;
+    std::map<std::string, Settings> custom_;           // Custom values from before a model was picked, by game
+    std::map<std::string, GameTypeBefore> gameType_;
+    std::vector<PresetEntry> presets_;
+    Hotkeys keys_;
+    bool oledCare_ = true;
+};
+
+}  // namespace phosphor::linux_app
