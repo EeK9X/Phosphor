@@ -1,10 +1,11 @@
 // Test stand-in for a Direct3D 12 game. Runs under Wine (vkd3d on lavapipe) or on Windows.
 //   dx12game.exe [--frames N] [--load PATH --load-at N] [--resize-at N] [--format unorm|bgra|rgb10|fp16]
-//                [--status-out FILE] [--hold-at N] [--load-early]
+//                [--status-out FILE] [--hold-at N] [--load-early] [--ask-hdr-at N]
 // Draws color bars and a white box with clears, presents with Present(1, 0) on a flip-discard swap chain.
 // --load loads a DLL after N frames, the way Phosphor.exe injects phosphor_dx.dll into a running game.
 // --load-early loads it before the swap chain exists (Phosphor then sees the swap chain being made).
 // --resize-at calls ResizeBuffers mid-run (fails if anything still holds the old back buffers).
+// --ask-hdr-at N asks whether the swap chain could show HDR10, as many games do, without turning HDR on.
 // --hold-at N stops drawing new content at frame N and re-presents (so a screenshot sees a steady picture).
 // At the end it writes the Phosphor status block (if any) and the results to --status-out.
 
@@ -115,7 +116,7 @@ void Pump() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1;
+    int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, askHdrAt = -1;
     std::string load, statusOut;
     bool early = false;
     for (int a = 1; a < argc; ++a) {
@@ -125,6 +126,7 @@ int main(int argc, char** argv) {
         else if (k == "--load") load = next();
         else if (k == "--load-at") loadAt = std::atoi(next().c_str());
         else if (k == "--resize-at") resizeAt = std::atoi(next().c_str());
+        else if (k == "--ask-hdr-at") askHdrAt = std::atoi(next().c_str());
         else if (k == "--hold-at") holdAt = std::atoi(next().c_str());
         else if (k == "--status-out") statusOut = next();
         else if (k == "--load-early") early = true;
@@ -212,6 +214,11 @@ int main(int argc, char** argv) {
             SetWindowPos(hwnd, nullptr, 0, 0, g_width, g_height, SWP_NOZORDER);
             GetBuffers();
             resized = true;
+        }
+        if (f == askHdrAt) {
+            UINT support = 0;
+            const HRESULT asked = g_swap->CheckColorSpaceSupport(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, &support);
+            std::fprintf(g_out, "asked about HDR10: hr=0x%08lx\n", (unsigned long)asked);
         }
         DrawFrame(holdAt >= 0 && f >= holdAt ? holdAt : f);
         hr = g_swap->Present(1, 0);

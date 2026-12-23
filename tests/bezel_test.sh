@@ -60,6 +60,17 @@ check "bezel: the picture shrinks inside a frame" "gt 0.12 $(mean bezel 4 4 20 2
 check "bezel: the frame stays dark (outer part under 8 %)" "gt 0.08 $(mean bezel 600 4 80 12)"
 check "bezel: the bevel reflects the picture (brighter than the frame's outer part)" \
     "gt $(mean bezel 120 30 200 14) $(mean bezel 120 4 200 6)"
+# 0.31.1 (EeK's 0.31.0 test): the reflection was blocky, copies of the picture's edges a few pixels apart. Along the
+# bevel under the white and yellow bars, blue must fall evenly from one to the other: the steepest pixel takes 4.6 % of the
+# whole change now, 7.5 % with the old four copies.
+steepest() {
+    convert "$OUT/$1.png" -crop 160x20+160+10 +repage -channel B -separate -scale 160x1! -depth 16 txt:- | awk -F'[(,)]' '
+        NR > 1 { v[++n] = $5 + 0; if (n == 1 || $5 + 0 > hi) hi = $5 + 0; if (n == 1 || $5 + 0 < lo) lo = $5 + 0 }
+        END { for (i = 2; i < n; i++) { f = (v[i] - lo) / (hi - lo); d = (v[i-1] - v[i+1]) / 2 / (hi - lo)
+                  if (f > 0.15 && f < 0.85 && d > m) m = d }
+              printf "%.4f", (hi - lo > 2000) ? m : 9 }'
+}
+check "bezel: the reflection is smooth, not blocky (steepest step $(steepest bezel))" "gt 0.06 $(steepest bezel)"
 check "bezel: the picture is still drawn in the middle" "gt $(mean bezel 300 150 100 100) 0.5"
 # extended: 4:3 in the middle; far left is filled plastic (not pure black), but dark.
 check "fill side bars: the bars hold dark plastic, not black" "gt $(mean extended 10 300 60 100) 0.01 && gt 0.1 $(mean extended 10 300 60 100)"

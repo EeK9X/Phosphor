@@ -1,0 +1,41 @@
+# Golden paths
+
+What "Phosphor works" means, one line each with the test that proves it. All of them always pass. A pull request that
+adds a feature or fixes a bug adds or changes its line.
+
+## The app
+
+- Always: a first start asks how to keep the settings and writes nothing outside the app folder unless you say so. `firstrun_uninstall_test`
+- Always: no text is cut off, on any tab or settings page, at 70, 100 and 150% text size on a 4K screen at 300%. `text_fit_test`
+- After uninstall: Cancel removes nothing, "keep" leaves only the settings, "delete" leaves nothing. `firstrun_uninstall_test`
+- Any broken or out-of-range value in `phosphor.ini` loads as a safe one. Unit tests
+
+## The filter in a game
+
+- After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`
+- If a game asks whether the screen can do HDR10 but doesn't use it, the filter stays on. `dx12_test`
+- If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
+- After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`
+- After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
+- With the bezel on, its reflection is smooth and the corners stay dark. `bezel_test`
+
+## Looks and presets
+
+- After picking PC monitor and then a TV model, or pressing Undo, Game type is what it was before. `pc_monitor_test`
+- After Reset or Discard on a settings page, only that page changes. `page_reset_test`
+- Using a preset applies everything in it, even if only the Black level differs from the current look. `presets_test`
+- A preset used in the video look leaves Game type alone. `presets_test`
+- If a pasted or imported preset is damaged, it's refused and nothing is added. `presets_test`
+- If a downloaded preset has the wrong checksum, it's refused. Your own presets are never changed. `preset_library_test`
+
+## Videos and browsers
+
+- Video players and browsers are left alone until you turn them on. `videos_test`
+- If the picture goes black, the screen copy steps aside, then comes back with the picture. `screen_test`
+
+## Updates
+
+- If the download doesn't match its checksum, or none is published, nothing is replaced and the old version keeps working. `update_test`
+- After an update: the new version starts, your settings are kept and the old files are gone. `update_test`
+- At GitHub's hourly limit, updates still arrive from GitHub's plain file address. `update_test`
+- Offline, the daily check says nothing. It never downloads or installs by itself. `update_test`
