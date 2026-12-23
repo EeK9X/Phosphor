@@ -796,6 +796,20 @@ TEST("Export for mpv: two passes that compile, for every cable, bezel and line s
     CHECK(MpvShader(s, "1").find("//!WIDTH 640\n") != std::string::npos);
 }
 
+TEST("Export for mpv: Real composite goes into the shader, for the composite and RF cables only (0.40)") {
+    Settings s = VideoFactorySettings();
+    s.composite = 2;
+    auto has = [&](int cable, const char* args) {   // the signal pass's last parameters: ..., composite, padding
+        s.cable = cable;
+        return MpvPasses(MpvShader(s, "1")).at(0).find(args) != std::string::npos;
+    };
+    CHECK(has(3, ", 0, 0, 2, 0);"));
+    CHECK(has(4, ", 0, 0, 2, 0);"));
+    CHECK(has(2, ", 0, 0, 0, 0);"));   // S-Video keeps the color apart
+    s.cable = 3;
+    CHECK(CompilesForMpv(MpvPasses(MpvShader(s, "1")).at(0), "mpv-composite"));
+}
+
 // ---------------------------------------------------------------- settings values that are not plain numbers (0.20)
 
 TEST("settings refuse nan, inf and hex numbers (a NaN turned the game's picture black)") {

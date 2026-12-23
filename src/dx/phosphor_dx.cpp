@@ -788,11 +788,10 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
     }
     // HDR output: its hooks go in once the game's switch is on; the swap chain turns HDR at its next resize
     // (hdr_output.cpp).
-    if ((c->api == Api::D3D11 || c->api == Api::D3D12) && rt::HdrOutputOn())
-        hdr::Install(swap, c->api == Api::D3D12);
     const bool hdrApi = c->api == Api::D3D11 || c->api == Api::D3D12;
-    const bool converted = hdrApi && hdr::Converted(swap);
     const bool wanted = rt::HdrOutputOn();
+    if (hdrApi && wanted) hdr::Install(swap, c->api == Api::D3D12);
+    const bool converted = hdrApi && hdr::Converted(swap);
     rt::SetHdrState(!wanted ? phosphor::kHdrOff : converted ? phosphor::kHdrActive : hdrApi ? phosphor::kHdrWaiting
                                                                                             : phosphor::kHdrUnsupported);
     if (!wanted) c->hdrNudges = 0;
