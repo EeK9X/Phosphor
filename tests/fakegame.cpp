@@ -137,7 +137,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmd, int) {
                            nullptr, nullptr, inst, nullptr);
     LoadCore(w, 0);
     if (g_layer) {
-        g_status = phosphor::OpenStatusBlock(phosphor::kApiVulkan);
+        g_status = phosphor::OpenStatusBlock(phosphor::kApiVulkan, GetCurrentProcessId());
         Notify(phosphor::kEventStarted);
         SetTimer(w, 1, 16, nullptr);     // frames
         SetTimer(w, 2, 1000, nullptr);   // once-a-second tick, like the layer
