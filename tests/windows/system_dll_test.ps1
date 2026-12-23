@@ -1,5 +1,5 @@
 # Phosphor's programs take Windows' DLLs from the system folder, also when files with the same names sit next to them.
-# Real Windows only: Wine doesn't read the load configuration (tools/set_load_config.py).
+# The same as tests/system_dll_test.sh, on real Windows.
 #   powershell -ExecutionPolicy Bypass -File system_dll_test.ps1 <folder with the unpacked zip>
 param([string]$Dir = ".")
 $ErrorActionPreference = "Stop"
@@ -17,11 +17,10 @@ $env:PHOSPHOR_CONFIG = Join-Path $Dir "Data\phosphor.ini"
 $env:PHOSPHOR_TEST_NO_AUTO_CHECK = "1"
 Set-Content $env:PHOSPHOR_CONFIG "[app]"
 # Not DLLs at all: a program that picks one of them can't start.
-$names = "dwmapi.dll", "version.dll", "dxgi.dll", "winhttp.dll", "d3d11.dll"
+$names = "dwmapi.dll", "version.dll", "dxgi.dll", "winhttp.dll", "bcrypt.dll", "d3d11.dll"
 foreach ($n in $names) { Set-Content (Join-Path $Dir $n) "not a DLL" }
 
-# Whether the program starts and uses Windows' own copies: its modules hold at least one of the names, all from the
-# system folder. Not Start-Process: it goes through the shell, which resets the error mode, and then Windows' message
+# Whether the program starts and every module with one of the names comes from the system folder (`$used` lists them). Not Start-Process: it goes through the shell, which resets the error mode, and then Windows' message
 # keeps a program that can't start in the process list (and stays on the screen).
 function Starts($exe) {
     $info = New-Object Diagnostics.ProcessStartInfo (Join-Path $Dir $exe)
@@ -39,17 +38,15 @@ function Starts($exe) {
         if ($p.ExitCode -ne 0) { return $false }
     } else { $p.Kill(); $p.WaitForExit() }
     "  $exe ran with: $($used -join ', ')" | Out-Host
-    return $used.Count -gt 0 -and @($used | Where-Object { $_ -notlike "$env:SystemRoot\System32\*" }).Count -eq 0
+    $script:used = $used
+    return @($used | Where-Object { $_ -notlike "$env:SystemRoot\System32\*" }).Count -eq 0
 }
 
+# control.exe is linked to dxgi.dll the usual way: it must fail, or this test shows nothing.
+Check "a program linked the usual way doesn't start (the test works)" (-not (Starts "control.exe"))
 foreach ($exe in "Phosphor.exe", "phosphor_screen.exe") {
-    Check "$exe starts with other files of those names next to it" (Starts $exe)
-    # The same program without its load configuration must fail, or this test shows nothing.
-    $b = [IO.File]::ReadAllBytes((Join-Path $Dir $exe))
-    $entry = [BitConverter]::ToInt32($b, 0x3C) + 24 + 112 + 80
-    for ($i = 0; $i -lt 8; $i++) { $b[$entry + $i] = 0 }
-    [IO.File]::WriteAllBytes((Join-Path $Dir "control.exe"), $b)
-    Check "$exe without the setting doesn't start (the test works)" (-not (Starts "control.exe"))
+    Check "$exe starts and uses Windows' own DLLs" (Starts $exe)
+    if ($exe -eq "Phosphor.exe") { Check "Phosphor.exe has loaded at least one of them" ($used.Count -gt 0) }
 }
 foreach ($n in $names) { Remove-Item (Join-Path $Dir $n) }
 exit $fail
