@@ -248,6 +248,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/preset_library_test.sh` | UI at 300% against a local stand-in for GitHub: nothing fetched at start, no-token message, new presets listed and added to `Presets\Downloaded`, one needing a newer Phosphor counted, Downloaded group, nothing new, an update, a wrong checksum and an older library refused, Remove and Bring back, own presets untouched; light theme |
 | `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
 | `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset window size, scrolling, reopening |
+| `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the Not a game list, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws (`tests/text_check.h`) |
 | `tests/update_test.sh` | Update check and install against a local stand-in for GitHub. Like the preset library and suggestion tests it runs `build/win/test/Phosphor.exe`, the only build that can use a local server |
 | `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Auto shape |
 | `tests/screen_test.sh` | Screen copy under Wine (test card in place of the screen copy): the filter starts for a listed full-screen app, draws scanlines, keeps the picture in place over time, steps aside while the picture is black and comes back, and leaves windowed and unlisted apps alone |
@@ -256,11 +257,11 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/windows/browser_test.ps1` | Screen copy with a real VP9 video (`video.html`) in full-screen Edge and Firefox on the Windows runner, mouse still: the filter keeps drawing, the video keeps playing and the page stays visible under the overlay, the picture holds still (the video's frame at the same place in every saved picture), scanlines, clicks through, steps aside on a black picture and comes back, no new frames on a still page, hides behind another window and when the browser closes |
 | `tests/mpv_test.sh` | Export for mpv: the shader loads in a real mpv (Vulkan on Mesa's software renderer, gpu-next and gpu) and shows scanlines and the bezel |
 | `tests/auto_shape_test.sh` | Auto shape finds the black bars in Direct3D 11, 9 and OpenGL, and keeps the whole frame without bars |
-| `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back |
+| `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10 |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
-| `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p |
+| `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
-| `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve |
+| `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve, a smooth reflection |
 | `tests/dx11_gl_test.sh`, `tests/dx12_test.sh`, `tests/dx9_32bit_test.sh`, `tests/vkcube_test.sh` | The filter in Direct3D 9 to 12, OpenGL and Vulkan stand-in games |
 
 New features and settings get tests in the same pull request; a bug fix gets a test that fails without the fix.

@@ -3,13 +3,14 @@
 Every feature and the tests that guard it. "Unit" is `tests/unit/run.sh` (core_tests on Linux, app_tests under
 Wine); the `.sh` files are Wine tests in `tests/` (a 4K screen at 300% for the app). The last column is what only a
 real Windows PC can show. Add a row with every new feature.
+`docs/golden-paths.md` says what "works" means for the main ones.
 
 | Feature | Tests | Only on a real PC |
 | --- | --- | --- |
 | First start, Portable/Standard, themes, uninstall | firstrun_uninstall_test | Windows 11 look of the title bar |
 | Settings brought back from a copy: a profiles folder on another computer isn't kept | Unit, firstrun_uninstall_test | |
 | Windows' DLLs come from the system folder | build.sh (checks each release program), tests/windows/system_dll_test.ps1 | |
-| Text size, window size, fits at 4K/300% | textsize_test | Other DPI and monitor mixes |
+| Text size, window size, fits at 4K/300% | textsize_test, text_fit_test | Other DPI and monitor mixes |
 | Games tab: finds the game in front, Your games, Not a game list | Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
 | Filter in Vulkan games (layer) | vkcube_test | Real games, anti-cheat |
 | Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test | Real games and drivers |

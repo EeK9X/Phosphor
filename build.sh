@@ -6,6 +6,8 @@
 #                        and dist/latest-experimental.json). Refused while there are no experimental features.
 #   ./build.sh screenshots   after a Windows build: dist/Phosphor-<version>-screenshots/, the screenshot build for the
 #                        README pictures (Phosphor.exe --screenshot-demo <tab>, made-up games). Never zipped or published.
+#   ./build.sh textcheck     after a Windows build: build/win/textcheck/Phosphor.exe, the screenshot build that also logs
+#                        whether each text fits its box (tests/text_check.h, tests/text_fit_test.sh). Never published.
 #   ./build.sh           both (Linux and Windows)
 # Needs: x86_64- and i686-w64-mingw32-g++-posix, x86_64-w64-mingw32-windres, glslangValidator, g++, zip, Vulkan headers.
 set -euo pipefail
@@ -220,6 +222,19 @@ build_screenshots() {
     echo "Built $dist (screenshot build, not for release)"
 }
 
+# The screenshot build with every DrawTextW checked (tests/text_check.h), for tests/text_fit_test.sh.
+build_textcheck() {
+    local out=build/win/textcheck
+    rm -rf "$out"
+    mkdir -p "$out"
+    # shellcheck disable=SC2086
+    printf '%s\n' $APP_SRC | xargs -P4 -I{} sh -c "x86_64-w64-mingw32-g++-posix ${CXXFLAGS/-O2/-O1} -DPHOSPHOR_SCREENSHOTS=1 \
+        -include tests/text_check.h -municode -c {} -o $out/\$(basename {} .cpp).o"
+    x86_64-w64-mingw32-g++-posix -municode -mwindows "$out"/*.o build/win/app.res -o "$out/Phosphor.exe" \
+        -static -static-libgcc -static-libstdc++ -s $APP_LIBS
+    echo "Built $out/Phosphor.exe (test build, not for release)"
+}
+
 build_linux() {
     local out=build/linux
     mkdir -p "$out"
@@ -233,6 +248,7 @@ case "$TARGET" in
     linux) build_linux ;;
     experimental) build_experimental ;;
     screenshots) build_screenshots ;;
+    textcheck) build_textcheck ;;
     all) build_linux; build_windows ;;
-    *) echo "usage: $0 [windows|linux|experimental|screenshots|all]"; exit 1 ;;
+    *) echo "usage: $0 [windows|linux|experimental|screenshots|textcheck|all]"; exit 1 ;;
 esac

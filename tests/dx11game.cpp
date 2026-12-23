@@ -1,10 +1,12 @@
 // Test stand-in for a Direct3D 11 or 10 game. Runs under Wine or on Windows.
 //   dx11game.exe [--api d3d11|d3d10] [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N]
 //                [--format unorm|srgb|bgra|rgb10|fp16] [--msaa N] [--flip] [--status-out FILE] [--hold-at N]
+//                [--minimize-at N]
 // Draws color bars and a moving white box (uploaded from the CPU), presents with Present(1, 0).
 // Before each present it binds a render target, viewport and topology of its own, and checks after the present
 // that they are still bound: Phosphor must put the game's pipeline state back exactly.
 // --msaa draws into a multisampled back buffer (a clear only). --flip uses a flip-discard swap chain.
+// --minimize-at minimizes the window.
 // At the end it writes the Phosphor status block (if any) and the results to --status-out.
 
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
@@ -224,7 +226,7 @@ struct Game10 {
 }  // namespace
 
 int main(int argc, char** argv) {
-    int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1;
+    int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, minimizeAt = -1;
     std::string load, statusOut;
     bool early = false, flip = false;
     for (int a = 1; a < argc; ++a) {
@@ -236,6 +238,7 @@ int main(int argc, char** argv) {
         else if (k == "--load-at") loadAt = std::atoi(next().c_str());
         else if (k == "--resize-at") resizeAt = std::atoi(next().c_str());
         else if (k == "--hold-at") holdAt = std::atoi(next().c_str());
+        else if (k == "--minimize-at") minimizeAt = std::atoi(next().c_str());
         else if (k == "--status-out") statusOut = next();
         else if (k == "--load-early") early = true;
         else if (k == "--flip") flip = true;
@@ -325,6 +328,11 @@ int main(int argc, char** argv) {
             if (g_d3d10) g10.Resize(hwnd);
             else g11.Resize(hwnd);
             resized = true;
+        }
+        if (f == minimizeAt) {
+            ShowWindow(hwnd, SW_MINIMIZE);
+            std::fprintf(g_out, "minimized: %d\n", IsIconic(hwnd) ? 1 : 0);
+            std::fflush(g_out);
         }
         const int shown = holdAt >= 0 && f >= holdAt ? holdAt : f;
         if (g_d3d10) {
