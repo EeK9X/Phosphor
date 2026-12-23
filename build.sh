@@ -64,7 +64,7 @@ LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/status.c
 LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
-    src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
+    src/app/update.cpp src/common/settings.cpp src/common/edit.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
 APP_LIBS="-lgdiplus -lgdi32 -ldxgi -ldwmapi -lcomdlg32 -lversion -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -lwinhttp -lcrypt32 -lbcrypt"
 CXXFLAGS="-O2 -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter -Wno-cast-function-type -I$GEN -I$GEN/inc"
 

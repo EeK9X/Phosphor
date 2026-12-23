@@ -16,6 +16,7 @@
 #include "../../src/linux/keys.h"
 #include "../../src/linux/link.h"
 #include "../../src/linux/store.h"
+#include "../../src/linux/editor.h"
 #include "check.h"
 
 #include <algorithm>
@@ -1892,6 +1893,150 @@ TEST("linux: games are listed once, with the name Steam has for them") {
     CHECK(games[0].windows && !games[1].windows);
     CHECK_EQ(games[1].name, std::string("Neon Drift"));
     fs::remove_all(g_dir / "lib");
+}
+
+// A game process for the window tests: runs until Stop, and does what `step` sends it (a letter each).
+struct FakeGame {
+    int to[2], from[2];
+    pid_t pid;
+    explicit FakeGame(const char* exe) {
+        CHECK(pipe(to) == 0 && pipe(from) == 0);
+        pid = fork();
+        if (pid == 0) {
+            close(to[1]);
+            linux_link::GameBlock* b = linux_link::OpenGame(exe, std::string("/games/") + exe, "");
+            if (!b) _exit(1);
+            InitStatus(&b->status, kApiVulkan);
+            bool on = true;
+            int mask = 1;
+            char c = 's';
+            do {
+                if (c == 'f') on = !on;
+                if (c == 'm') mask = 2;
+                if (c == 'n') b->presetNext++;
+                WriteStatus(&b->status, on, 0.2f, 240, 7, on, mask, 1);
+                if (write(from[1], &c, 1) != 1) _exit(1);
+            } while (read(to[0], &c, 1) == 1);
+            _exit(0);
+        }
+        close(to[0]);
+        char c;
+        CHECK(read(from[0], &c, 1) == 1);
+    }
+    void Step(char c) {
+        CHECK(write(to[1], &c, 1) == 1 && read(from[0], &c, 1) == 1);
+    }
+    void Stop() {
+        close(to[1]);
+        waitpid(pid, nullptr, 0);
+    }
+};
+
+TEST("linux window: a started game joins the list, its look is saved for it, and its shortcuts are followed") {
+    using linux_app::Editor;
+    UseIni("");
+    fs::remove_all(ProfilesDir());
+    fs::remove(DataDir() + "/games.txt");
+    Editor e;
+    CHECK(!e.HasRunning() && e.Games().empty());
+    FakeGame game("Game.exe");
+    CHECK(e.Poll());
+    CHECK(e.HasRunning() && e.IsRunning("game.EXE"));
+    CHECK_EQ(e.Games().size(), (size_t)1);
+    CHECK_EQ(e.RunningGame().name, std::string("Game"));
+    CHECK(!e.Poll());   // nothing new
+
+    e.Select("Game.exe");
+    CHECK(!e.HasOwn());
+    Settings s = e.Look();
+    s.glow = 0.31f;
+    e.Change(s, true, false);   // a slider moves: the game sees it, no file yet
+    CHECK(!e.HasOwn());
+    CHECK_EQ(linux_link::OpenControl()->settings.glow, 0.31f);
+    CHECK_EQ(std::string(linux_link::OpenControl()->exe), std::string("game.exe"));
+    e.Change(s, true);
+    CHECK_EQ(LoadSettings("game.exe").glow, 0.31f);
+    CHECK_EQ(LoadSettings("game.exe").model, (int)kModelCustom);
+    CHECK(LoadSettings("").glow != 0.31f);
+
+    game.Step('f');   // Ctrl+F10 in the game
+    CHECK(e.Poll());
+    CHECK(!e.Look().enabledAtStart && !LoadSettings("game.exe").enabledAtStart);
+    game.Step('m');   // Ctrl+F11
+    e.Poll();
+    CHECK_EQ(e.Look().mask, 2);
+    e.SetFilter("game.exe", true);
+    CHECK_EQ(linux_link::OpenControl()->settings.enabled, 1u);
+
+    // Ctrl+F8: the next preset, on the running game even while another one is shown
+    CHECK(e.Store(MakePreset(FactorySettings(), "Mine", "", "", "0.43.0")));
+    e.Select("");
+    game.Step('n');
+    CHECK(e.Poll());
+    CHECK_EQ(e.Selected(), std::string("Game.exe"));
+    CHECK_EQ(e.ActivePreset(), 0);
+    CHECK(e.CanUndo());
+
+    game.Stop();
+    CHECK(e.Poll());
+    CHECK(!e.HasRunning());
+    CHECK_EQ(Editor().Games().size(), (size_t)1);   // still listed after a restart
+    e.Remove("Game.exe");
+    CHECK(e.Games().empty() && e.Selected().empty());
+    CHECK(!linux_store::HasProfile("game.exe"));
+    fs::remove_all(PresetsDir());
+}
+
+TEST("linux window: a model pick can be undone, Custom values come back, and defaults can be reset") {
+    using linux_app::Editor;
+    UseIni("");
+    fs::remove_all(ProfilesDir());
+    Editor e;
+    e.Select("a.exe");
+    Settings s = e.Look();
+    s.blur = 0.77f;
+    e.Change(s, true);
+    e.PickModel(kModelPc);
+    CHECK(e.CanUndo() && e.Look().decimateX);   // a PC monitor: pixel art at a PC mode
+    e.PickModel(kModelArcade);
+    CHECK(!e.Look().decimateX);
+    CHECK_EQ(e.Look().sourceLines, 240);
+    e.PickModel(kModelCustom);
+    CHECK_EQ(e.Look().blur, 0.77f);
+    e.PickModel(kModelBvm);
+    e.Undo();
+    CHECK_EQ(e.Look().blur, 0.77f);
+    CHECK_EQ(e.Look().sourceLines, s.sourceLines);
+    CHECK(!e.CanUndo());
+    e.ResetPage(kPageSignal);
+    CHECK_EQ(e.Look().blur, LoadSettings("").blur);
+    CHECK(e.CanUndo());
+    CHECK(e.HasOwn());
+    e.UseDefaults();
+    CHECK(!e.HasOwn());
+    fs::remove_all(ProfilesDir());
+}
+
+TEST("linux window: presets are kept, renamed and grouped; a removed library preset is remembered") {
+    using linux_app::Editor;
+    UseIni("");
+    fs::remove_all(PresetsDir());
+    Editor e;
+    const Preset p = MakePreset(FactorySettings(), "Look", "", "", "0.43.0");
+    CHECK(e.Store(p));
+    CHECK_EQ(e.FreeName("look"), std::string("look (2)"));
+    CHECK(e.Rename(0, "Better look"));
+    CHECK_EQ(e.Presets().size(), (size_t)1);
+    CHECK_EQ(e.Presets()[0].preset.name, std::string("Better look"));
+    CHECK(e.AddDownloaded({{"tv-x.phosphor", WritePreset(MakePreset(FactorySettings(), "TV: X", "", "", "0.43.0"))}}, 3, "2026-12-23"));
+    CHECK(!e.AddDownloaded({{"../x.phosphor", "no"}}, 4, "2026-12-23"));
+    CHECK_EQ(linux_app::ReadLibraryState().version, 3L);
+    const auto groups = e.Groups();
+    CHECK_EQ(groups.size(), (size_t)2);
+    CHECK_EQ(groups[0].name + groups[1].name, std::string("YoursTV"));
+    CHECK(e.Delete(1));
+    CHECK_EQ(linux_app::ReadLibraryState().removed.size(), (size_t)1);
+    fs::remove_all(PresetsDir());
 }
 
 TEST("linux: every key a shortcut can name exists on Linux") {

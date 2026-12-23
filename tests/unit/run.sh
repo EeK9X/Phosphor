@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 OUT=build/unit
 mkdir -p "$OUT"
 FLAGS="-O1 -std=c++17 -Wall -Wextra -Werror -Wno-missing-field-initializers -Wno-unused-parameter -Wno-cast-function-type -Ibuild/gen -Ibuild/gen/inc"
-g++ $FLAGS tests/unit/core_tests.cpp src/app/anticheat.cpp src/app/game_filter.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp src/layer/runtime.cpp src/layer/status.cpp src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/store.cpp \
+g++ $FLAGS tests/unit/core_tests.cpp src/app/anticheat.cpp src/app/game_filter.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp src/layer/runtime.cpp src/layer/status.cpp src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/store.cpp src/linux/editor.cpp src/common/edit.cpp \
     -o "$OUT/core_tests" -lpthread -ldl
 x86_64-w64-mingw32-g++-posix $FLAGS -municode tests/unit/app_tests.cpp src/app/games.cpp src/app/detect.cpp src/app/anticheat.cpp \
     src/app/game_filter.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp -o "$OUT/app_tests.exe" \
