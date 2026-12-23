@@ -18,7 +18,7 @@
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 12;
+constexpr uint32_t kControlVersion = 13;
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 // App -> phosphor_screen.exe's window: wParam = the old game to filter through the screen copy, 0 for none (0.43).
 constexpr unsigned kMsgScreenGame = 0x8000 + 0x51;
@@ -70,6 +70,9 @@ struct LiveSettings {             // fixed-size copy of phosphor::Settings
     int32_t  bezelColor;
     uint32_t bezelFit;
     uint32_t maskSoft;            // version 10: soft grille stripes in highlights
+    int32_t  hdrGame;             // version 13: games in their own HDR, corner focus
+    float    hdrWhite;
+    float    cornerFocus;
 };
 
 // Settings <-> LiveSettings (the app writes, the game reads).
@@ -88,6 +91,7 @@ inline LiveSettings ToLive(const Settings& s) {
     l.composite = s.composite;
     l.baseModel = s.baseModel; l.bezelColor = s.bezelColor; l.bezelFit = s.bezelFit;
     l.maskSoft = s.maskSoft;
+    l.hdrGame = s.hdrGame; l.hdrWhite = s.hdrWhite; l.cornerFocus = s.cornerFocus;
     return l;
 }
 inline Settings FromLive(const LiveSettings& l) {
@@ -105,6 +109,7 @@ inline Settings FromLive(const LiveSettings& l) {
     s.composite = l.composite;
     s.baseModel = l.baseModel; s.bezelColor = l.bezelColor; s.bezelFit = l.bezelFit != 0;
     s.maskSoft = l.maskSoft != 0;
+    s.hdrGame = l.hdrGame; s.hdrWhite = l.hdrWhite; s.cornerFocus = l.cornerFocus;
     return s;
 }
 

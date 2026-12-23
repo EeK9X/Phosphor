@@ -28,17 +28,25 @@ layout(push_constant) uniform Params {
     vec2  srcSize;   // original grid: pixels x lines
     vec4  cable;     // x: luma blur, y: chroma blur (sigma in source pixels, 0 = none), z: ghost offset, w: ghost strength
     int   decodeSrgb;   // 1 = the frame copy is UNORM holding sRGB values: decode on read (10-bit formats)
+                        // 2, 3 (0.44) = the game's own HDR: HDR10 (PQ) or linear scRGB, both read as BT.2020 light
     int   lineAverage;  // 1 = average all rows of a line, 0 = read its center row
     int   frame;        // frame counter, for noise
     float black;        // black level 0..0.1: the tube's brightness knob lifts black (0 = true black)
     int   limited;      // 1 = the game sends limited-range video (16..235): stretch it to full range
     int   transpose;    // 1 = vertical game (TATE): lines run up and down; the grid is the frame's transpose
     int   composite;    // real composite: 0 off, 1 most consoles, 2 NES/SNES, 3 Mega Drive
-    int   pad2;
+    int   whiteNits;    // HDR games: the brightness of the game's normal white, 1.0 from here on
 } P;
 
 vec3 toLinear(vec3 c) {
     if (P.decodeSrgb == 0) return c;
+    if (P.decodeSrgb == 2) {
+        vec3 p = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 78.84375));
+        return pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), vec3(1.0 / 0.1593017578125)) * (10000.0 / float(P.whiteNits));
+    }
+    if (P.decodeSrgb == 3)
+        return vec3(dot(c, vec3(0.627404, 0.329283, 0.043313)), dot(c, vec3(0.069097, 0.919540, 0.011362)),
+                    dot(c, vec3(0.016391, 0.088013, 0.895595))) * (80.0 / float(P.whiteNits));
     vec3 lo = c / 12.92;
     vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
     return mix(hi, lo, lessThanEqual(c, vec3(0.04045)));
@@ -165,6 +173,8 @@ void main() {
     // The tube's brightness knob: black sits a little above zero and the rest of the range is lifted with it.
     e = P.black + (1.0 - P.black) * max(e, vec3(0.0));
     vec3 light = pow(e, vec3(P.row0.w));                     // the tube's gamma
+    // An HDR game's highlights (above normal white) keep the brightness the game gave them.
+    if (P.decodeSrgb >= 2) light = mix(light, pow(e, vec3(2.2)), greaterThan(e, vec3(1.0)));
     vec3 col = vec3(dot(P.row0.xyz, light), dot(P.row1.xyz, light), dot(P.row2.xyz, light));
     outColor = vec4(max(col, vec3(0.0)), 1.0);
 }

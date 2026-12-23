@@ -17,6 +17,8 @@ adds a feature or fixes a bug adds or changes its line.
 - After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`
 - If a game asks whether the screen can do HDR10 but doesn't use it, the filter stays on. `dx12_test`
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
+- Windows HDR goes on with a game that has HDR on, and off when the game closes, Phosphor closes or Phosphor crashes. HDR the user turned on stays on. `windows_hdr_test`
+- If a game runs in its own HDR, the filter keeps its brightness and colors; if Phosphor can't tell, it leaves the picture alone and asks. Stable leaves it unfiltered. `hdr_game_test`
 - After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`
 - After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
 - While Ctrl+F6 is held in a game, it shows without the filter; after letting go, the filter is back and still on. `quit_test`

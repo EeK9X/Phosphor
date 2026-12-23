@@ -1,0 +1,240 @@
+// Checks the filter's math for games that run in their own HDR (0.44): the real parameters (rt::ApplyGameHdr) and both
+// shaders on a picture with patches of known brightness, in HDR10 and in scRGB. Over whole scanlines and mask groups every
+// patch must keep its brightness in nits and its color, highlights far above normal white included. Runs under Wine or on
+// Windows. Exit code 0 when every case matches.
+
+#include <windows.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../src/layer/runtime.h"
+#include "crt_ps40_hlsl.h"
+#include "signal_ps40_hlsl.h"
+
+namespace {
+
+using namespace phosphor;
+
+const char kVertex[] = R"(
+struct VSOut { float2 uv : TEXCOORD0; float4 pos : SV_Position; };
+VSOut main(uint id : SV_VertexID) {
+    VSOut o;
+    float2 p = float2((id << 1) & 2, id & 2);
+    o.uv = p;
+    o.pos = float4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+    return o;
+}
+)";
+constexpr int W = 1920, H = 1080;   // 240 lines, 4.5 pixels each
+constexpr float kPeak = 1000.0f;
+
+ID3D11Device* gDev;
+ID3D11DeviceContext* gCtx;
+
+struct Color { double r, g, b; };   // BT.2020 light, in nits
+struct Patch { const char* name; Color c; };
+const Patch kPatches[] = {
+    {"black", {0, 0, 0}},          {"dark gray, 5 nits", {5, 5, 5}},      {"gray, 60 nits", {60, 60, 60}},
+    {"normal white", {203, 203, 203}}, {"highlight, 600 nits", {600, 600, 600}}, {"highlight, 950 nits", {950, 950, 950}},
+    {"BT.2020 green, 200 nits", {0, 200, 0}}, {"orange highlight", {700, 300, 40}},
+};
+constexpr int kCount = (int)(sizeof(kPatches) / sizeof(kPatches[0]));
+
+double PqEncode(double nits) {
+    const double y = std::pow(std::clamp(nits / 10000.0, 0.0, 1.0), 0.1593017578125);
+    return std::pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), 78.84375);
+}
+double PqDecode(double e) {
+    const double p = std::pow(std::clamp(e, 0.0, 1.0), 1.0 / 78.84375);
+    return 10000.0 * std::pow(std::max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578125);
+}
+Color To709(Color c) {
+    return {1.660491 * c.r - 0.587641 * c.g - 0.072850 * c.b, -0.124550 * c.r + 1.132900 * c.g - 0.008349 * c.b,
+            -0.018151 * c.r - 0.100579 * c.g + 1.118730 * c.b};
+}
+Color To2020(Color c) {
+    return {0.627404 * c.r + 0.329283 * c.g + 0.043313 * c.b, 0.069097 * c.r + 0.919540 * c.g + 0.011362 * c.b,
+            0.016391 * c.r + 0.088013 * c.g + 0.895595 * c.b};
+}
+
+ID3DBlob* Compile(const char* src, const char* target) {
+    ID3DBlob* code = nullptr;
+    ID3DBlob* errors = nullptr;
+    if (FAILED(D3DCompile(src, std::strlen(src), "shader", nullptr, nullptr, "main", target, 0, 0, &code, &errors))) {
+        std::printf("FAIL compile %s: %s\n", target, errors ? (const char*)errors->GetBufferPointer() : "");
+        std::exit(2);
+    }
+    return code;
+}
+
+ID3D11Texture2D* Texture(DXGI_FORMAT format, int w, int h, UINT bind, const void* data, UINT pitch) {
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = w;
+    td.Height = h;
+    td.MipLevels = td.ArraySize = 1;
+    td.Format = format;
+    td.SampleDesc.Count = 1;
+    td.BindFlags = bind;
+    if (!bind) {
+        td.Usage = D3D11_USAGE_STAGING;
+        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    }
+    D3D11_SUBRESOURCE_DATA init{data, pitch, 0};
+    ID3D11Texture2D* t = nullptr;
+    if (FAILED(gDev->CreateTexture2D(&td, data ? &init : nullptr, &t))) {
+        std::printf("FAIL no texture of format %d\n", (int)format);
+        std::exit(2);
+    }
+    return t;
+}
+
+void Draw(ID3D11PixelShader* ps, ID3D11Texture2D* from, ID3D11Texture2D* to, const void* params, UINT bytes, int vw, int vh) {
+    ID3D11ShaderResourceView* srv = nullptr;
+    ID3D11RenderTargetView* rtv = nullptr;
+    gDev->CreateShaderResourceView(from, nullptr, &srv);
+    gDev->CreateRenderTargetView(to, nullptr, &rtv);
+    D3D11_BUFFER_DESC bd{bytes, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+    D3D11_SUBRESOURCE_DATA init{params, 0, 0};
+    ID3D11Buffer* cb = nullptr;
+    gDev->CreateBuffer(&bd, &init, &cb);
+    gCtx->OMSetRenderTargets(1, &rtv, nullptr);
+    D3D11_VIEWPORT vp{0, 0, (float)vw, (float)vh, 0, 1};
+    gCtx->RSSetViewports(1, &vp);
+    gCtx->PSSetShader(ps, nullptr, 0);
+    gCtx->PSSetShaderResources(0, 1, &srv);
+    gCtx->PSSetConstantBuffers(0, 1, &cb);
+    gCtx->Draw(3, 0);
+    ID3D11ShaderResourceView* none = nullptr;
+    gCtx->PSSetShaderResources(0, 1, &none);
+    gCtx->OMSetRenderTargets(0, nullptr, nullptr);
+    cb->Release();
+    rtv->Release();
+    srv->Release();
+}
+
+float Half(uint16_t h) {
+    const int e = (h >> 10) & 31;
+    const float v = e ? std::ldexp(1.0f + (h & 1023) / 1024.0f, e - 15) : std::ldexp((float)(h & 1023), -24);
+    return (h & 0x8000) ? -v : v;
+}
+
+}  // namespace
+
+int main() {
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &gDev, nullptr, &gCtx))) {
+        std::printf("FAIL no Direct3D 11 device\n");
+        return 2;
+    }
+    ID3DBlob* code = Compile(kVertex, "vs_4_0");
+    ID3D11VertexShader* vs = nullptr;
+    gDev->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &vs);
+    ID3D11PixelShader *signalPs = nullptr, *crtPs = nullptr;
+    code = Compile(signal_ps40_hlsl, "ps_4_0");
+    gDev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &signalPs);
+    code = Compile(crt_ps40_hlsl, "ps_4_0");
+    gDev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &crtPs);
+    D3D11_SAMPLER_DESC sd{};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
+    ID3D11SamplerState* sampler = nullptr;
+    gDev->CreateSamplerState(&sd, &sampler);
+    gCtx->PSSetSamplers(0, 1, &sampler);
+    gCtx->VSSetShader(vs, nullptr, 0);
+    gCtx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    // A plain look: the tube keeps the game's contrast and colors, so what comes out must be what went in.
+    Settings st;
+    st.sourceLines = 240;
+    st.aspect = 0;
+    st.mask = 1;
+    st.maskSize = 3;
+    st.maskStrength = 0.6f;
+    st.maskHighlights = 0.0f;
+    st.scanStrength = 1.0f;
+    st.beamMin = 0.2f;
+    st.beamMax = 0.4f;
+    st.blur = 0.0f;
+    st.glow = 0.0f;
+    st.cable = 0;
+    st.gamma = 2.2f;
+    st.temperature = 6500.0f;
+    st.saturation = 1.0f;
+    st.phosphors = 0;
+    st.brightness = 1.0f;
+
+    int failures = 0;
+    for (const bool hdr10 : {true, false})
+        for (const float white : {203.0f, 100.0f}) {
+            const DXGI_FORMAT format = hdr10 ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R16G16B16A16_FLOAT;
+            // The game's frame. scRGB goes in as 32-bit float: the same values without a half-float writer here.
+            std::vector<uint32_t> ten;
+            std::vector<float> flt;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const Color c = kPatches[x * kCount / W].c;
+                    if (hdr10) {
+                        auto v = [](double n) { return (uint32_t)std::lround(PqEncode(n) * 1023.0); };
+                        ten.push_back(v(c.r) | v(c.g) << 10 | v(c.b) << 20 | 3u << 30);
+                    } else {
+                        const Color s = To709(c);
+                        flt.insert(flt.end(), {(float)(s.r / 80), (float)(s.g / 80), (float)(s.b / 80), 1.0f});
+                    }
+                }
+            ID3D11Texture2D* game = hdr10 ? Texture(format, W, H, D3D11_BIND_SHADER_RESOURCE, ten.data(), W * 4)
+                                          : Texture(DXGI_FORMAT_R32G32B32A32_FLOAT, W, H, D3D11_BIND_SHADER_RESOURCE, flt.data(), W * 16);
+            rt::PassParams p = rt::MakeParamsFor(st, W, H, true, true, 10);
+            rt::ApplyGameHdr(p, hdr10, white, kPeak);
+            ID3D11Texture2D* signal = Texture(DXGI_FORMAT_R16G16B16A16_FLOAT, rt::kSignalTexW, rt::kSignalTexH,
+                                              D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, nullptr, 0);
+            ID3D11Texture2D* out = Texture(format, W, H, D3D11_BIND_RENDER_TARGET, nullptr, 0);
+            ID3D11Texture2D* read = Texture(format, W, H, 0, nullptr, 0);
+            Draw(signalPs, game, signal, &p.signal, sizeof(p.signal), (int)p.srcW, (int)p.srcH);
+            Draw(crtPs, signal, out, &p.crt, sizeof(p.crt), W, H);
+            gCtx->CopyResource(read, out);
+            D3D11_MAPPED_SUBRESOURCE m{};
+            if (FAILED(gCtx->Map(read, 0, D3D11_MAP_READ, 0, &m))) return 2;
+            for (int i = 0; i < kCount; ++i) {
+                // The middle of the patch: 180 x 900 pixels, whole mask groups and whole lines.
+                const int x0 = (i * W / kCount + 30) / 3 * 3, y0 = 90;
+                double sum[3] = {}, peak = 0;
+                for (int y = y0; y < y0 + 900; ++y)
+                    for (int x = x0; x < x0 + 180; ++x) {
+                        const uint8_t* row = (const uint8_t*)m.pData + (size_t)y * m.RowPitch;
+                        Color c;
+                        if (hdr10) {
+                            uint32_t v;
+                            std::memcpy(&v, row + x * 4, 4);
+                            c = {PqDecode((v & 1023) / 1023.0), PqDecode(((v >> 10) & 1023) / 1023.0), PqDecode(((v >> 20) & 1023) / 1023.0)};
+                        } else {
+                            uint16_t v[3];
+                            std::memcpy(v, row + x * 8, 6);
+                            c = To2020({Half(v[0]) * 80.0, Half(v[1]) * 80.0, Half(v[2]) * 80.0});
+                        }
+                        sum[0] += c.r;
+                        sum[1] += c.g;
+                        sum[2] += c.b;
+                        peak = std::max({peak, c.r, c.g, c.b});
+                    }
+                const Color want = kPatches[i].c;
+                const double got[3] = {sum[0] / 162000, sum[1] / 162000, sum[2] / 162000}, need[3] = {want.r, want.g, want.b};
+                bool ok = peak <= kPeak * 1.02;
+                for (int k = 0; k < 3; ++k) ok = ok && std::fabs(got[k] - need[k]) <= 0.5 + 0.05 * std::max({want.r, want.g, want.b});
+                std::printf("%s %s, normal white %.0f, %s: %.1f %.1f %.1f nits (%.0f %.0f %.0f in, peak %.0f)\n", ok ? "PASS" : "FAIL",
+                            hdr10 ? "HDR10" : "scRGB", white, kPatches[i].name, got[0], got[1], got[2], need[0], need[1], need[2], peak);
+                failures += !ok;
+            }
+            gCtx->Unmap(read, 0);
+            for (ID3D11Texture2D* t : {game, signal, out, read}) t->Release();
+        }
+    return failures ? 1 : 0;
+}

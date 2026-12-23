@@ -183,9 +183,13 @@ LIMITS OF THIS VERSION
   DirectDraw and Glide games need dgVoodoo2; DXVK doesn't cover them. Then add the game in Phosphor as usual.
   The Experimental build can also filter DirectDraw and DirectX 8 games without a wrapper: Options, Old games (test).
 - SDR only. If a game runs in its own HDR mode, the filter stays off for it and the app says so.
+  The Experimental build can filter DirectX 11 and 12 games in their own HDR: CRT filter tab, Picture page, HDR. Some
+  games offer their HDR option only while Windows HDR is on; Phosphor turns it on when the game starts. If the Games tab
+  asks whether the game is in HDR, choose "On, HDR game" or "On, SDR game" there. HDR game white on the Color page
+  should match the game's own paper white or UI brightness setting.
 - HDR output ("HDR" on the Picture page, off by default; for video players too): shows a DirectX 11 or 12 SDR game
   in HDR so the mask and scanlines don't darken it. It turns Windows HDR on for that screen while the game runs (if
-  the screen supports HDR) and back off when the game closes. It starts the next time the game changes resolution or
+  the screen supports HDR) and back off when the game or Phosphor closes, also after a crash. It starts the next time the game changes resolution or
   window mode; press Alt+Enter twice if it doesn't. The Games tab says "HDR on." when it works. It stays off when
   Flatline's SDR to HDR, RenoDX, Luma or Special K already make the game HDR. DirectX 10, 9, OpenGL and Vulkan games
   stay SDR for now.

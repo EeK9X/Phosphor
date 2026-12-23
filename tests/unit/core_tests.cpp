@@ -11,6 +11,7 @@
 #include "../../src/common/settings.h"
 #include "../../src/common/suggest.h"
 #include "../../src/common/version.h"
+#include "../../src/dx/hdr_kind.h"
 #include "../../src/layer/runtime.h"
 #include "../../src/linux/game_info.h"
 #include "../../src/linux/keys.h"
@@ -507,6 +508,115 @@ TEST("HDR output: the CRT pass writes scRGB at paper white with the display's he
     CHECK_NEAR(q.crt.ditherStep, 1.0, 1e-9);
     rt::ApplyHdrOutput(q, 2000.0f, 1000.0f);   // paper white kept in 80..480 nits
     CHECK_EQ(q.crt.encodeSrgb, 2 + 480);
+}
+
+// ---------------------------------------------------------------- 0.44: games in their own HDR, corner focus
+
+TEST("HDR games: what a picture holds, from its format, its color space, the screen and the user's answer") {
+    using namespace dx;
+    auto kind = [](PixelKind p, bool known, int space, bool display, int answer = 0) {
+        HdrClues c;
+        c.pixels = p; c.known = known; c.space = space; c.displayHdr = display; c.answer = answer;
+        return GameHdrKind(c);
+    };
+    CHECK(kind(PixelKind::k8Bit, false, 0, true) == HdrKind::kSdr);
+    // 10 bits: the game's color space decides; the display and the answer only when that isn't known.
+    CHECK(kind(PixelKind::k10Bit, true, 0, true, 1) == HdrKind::kSdr);
+    CHECK(kind(PixelKind::k10Bit, true, 12, false, 2) == HdrKind::kHdr10);
+    CHECK(kind(PixelKind::k10Bit, true, 1, true) == HdrKind::kOther);
+    CHECK(kind(PixelKind::k10Bit, false, 0, false) == HdrKind::kSdr);
+    CHECK(kind(PixelKind::k10Bit, false, 0, true) == HdrKind::kAsk);   // never guessed
+    CHECK(kind(PixelKind::k10Bit, false, 0, true, 1) == HdrKind::kHdr10);
+    CHECK(kind(PixelKind::k10Bit, false, 0, true, 2) == HdrKind::kSdr);
+    // Float: scRGB on an HDR screen, whatever its color space was left at; HDR10 in float isn't handled.
+    CHECK(kind(PixelKind::kFloat, false, 0, true) == HdrKind::kScRgb);
+    CHECK(kind(PixelKind::kFloat, true, 1, true) == HdrKind::kScRgb);
+    CHECK(kind(PixelKind::kFloat, true, 12, true) == HdrKind::kOther);
+    CHECK(kind(PixelKind::kFloat, true, 1, false) == HdrKind::kOther);
+    CHECK(kind(PixelKind::kOther, true, 0, true) == HdrKind::kOther);
+}
+
+TEST("HDR games: the passes get the game's format, its normal white and the screen's headroom") {
+    Settings st;
+    st.videoLevels = 1;
+    st.phosphors = 1;
+    st.temperature = 7000;
+    const rt::PassParams sdr = rt::MakeParamsFor(st, 1920, 1080, true, true, 10);
+    rt::PassParams p = sdr;
+    rt::ApplyGameHdr(p, true, 250.0f, 1000.0f);
+    CHECK_EQ(p.signal.decodeSrgb, 2);
+    CHECK_EQ(p.signal.whiteNits, 250);
+    CHECK_EQ(p.signal.limited, 0);
+    CHECK_EQ(p.crt.encodeSrgb, 2 + 250 + 2048);
+    CHECK_NEAR(p.crt.ditherStep, 4.0, 1e-6);
+    // White light stays the white the look asks for: the matrix rows only moved to BT.2020.
+    double before[3], after[3];
+    const float* a[3] = {sdr.signal.row0, sdr.signal.row1, sdr.signal.row2};
+    const float* b[3] = {p.signal.row0, p.signal.row1, p.signal.row2};
+    for (int r = 0; r < 3; ++r) {
+        before[r] = a[r][0] + a[r][1] + a[r][2];
+        after[r] = b[r][0] + b[r][1] + b[r][2];
+    }
+    CHECK_NEAR(after[0], 0.627404 * before[0] + 0.329283 * before[1] + 0.043313 * before[2], 1e-4);
+    CHECK_NEAR(after[2], 0.016391 * before[0] + 0.088013 * before[1] + 0.895595 * before[2], 1e-4);
+    p = sdr;
+    rt::ApplyGameHdr(p, false, 20.0f, 0.0f);   // kept in 80..480 nits; no headroom known
+    CHECK_EQ(p.signal.decodeSrgb, 3);
+    CHECK_EQ(p.crt.encodeSrgb, 2 + 80 + 1024);
+    CHECK_NEAR(p.crt.ditherStep, 1.0, 1e-9);
+}
+
+TEST("HDR games and corner focus: settings are kept, sent to the game, reset with their page, and hdr keys go when unused") {
+    UseIni("[default]\nhdr_output=1\nhdr_game=2\nhdr_white=300\ncorner_focus=0.4\n");
+    Settings s = LoadSettings("game.exe");
+    CHECK_EQ(s.hdrGame, 2);
+    CHECK_NEAR(s.hdrWhite, 300.0, 1e-6);
+    CHECK_NEAR(s.cornerFocus, 0.4, 1e-6);
+    const Settings live = FromLive(ToLive(s));
+    CHECK_EQ(live.hdrGame, 2);
+    CHECK_NEAR(live.hdrWhite, 300.0, 1e-6);
+    CHECK_NEAR(live.cornerFocus, 0.4, 1e-6);
+    const Settings base;
+    CHECK(!SamePageValues(s, base));
+    CopyPageValues(kPagePicture, base, s);
+    CopyPageValues(kPageColor, base, s);
+    CopyPageValues(kPageTube, base, s);
+    CHECK_EQ(s.hdrGame, 0);
+    CHECK_NEAR(s.hdrWhite, 203.0, 1e-6);
+    CHECK_NEAR(s.cornerFocus, 0.0, 1e-9);
+    for (const auto& [key, value] : SettingsValues(s))
+        if (key == "hdr_game" || key == "hdr_white") CHECK(value.empty());
+    UseIni("[default]\nhdr_game=7\nhdr_white=5\ncorner_focus=9\n");   // out of range
+    s = LoadSettings("game.exe");
+    CHECK_EQ(s.hdrGame, 2);
+    CHECK_NEAR(s.hdrWhite, 80.0, 1e-6);
+    CHECK_NEAR(s.cornerFocus, 1.0, 1e-6);
+}
+
+TEST("corner focus travels with misconvergence in one value, and presets carry it") {
+    CHECK_NEAR(PackConvergence(0.0f, 0.0f), 0.0, 1e-9);
+    CHECK_NEAR(PackConvergence(0.35f, 0.0f), 0.35, 1e-6);   // as before 0.44
+    for (float conv : {0.0f, 0.25f, 1.0f})
+        for (float focus : {0.01f, 0.5f, 1.0f}) {
+            const float v = PackConvergence(conv, focus);   // crt.frag's cornerFocus() and misconvergence()
+            CHECK_NEAR(std::floor(v * 0.5f) * 0.01f, focus, 1e-4);
+            CHECK_NEAR(v - 2.0f * std::floor(v * 0.5f), conv, 1e-4);
+        }
+    Settings s = FactorySettings();
+    CHECK(WritePreset(MakePreset(s, "x", "", "", "0.44.0")).find("corner_focus") == std::string::npos);   // files as before 0.44
+    s.cornerFocus = 0.6f;
+    CHECK(PresetHasShape(s));
+    CHECK_NEAR(MakePreset(s, "x", "", "", "0.44.0").look.cornerFocus, 0.6, 1e-6);
+}
+
+TEST("HDR games: a float pixel's brightness for the search for black bars") {
+    const uint16_t black[3] = {0, 0, 0}, white[3] = {0x3c00, 0, 0}, quarter[3] = {0, 0x3400, 0}, bright[3] = {0, 0, 0x4a00},
+                   negative[3] = {0xbc00, 0, 0};
+    CHECK_EQ((int)rt::LevelFloat(black), 0);
+    CHECK_EQ((int)rt::LevelFloat(white), 255);
+    CHECK_EQ((int)rt::LevelFloat(quarter), 127);
+    CHECK_EQ((int)rt::LevelFloat(bright), 255);
+    CHECK_EQ((int)rt::LevelFloat(negative), 0);
 }
 
 // ---------------------------------------------------------------- 0.16: video players and the Auto picture shape

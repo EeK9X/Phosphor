@@ -113,18 +113,21 @@ build_windows() {
     $RC -I src/layer src/layer/layer.rc -O coff -o "$out/layer.res"
     $RC -I src/app src/app/app.rc -O coff -o "$out/app.res"
     $CXX $CXXFLAGS -shared $LAYER_SRC "$out/layer.res" -o "$out/phosphor_layer.dll" $LDFLAGS -lole32 -lshell32 -luuid
-    # Phosphor.exe, and the same program for the tests, which can also ask a local server for updates (never packed)
+    # Phosphor.exe, and the same program for the tests, which can also ask a local server for updates and use a stand-in
+    # for Windows HDR (never packed)
     local objs="" f o jobs="" test=$out/test
     mkdir -p "$out/obj" "$test"
     for f in $APP_SRC; do
         o=$out/obj/$(basename "$f" .cpp).o
         $CXX $CXXFLAGS -municode -c "$f" -o "$o" & jobs="$jobs $!"
-        [ "$f" = src/app/update.cpp ] || objs="$objs $o"
+        case "$f" in src/app/update.cpp | src/app/windows_hdr.cpp) ;; *) objs="$objs $o" ;; esac
     done
-    $CXX $CXXFLAGS -DPHOSPHOR_TEST_SERVER -municode -c src/app/update.cpp -o "$test/update.o" & jobs="$jobs $!"
+    for f in update windows_hdr; do
+        $CXX $CXXFLAGS -DPHOSPHOR_TEST_SERVER -municode -c "src/app/$f.cpp" -o "$test/$f.o" & jobs="$jobs $!"
+    done
     for f in $jobs; do wait "$f"; done
-    $CXX -municode -mwindows $objs "$out/obj/update.o" "$out/app.res" -o "$out/Phosphor.exe" $LDFLAGS $APP_LIBS
-    $CXX -municode -mwindows $objs "$test/update.o" "$out/app.res" -o "$test/Phosphor.exe" $LDFLAGS $APP_LIBS
+    $CXX -municode -mwindows $objs "$out/obj/update.o" "$out/obj/windows_hdr.o" "$out/app.res" -o "$out/Phosphor.exe" $LDFLAGS $APP_LIBS
+    $CXX -municode -mwindows $objs "$test/update.o" "$test/windows_hdr.o" "$out/app.res" -o "$test/Phosphor.exe" $LDFLAGS $APP_LIBS
     manifest '.\\\\phosphor_layer.dll' "$out/phosphor_layer.json"
     # Direct3D 12/11/10/9 and OpenGL module (loaded into listed games by Phosphor.exe), 64-bit and 32-bit
     dx_module x86_64 "$out" phosphor_dx.dll
@@ -139,6 +142,8 @@ build_windows() {
     # Test stand-ins for Direct3D 12, 11, 10, 9 and OpenGL games (not shipped); 32-bit ones in x86/
     $CXX $CXXFLAGS tests/dx12game.cpp -o "$out/dx12game.exe" $LDFLAGS -ld3d12 -ldxgi -ldxguid
     $CXX $CXXFLAGS tests/sm3check.cpp -o "$out/sm3check.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid
+    $CXX $CXXFLAGS tests/hdrcheck.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp \
+        -o "$out/hdrcheck.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid -lole32 -lshell32 -luuid
     for arch in x86_64 i686; do
         local o=$out; [ $arch = i686 ] && o=$out/x86
         local C=$arch-w64-mingw32-g++-posix
@@ -152,7 +157,7 @@ build_windows() {
 
 # The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
 # Empty: no Experimental build is made or published.
-EXP_FEATURES="the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games)."
+EXP_FEATURES="the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR)."
 
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),
@@ -206,11 +211,11 @@ build_experimental() {
     package experimental "$out/exp/Phosphor.exe"
 }
 
-# A release never holds the screenshot mode (APP_RULES "README screenshots") or the tests' update server, and its
+# A release never holds the screenshot mode (APP_RULES "README screenshots") or the tests' stand-ins, and its
 # programs are linked only to KnownDLLs, which Windows never takes from their folder.
 release_checks() {
     local mark
-    for mark in --screenshot-demo PHOSPHOR_TEST_UPDATE_SERVER; do
+    for mark in --screenshot-demo PHOSPHOR_TEST_UPDATE_SERVER PHOSPHOR_TEST_WINDOWS_HDR; do
         if ! python3 -c 'import sys; sys.exit(sys.argv[2].encode("utf-16-le") in open(sys.argv[1], "rb").read())' "$1" "$mark"; then
             echo "$1 holds $mark: a release can't be built from it" >&2
             exit 1

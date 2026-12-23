@@ -3,6 +3,7 @@
 // block, the status block for Flatline and the log. Everything here runs on the game's present path, so it
 // only reads memory and a few key states per frame.
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -28,7 +29,8 @@ struct SignalParams {
     int32_t decodeSrgb, lineAverage, frame;
     float black;                       // black level 0..0.1
     int32_t limited, transpose;   // limited-range video; vertical game (the grid is transposed)
-    int32_t composite, pad2;      // real composite: 0 off, 1..3 console timing (settings.h)
+    int32_t composite;            // real composite: 0 off, 1..3 console timing (settings.h)
+    int32_t whiteNits;            // games in their own HDR: the nits of normal white (ApplyGameHdr)
 };
 static_assert(sizeof(SignalParams) == 128, "layout must match signal.frag");
 
@@ -40,7 +42,8 @@ struct CrtParams {
     float texW, texH;                  // signal texture size
     float scanStrength, beamMin, beamMax, maskStrength, maskHighlights, blur, glow, brightness, curve;
     int32_t maskType, maskSize, decimateX, encodeSrgb;
-    float convergence, bezelSize, bezelReflect, bezelGlow;   // 0.14: tube and bezel
+    float convergence;                 // PackConvergence (look.h)
+    float bezelSize, bezelReflect, bezelGlow;   // 0.14: tube and bezel
     int32_t curveType, bezelStyle, bezelExtended;
     int32_t transpose;                 // vertical game: the rectangles above are for the transposed screen
     float ditherStep;                  // one output step (1/255 for 8 bits), 0 = no dither
@@ -70,8 +73,14 @@ bool Active();
 // The user's on/off state (settings, Ctrl+F10, the app); false while the compare shortcut is held.
 bool Enabled();
 Settings CurrentSettings();
-// The game's "HDR" switch, without copying the settings (asked once per present).
-bool HdrOutputOn();
+// The game's HDR settings, without copying all of them (asked once per present).
+struct HdrSettings {
+    bool on = false;         // the "HDR" switch
+    int game = 0;            // Settings::hdrGame
+    float white = 203.0f;    // Settings::hdrWhite
+};
+HdrSettings CurrentHdr();
+inline bool HdrOutputOn() { return CurrentHdr().on; }
 
 // Once per present, before drawing: hotkeys, settings from the app. The first call opens the status block
 // (api = kApiVulkan, kApiD3D12, ...) and tells the app the game is running with Phosphor.
@@ -118,6 +127,17 @@ inline uint8_t Level10(uint32_t v) {
     uint32_t m = a > b ? a : b;
     return (uint8_t)((m > c ? m : c) >> 2);
 }
+// Red, green and blue of a linear 16-bit float pixel (scRGB). The square root stands in for the gamma curve.
+inline uint8_t LevelFloat(const uint16_t* half) {
+    float m = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        const int e = (half[i] >> 10) & 31;
+        if ((half[i] & 0x8000u) || e == 0) continue;   // negative, or too small to see
+        const float v = std::ldexp(1.0f + (float)(half[i] & 1023u) / 1024.0f, e - 15);
+        if (v > m) m = v;
+    }
+    return (uint8_t)(m >= 1.0f ? 255.0f : 255.0f * std::sqrt(m));
+}
 // True when this present should take a probe (Auto shape on, filter on, every 4th present).
 bool WantProbe();
 // A probe of a width x height frame: cols holds kProbeLines columns of height levels (column i at cols + i * height),
@@ -157,5 +177,8 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
 // carries 2 + paper white in nits, ditherStep the headroom). Headroom is peak / paper white, 1 to 8.
 float HdrHeadroom(float peakNits, float paperNits);
 void ApplyHdrOutput(PassParams& p, float paperNits, float peakNits);
+// A game that runs in its own HDR (0.44): both passes read and write the game's format, HDR10 (hdr10) or scRGB, in BT.2020
+// light with the game's normal white (whiteNits, Settings::hdrWhite) at 1.0.
+void ApplyGameHdr(PassParams& p, bool hdr10, float whiteNits, float peakNits);
 
 }  // namespace phosphor::rt

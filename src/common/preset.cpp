@@ -55,6 +55,7 @@ const LookKey kKeys[] = {
     I("bezel_color", bezelColor, true),   // 0.31
     B("bezel_fit", bezelFit, true),
     B("mask_soft", maskSoft, false),   // 0.35
+    F("corner_focus", cornerFocus, true),   // 0.44
 };
 #undef F
 #undef I
@@ -339,7 +340,10 @@ std::string WritePreset(const Preset& p) {
     out += "\n[look]\n";
     out += "crt_model=" + std::to_string(p.look.model) + "\n";
     out += std::string("model_shape=") + (p.look.modelShape ? "1" : "0") + "\n";
-    for (const LookKey& k : kKeys) out += std::string(k.key) + "=" + ValueText(p.look, k) + "\n";
+    for (const LookKey& k : kKeys) {
+        if (std::strcmp(k.key, "corner_focus") == 0 && p.look.cornerFocus < 0.005f) continue;   // 0.44: only when used
+        out += std::string(k.key) + "=" + ValueText(p.look, k) + "\n";
+    }
     if (p.gameType == 0 || p.gameType == 1) out += "game_type=" + std::to_string(p.gameType) + "\n";   // 0.31
     return out;
 }
@@ -396,7 +400,7 @@ bool PresetLookEquals(const Settings& s, const Settings& look, bool withShape) {
 }
 
 bool PresetHasShape(const Settings& look) {
-    return look.curve > 0.004f || look.convergence > 0.004f || look.bezel != 0;
+    return look.curve > 0.004f || look.convergence > 0.004f || look.cornerFocus > 0.004f || look.bezel != 0;
 }
 
 // ---------------------------------------------------------------- folder

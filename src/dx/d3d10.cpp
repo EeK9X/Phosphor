@@ -254,7 +254,7 @@ private:
         if (copy_ && (d.Width != width_ || d.Height != height_ || d.Format != format_ || d.SampleDesc.Count != samples_))
             FreeTarget();
         if (!copy_) {
-            if (!PlanSdrFormat(d.Format, swap, color, shaderSrgb_)) {
+            if (!PlanFormat(d.Format, color, shaderSrgb_)) {
                 Unsupported("this version handles SDR only.", (int)d.Format);
                 return false;
             }
@@ -314,8 +314,7 @@ private:
             timer.begin->End();
         }
         if (rt::WantProbe()) rt::NoProbe("Direct3D 10");
-        const rt::PassParams params = rt::MakeParams(width_, height_, shaderSrgb_, shaderSrgb_,
-                                                       format_ == DXGI_FORMAT_R10G10B10A2_UNORM ? 10 : 8);
+        const rt::PassParams params = MakeSwapParams(format_, width_, height_, shaderSrgb_, color);
         void* mapped = nullptr;
         if (SUCCEEDED(cb_->Map(D3D10_MAP_WRITE_DISCARD, 0, &mapped))) {
             std::memcpy(mapped, &params.crt, sizeof(params.crt));

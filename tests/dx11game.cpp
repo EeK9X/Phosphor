@@ -1,19 +1,20 @@
 // Test stand-in for a Direct3D 11 or 10 game. Runs under Wine or on Windows.
 //   dx11game.exe [--api d3d11|d3d10] [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N]
 //                [--format unorm|srgb|bgra|rgb10|fp16] [--msaa N] [--flip] [--status-out FILE] [--hold-at N]
-//                [--minimize-at N]
+//                [--minimize-at N] [--hdr10-at N]
 // Draws color bars and a moving white box (uploaded from the CPU), presents with Present(1, 0).
 // Before each present it binds a render target, viewport and topology of its own, and checks after the present
 // that they are still bound: Phosphor must put the game's pipeline state back exactly.
 // --msaa draws into a multisampled back buffer (a clear only). --flip uses a flip-discard swap chain.
-// --minimize-at minimizes the window.
+// --minimize-at minimizes the window. --hdr10-at says at frame N that the picture is HDR10, as a game that turns its own
+// HDR on does.
 // At the end it writes the Phosphor status block (if any) and the results to --status-out.
 
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
 #include <windows.h>
 #include <d3d10.h>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_4.h>
 
 #include <cstdio>
 #include <cstring>
@@ -230,7 +231,7 @@ struct Game10 {
 }  // namespace
 
 int main(int argc, char** argv) {
-    int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, minimizeAt = -1;
+    int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, minimizeAt = -1, hdr10At = -1;
     std::string load, statusOut;
     bool early = false, flip = false;
     for (int a = 1; a < argc; ++a) {
@@ -243,6 +244,7 @@ int main(int argc, char** argv) {
         else if (k == "--resize-at") resizeAt = std::atoi(next().c_str());
         else if (k == "--hold-at") holdAt = std::atoi(next().c_str());
         else if (k == "--minimize-at") minimizeAt = std::atoi(next().c_str());
+        else if (k == "--hdr10-at") hdr10At = std::atoi(next().c_str());
         else if (k == "--status-out") statusOut = next();
         else if (k == "--load-early") early = true;
         else if (k == "--flip") flip = true;
@@ -339,6 +341,14 @@ int main(int argc, char** argv) {
             std::fprintf(g_out, "minimized: %d\n", IsIconic(hwnd) ? 1 : 0);
             std::fflush(g_out);
         }
+        if (f == hdr10At) {
+            IDXGISwapChain3* swap3 = nullptr;
+            hr = swap->QueryInterface(__uuidof(IDXGISwapChain3), (void**)&swap3);
+            if (SUCCEEDED(hr)) hr = swap3->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+            if (swap3) swap3->Release();
+            std::fprintf(g_out, "HDR10 at frame %d: hr=0x%08lx\n", f, (unsigned long)hr);
+            std::fflush(g_out);
+        }
         const int shown = holdAt >= 0 && f >= holdAt ? holdAt : f;
         if (g_d3d10) {
             g10.Draw(shown);
@@ -360,9 +370,9 @@ int main(int argc, char** argv) {
     if (h) {
         auto* s = (const phosphor::StatusBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, 0);
         if (s)
-            std::fprintf(g_out, "status: version %u enabled %u output %u api %u frames %llu gpuMs %.3f lines %u\n",
+            std::fprintf(g_out, "status: version %u enabled %u output %u api %u frames %llu gpuMs %.3f lines %u hdr %u\n",
                          s->version, s->enabled, s->output, s->version >= 3 ? s->api : 0, (unsigned long long)s->frames,
-                         s->gpuMs, s->sourceLines);
+                         s->gpuMs, s->sourceLines, s->version >= 3 ? s->hdr : 0);
     } else {
         std::fprintf(g_out, "status: none\n");
     }

@@ -112,10 +112,13 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "video_levels") s.videoLevels = ParseInt(value, s.videoLevels, 0, 1);
     else if (key == "vertical_game") s.verticalGame = ParseBool(value, s.verticalGame);
     else if (key == "hdr_output") s.hdrOutput = ParseBool(value, s.hdrOutput);
+    else if (key == "hdr_game") s.hdrGame = ParseInt(value, s.hdrGame, 0, 2);
+    else if (key == "hdr_white") s.hdrWhite = ParseFloat(value, s.hdrWhite, 80.f, 480.f);
     else if (key == "exp.composite") s.composite = ParseInt(value, s.composite, 0, 3);
     else if (key == "screen_curve") s.curve = ParseFloat(value, s.curve, 0.f, 1.f);
     else if (key == "curve_type") s.curveType = ParseInt(value, s.curveType, 0, 1);
     else if (key == "convergence") s.convergence = ParseFloat(value, s.convergence, 0.f, 1.f);
+    else if (key == "corner_focus") s.cornerFocus = ParseFloat(value, s.cornerFocus, 0.f, 1.f);
     else if (key == "bezel") s.bezel = ParseInt(value, s.bezel, 0, 4);
     else if (key == "bezel_size") s.bezelSize = ParseFloat(value, s.bezelSize, 0.5f, 1.5f);
     else if (key == "bezel_reflection") s.bezelReflect = ParseFloat(value, s.bezelReflect, 0.f, 2.f);
@@ -169,12 +172,15 @@ std::vector<std::pair<std::string, std::string>> SettingsValues(const Settings& 
     put("black_level", num3(s.blackLevel));
     put("video_levels", std::to_string(s.videoLevels));
     put("vertical_game", s.verticalGame ? "1" : "0");
-    // The key is there only while on (0.25).
+    // These keys are there only while changed (0.25, 0.44).
     put("hdr_output", s.hdrOutput ? "1" : "");
+    put("hdr_game", s.hdrGame ? std::to_string(s.hdrGame) : "");
+    put("hdr_white", s.hdrWhite != Settings().hdrWhite ? std::to_string((int)std::lround(s.hdrWhite)) : "");
     put("exp.composite", std::to_string(s.composite));
     put("screen_curve", num(s.curve));
     put("curve_type", std::to_string(s.curveType));
     put("convergence", num(s.convergence));
+    put("corner_focus", num(s.cornerFocus));
     put("bezel", std::to_string(s.bezel));
     put("bezel_size", num(s.bezelSize));
     put("bezel_reflection", num(s.bezelReflect));
@@ -593,6 +599,7 @@ const char* DefaultSettingsText() {
         "screen_curve = 0.0        ; 0..1, curved glass with rounded corners (0 = flat)\n"
         "curve_type = 0            ; 0 spherical (most TVs), 1 cylindrical (Trinitron: flat top to bottom)\n"
         "convergence = 0.0         ; 0..1, red and blue drift apart toward the corners\n"
+        "corner_focus = 0.0        ; 0..1, the picture softens toward the corners\n"
         "bezel = 0                 ; 0 off, 1 home TV, 2 PVM, 3 slim, 4 rounded\n"
         "bezel_size = 1.0          ; 0.5..1.5, width of the bezel\n"
         "bezel_reflection = 1.0    ; 0..2, the picture reflected on the bezel\n"
@@ -691,6 +698,7 @@ void ApplyModelShape(Settings& s, int model) {
     };
     const Shape& m = shapes[(model > kModelCustom && model < kModelCount) ? model : kModelCustom];
     s.curve = m.curve; s.curveType = m.type; s.convergence = m.convergence; s.bezel = m.bezel;
+    s.cornerFocus = 0.0f;
 }
 
 void CopyPageValues(int page, const Settings& f, Settings& t) {
@@ -698,6 +706,7 @@ void CopyPageValues(int page, const Settings& f, Settings& t) {
     case kPagePicture:
         t.sourceLines = f.sourceLines; t.sourceWidth = f.sourceWidth; t.decimateX = f.decimateX; t.lineAverage = f.lineAverage;
         t.aspect = f.aspect; t.evenLines = f.evenLines; t.scanStrength = f.scanStrength; t.beamMin = f.beamMin; t.beamMax = f.beamMax; t.hdrOutput = f.hdrOutput;
+        t.hdrGame = f.hdrGame;
         break;
     case kPageScreen:
         t.mask = f.mask; t.maskSize = f.maskSize; t.maskBgr = f.maskBgr; t.maskStrength = f.maskStrength;
@@ -709,10 +718,10 @@ void CopyPageValues(int page, const Settings& f, Settings& t) {
         break;
     case kPageColor:
         t.gamma = f.gamma; t.temperature = f.temperature; t.saturation = f.saturation; t.phosphors = f.phosphors;
-        t.brightness = f.brightness;
+        t.brightness = f.brightness; t.hdrWhite = f.hdrWhite;
         break;
     case kPageTube:
-        t.curve = f.curve; t.curveType = f.curveType; t.convergence = f.convergence; t.blackLevel = f.blackLevel;
+        t.curve = f.curve; t.curveType = f.curveType; t.convergence = f.convergence; t.cornerFocus = f.cornerFocus; t.blackLevel = f.blackLevel;
         break;
     case kPageBezel:
         t.bezel = f.bezel; t.bezelColor = f.bezelColor; t.bezelFit = f.bezelFit; t.bezelExtended = f.bezelExtended;

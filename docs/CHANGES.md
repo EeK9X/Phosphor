@@ -5,6 +5,12 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.44.0
+- When HDR is on for a game, Windows HDR now also goes back off if Phosphor crashes or is ended while the game runs. If Windows refuses at first, Phosphor tries again.
+- New slider, Corner softness (Tube page): softens the picture toward the corners, as on an old wide-angle tube. Off by default.
+- Experimental: the CRT filter for games that run in their own HDR, in DirectX 11 and 12. Set HDR on the Picture page to On. If Phosphor can't tell whether the game is in HDR, it asks you to choose.
+- Experimental: HDR game white (Color page) sets how bright normal white is in that game, so the filter knows what counts as a highlight.
+
 ## 0.43.0
 - Hold Ctrl+F6 in a game to see it without the filter; let go and the filter is back. Options has the shortcut.
 - New shape, Stretch to 4:3 (Picture page): shows DOS, SNES and NES games as wide as on an old monitor or TV when an emulator draws them with square pixels. Works in DirectX 9 and 11, OpenGL and Vulkan.

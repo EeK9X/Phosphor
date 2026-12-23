@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../layer/runtime.h"
+#include "hdr_kind.h"
 #include "../layer/status.h"
 
 namespace phosphor::dx {
@@ -48,14 +49,19 @@ bool Sm4Shaders(const std::vector<char>** vs, const std::vector<char>** signalPs
 struct ColorInfo {
     bool known = false;
     DXGI_COLOR_SPACE_TYPE space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    HdrKind kind = HdrKind::kSdr;   // what the picture holds (phosphor_dx.cpp's UpdateHdrKind)
+    bool filterHdr = false;         // HDR pictures are filtered too (Experimental, with the HDR switch on)
+    float whiteNits = 203.0f;       // for those: the game's normal white and the display's peak
+    float peakNits = 1000.0f;
 };
-// True when a 10-bit swap chain carries HDR10 rather than SDR.
-bool IsHdr10(IDXGISwapChain* swap, const ColorInfo& color);
 
-// How the Direct3D 10/11 pass handles a back buffer format: false if it doesn't (HDR or unusual).
+// The parameters for a frame of that swap chain: as rt::MakeParams, or for the game's own HDR. shaderSrgb: PlanFormat's.
+rt::PassParams MakeSwapParams(DXGI_FORMAT format, UINT width, UINT height, bool shaderSrgb, const ColorInfo& color);
+
+// How the passes handle a back buffer format: false if they don't (HDR that isn't filtered, or unusual).
 // shaderSrgb: the shader decodes and encodes sRGB itself (UNORM and 10-bit formats); false for _SRGB formats,
 // whose views do it in hardware.
-bool PlanSdrFormat(DXGI_FORMAT format, IDXGISwapChain* swap, const ColorInfo& color, bool& shaderSrgb);
+bool PlanFormat(DXGI_FORMAT format, const ColorInfo& color, bool& shaderSrgb);
 
 // A Direct3D 10 or 11 swap chain's pass. One per swap chain; it lives as long as the swap chain.
 struct Backend {

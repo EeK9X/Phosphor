@@ -31,4 +31,10 @@ float MaskedChannelSoft(float c, float m, float mSoft, float softPeak, float str
 using YiqAt = void (*)(const void* ctx, int k, float yiq[3]);
 void CompositeDecode(YiqAt row, const void* ctx, int x, int line, int frame, int timing, double columns, float out[3]);
 
+// Corner misconvergence 0..1 and corner focus 0..1 in one value: the CRT pass's 128 bytes are full.
+inline float PackConvergence(float convergence, float focus) {
+    auto unit = [](float v) { return v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f; };
+    return unit(convergence) + 2.0f * (float)(int)(unit(focus) * 100.0f + 0.5f);
+}
+
 }  // namespace phosphor

@@ -58,6 +58,7 @@ struct Chain {
     IUnknown* standIns[kMaxBuffers] = {};   // ID3D11Texture2D or ID3D12Resource, held
     DXGI_FORMAT typed = DXGI_FORMAT_UNKNOWN, typeless = DXGI_FORMAT_UNKNOWN;
     Output out;
+    DXGI_COLOR_SPACE_TYPE gameSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;   // the last one the game asked for
 };
 
 SRWLOCK gLock = SRWLOCK_INIT;
@@ -214,6 +215,8 @@ float SdrWhiteNits(const wchar_t* gdiName) {
     return 0.0f;
 }
 
+}  // namespace
+
 // Whether the display under the swap chain's window has Windows HDR on; its peak and paper white.
 bool DisplayHdr(IDXGISwapChain* swap, HWND window, Output& out) {
     // Tests under Wine (PHOSPHOR_TEST_HDR_DISPLAY=1), which has no HDR displays; Windows never sets it.
@@ -225,6 +228,16 @@ bool DisplayHdr(IDXGISwapChain* swap, HWND window, Output& out) {
     const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
     IDXGIFactory1* factory = nullptr;
     if (FAILED(swap->GetParent(__uuidof(IDXGIFactory1), (void**)&factory)) || !factory) return false;
+    if (!factory->IsCurrent()) {
+        // The game's factory still knows the displays as they were before Windows HDR went on or off.
+        using CreateFn = HRESULT(WINAPI*)(REFIID, void**);
+        auto create = (CreateFn)(void*)GetProcAddress(GetModuleHandleW(L"dxgi.dll"), "CreateDXGIFactory1");
+        IDXGIFactory1* fresh = nullptr;
+        if (create && SUCCEEDED(create(__uuidof(IDXGIFactory1), (void**)&fresh)) && fresh) {
+            factory->Release();
+            factory = fresh;
+        }
+    }
     bool found = false, hdr = false;
     IDXGIAdapter1* adapter = nullptr;
     for (UINT a = 0; !found && factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
@@ -249,6 +262,8 @@ bool DisplayHdr(IDXGISwapChain* swap, HWND window, Output& out) {
     if (!(out.peakNits > 0.0f)) out.peakNits = 1000.0f;
     return found && hdr;
 }
+
+namespace {
 
 // Another HDR conversion in the game: RenoDX, Luma, Special K or the AutoHDR add-on (by their files' names).
 bool OtherHdrLoaded() {
@@ -487,6 +502,14 @@ DXGI_FORMAT GameFormat(IDXGISwapChain* swap) {
     return f;
 }
 
+DXGI_COLOR_SPACE_TYPE GameSpace(IDXGISwapChain* swap) {
+    AcquireSRWLockShared(&gLock);
+    const Chain* c = FindLocked(swap);
+    const DXGI_COLOR_SPACE_TYPE space = c ? c->gameSpace : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    ReleaseSRWLockShared(&gLock);
+    return space;
+}
+
 // One resize, with the game's own arguments. Converts, keeps converted, or puts the game's format back.
 HRESULT Resize(IDXGISwapChain* swap, const ResizeCall& r) {
     const DXGI_FORMAT was = GameFormat(swap);   // UNKNOWN: not converted
@@ -517,10 +540,13 @@ HRESULT Resize(IDXGISwapChain* swap, const ResizeCall& r) {
         return hr;
     }
     if (was == DXGI_FORMAT_UNKNOWN) return RealResize(swap, r, r.format);
-    // Converted before, not wanted now (switched off): the game's own format and color space again.
+    // Converted before, not wanted now (switched off, or the game turned its own HDR on): the game's own format and color
+    // space again.
+    DXGI_COLOR_SPACE_TYPE space = GameSpace(swap);
+    if (game == kHdrFormat && space == DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709) space = DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
     Forget(swap);
     const HRESULT hr = RealResize(swap, r, game);
-    SetColorSpace(swap, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+    SetColorSpace(swap, space);
     Log("HDR output off: the game's own format again.");
     return hr;
 }
@@ -834,5 +860,19 @@ bool Target(IDXGISwapChain* swap, UINT index, REFIID riid, void** real, void** s
 }
 
 bool OwnColorSpaceCall() { return tOwn > 0; }
+
+bool HoldColorSpace(IDXGISwapChain* swap, DXGI_COLOR_SPACE_TYPE space) {
+    if (tOwn > 0) return false;   // Phosphor's own call
+    AcquireSRWLockExclusive(&gLock);
+    Chain* c = FindLocked(swap);
+    if (c) c->gameSpace = space;
+    ReleaseSRWLockExclusive(&gLock);
+    return c != nullptr;
+}
+
+bool CanConvert(DXGI_FORMAT format) {
+    DXGI_FORMAT typeless{};
+    return Typeless8Bit(format, typeless);
+}
 
 }  // namespace phosphor::dx::hdr

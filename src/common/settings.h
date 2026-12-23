@@ -48,6 +48,10 @@ struct Settings {
     int   videoLevels = 0;       // 0 full range (PC), 1 limited range 16..235 (video): stretched to full range
     bool  verticalGame = false;  // TATE: a vertical arcade game shown upright, lines run up and down
     bool  hdrOutput = false;     // 0.25: HDR output for SDR Direct3D 11 and 12 games (src/dx/hdr_output.cpp)
+    // Games that run in their own HDR (0.44, Experimental, with hdrOutput on): what a 10-bit game's picture is when Phosphor
+    // can't tell (0 not said, 1 HDR10, 2 SDR), and how bright the game shows normal white, in nits.
+    int   hdrGame = 0;
+    float hdrWhite = 203.0f;     // 80..480
     // Real composite (0.26): the composite and RF cables are modulated onto
     // a color subcarrier and decoded like a TV, which makes rainbows, dot crawl and blends dithering. 0 off (blur only),
     // 1 most consoles (PS1, Saturn, N64), 2 NES and SNES, 3 Mega Drive / Genesis: how the subcarrier's phase moves from
@@ -59,6 +63,7 @@ struct Settings {
     float curve = 0.0f;          // screen curve 0..1: 0 = flat glass, square corners; more bulges the picture and rounds its corners
     int   curveType = 0;         // 0 spherical (most TVs), 1 cylindrical (Trinitron: curved across, flat top to bottom)
     float convergence = 0.0f;    // corner misconvergence 0..1
+    float cornerFocus = 0.0f;    // 0..1: the beam widens toward the corners (0.44)
     int   bezel = 0;             // 0 off, 1 home TV, 2 PVM, 3 slim, 4 rounded
     float bezelSize = 1.0f;      // 0.5..1.5, the style's own width = 1
     float bezelReflect = 1.0f;   // 0..2, reflection of the picture on the bezel

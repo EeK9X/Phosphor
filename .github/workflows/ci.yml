@@ -255,6 +255,16 @@ jobs:
         timeout-minutes: 15
         run: bash tests/hdr_output_test.sh
 
+      - name: "App test: Windows HDR goes on with the game and off after it, also after a crash"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/windows_hdr_test.sh
+
+      - name: "Filter test: games in their own HDR (Experimental)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 25
+        run: bash tests/hdr_game_test.sh
+
       - name: "UI test: CRT model sample picture and Undo"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10
@@ -328,7 +338,9 @@ jobs:
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
           mkdir -p build/screen-win/old
           cp -r dist/Phosphor-*-experimental/* build/screen-win/old/
-          cp tests/windows/old_games_test.ps1 build/screen-win/
+          cp tests/windows/old_games_test.ps1 tests/windows/hdr_game_test.ps1 build/screen-win/
+          mkdir -p build/screen-win/hdr
+          cp build/win/dx11game.exe build/win/dx12game.exe build/win/exp/phosphor_dx.dll build/screen-win/hdr/
           x86_64-w64-mingw32-g++-posix -O2 -municode tests/oldgame.cpp -o build/screen-win/oldgame.exe -static -s -lddraw -ldxguid -luser32
           # The test video for the real browsers: 20 s of a moving test pattern, VP9 (no copy protection), looped by the page.
           command -v ffmpeg >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
@@ -388,6 +400,10 @@ jobs:
         if: always()
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File screen\old_games_test.ps1 screen
+      - name: "Games that turn their own HDR on (Experimental)"
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\hdr_game_test.ps1 screen
       - name: "Programs use Windows' own DLLs"
         if: always()
         shell: powershell

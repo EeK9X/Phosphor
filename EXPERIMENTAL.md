@@ -7,6 +7,7 @@ days (Stable or remove). A feature moves to Stable only with EeK's go.
 | Feature | Added | Criteria | 14-day check | 45-day check |
 | --- | --- | --- | --- | --- |
 | Old games: the CRT filter through the screen copy for DirectDraw and DirectX 8 and older (Options, General, `[app] exp.old_games`) | 0.43.0 | Changes how the screen is copied and drawn over; only a stand-in game is tested, on Windows without a graphics card | 2027-01-06 | 2027-02-06 |
+| HDR games: the CRT filter for DirectX 11 and 12 games in their own HDR, HDR10 and scRGB (Picture page, HDR; Color page, HDR game white; `hdr_output`, `hdr_game`, `hdr_white`) | 0.44.0 | Works on the game's HDR picture every frame; Wine has no HDR screen, so only stand-in games and measured patches are tested | 2027-01-06 | 2027-02-06 |
 
 Publishing: an Experimental build is published only while this table has shipped features. Then every Stable release also gets an Experimental build (Stable plus the test features, same version);
 `build.sh` writes its notes: "Same as Stable x.y, no new experimental changes" (unless a `docs/CHANGES.md` line starts with

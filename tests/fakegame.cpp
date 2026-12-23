@@ -5,6 +5,8 @@
 //                           (F10: like Ctrl+F10; F7 / F8: like the previous / next preset shortcuts)
 //   fakegame.exe --core A --core2 B   like RetroArch (0.38): also loads core DLL A, titles the window "RetroArch A 1.0",
 //                           and F6 swaps to core B (unloads one, loads the other, retitles), as loading other content does
+//   fakegame.exe --layer --hdr   says its HDR output is waiting while Phosphor's HDR switch is on, so Phosphor turns
+//                           Windows HDR on (0.44)
 // With --layer it appends every settings change it receives to fakegame.log next to itself.
 
 #include <windows.h>
@@ -19,6 +21,7 @@
 namespace {
 
 bool g_layer = false;
+bool g_hdr = false;
 phosphor::StatusBlock* g_status = nullptr;
 phosphor::ControlBlock* g_control = nullptr;
 uint32_t g_generation = 0;
@@ -76,12 +79,14 @@ void Frame() {
                       g_control->exe, s.enabled, s.sourceLines, s.decimateX, s.mask, s.scanStrength, s.maskStrength,
                       s.blur, s.brightness);
         Log(buf);
+        if (g_hdr) g_hdr = s.hdrOutput != 0;
         if (std::strcmp(g_control->exe, "conker.exe") == 0) {
             g_on = s.enabled != 0;
             g_mask = s.mask;
         }
     }
-    phosphor::WriteStatus(g_status, g_on, g_on ? 0.42f : -1.0f, 480, g_frames, g_on, g_mask, 1);
+    phosphor::WriteStatus(g_status, g_on, g_on ? 0.42f : -1.0f, 480, g_frames, g_on, g_mask, 1,
+                          g_hdr ? phosphor::kHdrWaiting : phosphor::kHdrOff);
 }
 
 LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -115,6 +120,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmd, int) {
     g_layer = wcsstr(cmd, L"--layer") != nullptr;
+    g_hdr = wcsstr(cmd, L"--hdr") != nullptr;
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     char selfA[MAX_PATH];

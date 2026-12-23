@@ -117,7 +117,7 @@ std::string MpvShader(const Settings& in, const char* version) {
            ", " + F(std::clamp(st.curve, 0.0f, 1.0f)) + ",\n";
     out += "        " + I(std::clamp(st.mask, 0, 3)) + ", " + I(maskSize | (st.maskBgr ? 16 : 0) | (st.maskSoft ? 32 : 0)) + ", " + I(st.decimateX ? 1 : 0) +
            ", 1,\n";
-    out += "        " + F(std::clamp(st.convergence, 0.0f, 1.0f)) + ", " + F(bezelK) + " * r.w, " +
+    out += "        " + F(PackConvergence(st.convergence, st.cornerFocus)) + ", " + F(bezelK) + " * r.w, " +
            F(std::clamp(st.bezelReflect, 0.0f, 2.0f)) + ", " + F(std::clamp(st.bezelGlow, 0.0f, 1.0f)) + ",\n";
     // No transpose; mpv dithers its own output, so Phosphor's dither stays off.
     out += "        " + I(st.curveType == 1 ? 1 : 0) + ", " + I(bezel | (bezel && st.bezelColor == 1 ? 16 : 0)) + ", " + I(bezel && st.bezelExtended ? 1 : 0) + ", 0, 0.0);\n";

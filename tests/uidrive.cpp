@@ -14,6 +14,7 @@
 //   uidrive.exe - pick <n>                      waits for a popup menu and picks its n-th item (from 0) with the keyboard
 //   uidrive.exe - menukeys <vk>...              sends keys (decimal virtual-key codes) to the open popup menu on top
 //   uidrive.exe - key <class> <vk>              sends a key press to the first window of a class (a test game)
+//   uidrive.exe - close                         closes the main window, as its X does
 //   uidrive.exe - visible                       prints whether the main window is shown
 //   uidrive.exe - rect <class>                  prints the screen rectangle of the first window of a class
 // Dialogs are Phosphor's message dialogs and, since 0.37, Browse presets and Pick over the game (their own classes).
@@ -233,6 +234,10 @@ int wmain(int argc, wchar_t** argv) {
         if (!w) return 2;
         PostMessageW(w, WM_KEYDOWN, _wtoi(argv[4]), 0);
         return 0;
+    }
+    if (std::wstring(argv[2]) == L"close") {
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        return main && PostMessageW(main, WM_CLOSE, 0, 0) ? 0 : 2;
     }
     if (std::wstring(argv[2]) == L"visible") {
         HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
