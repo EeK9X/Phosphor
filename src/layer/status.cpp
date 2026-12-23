@@ -27,19 +27,29 @@ void InitStatus(StatusBlock* s, uint32_t api) {
 }
 
 #ifdef _WIN32
+static HANDLE g_statusMap;
+
 StatusBlock* OpenStatusBlock(uint32_t api, uint32_t pid) {
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
     HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(StatusBlock), name);
     if (!h) return nullptr;
-    // The view stays open for the life of the process, so the block stays visible.
     auto* s = (StatusBlock*)MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, sizeof(StatusBlock));
-    CloseHandle(h);
-    if (!s) return nullptr;
+    if (!s) {
+        CloseHandle(h);
+        return nullptr;
+    }
+    g_statusMap = h;   // open while the block is in use: the name goes with the last handle, not with the view
     std::memset(s, 0, sizeof(*s));
     InitStatus(s, api);
     s->pid = pid;
     return s;
+}
+
+void CloseStatusBlock(StatusBlock* s) {
+    if (s) UnmapViewOfFile(s);
+    if (g_statusMap) CloseHandle(g_statusMap);
+    g_statusMap = nullptr;
 }
 #endif
 

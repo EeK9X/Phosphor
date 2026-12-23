@@ -84,7 +84,10 @@ int RunDirect3D8(HWND window, bool exclusive, int w, int h, DWORD end) {
     HMODULE dll = LoadLibraryW(L"d3d8.dll");
     auto create = dll ? (IDirect3D8 * (WINAPI*)(UINT))(void*)GetProcAddress(dll, "Direct3DCreate8") : nullptr;
     IDirect3D8* d3d = create ? create(D3D_SDK_VERSION) : nullptr;
-    if (!d3d) return 2;
+    if (!d3d) {
+        std::printf("no Direct3D 8 here (d3d8.dll %s)\n", dll ? "loaded" : "missing");
+        return 2;
+    }
     D3DPRESENT_PARAMETERS pp{};
     pp.BackBufferWidth = (UINT)w;
     pp.BackBufferHeight = (UINT)h;

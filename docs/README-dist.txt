@@ -181,6 +181,7 @@ LIMITS OF THIS VERSION
       its MS\x86 folder (or Glide*.dll from its 3Dfx\x86 folder) next to the game's exe.
     d3d8to9 (DirectX 8 -> DirectX 9): copy its d3d8.dll next to the game's exe.
   DirectDraw and Glide games need dgVoodoo2; DXVK doesn't cover them. Then add the game in Phosphor as usual.
+  The Experimental build can also filter DirectDraw and DirectX 8 games without a wrapper: Options, Old games (test).
 - SDR only. If a game runs in its own HDR mode, the filter stays off for it and the app says so.
 - HDR output ("HDR" on the Picture page, off by default; for video players too): shows a DirectX 11 or 12 SDR game
   in HDR so the mask and scanlines don't darken it. It turns Windows HDR on for that screen while the game runs (if

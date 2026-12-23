@@ -161,6 +161,7 @@ struct Hotkeys {
     unsigned presetNext = 0x77 | (kModCtrl << 16);   // Ctrl+F8
     unsigned compare = 0x75 | (kModCtrl << 16);      // Ctrl+F6 (0.43): shows the game without the filter while held
 };
+// A new shortcut's default never takes keys already given to another one: it stays unset then.
 Hotkeys LoadHotkeys();
 std::string HotkeyName(unsigned code);   // "Ctrl+F10"; empty for 0
 unsigned ParseHotkey(const std::string& text);   // 0 if not understood

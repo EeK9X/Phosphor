@@ -45,6 +45,7 @@ constexpr uint32_t kApiD3D9 = 6;
 void InitStatus(StatusBlock* s, uint32_t api);   // a block of zeros
 #ifdef _WIN32
 StatusBlock* OpenStatusBlock(uint32_t api, uint32_t pid);
+void CloseStatusBlock(StatusBlock* s);
 #endif
 void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uint64_t frames, bool filterOn, int mask,
                  uint32_t output, uint32_t hdr = kHdrOff);

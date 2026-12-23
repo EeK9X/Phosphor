@@ -537,6 +537,7 @@ unsigned ParseHotkey(const std::string& text) {
 
 Hotkeys LoadHotkeys() {
     Hotkeys h;
+    bool compareSet = false;
     ForSection(ReadText(SettingsPath()), "hotkeys", [&](const std::string& k, const std::string& v) {
         const unsigned code = ParseHotkey(v);
         if (!code) return;
@@ -545,8 +546,11 @@ Hotkeys LoadHotkeys() {
         else if (k == "reload") h.reload = code;
         else if (k == "preset_prev") h.presetPrev = code;
         else if (k == "preset_next") h.presetNext = code;
-        else if (k == "compare") h.compare = code;
+        else if (k == "compare") h.compare = code, compareSet = true;
     });
+    if (!compareSet && (h.compare == h.toggle || h.compare == h.mask || h.compare == h.reload || h.compare == h.presetPrev ||
+                        h.compare == h.presetNext))
+        h.compare = 0;
     return h;
 }
 

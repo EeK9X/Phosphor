@@ -801,6 +801,7 @@ const SuggestConsole* SectionConsoleOf(const std::wstring& section) {
 
 void Resize();
 
+void SyncScreenFilter();
 void ApplyGames() {
     ForgetSummaries();
     g_games.Save();
@@ -811,6 +812,7 @@ void ApplyGames() {
     ApplyLoaderSettings(g_games, g_manifest, g_loaderError, PlayersActive() ? &g_players : nullptr);
     g_foreign = ForeignLoaderSettings();
     if (g_hwnd) Resize();
+    SyncScreenFilter();   // old games
 }
 
 // ---------------------------------------------------------------- the running game
@@ -898,7 +900,6 @@ VOID CALLBACK OnProcessExit(PVOID ctx, BOOLEAN) {
     PostMessageW(g_hwnd, kMsgProcessExit, (WPARAM)(uintptr_t)ctx, 0);
 }
 
-void SyncScreenFilter();
 std::wstring g_consoleSent;   // the section whose look the current program shows
 
 void ClearCurrent() {
@@ -936,10 +937,13 @@ bool VulkanLayerPath(const ProcInfo& p) { return p.vulkan && (VulkanInUse(p) || 
 // Wine) may run it on Direct3D 9 or OpenGL inside, which the module then tries, but the card points to a wrapper.
 bool LegacyOnly(const ProcInfo& p) { return p.legacy && !p.wrapper && !p.d3d12 && !p.d3d11 && !p.d3d10; }
 
+// Draws with nothing newer than Direct3D 8. Some newer games load ddraw.dll too, to ask about the graphics card.
+bool OldGame(const ProcInfo& p) { return LegacyOnly(p) && !p.d3d9 && !OpenGlInUse(p) && !VulkanInUse(p); }
+
 // An old game the screen copy may filter (Experimental, 0.43): Phosphor is on for it and never goes into it. Games
 // with anti-cheat stay out, as everywhere.
 bool OldGameCopy(const ProcInfo& p) {
-    return kExperimentalBuild && g_oldGames && LegacyOnly(p) && g_games.Contains(p.path) && p.antiCheat.empty() &&
+    return kExperimentalBuild && g_oldGames && OldGame(p) && g_games.Contains(p.path) && p.antiCheat.empty() &&
            p.readable && !p.dxModule;
 }
 
@@ -1194,6 +1198,8 @@ void OnGameEvent(DWORD pid, int event) {
         return;
     }
     if (g_hasCurrent && pid == g_current.pid) {
+        // The screen copy starts with the saved settings: send what the app shows, unsaved changes too.
+        if (event == kEventStarted && OldGameCopy(g_current)) PushTo(WideToUtf8(SectionFor(g_current.path)), SettingsOf(SectionForProc(g_current)));
         OpenStatus(pid);
         ReadStatus();
         // 0.38: RetroArch's title names its core ("RetroArch Genesis Plus GX 1.7.4"); a new title, a new console.
@@ -1265,9 +1271,10 @@ bool ModuleApi(const ProcInfo& p) { return !VulkanInUse(p) && (p.d3d12 || p.d3d1
 // DirectX 8 and older: a wrapper such as dgVoodoo2 turns them into DirectX 11, which Phosphor filters.
 const wchar_t* kLegacyHelp = L"Phosphor can't filter DirectX 8 or older games directly. Set up DXVK or dgVoodoo2 "
                              L"for this game first. README.txt shows how.";
-std::wstring LegacyHelp() {
-    if (!kExperimentalBuild) return kLegacyHelp;
+std::wstring LegacyHelp(const ProcInfo& p) {
+    if (!kExperimentalBuild || !OldGame(p)) return kLegacyHelp;
     if (!g_oldGames) return std::wstring(kLegacyHelp) + L" Or try Options, Old games (test).";
+    if (p.dxModule) return L"Restart the game to start the filter.";   // the module went in before Old games was on
     return L"Turn on \u201cUse Phosphor in this game\u201d below to filter it through a screen copy.";
 }
 // 32-bit Vulkan games: the Vulkan layer is 64-bit only.
@@ -1392,10 +1399,10 @@ CardView BuildCard() {
             v.statusColor = col::bad;
         } else if (OldGameCopy(p)) {
             v.dot = col::muted;
-            v.status = L"Set the game to a borderless window that fills the screen. The filter starts when it's in front.";
+            v.status = L"The filter starts when the game is in front and fills the screen.";
         } else if (LegacyOnly(p)) {
             v.dot = col::muted;
-            v.status = LegacyHelp();
+            v.status = LegacyHelp(p);
         } else if (ModuleApi(p)) {
             v.dot = col::muted;
             v.status = L"Starting the filter\u2026";
@@ -1409,7 +1416,7 @@ CardView BuildCard() {
     if (vulkanPath)
         v.status = L"Turn on \u201cUse Phosphor in this game\u201d below, then restart the game.";
     else if (LegacyOnly(p))
-        v.status = LegacyHelp();
+        v.status = LegacyHelp(p);
     else if (ModuleApi(p))
         v.status = L"Turn on \u201cUse Phosphor in this game\u201d below to start the filter.";
     else
@@ -2683,7 +2690,7 @@ void PaintOptionsText(HDC dc) {
         Text(dc, HotkeyLabel(kHotkeyIds[i]), Rc(rx, 120 + i * kKeyRowH, 160, kKeyRowH), g_fontBody, col::text, kLine);
         if (const Widget* w = Find(kHotkeyIds[i])) {
             const bool cap = g_capture == kHotkeyIds[i];
-            Text(dc, cap ? L"Press keys…" : HotkeyText(*HotkeyFor(kHotkeyIds[i])), w->rc, cap ? g_fontBody : g_fontStrong,
+            Text(dc, cap ? L"Press keys…" : *HotkeyFor(kHotkeyIds[i]) ? HotkeyText(*HotkeyFor(kHotkeyIds[i])) : L"Not set", w->rc, cap ? g_fontBody : g_fontStrong,
                  col::text, kLine | DT_CENTER);
         }
     }
@@ -3213,11 +3220,9 @@ void ToggleCurrentGame() {
         ApplyGames();
         Select(SectionFor(g_current.path), g_current.path);
         MaybeLoadDx(g_current);   // Direct3D and OpenGL: starts right away, no restart
-        SyncScreenFilter();
         return;
     }
     ApplyGames();
-    SyncScreenFilter();
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -5078,7 +5083,7 @@ const wchar_t* TipText(int id) {
     case W_OPT_CLOSE: return L"Keep in tray: closing the window leaves Phosphor in the tray, ready for your games. Quit: closing the window ends Phosphor and switches the filter off in running games.";
     case W_OPT_STARTUP: return L"Starts Phosphor when you sign in to Windows. Portable: turn this off before you delete Phosphor's folder.";
     case W_OPT_VIDEOS: return L"Off: Phosphor is for games only, as before. On: a Videos tab appears, where you can add video players (VLC, mpv, MPC and others) that get the filter with their own look. Games are not affected either way.";
-    case W_OPT_OLDGAMES: return L"Experimental. Filters games that use DirectDraw or DirectX 8 and older: Phosphor copies the screen and draws the look on top, and goes into no game. Turn Phosphor on for the game and let it fill the screen in a borderless window. Games with anti-cheat stay unfiltered.";
+    case W_OPT_OLDGAMES: return L"Experimental. Filters games that use DirectDraw or DirectX 8 and older: Phosphor copies the screen and draws the look on top, and goes into no game. Turn Phosphor on for the game and let it fill the screen. Games with anti-cheat stay unfiltered.";
     case W_VID_ON: return L"Turns the filter on or off in every player on the list. The look is set under Edit video look; in a player, the filter on/off shortcut works too.";
     case W_VID_LOOK: return L"Change how videos look: the same CRT settings as games, saved apart from them. Auto shape finds the black bars around a video.";
     case W_VID_SCREEN: return L"Filters the browsers and Store apps in the list while one fills the screen (a video in full "
@@ -5829,6 +5834,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_DESTROY:
+        g_quitting = true;   // nothing below starts the screen copy again
         StopScreenFilter();
         RemoveTray();
         SetControlWindow(nullptr);

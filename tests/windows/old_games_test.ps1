@@ -1,7 +1,7 @@
 # Old games through the screen copy (0.43, Experimental) on a real Windows desktop (GitHub's windows-2025 runner): the
 # Experimental Phosphor.exe finds a stand-in game (tests/oldgame.cpp) that draws with DirectDraw or Direct3D 8, and
-# filters it without loading anything into it. A borderless game must work. Real (exclusive) full screen is only
-# reported: whether a window can show over it is up to Windows and the driver.
+# filters it without loading anything into it: in a borderless window, in DirectDraw's own full screen, and at
+# 640 x 480. Direct3D 8 is checked only where the runner has it (it needs a graphics driver).
 # Run from a folder holding oldgame.exe and old\ (the Experimental build):
 #   powershell -ExecutionPolicy Bypass -File old_games_test.ps1 <folder>
 param([string]$Dir = ".")
@@ -24,9 +24,9 @@ function Overlay() {
     $o = [U]::FindWindow("PhosphorScreenOverlay", [NullString]::Value)
     return ($o -ne [IntPtr]::Zero) -and [U]::IsWindowVisible($o)
 }
-# Brightness change from one row to the next down the first (white) bar: scanlines make it large.
+# Brightness change from one row to the next down the last (gray) bar: scanlines make it large (white blooms over them).
 function RowStep([System.Drawing.Bitmap]$b) {
-    $x = [int]($b.Width / 10); $y0 = [int]($b.Height / 2) - 100; $sum = 0.0; $prev = -1
+    $x = [int]($b.Width * 9 / 10); $y0 = [int]($b.Height / 2) - 100; $sum = 0.0; $prev = -1
     for ($y = $y0; $y -lt $y0 + 200; $y++) {
         $c = $b.GetPixel($x, $y); $v = ($c.R + $c.G + $c.B) / 3.0
         if ($prev -ge 0) { $sum += [Math]::Abs($v - $prev) }
@@ -68,7 +68,9 @@ function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must) {
         $b.Dispose()
     }
     "overlay visible: $shown"
-    if ($must) {
+    $draws = [bool](Select-String -Quiet -Path (Join-Path $Dir "$name.txt") -Pattern "borderless|exclusive")
+    if (-not $must -and -not $draws) { "not checked: the stand-in can't draw here" }
+    else {
         Check "${name}: the filter starts by itself with the game's settings" ($text -match "settings of oldgame.exe" -and $text -match "Screen copy started")
         Check "${name}: the overlay shows" $shown
         Check "${name}: the game's picture gets scanlines" ($step -gt 4)
@@ -76,14 +78,14 @@ function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must) {
     }
     Stop-Process -Id $old.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep 3
-    if ($must) { Check "${name}: the filter goes when the game ends" (-not (Overlay) -and -not (Get-Process phosphor_screen -ErrorAction SilentlyContinue)) }
+    if ($must -or $draws) { Check "${name}: the filter goes when the game ends" (-not (Overlay) -and -not (Get-Process phosphor_screen -ErrorAction SilentlyContinue)) }
     Stop-Process -Id $phosphor.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep 2
 }
 
 Run-Game "directdraw-borderless" @() $true
-Run-Game "direct3d8-borderless" @("--d3d8") $true
-Run-Game "directdraw-640x480" @("--exclusive", "640", "480") $false
-Run-Game "directdraw-exclusive" @("--exclusive") $false
+Run-Game "direct3d8-borderless" @("--d3d8") $false
+Run-Game "directdraw-640x480" @("--exclusive", "640", "480") $true
+Run-Game "directdraw-exclusive" @("--exclusive") $true
 Run-Game "direct3d8-exclusive" @("--d3d8", "--exclusive") $false
 exit $script:fail

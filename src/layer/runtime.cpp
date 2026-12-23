@@ -509,7 +509,11 @@ bool HdrOutputOn() {
 void ActFor(const std::string& exe, unsigned long pid) {
     EnsureSettingsImpl();
     std::lock_guard<std::mutex> frameLock(gState.frameMutex);
-    if (gState.gamePid == pid) return;
+    if (gState.gamePid == pid) {
+        // Back in the same game: changes sent while nothing was drawn may have been overwritten, so ask for them.
+        if (pid) NotifyApp(phosphor::kEventStarted);
+        return;
+    }
     {
         std::lock_guard<std::mutex> lock(gState.mutex);
         gState.exe = pid ? exe : ExeName();
@@ -522,7 +526,7 @@ void ActFor(const std::string& exe, unsigned long pid) {
     gState.maskOverride = -1;
     gState.offForQuit = false;
     gState.comparing = false;
-    if (gState.status) UnmapViewOfFile(gState.status);
+    phosphor::CloseStatusBlock(gState.status);
     gState.status = nullptr;
     gState.started = false;   // the next frame opens the new status block and tells the app
     std::lock_guard<std::mutex> lock(gBarsMutex);
@@ -684,8 +688,8 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     double ox = ix * W, oy = iy * H, ow = picW, oh = picH;
     // Stretched to 4:3: the height stays, so the scanlines do too, unless the wider picture wouldn't fit. Only from square
     // up to CPS-2's 384 x 224 (1.71): a taller one is a vertical game, a wider one a widescreen game or bars not found
-    // yet (or not looked for, Direct3D 10 and 12).
-    if (st.aspect == kShapeStretch && picW / picH >= 1.0 && picW / picH < 1.74) {
+    // yet. Never where bars can't be looked for (Direct3D 10 and 12): they would count as part of the picture.
+    if (st.aspect == kShapeStretch && !gNoProbeLogged && picW / picH >= 1.0 && picW / picH < 1.74) {
         const double nw = std::min(picH * 4.0 / 3.0, W), nh = nw * 3.0 / 4.0;
         ox += (ow - nw) * 0.5; oy += (oh - nh) * 0.5;
         ow = nw; oh = nh;

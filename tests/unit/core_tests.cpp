@@ -235,6 +235,9 @@ TEST("shortcuts from phosphor.ini; bad ones keep the default") {
     CHECK_EQ(HotkeyName(h.mask), std::string("Ctrl+F11"));
     CHECK_EQ(HotkeyName(h.reload), std::string("Ctrl+Num5"));
     CHECK_EQ(HotkeyName(h.compare), std::string("F4"));
+    UseIni("[hotkeys]\nmask=Ctrl+F6\n");   // from before 0.43: Hold to compare doesn't take its keys
+    CHECK_EQ(HotkeyName(LoadHotkeys().mask), std::string("Ctrl+F6"));
+    CHECK_EQ(LoadHotkeys().compare, 0u);
 }
 
 TEST("shortcut names round-trip through ParseHotkey") {
