@@ -5092,6 +5092,13 @@ void TrayMenu() {
 // ---------------------------------------------------------------- tooltips
 
 // Tooltips: plain sentences that wrap by themselves (no line breaks inside). An optional title goes before a "\n".
+#ifdef PHOSPHOR_EXPERIMENTAL
+#define PHOSPHOR_480I_TIP \
+    L"\n480i (experimental): each frame draws every other line, the way an older TV showed these consoles. Fine lines " \
+    L"shimmer and flicker; pick 480p if that bothers you. A game slower than about 40 fps gets every line, like 480p."
+#else
+#define PHOSPHOR_480I_TIP
+#endif
 const wchar_t* TipText(int id) {
     if (id >= W_VID_REMOVE && id < W_VID_SUGGEST)
         return L"Phosphor stops going into this player. If the player is open now, it keeps the filter until you close it.";
@@ -5106,7 +5113,8 @@ const wchar_t* TipText(int id) {
         if (IsVideoSection()) return L"Lines of the TV the video is shown on\n240p and 480p: US and Japanese TVs (NTSC). 288p and 576p: European TVs (PAL). 480p suits most videos.";
         return L"Match the game's console or computer. The list shows which systems use each one; VGA's 200 lines are drawn twice, as on a VGA monitor.\n"
                L"3D games: raise the emulator's internal resolution and keep this at 240p or 480p. Phosphor redraws the picture "
-               L"with this many lines, so edges look smoother than on the original hardware.";
+               L"with this many lines, so edges look smoother than on the original hardware."
+               PHOSPHOR_480I_TIP;
     case W_CONTENT: return L"3D smooths edges for games drawn in high detail. Pixel art draws each pixel with a smaller, crisper spot, for sprite games.";
     case W_MASK: return L"The tube's color pattern\nGrille: Sony Trinitron, PVM and BVM (stripes). Slot: arcade monitors and many TVs. Dot: most home TVs (shadow mask).";
     case W_MASKSIZE: return L"Screen pixels per red-green-blue group\nSmaller is finer: 2–3 px for PVM and BVM monitors, 4 px for TVs, 6 px for big arcade and home TVs (on a 4K screen).";

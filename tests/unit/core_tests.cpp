@@ -1384,6 +1384,64 @@ TEST("Resolution: TV line counts, then PC modes with their own width") {
     for (int i = 0; i < n; ++i) CHECK(!v[i].pc);
 }
 
+TEST("480i: the frame clock takes turns, repeats a field once in 3600 frames, and stops for a slow game") {
+    rt::FieldClock c;
+    int f = 0;
+    for (int i = 0; i < 60; ++i) f = c.Next(1.0 / 60.0);
+    CHECK(f == 1 || f == 2);
+    int repeats = 0;
+    for (int i = 0; i < 7200; ++i) {
+        const int now = c.Next(1.0 / 60.0);
+        CHECK(now == 1 || now == 2);
+        if (now == f) ++repeats;
+        f = now;
+    }
+    CHECK_EQ(repeats, 2);
+    CHECK(c.Next(0.5) != 0);   // one long frame (loading) doesn't stop it
+    for (int i = 0; i < 100; ++i) f = c.Next(1.0 / 30.0);
+    CHECK_EQ(f, 0);
+    for (int i = 0; i < 100; ++i) f = c.Next(1.0 / 40.0);   // between the two limits: stays as it was
+    CHECK_EQ(f, 0);
+    for (int i = 0; i < 100; ++i) f = c.Next(1.0 / 50.0);   // PAL
+    CHECK(f != 0);
+    for (int i = 0; i < 100; ++i) f = c.Next(1.0 / 40.0);
+    CHECK(f != 0);
+}
+
+TEST("480i: half the lines at the full width, only when it is on and the picture has 400 lines or more") {
+    Settings st = FactorySettings();
+    st.aspect = 1;
+    st.sourceLines = 480;
+    CHECK_EQ(rt::MakeParamsFor(st, 1920, 1080, true, false, 8, 1).srcH, 480u);   // off
+    st.interlaced = true;
+    const rt::PassParams a = rt::MakeParamsFor(st, 1920, 1080, true, false, 8, 1), b = rt::MakeParamsFor(st, 1920, 1080, true, false, 8, 2);
+    CHECK_EQ(a.srcH, 240u);
+    CHECK_EQ(a.srcW, 640u);
+    CHECK_NEAR(rt::FieldShift(a.crt.transpose), -0.25, 1e-9);
+    CHECK_NEAR(rt::FieldShift(b.signal.transpose), 0.25, 1e-9);
+    CHECK_EQ(a.crt.transpose & 1, 0);
+    CHECK_EQ(rt::MakeParamsFor(st, 1920, 1080, true, false).srcH, 480u);   // a slow game: every line
+    st.verticalGame = true;
+    CHECK_EQ(rt::MakeParamsFor(st, 1920, 1080, true, false, 8, 2).crt.transpose, 5);
+    st.verticalGame = false;
+    st.sourceLines = 240;
+    CHECK_EQ(rt::MakeParamsFor(st, 1920, 1080, true, false, 8, 1).srcH, 240u);
+}
+
+TEST("480i: kept, sent to the game, reset with its page, and shown as 480p by the Stable build") {
+    UseIni("[default]\nsource_lines=480\ninterlaced=1\n");
+    Settings s = LoadSettings("game.exe");
+    CHECK(s.interlaced);
+    CHECK(FromLive(ToLive(s)).interlaced);
+    CHECK(!SamePageValues(s, Settings()));
+    CHECK(ResolutionText(s, false) == L"480p");   // the unit tests are a Stable build; interlace_test drives the Experimental one
+    ApplyResolution(s, false, 1);
+    CHECK(!s.interlaced);
+    s.interlaced = true;
+    CopyPageValues(kPagePicture, Settings(), s);
+    CHECK(!s.interlaced);
+}
+
 TEST("Resolution: a PC mode reaches the passes with its own width") {
     Settings st = FactorySettings();
     st.aspect = 1;

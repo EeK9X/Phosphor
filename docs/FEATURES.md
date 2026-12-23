@@ -29,6 +29,7 @@ real Windows PC can show. Add a row with every new feature.
 | Real composite | composite_test | |
 | HDR output, Windows HDR switching | hdr_output_test, windows_hdr_test (a stand-in for the screen), Unit | An HDR screen; Windows' own HDR switch (Wine has no display settings) |
 | HDR games (Experimental): HDR10 and scRGB in DirectX 11 and 12 | hdr_game_test (stand-in games, patches of known brightness), tests/windows/hdr_game_test.ps1 (a game that turns HDR10 on itself), Unit | An HDR screen, real HDR games |
+| 480i (Experimental) | interlace_test (measured fields, a stand-in game, the Resolution list), dx9_32bit_test (both shader versions agree), Unit | How it looks in motion on a real screen; Vulkan games |
 | Corner softness | dx9_32bit_test (both shader versions agree), Unit | |
 | Old games through the screen copy (Experimental): DirectDraw, DirectX 8 and older | old_games_test, tests/windows/old_games_test.ps1 (a stand-in game) | Real old games; games in real full screen or a low resolution |
 | Browser screen copy (rebuilt in 0.36) | videos_test, screen_test, tests/windows/screen_test.ps1, tests/windows/browser_test.ps1 (Edge, Firefox) | A real GPU (hardware video overlays), Windows HDR, copy-protected video, Chrome and Store apps, the yellow capture frame on Windows 11 (the runner keeps it) |

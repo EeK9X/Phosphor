@@ -187,6 +187,8 @@ LIMITS OF THIS VERSION
   games offer their HDR option only while Windows HDR is on; Phosphor turns it on when the game starts. If the Games tab
   asks whether the game is in HDR, choose "On, HDR game" or "On, SDR game" there. HDR game white on the Color page
   should match the game's own paper white or UI brightness setting.
+- 480i (Experimental build; CRT filter tab, Picture page, Resolution): every frame draws every other line, as an older TV
+  showed PS2, GameCube and Dreamcast games. It shimmers and flickers on fine lines. If that bothers you, pick 480p.
 - HDR output ("HDR" on the Picture page, off by default; for video players too): shows a DirectX 11 or 12 SDR game
   in HDR so the mask and scanlines don't darken it. It turns Windows HDR on for that screen while the game runs (if
   the screen supports HDR) and back off when the game or Phosphor closes, also after a crash. It starts the next time the game changes resolution or
@@ -226,7 +228,7 @@ Update channel (About tab): Stable, the default, or Experimental. Experimental b
 are widely tested, and something may not work. They say "Experimental" after the version in the title bar. Pick
 Experimental, then press "Check for updates" to install that build. To go back, pick Stable and press "Check for
 updates": Phosphor offers the Stable build even if its version is the same or lower, and keeps your settings.
-There are no experimental features right now, so the Experimental channel gives you the Stable build.
+Experimental features now: old games, games in their own HDR, and 480i. All are off until you turn them on.
 
 UNINSTALL
 Click "Uninstall..." at the bottom right of Phosphor (standard: or use Windows' Apps list). Close your

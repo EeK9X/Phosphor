@@ -49,7 +49,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
   and Glide games work through a wrapper such as DXVK or dgVoodoo2; the included README.txt explains how.
   The Experimental build can also filter old DirectDraw games by copying the screen, without a wrapper.
 - SDR games. Games running in their own HDR mode are left unfiltered. The Experimental build can filter them in
-  DirectX 11 and 12.
+  DirectX 11 and 12. It also has 480i for PS2-era games, with the line shimmer of an older TV.
 
 Phosphor refuses games with anti-cheat. Don't use it with online multiplayer games.
 

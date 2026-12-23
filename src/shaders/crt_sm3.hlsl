@@ -78,9 +78,10 @@ sampler2D uSignal : register(s0);
 #define DITHER 0
 #endif
 // Fixed numbers sent as constants (Wine's compiler gives every literal a register of its own, and there are only 224):
-// c5 = erf coefficients 0.3275911, 1.061405429, -1.453152027, 1.421413741; c6 = -0.284496736, 0.254829592, (unused), 5040.
+// c5 = erf coefficients 0.3275911, 1.061405429, -1.453152027, 1.421413741; c6 = -0.284496736, 0.254829592, 480i's line shift (rt::FieldShift), 5040.
 #define ERF_A c5
 #define ERF_B c6
+#define FIELD_SHIFT c6.z
 
 float3 toEncoded(float3 c) {
 #if ENCODE
@@ -216,7 +217,7 @@ float roundRect(float2 q, float2 b, float r) {
 float3 scanAt(float2 p, float h) {
     p = saturate(p);
     float u = p.x;
-    float ys = min(p.y * SRC_SIZE.y, SRC_SIZE.y - 0.001);
+    float ys = min(max(p.y * SRC_SIZE.y - FIELD_SHIFT, 0.0), SRC_SIZE.y - 0.001);
     float li = floor(ys);
     float f = ys - li - 0.5;
     Taps taps = spotTaps(u);

@@ -18,7 +18,7 @@
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 13;
+constexpr uint32_t kControlVersion = 14;
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 // App -> phosphor_screen.exe's window: wParam = the old game to filter through the screen copy, 0 for none (0.43).
 constexpr unsigned kMsgScreenGame = 0x8000 + 0x51;
@@ -73,6 +73,7 @@ struct LiveSettings {             // fixed-size copy of phosphor::Settings
     int32_t  hdrGame;             // version 13: games in their own HDR, corner focus
     float    hdrWhite;
     float    cornerFocus;
+    uint32_t interlaced;          // version 14: 480i
 };
 
 // Settings <-> LiveSettings (the app writes, the game reads).
@@ -92,6 +93,7 @@ inline LiveSettings ToLive(const Settings& s) {
     l.baseModel = s.baseModel; l.bezelColor = s.bezelColor; l.bezelFit = s.bezelFit;
     l.maskSoft = s.maskSoft;
     l.hdrGame = s.hdrGame; l.hdrWhite = s.hdrWhite; l.cornerFocus = s.cornerFocus;
+    l.interlaced = s.interlaced;
     return l;
 }
 inline Settings FromLive(const LiveSettings& l) {
@@ -110,6 +112,7 @@ inline Settings FromLive(const LiveSettings& l) {
     s.baseModel = l.baseModel; s.bezelColor = l.bezelColor; s.bezelFit = l.bezelFit != 0;
     s.maskSoft = l.maskSoft != 0;
     s.hdrGame = l.hdrGame; s.hdrWhite = l.hdrWhite; s.cornerFocus = l.cornerFocus;
+    s.interlaced = l.interlaced != 0;
     return s;
 }
 

@@ -19,6 +19,7 @@ struct Settings {
     int   baseModel = 0;         // 0.31: the last CRT model picked, kept when the values are changed (model becomes
                                  // Custom): "Use the model's tube and bezel" uses its tube. 0 = unknown
     int   sourceLines = 480;     // the game's original line count (240, 480, ...)
+    bool  interlaced = false;    // 480i (0.45, Experimental): every other line each frame; needs 400 lines or more
     int   sourceWidth = 0;       // 0 = derive from the picture's aspect ratio
     int   aspect = 0;            // picture shape: 0 fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9,
                                  // 3 = auto: finds black bars around the picture (0.16), 4 = auto, shown as 4:3 (0.43)
@@ -98,6 +99,7 @@ struct ResolutionChoice {
     const wchar_t* label;      // shown in the dropdown
     const wchar_t* hint;       // shown after it in the menu
     bool pc;                   // a PC monitor mode (listed after a separator)
+    bool interlaced = false;   // 480i (Experimental build)
 };
 const ResolutionChoice* ResolutionChoices(bool video, int* count);
 int ResolutionIndex(const Settings& s, bool video);       // -1 when the values match no choice

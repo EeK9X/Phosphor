@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "version.h"
 
 #include <algorithm>
 #include <cctype>
@@ -6,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 #ifdef _WIN32
@@ -75,6 +77,7 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "crt_model") s.model = ParseInt(value, s.model, 0, kModelCount - 1);
     else if (key == "base_model") s.baseModel = ParseInt(value, s.baseModel, 0, kModelCount - 1);
     else if (key == "source_lines") s.sourceLines = ParseInt(value, s.sourceLines, 120, 2160);
+    else if (key == "interlaced") s.interlaced = ParseInt(value, s.interlaced, 0, 1) != 0;
     else if (key == "source_width") s.sourceWidth = ParseInt(value, s.sourceWidth, 0, 3840);
     else if (key == "picture_shape") s.aspect = ParseInt(value, s.aspect, 0, 4);
     else if (key == "even_lines") s.evenLines = ParseBool(value, s.evenLines);
@@ -145,6 +148,7 @@ std::vector<std::pair<std::string, std::string>> SettingsValues(const Settings& 
     put("crt_model", std::to_string(s.model));
     put("base_model", std::to_string(s.baseModel));
     put("source_lines", std::to_string(s.sourceLines));
+    put("interlaced", s.interlaced ? "1" : "0");
     put("source_width", std::to_string(s.sourceWidth));
     put("picture_shape", std::to_string(s.aspect));
     put("even_lines", s.evenLines ? "1" : "0");
@@ -568,6 +572,7 @@ const char* DefaultSettingsText() {
         "; The values below are the Sony PVM model (crt_model = 1).\n[default]\n"
         "enabled_at_start = 1      ; filter on when the game starts (Ctrl+F10 toggles)\n"
         "source_lines = 480        ; the game's original line count: 224/240 for 8/16-bit, 480 for Xbox/PS2/Dreamcast\n"
+        "interlaced = 0            ; 1 = 480i, every other line each frame (Experimental build, 400 lines or more)\n"
         "source_width = 0          ; original width in pixels, 0 = follow the picture's shape\n"
         "picture_shape = 0         ; 0 = fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9, 3 = auto (finds black bars), 4 = auto, stretched to 4:3\n"
         "even_lines = 0            ; 1 = every line the same height (the picture may shrink a little)\n"
@@ -704,7 +709,7 @@ void ApplyModelShape(Settings& s, int model) {
 void CopyPageValues(int page, const Settings& f, Settings& t) {
     switch (page) {
     case kPagePicture:
-        t.sourceLines = f.sourceLines; t.sourceWidth = f.sourceWidth; t.decimateX = f.decimateX; t.lineAverage = f.lineAverage;
+        t.sourceLines = f.sourceLines; t.interlaced = f.interlaced; t.sourceWidth = f.sourceWidth; t.decimateX = f.decimateX; t.lineAverage = f.lineAverage;
         t.aspect = f.aspect; t.evenLines = f.evenLines; t.scanStrength = f.scanStrength; t.beamMin = f.beamMin; t.beamMax = f.beamMax; t.hdrOutput = f.hdrOutput;
         t.hdrGame = f.hdrGame;
         break;
@@ -742,6 +747,9 @@ const ResolutionChoice* ResolutionChoices(bool video, int* count) {
         {224, 0, L"224p", L"SNES, Mega Drive, arcade", false},
         {240, 0, L"240p", L"NES, PS1, N64, Saturn", false},
         {480, 0, L"480p", L"PS2, GameCube, Dreamcast, Xbox", false},
+#ifdef PHOSPHOR_EXPERIMENTAL
+        {480, 0, L"480i", L"The same on an older TV: it shimmers", false, true},
+#endif
         {720, 0, L"720p", L"HD-era games", false},
         {400, 320, L"VGA 320 \u00d7 200", L"Most DOS games", true},
         {350, 640, L"EGA 640 \u00d7 350", L"Older DOS games", true},
@@ -754,7 +762,7 @@ const ResolutionChoice* ResolutionChoices(bool video, int* count) {
         {480, 0, L"480p", L"US and Japanese TVs (NTSC), most videos", false},
         {576, 0, L"576p", L"European TVs (PAL)", false},
     };
-    *count = video ? 4 : 8;
+    *count = video ? (int)std::size(videos) : (int)std::size(games);
     return video ? videos : games;
 }
 
@@ -762,7 +770,7 @@ int ResolutionIndex(const Settings& s, bool video) {
     int n = 0;
     const ResolutionChoice* c = ResolutionChoices(video, &n);
     for (int i = 0; i < n; ++i)
-        if (c[i].lines == s.sourceLines && c[i].width == s.sourceWidth) return i;
+        if (c[i].lines == s.sourceLines && c[i].width == s.sourceWidth && c[i].interlaced == (kExperimentalBuild && !video && s.interlaced)) return i;
     return -1;
 }
 
@@ -779,6 +787,7 @@ void ApplyResolution(Settings& s, bool video, int index) {
     if (index < 0 || index >= n) return;
     s.sourceLines = c[index].lines;
     s.sourceWidth = c[index].width;
+    s.interlaced = c[index].interlaced;
 }
 
 const wchar_t* BezelName(int bezel) {

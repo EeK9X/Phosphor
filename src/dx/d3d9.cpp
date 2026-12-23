@@ -50,7 +50,7 @@ uint32_t SignalKey(const rt::SignalParams& sp, bool decode) {
     const float sr = sp.row1[3] > 0.0f ? std::max(1.0f, sy * 1.5f) : 0.0f;
     const uint32_t radius = (uint32_t)std::min(6.0, std::ceil(2.5 * std::max({sy, sc, sr})));
     return kSignalBit | (decode ? 1u : 0u) | (nx - 1) << 1 | (ny - 1) << 2 | radius << 3 | (sp.row1[3] > 0.0f ? 64u : 0u) |
-           (sp.cable[3] > 0.0f ? 128u : 0u) | (sp.limited ? 256u : 0u) | (sp.transpose ? 512u : 0u);
+           (sp.cable[3] > 0.0f ? 128u : 0u) | (sp.limited ? 256u : 0u) | ((sp.transpose & 1) ? 512u : 0u);
 }
 
 uint32_t CrtKey(const rt::CrtParams& cp) {
@@ -58,7 +58,7 @@ uint32_t CrtKey(const rt::CrtParams& cp) {
     return (cp.encodeSrgb ? 1u : 0u) | 2u | (cp.decimateX ? 4u : 0u) | (cp.glow > 0.0f ? 8u : 0u) |
            ((cp.maskSize & 16) ? 16u : 0u) | ((uint32_t)(cp.maskType & 3) << 5) | (size << 7) |
            (cp.curveType ? 1u << 11 : 0u) | (std::fmod(cp.convergence, 2.0f) > 0.0f ? 1u << 12 : 0u) |
-           ((uint32_t)(cp.bezelStyle & 7) << 13) | (cp.bezelExtended ? 1u << 16 : 0u) | (cp.transpose ? 1u << 17 : 0u) |
+           ((uint32_t)(cp.bezelStyle & 7) << 13) | (cp.bezelExtended ? 1u << 16 : 0u) | ((cp.transpose & 1) ? 1u << 17 : 0u) |
            (cp.encodeSrgb && cp.ditherStep > 0.0f ? 1u << 18 : 0u) | ((cp.bezelStyle & 16) ? 1u << 19 : 0u) |
            ((cp.maskSize & 32) && (cp.maskType & 3) == 1 ? 1u << 20 : 0u) |
            (cp.convergence >= 2.0f ? 1u << 21 : 0u);   // corner focus (crt.frag's convergence)
@@ -584,7 +584,7 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
     const float sc[28] = {sg.row0[0], sg.row0[1], sg.row0[2], sg.row0[3], sg.row1[0], sg.row1[1], sg.row1[2], sg.row1[3],
                           sg.row2[0], sg.row2[1], sg.row2[2], sg.row2[3], sg.inRect[0], sg.inRect[1], sg.inRect[2], sg.inRect[3],
                           sg.inW, sg.inH, sg.srcW, sg.srcH, sg.cable[0], sg.cable[1], sg.cable[2], sg.cable[3],
-                          (float)(sg.frame % 1024), sg.black, 0.0f, 0.0f};
+                          (float)(sg.frame % 1024), sg.black, rt::FieldShift(sg.transpose), 0.0f};
     d->SetPixelShaderConstantF(0, sc, 7);
     draw(pp.srcW, pp.srcH);
 
@@ -601,7 +601,7 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
                           cr.texW, cr.texH, cr.scanStrength, cr.beamMin, cr.beamMax, cr.maskStrength, cr.maskHighlights,
                           cr.blur, cr.glow, cr.brightness, cr.curve, cr.convergence,
                           0.3275911f, 1.061405429f, -1.453152027f, 1.421413741f,      // c5, c6: crt_sm3.hlsl's fixed numbers
-                          -0.284496736f, 0.254829592f, 0.70710678f, 5040.0f,
+                          -0.284496736f, 0.254829592f, rt::FieldShift(cr.transpose), 5040.0f,
                           cr.bezelSize, cr.bezelReflect, cr.bezelGlow, cr.ditherStep};  // c7
     d->SetPixelShaderConstantF(0, cc, 8);
     draw(desc.Width, desc.Height);

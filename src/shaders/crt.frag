@@ -58,7 +58,8 @@ layout(push_constant) uniform Params {
     int   curveType;      // 0 spherical, 1 cylindrical
     int   bezelStyle;     // 0 none, 1 home TV, 2 PVM, 3 slim, 4 rounded; + 16 = dark gray plastic (0.31; else black)
     int   bezelExtended;  // 1 = the bezel reaches the screen's edges (side bars filled)
-    int   transpose;      // 1 = vertical game: the rectangles above are given for the transposed screen (x <-> y)
+    int   transpose;      // 1 = vertical game: the rectangles above are given for the transposed screen (x <-> y);
+                          // + 2 / + 4 = 480i (0.45): this frame is the first / second field, see fieldShift
     float ditherStep;     // one step of the output format (1/255 for 8 bits), 0 = no dither; HDR output: the headroom
 } P;
 
@@ -296,11 +297,15 @@ float roundRect(vec2 q, vec2 b, float r) {
     return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r;
 }
 
+// 480i (0.45): the grid is one field, every other line of the picture. The two fields' lines sit a quarter of a line height
+// above and below the grid's place, so they fall between each other. The signal pass reads the picture there too.
+float fieldShift() { int f = P.transpose >> 1; return f == 0 ? 0.0 : 0.5 * float(f) - 0.75; }
+
 // The beam picture (before the mask) at picture position p (0..1); h = half a screen pixel, in line heights.
 vec3 scanAt(vec2 p, float h) {
     p = clamp(p, 0.0, 1.0);
     float u = p.x;
-    float ys = p.y * P.srcSize.y;
+    float ys = clamp(p.y * P.srcSize.y - fieldShift(), 0.0, P.srcSize.y - 0.001);
     float li = floor(ys);
     float f = ys - li - 0.5;           // distance from the center of line li, in line heights
     vec3 base = lineColor(li, u);
@@ -377,8 +382,8 @@ vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, vec2 px, out float c
 
 void main() {
     // Vertical game: work on the transposed screen (see 6 at the top).
-    vec2 uv = P.transpose != 0 ? vUv.yx : vUv;
-    vec2 frag = P.transpose != 0 ? gl_FragCoord.yx : gl_FragCoord.xy;
+    vec2 uv = (P.transpose & 1) != 0 ? vUv.yx : vUv;
+    vec2 frag = (P.transpose & 1) != 0 ? gl_FragCoord.yx : gl_FragCoord.xy;
     vec2 s = uv * P.outSize;
     vec2 p = warp((s - P.outRect.xy) / P.outRect.zw);   // position on the picture, 0..1
     // Half a screen pixel in line heights, from how fast the line position changes here: on a curved screen the lines

@@ -17,7 +17,7 @@ bool SameSettings(const Settings& a, const Settings& b, bool shape) {
 }
 
 bool SamePageValues(const Settings& a, const Settings& b) {
-    return SameSettings(a, b, true) && a.sourceLines == b.sourceLines && a.sourceWidth == b.sourceWidth &&
+    return SameSettings(a, b, true) && a.sourceLines == b.sourceLines && a.interlaced == b.interlaced && a.sourceWidth == b.sourceWidth &&
            a.aspect == b.aspect && a.evenLines == b.evenLines && a.decimateX == b.decimateX && a.hdrOutput == b.hdrOutput &&
            a.hdrGame == b.hdrGame && a.hdrWhite == b.hdrWhite &&
            a.verticalGame == b.verticalGame && a.videoLevels == b.videoLevels && a.blackLevel == b.blackLevel &&

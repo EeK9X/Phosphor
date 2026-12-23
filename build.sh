@@ -157,7 +157,7 @@ build_windows() {
 
 # The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
 # Empty: no Experimental build is made or published.
-EXP_FEATURES="the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR)."
+EXP_FEATURES="the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution)."
 
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),
@@ -170,7 +170,7 @@ package() {
     release_checks "$2"
     rm -rf "$dist" "dist/$zipname" "$json"
     mkdir -p "$dist"
-    cp "$2" "$out/phosphor_layer.dll" "$out/phosphor_layer.json" "$dx/phosphor_dx.dll" \
+    cp "$2" "$dx/phosphor_layer.dll" "$out/phosphor_layer.json" "$dx/phosphor_dx.dll" \
         "$dx/x86/phosphor_dx32.dll" "$out/phosphor_load32.exe" "$out/phosphor_screen.exe" "$dist/"
     sed "s/@VERSION@/$VERSION/g" docs/README-dist.txt | sed 's/$/\r/' > "$dist/README.txt"
     sed 's/$/\r/' LICENSE.txt > "$dist/LICENSE.txt"
@@ -207,6 +207,8 @@ build_experimental() {
     CXXFLAGS="$CXXFLAGS -DPHOSPHOR_EXPERIMENTAL"
     dx_module x86_64 "$out/exp" phosphor_dx.dll
     dx_module i686 "$out/exp/x86" phosphor_dx32.dll
+    x86_64-w64-mingw32-g++-posix $CXXFLAGS -shared $LAYER_SRC "$out/layer.res" -o "$out/exp/phosphor_layer.dll" \
+        -static -static-libgcc -static-libstdc++ -s -lole32 -lshell32 -luuid
     CXXFLAGS="$saved"
     package experimental "$out/exp/Phosphor.exe"
 }
