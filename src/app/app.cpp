@@ -1797,32 +1797,33 @@ void LayoutFilter() {
 constexpr float kUpperCardH = 292;      // General and In-game shortcuts (256 before 0.13, 268 before 0.16)
 // Options, General: six rows, seven in Experimental builds ("Old games").
 constexpr float kOptRowH = kExperimentalBuild ? 35 : 40;
-constexpr float OptRowY(int row) { return 100 + row * kOptRowH; }
+// The top of a row, or of a control of that height in its middle.
+constexpr float OptRowY(int row, float h = kOptRowH) { return 100 + row * kOptRowH + (kOptRowH - h) / 2; }
 constexpr float kKeyRowH = 37;   // Options, the in-game shortcuts
 constexpr float kLowerY = 60 + kUpperCardH + 16;   // 344: Appearance and Game profiles
 constexpr float kLowerCardH = 180;      // 204 before 0.16 (the Theme note became its tooltip)
 void LayoutOptions() {
     constexpr float kSwitchX = kLeftX + kPad + 184;
     {
-        Widget w{W_OPT_CLOSE, kSegmented, Rc(kSwitchX, OptRowY(0) + (kOptRowH - kButtonH) / 2, kLeftX + kColW - kPad - kSwitchX, kButtonH)};
+        Widget w{W_OPT_CLOSE, kSegmented, Rc(kSwitchX, OptRowY(0, kButtonH), kLeftX + kColW - kPad - kSwitchX, kButtonH)};
         w.segments = 2;
         g_widgets.push_back(w);
         AddLabel(kLeftX + kPad, OptRowY(0), 176, kOptRowH, W_OPT_CLOSE);
     }
-    g_widgets.push_back({W_OPT_OLED, kSwitch, Rc(kSwitchX, OptRowY(1) + (kOptRowH - 24) / 2, 44, 24)});
+    g_widgets.push_back({W_OPT_OLED, kSwitch, Rc(kSwitchX, OptRowY(1, 24), 44, 24)});
     AddLabel(kLeftX + kPad, OptRowY(1), 176, kOptRowH, W_OPT_OLED);
-    g_widgets.push_back({W_OPT_STARTUP, kSwitch, Rc(kSwitchX, OptRowY(2) + (kOptRowH - 24) / 2, 44, 24)});
+    g_widgets.push_back({W_OPT_STARTUP, kSwitch, Rc(kSwitchX, OptRowY(2, 24), 44, 24)});
     AddLabel(kLeftX + kPad, OptRowY(2), 176, kOptRowH, W_OPT_STARTUP);
-    Widget tray{W_OPT_TRAYSTART, kSwitch, Rc(kSwitchX, OptRowY(3) + (kOptRowH - 24) / 2, 44, 24)};
+    Widget tray{W_OPT_TRAYSTART, kSwitch, Rc(kSwitchX, OptRowY(3, 24), 44, 24)};
     tray.enabled = StartsWithWindows();
     g_widgets.push_back(tray);
     AddLabel(kLeftX + kPad + 24, OptRowY(3), 152, kOptRowH, W_OPT_TRAYSTART);
-    g_widgets.push_back({W_OPT_NOTGAMES, kButton, Rc(kSwitchX, OptRowY(4) + (kOptRowH - kButtonH) / 2, kLeftX + kColW - kPad - kSwitchX, kButtonH)});
+    g_widgets.push_back({W_OPT_NOTGAMES, kButton, Rc(kSwitchX, OptRowY(4, kButtonH), kLeftX + kColW - kPad - kSwitchX, kButtonH)});
     AddLabel(kLeftX + kPad, OptRowY(4), 176, kOptRowH, W_OPT_NOTGAMES);
-    g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kSwitchX, OptRowY(5) + (kOptRowH - 24) / 2, 44, 24)});
+    g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kSwitchX, OptRowY(5, 24), 44, 24)});
     AddLabel(kLeftX + kPad, OptRowY(5), 176, kOptRowH, W_OPT_VIDEOS);
     if (kExperimentalBuild) {
-        g_widgets.push_back({W_OPT_OLDGAMES, kSwitch, Rc(kSwitchX, OptRowY(6) + (kOptRowH - 24) / 2, 44, 24)});
+        g_widgets.push_back({W_OPT_OLDGAMES, kSwitch, Rc(kSwitchX, OptRowY(6, 24), 44, 24)});
         AddLabel(kLeftX + kPad, OptRowY(6), 176, kOptRowH, W_OPT_OLDGAMES);
     }
 

@@ -108,8 +108,9 @@ std::wstring WindowExe(HWND w) {
     return exe;
 }
 
-// Phosphor's old game, or a listed app's window, in front that covers its whole screen, or null. rect: the screen; bounds: the window's
-// picture (without the invisible resize border); game: the old game's exe name, empty for an app.
+// Phosphor's old game, or a listed app's window, in front that covers its whole screen, or null.
+// rect: the screen; bounds: the window's picture (without the invisible resize border); game: the old game's exe name,
+// empty for an app.
 HWND FilterTarget(HMONITOR* monitor, RECT* rect, RECT* bounds, std::string* game) {
     HWND w = GetForegroundWindow();
     if (!w || w == g_overlay || !IsWindowVisible(w) || IsIconic(w)) return nullptr;

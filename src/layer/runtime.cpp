@@ -622,10 +622,11 @@ void BarFinder::Rect(uint32_t w, uint32_t h, double out[4]) const {
     out[3] = 1.0 - 2.0 * out[1];
 }
 
+static bool FindsBars(const Settings& s) { return s.aspect == kShapeAuto || s.aspect == kShapeStretch; }
+
 bool WantProbe() {
     if (!gState.enabled) return false;
-    const int shape = CurrentSettingsImpl().aspect;
-    if (shape != kShapeAuto && shape != kShapeStretch) return false;
+    if (!FindsBars(CurrentSettingsImpl())) return false;
     return (gState.presents.load() & 3u) == 0;
 }
 
@@ -662,7 +663,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
 
     // Where the picture sits in the frame (uv).
     double ix = 0.0, iy = 0.0, iw = 1.0, ih = 1.0;
-    if (st.aspect == kShapeAuto || st.aspect == kShapeStretch) {
+    if (FindsBars(st)) {
         double r[4];
         {
             std::lock_guard<std::mutex> lock(gBarsMutex);
