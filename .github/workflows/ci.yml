@@ -103,6 +103,7 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            g++-multilib libx11-dev libxcb1-dev libwayland-dev bc \
             mingw-w64 g++-mingw-w64-x86-64-posix g++-mingw-w64-i686-posix glslang-tools spirv-cross libvulkan-dev zip \
             wine wine64 wine32:i386 xvfb imagemagick python3 \
             mesa-vulkan-drivers mesa-vulkan-drivers:i386 libgl1-mesa-dri libgl1-mesa-dri:i386 vulkan-tools vulkan-validationlayers \
@@ -246,11 +247,18 @@ jobs:
         timeout-minutes: 10
         run: bash tests/vkcube_test.sh
 
+      - name: "Linux version: launcher, filter, shortcuts, anti-cheat"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends weston xdotool x11-utils mesa-utils >/dev/null
+          bash tests/linux_test.sh
+
       # Builds must not reveal the build machine (app rules: privacy in builds).
       - name: Check builds for build paths
         run: |
           bad=0
-          for f in dist/Phosphor-*/*.exe dist/Phosphor-*/*.dll; do
+          for f in dist/Phosphor-*/*.exe dist/Phosphor-*/*.dll dist/Phosphor-*-linux/phosphor dist/Phosphor-*-linux/lib/*.so; do
             if strings -a -el "$f" | cat - <(strings -a "$f") | grep -F -e "$GITHUB_WORKSPACE" -e "/home/runner" -q; then echo "::error::$f contains a build path"; bad=1; fi
           done
           exit $bad

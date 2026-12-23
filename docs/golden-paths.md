@@ -19,6 +19,12 @@ adds a feature or fixes a bug adds or changes its line.
 - After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
 - With the bezel on, its reflection is smooth and the corners stay dark. `bezel_test`
 
+## Linux
+
+- After starting a Linux or Windows game through `phosphor`: it's filtered with its own profile, 32- and 64-bit. `linux_test`
+- Shortcuts work on X11 and Wayland, and only while the game has the focus. `linux_test`
+- A game with known anti-cheat files starts without the filter. `linux_test`
+
 ## Looks and presets
 
 - After picking PC monitor and then a TV model, or pressing Undo, Game type is what it was before. `pc_monitor_test`

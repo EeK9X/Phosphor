@@ -217,11 +217,27 @@ puts that build's zips, json files and preset library on the `builds` branch, th
 with the zips, `SHA256SUMS.txt` and the notes from `docs/CHANGES.md` (`tools/release-files.sh`, `tools/publish.sh`). An
 "Experimental only" version becomes a pre-release. If the job fails, "Re-run failed jobs" finishes it.
 
+## Linux version
+
+In progress: built and tested, not published yet, no settings window. Notes for players: `docs/README-linux.txt`.
+
+- The filter is the same Vulkan layer. Proton and Wine draw through the system's Vulkan loader, so a native layer
+  filters Windows games too. `phosphor --opengl` runs OpenGL games on Mesa's Zink, which draws through Vulkan.
+- `src/linux/launcher.cpp` puts the folder's `share` first in `XDG_DATA_DIRS` and sets `PHOSPHOR_ENABLE`. Every
+  Vulkan loader looks there, and Steam's container copies layers it finds there (steam-runtime-tools,
+  `_srt_load_vulkan_layers`). `VK_ADD_IMPLICIT_LAYER_PATH` would need loader 1.3.296. Nothing is installed.
+- `src/linux/keys.cpp` reads the shortcuts over its own X11 connection, or as a second keyboard on the game's Wayland
+  connection. It uses libxcb because Xlib's default error handler ends the game. Keys go by their position on a US keyboard.
+- `src/linux/game_info.cpp` finds the game's name (in Wine, `/proc/self/exe` is Wine) and anti-cheat near it.
+- `src/linux/glibc_compat.cpp` and a check in `build.sh` keep the files working on glibc 2.35 and newer.
+- Untested: Steam, Proton, DXVK, gamescope, real graphics cards.
+
 ## Build
 
 ```
 ./build.sh windows   # dist/Phosphor-<version>-portable.zip and dist/latest.json, cross-compiled with MinGW-w64
-./build.sh linux     # layer for automated tests
+./build.sh linux     # dist/Phosphor-<version>-linux.tar.gz (64- and 32-bit filter, launcher), also used by vkcube_test
+./tests/linux_test.sh    # the Linux version as it ships: launcher, Wine, Zink, X11 and Wayland shortcuts, anti-cheat
 ./tests/vkcube_test.sh   # runs vkcube on lavapipe with the layer above Khronos validation, saves screenshots
 ./tests/dx12_test.sh     # runs a Direct3D 12 test game under Wine (vkd3d on lavapipe), loads phosphor_dx.dll into it
 ./tests/dx11_gl_test.sh  # the same for Direct3D 11, Direct3D 10 and OpenGL test games (Wine, lavapipe, llvmpipe)
@@ -232,7 +248,7 @@ with the zips, `SHA256SUMS.txt` and the notes from `docs/CHANGES.md` (`tools/rel
 The Wine tests need a prefix with 32-bit support: `WINEPREFIX=<dir> wineboot -i`, then run them with that
 `WINEPREFIX`.
 
-Packages (Ubuntu 24.04): `mingw-w64 glslang-tools spirv-cross libvulkan-dev vulkan-tools mesa-vulkan-drivers vulkan-validationlayers xvfb imagemagick zip`, plus `wine64`, `wine32:i386` and `libgl1-mesa-dri` (also `:i386`, with `mesa-vulkan-drivers:i386`) for the Direct3D and OpenGL tests.
+Packages (Ubuntu 24.04): `g++-multilib libx11-dev libxcb1-dev libwayland-dev mingw-w64 glslang-tools spirv-cross libvulkan-dev vulkan-tools mesa-vulkan-drivers vulkan-validationlayers xvfb imagemagick zip`, plus `wine64`, `wine32:i386` and `libgl1-mesa-dri` (also `:i386`, with `mesa-vulkan-drivers:i386`) for the Direct3D and OpenGL tests.
 
 ## Tests
 

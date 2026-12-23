@@ -18,8 +18,8 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include <limits.h>
-#include <unistd.h>
+#include "../linux/game_info.h"
+#include "../linux/keys.h"
 #endif
 
 #include "../common/control.h"
@@ -31,6 +31,7 @@ namespace {
 
 using phosphor::Settings;
 
+// Never destroyed: a game can still present on another thread while its exit handlers run.
 struct GlobalState {
     std::mutex mutex;                   // settings, exe, loaded
     Settings settings;
@@ -65,7 +66,8 @@ struct GlobalState {
     std::atomic<uint32_t> output{0};            // status.h: 0 no swapchain yet, 1 filtered, 2 not supported
     std::atomic<uint32_t> rebuildEpoch{1};      // bumped by Ctrl+F9 and by the app switching the filter on
     std::atomic<uint64_t> presents{0};          // every present seen, for RetryGate
-} gState;
+};
+GlobalState& gState = *new GlobalState;
 
 std::mutex gBarsMutex;
 BarFinder gBars;
@@ -114,6 +116,18 @@ void EnsureSettingsImpl() {
             PHOSPHOR_VERSION_STRING, target.c_str());
         return;
     }
+#ifndef _WIN32
+    if (phosphor::linux_game::IsHelper(gState.exe)) {
+        gState.active = false;
+        return;
+    }
+    // The launcher checks the game it starts; this catches one started by the game's own launcher.
+    if (const std::string found = phosphor::linux_game::AntiCheatHere(); !found.empty()) {
+        gState.active = false;
+        Log("Filter off: this game uses %s.", found.c_str());
+        return;
+    }
+#endif
     gState.video = phosphor::IsVideoPlayer(gState.exe);
     gState.settings = phosphor::LoadSettings(gState.exe);
     gState.enabled = gState.settings.enabledAtStart;
@@ -286,22 +300,27 @@ bool OurWindowHasFocus() {
     return pid == GetCurrentProcessId() || (pid != 0 && pid == gShortcutProcess.load());
 }
 
-bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+bool Down(unsigned vk) { return (GetAsyncKeyState((int)vk) & 0x8000) != 0; }
+#else
+bool OurWindowHasFocus() { return phosphor::keys::GameHasFocus(); }
+bool Down(unsigned vk) { return phosphor::keys::Down(vk); }
+#endif
+
+constexpr unsigned kKeyShift = 0x10, kKeyCtrl = 0x11, kKeyAlt = 0x12;   // Windows key codes, on Linux too (keys.h)
 
 // A shortcut (settings.h packing) went down this frame: its key, with exactly its modifiers held.
 bool Pressed(unsigned code, bool& wasDown) {
-    const int vk = (int)(code & 0xFFFF);
+    const unsigned vk = code & 0xFFFF;
     const unsigned mods = code >> 16;
     if (!vk) return wasDown = false;
-    bool down = Down(vk) && Down(VK_CONTROL) == ((mods & phosphor::kModCtrl) != 0) &&
-                Down(VK_MENU) == ((mods & phosphor::kModAlt) != 0) && Down(VK_SHIFT) == ((mods & phosphor::kModShift) != 0);
+    bool down = Down(vk) && Down(kKeyCtrl) == ((mods & phosphor::kModCtrl) != 0) &&
+                Down(kKeyAlt) == ((mods & phosphor::kModAlt) != 0) && Down(kKeyShift) == ((mods & phosphor::kModShift) != 0);
     bool edge = down && !wasDown;
     wasDown = down;
     return edge;
 }
-#endif
 
-// Polled once per present: a few GetAsyncKeyState calls, no hooks, no threads.
+// Polled once per present: a few key states, no hooks, no threads.
 void PollHotkeysImpl(uint32_t api) {
     gState.presents++;
     std::lock_guard<std::mutex> frameLock(gState.frameMutex);
@@ -323,6 +342,16 @@ void PollHotkeysImpl(uint32_t api) {
     }
     CheckApp(false);
     PollControl();
+#else
+    if (!gState.started) {
+        // The game was started with Phosphor's launch line, so the filter doesn't wait for an app.
+        gState.started = true;
+        gState.hotkeys = phosphor::LoadHotkeys();
+        gState.status = phosphor::OpenStatusBlock(api);
+        if (const char* off = std::getenv("PHOSPHOR_TEST_OFF")) if (off[0] == '1') gState.enabled = false;
+    }
+    if (!phosphor::keys::Refresh()) return;
+#endif
     const phosphor::Hotkeys& hk = gState.hotkeys;
     bool reload = Pressed(hk.reload, gState.keyF9);
     bool toggle = Pressed(hk.toggle, gState.keyF10);
@@ -353,19 +382,13 @@ void PollHotkeysImpl(uint32_t api) {
         gState.rebuildEpoch++;   // also rebuilds the filter's GPU objects
         Log("Settings reloaded and filter restarted (shortcut). Source %d lines, mask %d.", fresh.sourceLines, fresh.mask);
     }
+#ifdef _WIN32
     if (toggle || cycle || reload) NotifyApp(phosphor::kEventHotkey);
     // The app picks the preset and sends its look back like any change (works in exclusive fullscreen, where the
     // app's windows can't show over the game).
     if (prev || next) {
         Log("%s preset (shortcut).", next ? "Next" : "Previous");
         NotifyApp(next ? phosphor::kEventPresetNext : phosphor::kEventPresetPrev);
-    }
-#else
-    // Test builds: PHOSPHOR_TEST_OFF=1 starts with the filter off.
-    if (!gState.started) {
-        gState.started = true;
-        gState.status = phosphor::OpenStatusBlock(api);
-        if (const char* off = std::getenv("PHOSPHOR_TEST_OFF")) if (off[0] == '1') gState.enabled = false;
     }
 #endif
 }
@@ -423,11 +446,8 @@ std::string ExeName() {
     if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, s.data(), n, nullptr, nullptr);
     return s;
 #else
-    char buf[PATH_MAX] = {};
-    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-    std::string s = n > 0 ? std::string(buf, (size_t)n) : std::string();
-    size_t slash = s.find_last_of('/');
-    return slash == std::string::npos ? s : s.substr(slash + 1);
+    static const std::string& name = *new std::string(phosphor::linux_game::FileName(phosphor::linux_game::GamePath()));
+    return name;
 #endif
 }
 

@@ -12,6 +12,8 @@
 #include "../../src/common/suggest.h"
 #include "../../src/common/version.h"
 #include "../../src/layer/runtime.h"
+#include "../../src/linux/game_info.h"
+#include "../../src/linux/keys.h"
 #include "check.h"
 
 #include <algorithm>
@@ -41,7 +43,7 @@ void Write(const fs::path& path, const std::string& text) {
 void UseIni(const std::string& text) {
     Write(g_dir / "phosphor.ini", text);
     std::error_code ec;
-    fs::remove_all(g_dir / "profiles", ec);
+    fs::remove_all(g_dir / "Profiles", ec);
 }
 
 }  // namespace
@@ -151,7 +153,7 @@ TEST("old mask key (0.7 and older) maps to the new mask settings") {
 
 TEST("a game's profile overrides the defaults, matched in any case") {
     UseIni("[default]\nsource_lines=480\nblur=0.3\n");
-    Write(g_dir / "profiles" / "retrogame.exe.ini", "[profile]\nsource_lines=224\n");
+    Write(g_dir / "Profiles" / "retrogame.exe.ini", "[profile]\nsource_lines=224\n");
     const Settings game = LoadSettings("RetroGame.EXE");
     CHECK_EQ(game.sourceLines, 224);
     CHECK_NEAR(game.blur, 0.3, 1e-6);
@@ -163,15 +165,15 @@ TEST("games kept in phosphor.ini by 0.6 and older still load") {
     UseIni("[default]\nsource_lines=480\n[oldgame.exe]\nsource_lines=240\n");
     CHECK_EQ(LoadSettings("OldGame.exe").sourceLines, 240);
     // A profile file wins over the old section.
-    Write(g_dir / "profiles" / "oldgame.exe.ini", "[profile]\nsource_lines=360\n");
+    Write(g_dir / "Profiles" / "oldgame.exe.ini", "[profile]\nsource_lines=360\n");
     CHECK_EQ(LoadSettings("oldgame.exe").sourceLines, 360);
 }
 
 TEST("a console in a multi-system emulator has its own look, else the emulator's (0.38)") {
     UseIni("[default]\nsource_lines=480\n");
-    Write(g_dir / "profiles" / "retroarch.exe.ini", "[profile]\nsource_lines=240\n");
+    Write(g_dir / "Profiles" / "retroarch.exe.ini", "[profile]\nsource_lines=240\n");
     CHECK_EQ(LoadSettings("retroarch.exe@nes").sourceLines, 240);   // no NES look yet: RetroArch's
-    Write(g_dir / "profiles" / "retroarch.exe@nes.ini", "[profile]\nsource_lines=224\n");
+    Write(g_dir / "Profiles" / "retroarch.exe@nes.ini", "[profile]\nsource_lines=224\n");
     CHECK_EQ(LoadSettings("RetroArch.exe@nes").sourceLines, 224);
     CHECK_EQ(LoadSettings("retroarch.exe").sourceLines, 240);        // the emulator's own look is unchanged
     CHECK_EQ(LoadSettings("retroarch.exe@snes").sourceLines, 240);
@@ -1743,6 +1745,46 @@ TEST("library: [data] lists the suggestions file; other names are skipped, a bad
           LibraryError::BadEntry);
     CHECK(LibraryDataNameOk("suggest.txt"));
     CHECK(!LibraryDataNameOk("../suggest.txt"));
+}
+
+TEST("linux: a Windows game in Wine goes by its .exe, anything else by its own file") {
+    using linux_game::PickGamePath;
+    const std::string wine = "/usr/lib/wine/wine64-preloader";
+    const std::vector<std::string> files = {"/usr/lib/libc.so.6", "/games/tool.exe", "/games/My Game/Game.EXE"};
+    CHECK_EQ(PickGamePath(wine, "C:\\my game\\game.exe", files), std::string("/games/My Game/Game.EXE"));
+    CHECK_EQ(PickGamePath(wine, "Game", {files[0], files[2]}), std::string("/games/My Game/Game.EXE"));   // renamed by its launcher
+    CHECK_EQ(PickGamePath(wine, "Game", {files[0]}), std::string());
+    CHECK_EQ(PickGamePath("/usr/bin/retroarch", "retroarch", files), std::string("/usr/bin/retroarch"));
+}
+
+TEST("linux: anti-cheat is found by name, Steam number, loaded libraries, and up to three folders above the game") {
+    using linux_game::AntiCheatOf;
+    const fs::path common = g_dir / "common", top = common / "game";
+    fs::create_directories(top / "a" / "b" / "c");
+    const std::string near = (top / "a" / "b" / "game.exe").string(), far = (top / "a" / "b" / "c" / "game.exe").string();
+    CHECK_EQ(AntiCheatOf(near, ""), std::string());
+    fs::create_directories(common / "BattlEye");   // another game's
+    CHECK_EQ(AntiCheatOf(near, ""), std::string());
+    fs::create_directories(top / "EasyAntiCheat");
+    CHECK_EQ(AntiCheatOf(near, ""), std::string("Easy Anti-Cheat"));
+    CHECK_EQ(AntiCheatOf(far, ""), std::string("Easy Anti-Cheat"));
+    fs::remove_all(top / "EasyAntiCheat");
+    CHECK_EQ(AntiCheatOf((top / "cs2.exe").string(), ""), std::string("Valve Anti-Cheat"));
+    CHECK_EQ(AntiCheatOf((top / "cs2").string(), ""), std::string("Valve Anti-Cheat"));   // the Linux program
+    CHECK_EQ(AntiCheatOf((top / "hl2_linux").string(), "440"), std::string("Valve Anti-Cheat"));
+    CHECK_EQ(AntiCheatOf(near, "", {"/x/easyanticheat_x64.so"}), std::string("Easy Anti-Cheat"));
+    fs::remove_all(common);
+}
+
+TEST("linux: every key a shortcut can name exists on Linux") {
+    for (unsigned vk = 1; vk < 0xFF; ++vk) {
+        if (HotkeyName(vk).rfind("Key", 0) == 0) continue;   // no name: only written as a number
+        if (!keys::EvdevCode(vk)) std::printf("no Linux key for %s\n", HotkeyName(vk).c_str());
+        CHECK(keys::EvdevCode(vk) != 0);
+    }
+    CHECK_EQ(keys::EvdevCode(0x79), 68u);          // F10
+    CHECK_EQ(keys::EvdevCode(0x7A), 87u);          // F11 isn't next to F10
+    CHECK_EQ(keys::EvdevCode(0x11, true), 97u);    // right Ctrl
 }
 
 int main() {

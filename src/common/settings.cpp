@@ -271,7 +271,7 @@ std::string DefaultProfilesDir() {
     CoTaskMemFree(roaming);
     return out.empty() ? Join(DataDir(), "Profiles") : out;
 #else
-    return Join(DataDir(), "profiles");
+    return Join(DataDir(), "Profiles");
 #endif
 }
 
