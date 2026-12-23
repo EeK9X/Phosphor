@@ -4,6 +4,9 @@ GET /repos/EeK9X/Phosphor/contents/<file>?ref=builds  -> latest.json as is; a zi
                                                         (as GitHub redirects to its file host). A missing
                                                         file answers 404. The repository is public: no token needed.
 GET /cdn/<file>                                      -> the file.
+GET /EeK9X/Phosphor/builds/<file>                    -> the file (stands in for raw.githubusercontent.com).
+While <folder>/limited exists, the contents API answers with the status written in it (403 or 429), as at GitHub's
+hourly limit; while <folder>/limited-plain exists, the plain address does too.
 Every request is logged as "GET <path> auth=yes|no".
 usage: python3 -I update_server.py <folder> <port>
 """
@@ -14,6 +17,7 @@ import sys
 ROOT = sys.argv[1]
 PORT = int(sys.argv[2])
 PREFIX = "/repos/EeK9X/Phosphor/contents/"
+PLAIN = "/EeK9X/Phosphor/builds/"
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -33,10 +37,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def limited(self, marker):
+        path = os.path.join(ROOT, marker)
+        if not os.path.isfile(path):
+            return False
+        with open(path) as f:
+            self.send_response(int(f.read()))
+        self.end_headers()
+        return True
+
     def do_GET(self):
         auth = "yes" if self.headers.get("Authorization", "").startswith("Bearer ") else "no"
         print(f"GET {self.path} auth={auth}", flush=True)
         if self.path.startswith(PREFIX):
+            if self.limited("limited"):
+                return
             name = self.path[len(PREFIX):].split("?")[0]
             if name.endswith(".zip"):
                 self.send_response(302)
@@ -44,6 +59,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             self.send_file(name)
+        elif self.path.startswith(PLAIN):
+            if not self.limited("limited-plain"):
+                self.send_file(self.path[len(PLAIN):])
         elif self.path.startswith("/cdn/"):
             self.send_file(self.path[len("/cdn/"):])
         else:

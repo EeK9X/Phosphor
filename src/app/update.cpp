@@ -27,6 +27,8 @@ namespace phosphor {
 namespace {
 
 const wchar_t* kHost = L"api.github.com";
+// GitHub's plain file address: no hourly count per internet address, but it can be about 5 minutes behind.
+const wchar_t* kPlainHost = L"raw.githubusercontent.com";
 const wchar_t* kAgent = L"Phosphor-Updater";
 
 std::wstring AppDirW() { return Utf8ToWide(AppFolder()); }
@@ -156,8 +158,11 @@ Response Get(const std::wstring& host, const std::wstring& path, bool raw) {
     return r;
 }
 
-// A file from the builds branch: through the contents API, then (on a redirect) from GitHub's file host.
-Response GetBuildFile(const std::wstring& name) {
+// GitHub's answers when a limit is reached (the API allows 60 requests an hour per internet address).
+bool Limited(const Response& r) { return r.status == 403 || r.status == 429; }
+
+// Through the contents API, then (on a redirect) from GitHub's file host.
+Response GetFromApi(const std::wstring& name) {
     Response r = Get(kHost, L"/repos/" PHOSPHOR_REPO L"/contents/" + name + L"?ref=builds", true);
     for (int hops = 0; hops < 3 && r.status >= 300 && r.status < 400 && !r.location.empty(); ++hops) {
         URL_COMPONENTS u{sizeof(u)};
@@ -179,9 +184,24 @@ Response GetBuildFile(const std::wstring& name) {
     return r;
 }
 
+// A file from the builds branch: through the API, which always has the newest one, and from the plain address only once
+// the API says its limit is reached. The rest of that check or download (each runs on its own thread) then leaves the
+// API alone, as GitHub asks. When the plain address gives no answer either, the limit is the reason to show.
+thread_local bool t_limited = false;
+
+Response GetBuildFile(const std::wstring& name) {
+    const std::wstring plainPath = L"/" PHOSPHOR_REPO L"/builds/" + name;
+    if (t_limited) return Get(kPlainHost, plainPath, false);
+    const Response api = GetFromApi(name);
+    if (!Limited(api)) return api;
+    t_limited = true;
+    const Response plain = Get(kPlainHost, plainPath, false);
+    return plain.status ? plain : api;
+}
+
 std::wstring HttpError(const Response& r) {
     if (r.status == 0) return L"Phosphor couldn't reach GitHub. Check your internet connection and try again.";
-    if (r.status == 403 || r.status == 429) return L"GitHub is limiting requests right now. Try again in an hour.";
+    if (Limited(r)) return L"GitHub is limiting requests right now. Try again in an hour.";
     if (r.status == 404) return L"No update has been published yet. Try again later.";
     return L"GitHub answered with an error (" + std::to_wstring(r.status) + L"). Try again later.";
 }
@@ -500,6 +520,10 @@ UpdateResult* Check() {
         const std::wstring stableVersion = stable.status == 200 ? JsonString(stable.body, "version") : L"";
         // Without Stable's version there is nothing to compare with: say so instead of offering a stale build.
         if (stable.status != 200 && (haveExperimental || stable.status != 404)) return Fail(HttpError(stable));
+        // 0.41: just after a publish the plain address can give the old Experimental file next to the new Stable one.
+        // That is not an empty channel, so don't offer to go back to Stable.
+        if (t_limited && haveExperimental && ExperimentalChannelEmpty(true, JsonString(r.body, "version"), stableVersion))
+            return Fail(L"GitHub is still updating its files. Check for updates again in 5 minutes.");
         if (!stableVersion.empty() &&
             ExperimentalChannelEmpty(haveExperimental, haveExperimental ? JsonString(r.body, "version") : L"", stableVersion)) {
             wantExperimental = false;
@@ -532,9 +556,13 @@ UpdateResult* Check() {
 }
 
 UpdateResult* Download(const UpdateResult& newer) {
+    if (newer.sha256.empty())
+        return Fail(L"This update has no published checksum to check the download against, so Phosphor didn't install it. Try again later.");
     const Response r = GetBuildFile(newer.zip);
+    // Each publish replaces the zip, so a missing one means the offer was already out of date.
+    if (r.status == 404) return Fail(L"A newer version has just replaced this one. Check for updates again in 5 minutes.");
     if (r.status != 200) return Fail(HttpError(r));
-    if (!newer.sha256.empty() && Sha256(r.body) != newer.sha256)
+    if (Sha256(r.body) != newer.sha256)
         return Fail(L"The downloaded update doesn't match its published checksum, so Phosphor didn't install it. Try again later.");
     const std::wstring dir = UpdateDir();
     DeleteTree(dir);
@@ -610,7 +638,7 @@ LibraryResult* LibraryFail(const std::wstring& message) {
 
 std::wstring LibraryHttpError(const Response& r) {
     if (r.status == 0) return L"Phosphor couldn't reach GitHub. Check your internet connection and try again.";
-    if (r.status == 403 || r.status == 429) return L"GitHub is limiting requests right now. Try again in an hour.";
+    if (Limited(r)) return L"GitHub is limiting requests right now. Try again in an hour.";
     if (r.status == 404) return L"The preset library isn't published yet. Try again later.";
     return L"GitHub answered with an error (" + std::to_wstring(r.status) + L"). Try again later.";
 }
