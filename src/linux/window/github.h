@@ -19,6 +19,7 @@ public:
     void Get(const QString& file, std::function<void(int status, const QByteArray& body)> done);
 
     struct Update {
+        bool reached = false;   // GitHub answered, whatever it said
         bool ok = false;
         bool newer = false;
         QString version;   // the newest on the channel

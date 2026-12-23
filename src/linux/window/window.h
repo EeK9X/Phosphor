@@ -42,7 +42,7 @@ protected:
     bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
-    void Later();               // Render, once the control that caused it is done
+    void Later();               // after a change: says so if it could not be saved, and draws the tab again once its control is done
     void ApplyTheme();
     void Header();
     void Footer();
@@ -63,7 +63,7 @@ private:
     void BrowsePresets();
     void SavePreset();
     void ImportPreset(const QString& path);
-    void ExportPreset(const Preset& p);
+    void ExportPreset(Preset p);   // a copy: a preset shortcut in the game reads the list again meanwhile
     void GetPresets();
     bool StorePreset(Preset p);   // asks when the name is taken
     bool Ask(const QString& title, const QString& text, const QString& yes);
@@ -92,7 +92,7 @@ private:
     QString updateText_;
 };
 
-// The Windows key code of a key press, as shortcuts are kept, 0 when it can't be one.
-unsigned WindowsKey(int qtKey, bool keypad);
+// The Windows key code that shortcuts are kept in, 0 when the key can't be one. By position, as the game reads them (keys.h).
+unsigned WindowsKey(unsigned scanCode);
 
 }  // namespace phosphor::linux_app

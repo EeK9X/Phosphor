@@ -29,6 +29,7 @@
 #include "../../app/textsize.h"
 #include "../../common/sample.h"
 #include "../../common/version.h"
+#include "../keys.h"
 
 namespace phosphor::linux_app {
 namespace {
@@ -93,7 +94,7 @@ QWidget* Segments(const QString& name, const QStringList& labels, int current, F
     l->setContentsMargins(Px(3), Px(3), Px(3), Px(3));
     auto* group = new QButtonGroup(f);
     for (int i = 0; i < labels.size(); ++i) {
-        auto* b = Button(labels[i], "segment", [=] { picked(i); });
+        auto* b = Button(labels[i], "segment", [] {});
         b->setObjectName(name + labels[i]);
         b->setAccessibleName(name + ": " + labels[i]);
         b->setCheckable(true);
@@ -101,6 +102,7 @@ QWidget* Segments(const QString& name, const QStringList& labels, int current, F
         b->setEnabled(enabled);
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         group->addButton(b);
+        QObject::connect(b, &QPushButton::toggled, b, [=](bool on) { if (on) picked(i); });   // not for a click on the current one
         l->addWidget(b);
     }
     f->setLayout(l);
@@ -126,7 +128,7 @@ Dropdown* MakeDropdown(const QString& name, const QStringList& items, int curren
     d->setAccessibleName(name);
     d->addItems(items);
     d->setCurrentIndex(current);
-    QObject::connect(d, &QComboBox::activated, d, picked);
+    QObject::connect(d, &QComboBox::currentIndexChanged, d, picked);
     return d;
 }
 
@@ -256,26 +258,10 @@ const KeyRow kKeys[] = {{"Filter on/off", &Hotkeys::toggle}, {"Next mask", &Hotk
 
 }  // namespace
 
-unsigned WindowsKey(int key, bool keypad) {
-    if (keypad && key >= Qt::Key_0 && key <= Qt::Key_9) return 0x60 + (key - Qt::Key_0);
-    if ((key >= Qt::Key_0 && key <= Qt::Key_9) || (key >= Qt::Key_A && key <= Qt::Key_Z)) return (unsigned)key;   // the same codes
-    if (key >= Qt::Key_F1 && key <= Qt::Key_F24) return 0x70 + (key - Qt::Key_F1);
-    static const struct { int qt; unsigned vk; } keys[] = {
-        {Qt::Key_Backspace, 0x08}, {Qt::Key_Tab, 0x09}, {Qt::Key_Return, 0x0D}, {Qt::Key_Enter, 0x0D}, {Qt::Key_Pause, 0x13},
-        {Qt::Key_Space, 0x20}, {Qt::Key_PageUp, 0x21}, {Qt::Key_PageDown, 0x22}, {Qt::Key_End, 0x23}, {Qt::Key_Home, 0x24},
-        {Qt::Key_Left, 0x25}, {Qt::Key_Up, 0x26}, {Qt::Key_Right, 0x27}, {Qt::Key_Down, 0x28}, {Qt::Key_Print, 0x2C},
-        {Qt::Key_Insert, 0x2D}, {Qt::Key_Delete, 0x2E}, {Qt::Key_ScrollLock, 0x91}, {Qt::Key_Semicolon, 0xBA},
-        {Qt::Key_Equal, 0xBB}, {Qt::Key_Comma, 0xBC}, {Qt::Key_Minus, 0xBD}, {Qt::Key_Period, 0xBE}, {Qt::Key_Slash, 0xBF},
-        {Qt::Key_QuoteLeft, 0xC0}, {Qt::Key_BracketLeft, 0xDB}, {Qt::Key_Backslash, 0xDC}, {Qt::Key_BracketRight, 0xDD},
-        {Qt::Key_Apostrophe, 0xDE}};
-    if (keypad) {
-        if (key == Qt::Key_Asterisk) return 0x6A;
-        if (key == Qt::Key_Plus) return 0x6B;
-        if (key == Qt::Key_Minus) return 0x6D;
-        if (key == Qt::Key_Slash) return 0x6F;
-    }
-    for (const auto& k : keys)
-        if (k.qt == key) return k.vk;
+unsigned WindowsKey(unsigned scanCode) {
+    if (scanCode > 8)
+        for (unsigned vk = 1; vk < 255; ++vk)
+            if (keys::EvdevCode(vk) == scanCode - 8) return vk;   // X11 and Wayland count from 8
     return 0;
 }
 
@@ -352,7 +338,6 @@ void Window::resizeEvent(QResizeEvent* e) {
 }
 
 void Window::Refresh() {
-    if (isMinimized()) return;
     const bool wasRunning = edit_.HasRunning();
     if (!edit_.Poll()) return;
     if (edit_.HasRunning() && !wasRunning && !edit_.Running().antiCheat[0]) picked_ = edit_.RunningGame().exe;
@@ -360,6 +345,7 @@ void Window::Refresh() {
 }
 
 void Window::Later() {
+    Saved(!edit_.SaveFailed());
     if (pending_) return;
     pending_ = true;
     QTimer::singleShot(0, this, [this] {
@@ -514,7 +500,6 @@ void Window::AddSteps(QVBoxLayout* box) {
 QWidget* Window::FilterSwitch(const std::string& exe) {
     return MakeSwitch("Filter", edit_.FilterOn(exe), [this, exe](bool on) {
         edit_.SetFilter(exe, on);
-        Saved(!edit_.SaveFailed());
         Later();
     });
 }
@@ -623,7 +608,6 @@ void Window::RemoveGameDialog() {
     const std::string exe = picked_;
     picked_.clear();
     edit_.Remove(exe);
-    Saved(!edit_.SaveFailed());
     Later();
 }
 
@@ -660,9 +644,9 @@ void Window::ModelCard(QVBoxLayout* card) {
         auto* r = new ModelRow(m == kModelCustom && preset >= 0 ? Q(edit_.Presets()[preset].preset.name) : Q(ModelName(m)));
         r->setObjectName(QString("model%1").arg(m));
         r->setChecked(m == s.model);
-        QObject::connect(r, &QRadioButton::clicked, r, [this, m] {
+        QObject::connect(r, &QRadioButton::toggled, r, [this, m](bool on) {
+            if (!on) return;
             edit_.PickModel(m);
-            Saved(!edit_.SaveFailed());
             Later();
         });
         models->addWidget(r);
@@ -687,7 +671,6 @@ void Window::ModelCard(QVBoxLayout* card) {
         n.modelShape = on;
         ApplyModelShape(n, on ? ShapeModel(n) : (int)kModelCustom);
         edit_.Change(n, false);
-        Saved(!edit_.SaveFailed());
         Later();
     }), "On: picking a CRT model also sets its screen curve, color fringing and bezel. Off: models leave them alone."));
 }
@@ -705,7 +688,6 @@ void Window::PageRows(QVBoxLayout* card) {
         Settings n = edit_.Look();
         set(n);
         edit_.Change(n, look);
-        Saved(!edit_.SaveFailed());
         Later();
     };
     const auto slider = [&](const SliderDef& d, bool enabled = true) {
@@ -724,19 +706,19 @@ void Window::PageRows(QVBoxLayout* card) {
         value->setMinimumWidth(Px(52));
         l->addWidget(k, 1);
         l->addWidget(value);
-        const auto apply = [this, &d, value](int step, bool save) {
+        const auto apply = [this, &d, value, k](int step, bool save) {
+            k->setProperty("moved", true);
             Settings n = edit_.Look();
             n.*d.field = std::min(d.hi, d.lo + step * d.step);
             value->setText(ValueText(d, n.*d.field));
             edit_.Change(n, d.look, save);
-            Saved(!edit_.SaveFailed());
         };
         QObject::connect(k, &QSlider::valueChanged, k, [=, this](int step) {
             apply(step, !k->isSliderDown());
             if (!k->isSliderDown()) Later();
         });
         QObject::connect(k, &QSlider::sliderReleased, k, [=, this] {
-            apply(k->value(), true);
+            if (k->property("moved").toBool()) apply(k->value(), true);   // a drag saves once, at its end
             Later();
         });
         add(Row(d.label, box, d.tip, enabled));
@@ -876,7 +858,6 @@ void Window::FilterTab(QVBoxLayout* page) {
     PageRows(card);
     card->addWidget(Button("Reset " + kPages[page_], "link", [this] {
         edit_.ResetPage(page_);
-        Saved(!edit_.SaveFailed());
         Later();
     }), 0, Qt::AlignRight);
     card->addStretch(1);
@@ -948,8 +929,7 @@ void Window::BrowsePresets() {
     };
     auto* use = Button("Use", "main", [=, this, &d] {
         if (current() < 0) return;
-        edit_.UsePreset(edit_.Presets()[current()].preset);
-        Saved(!edit_.SaveFailed());
+        edit_.UsePreset(Preset(edit_.Presets()[current()].preset));
         d.accept();
     });
     auto* rename = Button("Rename...", "", [=, this, &d] {
@@ -1064,7 +1044,7 @@ void Window::ImportPreset(const QString& path) {
     Later();
 }
 
-void Window::ExportPreset(const Preset& p) {
+void Window::ExportPreset(Preset p) {
     const QString path = QFileDialog::getSaveFileName(this, "Export the preset", QDir::homePath() + "/" + Q(PresetFileStem(p.name)) + kPresetExtension,
                                                       "Phosphor preset (*.phosphor)");
     if (path.isEmpty()) return;
@@ -1078,6 +1058,7 @@ void Window::GetPresets() {
     checking_ = true;
     github_.CheckLibrary([this](const Github::Library& found) {
         checking_ = false;
+        Later();
         if (!found.ok) return Tell("Couldn't get new presets", found.text);
         const std::string today = QDate::currentDate().toString(Qt::ISODate).toStdString();
         if (found.files.empty()) {
@@ -1181,7 +1162,7 @@ void Window::keyPressEvent(QKeyEvent* e) {
     capture_ = -1;
     Later();
     if (key == Qt::Key_Escape) return;
-    const unsigned vk = WindowsKey(key, e->modifiers() & Qt::KeypadModifier);
+    const unsigned vk = WindowsKey(e->nativeScanCode());
     if (!vk) {
         captureNote_ = "That key can't be a shortcut.";
         return;
@@ -1257,11 +1238,11 @@ void Window::CheckUpdates(bool atStart) {
     if (!atStart) updateText_ = "Looking for a newer Phosphor...";
     github_.CheckUpdate(experimental_, [this, atStart](const Github::Update& u) {
         checking_ = false;
-        if (u.ok) linux_store::SetAppValue("app", "update_last", std::to_string(QDateTime::currentSecsSinceEpoch()));
+        Later();
+        if (u.reached) linux_store::SetAppValue("app", "update_last", std::to_string(QDateTime::currentSecsSinceEpoch()));
         if (atStart && !u.newer) return;   // only a newer version is worth a word
         newer_ = u.newer;
         updateText_ = u.text;
-        Later();
     });
     Later();
 }

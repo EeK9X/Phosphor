@@ -75,10 +75,12 @@ void Github::CheckUpdate(bool experimental, std::function<void(const Update&)> d
         Update stable;
         if (status == 200) stable = ReadLatest(body, PHOSPHOR_VERSION_STRING);
         else stable.text = Problem(status);
+        stable.reached = status != 0;
         if (status == 404) stable.text = "No version for Linux is published on this channel yet.";
         if (!experimental || (status != 200 && status != 404)) return done(stable);
         Get("latest-linux-experimental.json", [stable, done](int status, const QByteArray& body) {
-            const Update e = status == 200 ? ReadLatest(body, PHOSPHOR_VERSION_STRING) : Update();
+            Update e = status == 200 ? ReadLatest(body, PHOSPHOR_VERSION_STRING) : Update();
+            e.reached = true;
             // Experimental builds exist only while there are experimental features; one older than Stable is left over.
             if (e.ok && (!stable.ok || ComparePresetVersions(e.version.toStdString(), stable.version.toStdString()) >= 0)) return done(e);
             Update s = stable;

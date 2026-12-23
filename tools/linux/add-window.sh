@@ -10,7 +10,7 @@ mkdir -p "$OBJ" "$OUT/lib" "$OUT/plugins" "$OUT/licenses"
 
 # At the same time: Qt's headers make each file slow
 pids=() objects=()
-for f in src/linux/window/*.cpp src/linux/{editor,link,store,game_info,glibc_compat}.cpp src/app/anticheat.cpp src/layer/status.cpp \
+for f in src/linux/window/*.cpp src/linux/{editor,link,store,game_info,keys,glibc_compat}.cpp src/app/anticheat.cpp src/layer/status.cpp \
          src/common/{settings,edit,look,preset,library,sample,suggest}.cpp; do
     objects+=("$OBJ/$(basename "$f" .cpp).o")
     g++-12 -O2 -std=c++20 -fPIC -Wall -Wextra -Wno-missing-field-initializers -Ibuild/gen \

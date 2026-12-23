@@ -19,6 +19,7 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 
+#include <linux/input-event-codes.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -103,9 +104,19 @@ bool Shows(QWidget* in, const QString& text) {
     return false;
 }
 
-void Key(QWidget* to, int key, Qt::KeyboardModifiers mods = Qt::NoModifier) {
-    QKeyEvent e(QEvent::KeyPress, key, mods);
+// code: the key's number in linux/input-event-codes.h
+void Key(QWidget* to, int key, Qt::KeyboardModifiers mods = Qt::NoModifier, unsigned code = 0) {
+    QKeyEvent e(QEvent::KeyPress, key, mods, code + 8, 0, 0);
     QApplication::sendEvent(to, &e);
+    Settle();
+}
+
+void Click(QWidget* on, double x) {
+    const QPointF at(x, on->height() / 2.0);
+    QMouseEvent down(QEvent::MouseButtonPress, at, on->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(on, &down);
+    QMouseEvent up(QEvent::MouseButtonRelease, at, on->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(on, &up);
     Settle();
 }
 
@@ -226,6 +237,9 @@ void TestFilter(Window& w) {
     Settle();
     Press(&w, "model1");
     Check(w.Edit().Look().model == 1, "a click on a CRT model picks it");
+    Press(&w, "MaskGrille");
+    if (auto* s = Find<QSlider>(&w, "Mask strength")) Click(s, 10.5 + (s->width() - 21) * s->value() / 100.0);
+    Check(w.Edit().Look().model == 1, "a click on what is already picked changes nothing");
     Press(&w, "MaskSlot");
     Check(w.Edit().Look().mask == 2 && w.Edit().Look().model == kModelCustom, "changing the mask makes the look Custom");
     Press(&w, "MaskOff");
@@ -239,12 +253,7 @@ void TestFilter(Window& w) {
         auto* again = Find<QSlider>(&w, "Mask strength");
         Check(again && again->hasFocus(), "a slider keeps the keyboard after a change");
         // The mouse: press at the far right.
-        const QPointF end(again->width() - 2, again->height() / 2.0);
-        QMouseEvent down(QEvent::MouseButtonPress, end, again->mapToGlobal(end), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-        QApplication::sendEvent(again, &down);
-        QMouseEvent up(QEvent::MouseButtonRelease, end, again->mapToGlobal(end), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
-        QApplication::sendEvent(again, &up);
-        Settle();
+        Click(again, again->width() - 2);
         Check(w.Edit().Look().maskStrength == 1.0f, "a click on a slider's line moves it there");
         Check(ReadIniValue("default", "mask_strength").rfind("1", 0) == 0, "and the change is saved");
     }
@@ -257,7 +266,6 @@ void TestFilter(Window& w) {
     for (auto* c : w.findChildren<QComboBox*>("Real composite")) composite |= c->isVisible();
     if (auto* c = Find<QComboBox>(&w, "Cable")) {
         c->setCurrentIndex(3);
-        emit c->activated(3);
     }
     Settle();
     Check(!composite && Find<QComboBox>(&w, "Real composite"), "Real composite shows up with a composite cable only");
@@ -272,10 +280,16 @@ void TestOptions(Window& w) {
     Settle();
     Press(&w, "Next mask");
     Check(false == Shows(&w, "Already used"), "no warning before a key is pressed");
-    Key(&w, Qt::Key_F10, Qt::ControlModifier);
+    Key(&w, Qt::Key_F10, Qt::ControlModifier, KEY_F10);
     Check(Shows(&w, "Already used for Filter on/off."), "a shortcut that's taken is refused");
     Press(&w, "Next mask");
-    Key(&w, Qt::Key_M, Qt::ControlModifier | Qt::AltModifier);
+    Key(&w, Qt::Key_VolumeUp, Qt::ControlModifier, KEY_VOLUMEUP);
+    Check(Shows(&w, "That key can't be a shortcut."), "a key that games can't check is refused");
+    Press(&w, "Next mask");
+    Key(&w, Qt::Key_Exclam, Qt::ControlModifier | Qt::ShiftModifier, KEY_1);   // Shift+1 types "!"
+    Check(HotkeyName(w.Edit().Keys().mask) == "Ctrl+Shift+1", "Shift and a digit is taken: " + QString::fromStdString(HotkeyName(w.Edit().Keys().mask)));
+    Press(&w, "Next mask");
+    Key(&w, Qt::Key_M, Qt::ControlModifier | Qt::AltModifier, KEY_M);
     Check(HotkeyName(w.Edit().Keys().mask) == "Ctrl+Alt+M", "a new shortcut is taken: " + QString::fromStdString(HotkeyName(w.Edit().Keys().mask)));
     if (auto* s = Find<QSlider>(&w, "Text size")) s->setValue(3);
     Settle();
@@ -310,13 +324,12 @@ void TestUpdates() {
     Check(!ReadLatest("{\"version\":\"0.9.9\"}", "0.42.0").newer, "an older one isn't either");
     for (const char* bad : {"", "[]", "{}", "{\"version\":\"<b>1.0\"}", "{\"version\":5}"}) Check(!ReadLatest(bad, "0.42.0").ok, QString("unreadable: ") + bad);
     Check(CheckDue(0, 1000) && !CheckDue(1000, 1000 + 86399) && CheckDue(1000, 1000 + 86400) && CheckDue(5000, 1000), "the start-up check is at most once a day");
-    Check(WindowsKey(Qt::Key_F10, false) == 0x79 && WindowsKey(Qt::Key_5, true) == 0x65 && WindowsKey(Qt::Key_VolumeUp, false) == 0, "keys get their Windows codes");
 }
 
 int Pictures(const QString& folder) {
     QDir().mkpath(folder);
     Game game("Game.exe");
-    Window w("/home/me/Phosphor");
+    Window w("/opt/Phosphor");
     w.resize(800, 680);
     w.show();
     w.Refresh();
