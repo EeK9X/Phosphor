@@ -43,7 +43,7 @@ VSOut main(VSIn i) { VSOut o; o.pos = i.pos; o.uv = i.uv; return o; }
 constexpr uint32_t kSignalBit = 0x80000000u;
 
 uint32_t SignalKey(const rt::SignalParams& sp, bool decode) {
-    const double cellPx = sp.inRect[2] * sp.inW / sp.srcW, linePx = sp.inRect[3] * sp.inH / sp.srcH;
+    const double cellPx = sp.inRect[2] * sp.inW / sp.srcW, linePx = sp.inRect[3] * sp.inH / sp.srcH * (sp.transpose >> 1 ? 0.5 : 1.0);
     const uint32_t nx = cellPx > 2.0 ? 2u : 1u;
     const uint32_t ny = sp.lineAverage && linePx > 2.0 ? 2u : 1u;
     const float sy = sp.cable[0], sc = sp.cable[1];
@@ -584,7 +584,7 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
     const float sc[28] = {sg.row0[0], sg.row0[1], sg.row0[2], sg.row0[3], sg.row1[0], sg.row1[1], sg.row1[2], sg.row1[3],
                           sg.row2[0], sg.row2[1], sg.row2[2], sg.row2[3], sg.inRect[0], sg.inRect[1], sg.inRect[2], sg.inRect[3],
                           sg.inW, sg.inH, sg.srcW, sg.srcH, sg.cable[0], sg.cable[1], sg.cable[2], sg.cable[3],
-                          (float)(sg.frame % 1024), sg.black, rt::FieldShift(sg.transpose), 0.0f};
+                          (float)(sg.frame % 1024), sg.black, sg.transpose >> 1 == 2 ? 0.5f : 0.0f, sg.transpose >> 1 ? 0.5f : 1.0f};
     d->SetPixelShaderConstantF(0, sc, 7);
     draw(pp.srcW, pp.srcH);
 

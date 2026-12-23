@@ -173,15 +173,17 @@ PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool dec
 PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8,
                          int field = 0);
 
-// 480i (0.45, Experimental): a TV drew every other line of the picture, then the lines between them, 60 times a second
-// each. Which field the next frame shows, called once per frame with the seconds since the last one: 1, 2, 1, 2...
-// 0 (every line at once) while the game is slower than about 40 frames a second, where the switching would flicker badly.
-// Once in 3600 frames a field shows twice, so an LCD panel never sees the same bright-dark swap for long, which can leave
-// a faint temporary ghost on some of them.
+// 480i (0.45, Experimental): a TV drew every other line of the picture, then the lines between them, 60 fields a second.
+// Which field the next frame shows, called once per frame with the seconds since the last one: 1, 2, 1, 2... at 60 frames
+// a second. A faster game keeps each field for as many frames as it takes to stay near 60 fields: without vsync a 60 Hz
+// screen might otherwise show only every second frame, always the same field. 0 (every line at once) while the game is
+// slower than about 40 frames a second, where the switching would flicker badly. Once in 3600 fields one shows twice, so
+// an LCD panel never sees the same bright-dark swap for long, which can leave a faint temporary ghost on some of them.
 struct FieldClock {
     double seconds = 1.0 / 30.0;   // smoothed frame time
     bool running = false;
-    uint32_t frames = 0;
+    uint32_t fields = 0;           // fields begun so far
+    int32_t  held = 0;             // frames this field has been shown
     int Next(double sinceLast);
 };
 // How far a field's lines sit from the grid's own place, in line heights (SignalParams / CrtParams transpose).

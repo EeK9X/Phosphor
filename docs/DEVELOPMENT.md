@@ -162,7 +162,7 @@ format, its validation and canonical form are described in [`src/common/preset.h
   state, the status block and the app don't change, so nothing is saved.
 - CRT models set every look value at once (`ApplyModel` in `src/common/settings.cpp`); changing any of them switches
   the model to Custom.
-- 480i (0.45, Experimental, `interlaced`): `FieldClock` in `src/layer/runtime.cpp` picks this frame's field once per present.
+- 480i (0.45, Experimental, `interlaced`): `FieldClock` in `src/layer/runtime.cpp` picks this frame's field once per present, about 60 fields a second.
   The grid is then one field, half the lines, moved a quarter of a line up or down in both passes (`fieldShift`). The
   Experimental zip has its own `phosphor_layer.dll` for it. The screen copy and the mpv export always draw every line.
 - Resolution (0.23, `ResolutionChoices` in `src/common/settings.cpp`): TV line counts, then PC modes that also fix the

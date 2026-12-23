@@ -244,7 +244,7 @@ int main(int argc, char** argv) {
         {"corner focus, misconvergence, curve, pixel art", 240, true, 0, 0.0f, 2.4f, 1, 1, 2, 4, 0.5f, 0.3f, 0.0f, 0.0f, 1.0f, 1.1f, 1, 0.4f, 0, 0.7f, 0, 0, 0.0f, 0, 0, 0, 60},
         // 0.45 480i: one field, half the lines, a quarter of a line up or down.
         {"480i, first field, composite, curve", 240, false, 3, 0.0f, 2.4f, 1, 1, 1, 3, 0.5f, 0.3f, 0.1f, 0.1f, 1.0f, 1.1f, 0, 0.4f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 0, 1},
-        {"480i, second field, 4:3, scanlines at 60 %", 240, true, 0, 0.0f, 2.4f, 1, 1, 2, 4, 0.5f, 0.3f, 0.0f, 0.0f, 0.6f, 1.1f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 0, 2},
+        {"480i, second field, 4:3, scanlines at 60 %, bezel, glow", 240, true, 0, 0.0f, 2.4f, 1, 1, 2, 4, 0.5f, 0.3f, 0.0f, 0.1f, 0.6f, 1.1f, 0, 0.0f, 0, 0.0f, 1, 0, 0.0f, 0, 0, 0, 0, 2},
         {"vertical game, slot mask in highlights, curve, bezel", 480, false, 3, 0.0f, 2.4f, 1, 1, 2, 4, 0.7f, 0.6f, 0.1f, 0.0f, 1.0f, 1.2f, 0, 0.5f, 0, 0.0f, 1, 0, 0.0f, 0, 1, 0},
     };
     const float samplesPerLine[5][2] = {{0, 0}, {600, 300}, {440, 140}, {300, 110}, {240, 80}};
@@ -297,8 +297,8 @@ int main(int argc, char** argv) {
         std::memcpy(sc, &sp, 24 * sizeof(float));
         sc[24] = (float)(sp.frame % 1024);
         sc[25] = c.black;
-        sc[26] = c.field == 1 ? -0.25f : c.field == 2 ? 0.25f : 0.0f;   // rt::FieldShift
-        sc[27] = 0.0f;
+        sc[26] = c.field == 2 ? 0.5f : 0.0f;
+        sc[27] = c.field ? 0.5f : 1.0f;
 
         CrtParams cp{};
         cp.outRect[0] = (float)picX;
@@ -337,11 +337,11 @@ int main(int argc, char** argv) {
                               cp.texW, cp.texH, cp.scanStrength, cp.beamMin, cp.beamMax, cp.maskStrength, cp.maskHighlights,
                               cp.blur, cp.glow, cp.brightness, cp.curve, cp.convergence,
                               0.3275911f, 1.061405429f, -1.453152027f, 1.421413741f,
-                              -0.284496736f, 0.254829592f, sc[26], 5040.0f,
+                              -0.284496736f, 0.254829592f, c.field ? 0.5f * c.field - 0.75f : 0.0f, 5040.0f,
                               cp.bezelSize, cp.bezelReflect, cp.bezelGlow, cp.ditherStep};
 
         // The variants d3d9.cpp would pick (SignalKey / CrtKey).
-        const double cellPx = sp.inRect[2] * Wt / sp.srcW, linePx = (double)Ht / sp.srcH;
+        const double cellPx = sp.inRect[2] * Wt / sp.srcW, linePx = (double)Ht / sp.srcH * (c.field ? 0.5 : 1.0);
         const float sy = sp.cable[0], sch = sp.cable[1], sr = sp.row1[3] > 0.0f ? std::max(1.0f, sy * 1.5f) : 0.0f;
         const int radius = (int)std::min(6.0, std::ceil(2.5 * std::max({sy, sch, sr})));
         char sd[8][8], cd[15][8];

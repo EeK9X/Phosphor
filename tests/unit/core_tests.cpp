@@ -1384,7 +1384,7 @@ TEST("Resolution: TV line counts, then PC modes with their own width") {
     for (int i = 0; i < n; ++i) CHECK(!v[i].pc);
 }
 
-TEST("480i: the frame clock takes turns, repeats a field once in 3600 frames, and stops for a slow game") {
+TEST("480i: the fields take turns 60 times a second, one repeats once in 3600, and it stops for a slow game") {
     rt::FieldClock c;
     int f = 0;
     for (int i = 0; i < 60; ++i) f = c.Next(1.0 / 60.0);
@@ -1406,6 +1406,17 @@ TEST("480i: the frame clock takes turns, repeats a field once in 3600 frames, an
     CHECK(f != 0);
     for (int i = 0; i < 100; ++i) f = c.Next(1.0 / 40.0);
     CHECK(f != 0);
+    // Faster games: still about 60 fields a second, so a 60 Hz screen that shows only some of the frames gets both.
+    for (int fps : {120, 240, 1000}) {
+        for (int i = 0; i < 300; ++i) f = c.Next(1.0 / fps);
+        int fields = 0;
+        for (int i = 0; i < 2 * fps; ++i) {
+            const int now = c.Next(1.0 / fps);
+            fields += now != f;
+            f = now;
+        }
+        CHECK(fields >= 116 && fields <= 124);
+    }
 }
 
 TEST("480i: half the lines at the full width, only when it is on and the picture has 400 lines or more") {
@@ -1421,6 +1432,10 @@ TEST("480i: half the lines at the full width, only when it is on and the picture
     CHECK_NEAR(rt::FieldShift(b.signal.transpose), 0.25, 1e-9);
     CHECK_EQ(a.crt.transpose & 1, 0);
     CHECK_EQ(rt::MakeParamsFor(st, 1920, 1080, true, false).srcH, 480u);   // a slow game: every line
+    st.evenLines = true;   // Integer scaling: the same size with and without fields, or the picture would jump with the frame rate
+    CHECK_NEAR(rt::MakeParamsFor(st, 3840, 2160, true, false, 8, 1).crt.outRect[3], 1920.0, 1e-6);
+    CHECK_NEAR(rt::MakeParamsFor(st, 3840, 2160, true, false).crt.outRect[3], 1920.0, 1e-6);
+    st.evenLines = false;
     st.verticalGame = true;
     CHECK_EQ(rt::MakeParamsFor(st, 1920, 1080, true, false, 8, 2).crt.transpose, 5);
     st.verticalGame = false;
@@ -1435,6 +1450,10 @@ TEST("480i: kept, sent to the game, reset with its page, and shown as 480p by th
     CHECK(FromLive(ToLive(s)).interlaced);
     CHECK(!SamePageValues(s, Settings()));
     CHECK(ResolutionText(s, false) == L"480p");   // the unit tests are a Stable build; interlace_test drives the Experimental one
+    // A look saved for a game before 0.45 has no interlaced line: it keeps drawing every line.
+    UseIni("[default]\nsource_lines=480\ninterlaced=1\n[old.exe]\nsource_lines=400\nsource_width=320\n");
+    CHECK(!LoadSettings("old.exe").interlaced);
+    CHECK(LoadSettings("game.exe").interlaced);
     ApplyResolution(s, false, 1);
     CHECK(!s.interlaced);
     s.interlaced = true;

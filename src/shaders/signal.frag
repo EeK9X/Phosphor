@@ -55,10 +55,14 @@ vec3 toLinear(vec3 c) {
 
 // Average light of one cell of the original grid. Bilinear taps two frame pixels apart cover it like a box filter.
 vec3 cellLight(float cx, float cy) {
-    int field = P.transpose >> 1;
-    if (field != 0) cy = clamp(cy + 0.5 * float(field) - 0.75, 0.0, P.srcSize.y - 1.0);
     vec2 d = P.inRect.zw / P.srcSize;              // cell size in uv
     vec2 corner = P.inRect.xy + vec2(cx, cy) * d;
+    // 480i: a cell of the grid holds two lines of the picture, and this field draws only the first or the second.
+    int field = P.transpose >> 1;
+    if (field != 0) {
+        d.y *= 0.5;
+        corner.y += float(field - 1) * d.y;
+    }
     vec2 pixels = d * P.inSize;                     // frame pixels per cell
     int nx = clamp(int(ceil(pixels.x * 0.5)), 1, 4);
     int ny = P.lineAverage != 0 ? clamp(int(ceil(pixels.y * 0.5)), 1, 4) : 1;

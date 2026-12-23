@@ -75,6 +75,7 @@ struct GlobalState {
     FieldClock fieldClock;                      // 480i: PollHotkeysImpl moves it on once a frame
     std::chrono::steady_clock::time_point fieldTime{};
     std::atomic<int> field{0};
+    std::atomic<uint32_t> fieldPairs{0};
 };
 GlobalState& gState = *new GlobalState;
 
@@ -346,6 +347,7 @@ void NextField() {
     gState.fieldTime = now;
     const bool before = gState.field != 0;
     gState.field = gState.fieldClock.Next(since);
+    gState.fieldPairs = gState.fieldClock.fields / 2;
     static int logged = 0;
     if (CurrentSettingsImpl().interlaced && before != (gState.field != 0) && logged++ < 20)
         Log("480i: %s.", before ? "the game is too slow, every line in every frame" : "every other line each frame");
@@ -666,14 +668,20 @@ void NoProbe(const char* api) {
 
 
 PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits) {
-    return MakeParamsFor(CurrentSettingsImpl(), width, height, encodeSrgb, decodeSrgb, outBits, kExperimentalBuild ? gState.field.load() : 0);
+    PassParams p = MakeParamsFor(CurrentSettingsImpl(), width, height, encodeSrgb, decodeSrgb, outBits, kExperimentalBuild ? gState.field.load() : 0);
+    // 480i: the composite signal's timing moves on once per pair of fields, or each line would always get the same phase.
+    if (p.signal.transpose >> 1) p.signal.frame = (int32_t)gState.fieldPairs;
+    return p;
 }
 
 int FieldClock::Next(double sinceLast) {
     seconds += (std::clamp(sinceLast, 0.0, 0.1) - seconds) / 16.0;   // one long frame doesn't stop it
     running = seconds < (running ? 1.0 / 38.0 : 1.0 / 45.0);
-    ++frames;
-    return running ? 1 + (int)((frames + frames / 3601) & 1) : 0;
+    if (++held >= (int)std::max(1.0, std::round(1.0 / 60.0 / std::max(seconds, 1e-4)))) {
+        held = 0;
+        ++fields;
+    }
+    return running ? 1 + (int)((fields + fields / 3601) & 1) : 0;
 }
 
 PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits,
@@ -707,6 +715,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     double srcW = st.sourceWidth > 0 ? (double)st.sourceWidth : std::floor(srcH * picW / picH + 0.5);
     srcW = std::clamp(srcW, 16.0, (double)kSignalTexW);
     if (!st.interlaced || srcH < 400) field = 0;
+    const double allLines = srcH;
     if (field) srcH = std::floor(srcH / 2);   // 480i: the grid is this field's lines, half of them, at the full width
     pp.srcW = (uint32_t)srcW;
     pp.srcH = (uint32_t)srcH;
@@ -735,9 +744,9 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
         ox = cx - ow * 0.5; oy = cy - oh * 0.5;
     }
     if (st.evenLines) {
-        const double k = std::floor(oh / srcH);
-        if (k >= 1.0 && k * srcH < oh) {
-            const double nh = k * srcH, nw = std::floor(ow * nh / oh + 0.5);
+        const double k = std::floor(oh / allLines);
+        if (k >= 1.0 && k * allLines < oh) {
+            const double nh = k * allLines, nw = std::floor(ow * nh / oh + 0.5);
             ox = std::floor(ox + (ow - nw) * 0.5);
             oy = std::floor(oy + (oh - nh) * 0.5);
             ow = nw; oh = nh;

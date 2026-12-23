@@ -76,7 +76,10 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     if (key == "enabled_at_start") s.enabledAtStart = ParseBool(value, s.enabledAtStart);
     else if (key == "crt_model") s.model = ParseInt(value, s.model, 0, kModelCount - 1);
     else if (key == "base_model") s.baseModel = ParseInt(value, s.baseModel, 0, kModelCount - 1);
-    else if (key == "source_lines") s.sourceLines = ParseInt(value, s.sourceLines, 120, 2160);
+    else if (key == "source_lines") {
+        s.sourceLines = ParseInt(value, s.sourceLines, 120, 2160);
+        s.interlaced = false;   // a game's settings from before 0.45 don't take over 480i from the default ones; the key comes after this one
+    }
     else if (key == "interlaced") s.interlaced = ParseInt(value, s.interlaced, 0, 1) != 0;
     else if (key == "source_width") s.sourceWidth = ParseInt(value, s.sourceWidth, 0, 3840);
     else if (key == "picture_shape") s.aspect = ParseInt(value, s.aspect, 0, 4);

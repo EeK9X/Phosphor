@@ -138,6 +138,10 @@ vec3 ditherHdr(vec3 scrgb, vec2 px) {
                 dot(c, vec3(-0.018151, -0.100579, 1.118730)));
 }
 
+// 480i (0.45): the grid is one field, every other line of the picture. The two fields' lines sit a quarter of a line height
+// above and below the grid's place, so they fall between each other. The signal pass reads the picture there too.
+float fieldShift() { int f = P.transpose >> 1; return f == 0 ? 0.0 : 0.5 * float(f) - 0.75; }
+
 // The signal at a position in cells (x continuous, line = line index).
 vec3 fetch(float x, float line) {
     vec2 t = vec2(clamp(x, 0.5, P.srcSize.x - 0.5), line + 0.5);
@@ -297,10 +301,6 @@ float roundRect(vec2 q, vec2 b, float r) {
     return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r;
 }
 
-// 480i (0.45): the grid is one field, every other line of the picture. The two fields' lines sit a quarter of a line height
-// above and below the grid's place, so they fall between each other. The signal pass reads the picture there too.
-float fieldShift() { int f = P.transpose >> 1; return f == 0 ? 0.0 : 0.5 * float(f) - 0.75; }
-
 // The beam picture (before the mask) at picture position p (0..1); h = half a screen pixel, in line heights.
 vec3 scanAt(vec2 p, float h) {
     p = clamp(p, 0.0, 1.0);
@@ -342,7 +342,8 @@ vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, vec2 px, out float c
     cover = P.bezelExtended != 0 ? 1.0 : clamp(0.5 - dOuter, 0.0, 1.0);
     vec2 toCell = P.srcSize / P.outRect.zw;
     // The picture's light at the nearest point of its edge, softly blurred: it lights the bezel and the inner border.
-    vec3 edgeLight = blurAt((clamp(rel, -half_, half_) + half_) * toCell, 2.0) * P.brightness;
+    vec2 shift = vec2(0.0, fieldShift());
+    vec3 edgeLight = blurAt((clamp(rel, -half_, half_) + half_) * toCell - shift, 2.0) * P.brightness;
     // Inner glow: the picture's edge lighting the dark border between the picture and the bezel.
     vec3 col = P.bezelGlow * 0.25 * edgeLight * exp(-max(dPic, 0.0) / (0.012 * P.outRect.w));
     float onBezel = clamp(dOpen + 0.5, 0.0, 1.0);
@@ -355,7 +356,7 @@ vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, vec2 px, out float c
     if (o.x > 0.0) m.x = sign(rel.x) * max(half_.x - 1.6 * o.x, -half_.x);
     if (o.y > 0.0) m.y = sign(rel.y) * max(half_.y - 1.6 * o.y, -half_.y);
     float spreadCells = 1.5 + 0.8 * length(o) * toCell.y;
-    vec3 refl = reflBlurAt((m + half_) * toCell, clamp(spreadCells, 2.0, 3.0), px) * P.brightness;
+    vec3 refl = reflBlurAt((m + half_) * toCell - shift, clamp(spreadCells, 2.0, 3.0), px) * P.brightness;
     // Glossy bevel (steep, toward the glass) reflects most; the flat face a little, fading out across it.
     float bevel = 1.0 - smoothstep(shape.y * 0.6, shape.y, t);
     float k = P.bezelReflect * mix(0.010, 0.06, bevel) * exp(-max(0.0, dOpen - shape.y * T) / (0.3 * T));
@@ -456,7 +457,7 @@ void main() {
             top *= 1.0 / (1.0 - sHigh + sHigh * avg);
         }
 
-        if (P.glow > 0.0) col = mix(col, blurAt(vec2(u, clamp(p.y, 0.0, 1.0)) * P.srcSize, 1.0), P.glow);
+        if (P.glow > 0.0) col = mix(col, blurAt(vec2(u, clamp(p.y, 0.0, 1.0)) * P.srcSize - vec2(0.0, fieldShift()), 1.0), P.glow);
 
         col *= P.brightness;
         // Soft roll-off: values from 70 % up to the highest reachable value are eased into 70..100 % of what the

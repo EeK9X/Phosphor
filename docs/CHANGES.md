@@ -7,7 +7,7 @@ right under its heading.
 
 ## 0.45.0
 Experimental only
-- Experimental: 480i, for PS2, GameCube and Dreamcast games. Each frame draws every other line and the lines move half a line each time, as on an older TV. Pick it under Resolution on the Picture page.
+- Experimental: 480i, for PS2, GameCube and Dreamcast games. It draws every other line and then the lines between them, 60 times a second, as an older TV did. Pick it under Resolution on the Picture page.
 - 480i shimmers and flickers on fine lines, like the real thing. When a game runs slower than about 40 fps, you get 480p until it speeds up again.
 
 ## 0.44.0

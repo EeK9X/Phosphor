@@ -185,9 +185,20 @@ int Check480i(Settings st) {
         apart = std::min(apart, 1.0 - apart);
         check("their lines are half a line apart", std::fabs(apart - 0.5) < 0.02, apart, 0.5);
     }
-    const Level stripes = [](int y) { return (uint8_t)((y / 2) % 2 == 0 ? 255 : 0); };   // every other line of the 480 white
-    const double odd = Mean(Rows480(st, 1, stripes)), even = Mean(Rows480(st, 2, stripes)), white = Mean(Rows480(st, 0, [](int) { return (uint8_t)255; }));
-    check("each field shows its own lines of the picture", odd > 0.95 * white && even < 0.05 * white, odd, even);
+    const Level stripes = [](int y) { return (uint8_t)((y / 2) % 2 == 0 ? 225 : 0); };   // every other line of the 480 white
+    for (const bool average : {false, true}) {   // Game type: Pixel art, 3D
+        st.lineAverage = average;
+        const double first = Mean(Rows480(st, 1, stripes)), second = Mean(Rows480(st, 2, stripes)), white = Mean(Rows480(st, 0, [](int) { return (uint8_t)225; }));
+        check("each field shows its own lines of the picture", std::fabs(first - white) < 0.02 * white && second < 0.02 * white, first, second);
+    }
+    // The glow stays in place: on a picture that gets brighter from top to bottom, both fields give the same light. Glow
+    // half a line off between them would show as 0.001.
+    st.lineAverage = false;
+    st.glow = 0.5f;
+    st.scanStrength = 0.0f;
+    const Level ramp = [](int y) { return (uint8_t)std::lround(255 * std::pow((y / 2) / 480.0, 1 / 2.2)); };
+    const double g1 = Mean(Rows480(st, 1, ramp)), g2 = Mean(Rows480(st, 2, ramp));
+    check("the glow stays in place", std::fabs(g1 - g2) < 0.0003, g1, g2);
     return failures ? 1 : 0;
 }
 

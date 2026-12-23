@@ -22,7 +22,7 @@ XPID=$!
 sleep 1
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
 (cd "$BIN" && timeout 300 wine hdrcheck.exe --480i 2>/dev/null | tr -d '\r') | tee "$OUT/math.txt"
-check "brightness, line places and picture lines of both fields" "! grep -q '^FAIL' '$OUT/math.txt' && [ \$(grep -c '^PASS' '$OUT/math.txt') = 10 ]"
+check "brightness, line places and picture lines of both fields" "! grep -q '^FAIL' '$OUT/math.txt' && [ \$(grep -c '^PASS' '$OUT/math.txt') = 12 ]"
 
 cp "$BIN/dx11game.exe" "$BIN/exp/phosphor_dx.dll" "$OUT/exp/"
 cp "$BIN/dx11game.exe" "$BIN/phosphor_dx.dll" "$OUT/stable/"
