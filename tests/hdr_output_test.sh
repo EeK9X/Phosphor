@@ -49,6 +49,12 @@ shot hdr-filter 1 'hdr_output = 1'
 shot hdr-passthrough 1 'hdr_output = 1\nenabled_at_start = 0'
 shot sdr-display 0 'hdr_output = 1'
 shot switch-off 1 'hdr_output = 0'
+# A minimized game is never asked to resize (0.31 review: it was told to become 0 x 0).
+printf '[app]\ntest.filter_without_app = 1\noled_care = 0\n[default]\nsource_lines = 240\nhdr_output = 1\n' > "$OUT/game/phosphor.ini"
+rm -f "$OUT/game/phosphor.log"
+(cd "$OUT/game" && DISPLAY=:93 PHOSPHOR_TEST_HDR_DISPLAY=1 PHOSPHOR_CONFIG="Z:$(echo "$OUT/game/phosphor.ini" | tr '/' '\\')" timeout 180 \
+    wine dx11game.exe --flip --frames 300 --minimize-at 1 --load phosphor_dx.dll --load-at 5 --status-out minimized.txt >/dev/null 2>&1)
+cp "$OUT/game/phosphor.log" "$OUT/minimized.log" 2>/dev/null || touch "$OUT/minimized.log"
 # 0.27: Direct3D 12
 shot d12-filter 1 'hdr_output = 1' dx12game
 shot d12-passthrough 1 'hdr_output = 1\nenabled_at_start = 0' dx12game
@@ -63,6 +69,9 @@ check "HDR display + switch on: the swap chain turns HDR at the resize" "grep -q
 check "HDR output, filter on: the picture is shown (not black)" "gt $(mean hdr-filter 100 100 800 500) 0.05"
 check "HDR output, filter off: the swap chain turns HDR and the pass-through shows the picture" \
     "grep -q 'HDR output on' '$OUT/hdr-passthrough.log' && gt $(mean hdr-passthrough 100 100 800 500) 0.05"
+check "a game that ignores the resize is asked (HDR waiting)" "grep -q 'asked the game to resize' '$OUT/hdr-filter.log'"
+check "a minimized game is never asked to resize" \
+    "grep -q 'minimized: 1' '$OUT/game/minimized.txt' && grep -q '^status: .* api 3' '$OUT/game/minimized.txt' && ! grep -q 'asked the game to resize' '$OUT/minimized.log'"
 check "Windows HDR off: stays SDR and says so" \
     "grep -q 'Windows HDR is off' '$OUT/sdr-display.log' && ! grep -q 'HDR output on' '$OUT/sdr-display.log'"
 check "Direct3D 12, HDR display + switch on: the swap chain turns HDR, filtered picture shown" \

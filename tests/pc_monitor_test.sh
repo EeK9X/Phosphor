@@ -3,6 +3,7 @@
 # Checks: picking PC monitor (sixth of seven rows) moves a game on a TV line count to VGA 320 x 200 (400 lines of 320
 # pixels) as pixel art; Undo brings the TV line count back; a TV model moves a game on a PC mode back to 240p; the Resolution list
 # opens and its PC modes write their lines and width (EGA, 640 x 400, 640 x 200), and a TV count clears the width;
+# leaving PC monitor gives Game type back, except right after a restart, when it stays;
 # the Resolution row is not a look setting (the model stays PC monitor). Screenshots go to the output folder (default
 # build/test/pc-monitor), including the open list.
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
@@ -39,6 +40,7 @@ check "and Game type becomes Pixel art (most DOS games)" "[ '$(ini decimate_x)' 
 check "the model's 9300 K white is set" "[ '$(ini color_temperature)' = 9300 ]"
 # Undo: the link at the right of the name line (y 343..369 DIP, x 200..248 DIP)
 click 672 1068
+check "Undo brings Game type back to 3D" "[ '$(ini decimate_x)' = 0 ]"
 check "Undo brings back the model and 240p" "[ '$(ini crt_model)' = 1 ] && [ '$(ini source_lines)' = 240 ] && [ '$(ini source_width)' = 0 ]"
 click 420 840                                 # PC monitor again
 # Resolution: the Picture page's first row (dropdown at 432..680 DIP, row 168..218)
@@ -56,10 +58,21 @@ shot 4-pc88
 check "Resolution is not a look setting: the model stays PC monitor" "[ '$(ini crt_model)' = 6 ]"
 click 420 624                                 # Trinitron TV (slot 2: 148 + 2 x 24 + 12 = 208 DIP) while on 640 x 200
 check "a TV model moves a game on a PC mode back to 240p" "[ '$(ini crt_model)' = 3 ] && [ '$(ini source_lines)' = 240 ] && [ '$(ini source_width)' = 0 ]"
+# 0.30 left the game on Pixel art after the PC monitor (EeK's testing).
+check "and gives Game type back: 3D, as before PC monitor" "[ '$(ini decimate_x)' = 0 ]"
 click 420 840                                 # PC monitor: back to VGA
 click 1668 579 0.5
 drive - pick 2 >/dev/null; sleep 1.5           # 480p
 check "a TV count clears the width" "[ '$(ini source_lines)' = 480 ] && [ '$(ini source_width)' = 0 ]"
+# After a restart Phosphor doesn't know the Game type from before: Pixel art stays (0.31 review: it went to 3D).
+DISPLAY=:93 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
+printf '[app]\r\n[default]\r\ncrt_model=6\r\nsource_lines=400\r\nsource_width=320\r\ndecimate_x=1\r\nline_average=0\r\n' > "$OUT/app/Data/phosphor.ini"
+(cd "$OUT/app" && DISPLAY=:93 wine Phosphor.exe >/dev/null 2>&1 &)
+drive - size >/dev/null                       # waits for the window
+click 450 66
+click 420 624                                 # Trinitron TV
+check "a TV model right after a restart: 240p, and Game type stays as it was" \
+    "[ '$(ini crt_model)' = 3 ] && [ '$(ini source_lines)' = 240 ] && [ '$(ini decimate_x)' = 1 ]"
 DISPLAY=:93 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

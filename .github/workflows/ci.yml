@@ -124,6 +124,11 @@ jobs:
         timeout-minutes: 10
         run: bash tests/textsize_test.sh
 
+      - name: "UI test: no text is cut off"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/text_fit_test.sh
+
       - name: "UI test: update check and install"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10

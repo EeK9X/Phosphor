@@ -180,6 +180,35 @@ drive - move $(awk -v s=5.25 'BEGIN{printf "%d %d", 600*s, 22*s}') >/dev/null
 shot 7-light-150
 check "text size 150% keeps the preset in use" "[ '$(ini mask_type)' = 3 ]"
 quit
+
+# 0.31 review: a preset that differs from the look in use only in its Black level did nothing, and presets reached
+# through the video look carried Game type, which videos don't have.
+rm -rf "$P"; mkdir -p "$P"
+printf '[preset]\nformat=1\nname=A plain\n[look]\nmask_type=2\nmask_strength=0.55\n' > "$P/A plain.phosphor"
+printf '[preset]\nformat=1\nname=B lifted black\n[look]\nmask_type=2\nmask_strength=0.55\nblack_level=0.050\n' > "$P/B lifted black.phosphor"
+printf '[preset]\nformat=1\nname=C pixel art\n[look]\nmask_type=3\nmask_strength=0.40\ngame_type=1\n' > "$P/C pixel art.phosphor"
+printf '[app]\r\nvideos=1\r\n[default]\r\n[video]\r\nenabled_at_start=1\r\n' > "$OUT/app/Data/phosphor.ini"
+invideo() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | awk -F' *= *' -v k="$1" '$0=="[video]"{d=1;next} /^\[/{d=0} d&&$1==k{print $2}'; }
+waitset() { for _ in $(seq 1 40); do [ "$($1 $2)" = "$3" ] && return 0; sleep 0.25; done; echo "    $1 $2 is '$($1 $2)', expected $3"; return 1; }
+(cd "$OUT/app" && DISPLAY=:95 wine Phosphor.exe >/dev/null 2>&1 &)
+drive - size >/dev/null                                 # waits for the window
+drive - click 714 66 >/dev/null                         # CRT filter tab (Videos is shown)
+drive - send 9200 >/dev/null
+check "a preset is used" "waitset ini mask_strength 0.55"
+drive - send 9201 >/dev/null
+check "a preset that changes only the Black level is applied" "waitset ini black_level 0.050"
+drive - send 9202 >/dev/null
+check "a preset with a Game type sets it for games" "waitset ini mask_type 3 && waitset ini decimate_x 1"
+drive - click 426 66 >/dev/null                         # Videos tab
+drive - click 1830 528 >/dev/null                       # Edit video look
+drive - send 9202 >/dev/null
+check "in the video look the same preset leaves Game type alone" "waitset invideo mask_type 3 && [ \"\$(invideo decimate_x)\" != 1 ]"
+drive - send 9100 >/dev/null
+expect "Save preset" 0 >/dev/null
+drive Phosphor field 0 "From videos" >/dev/null
+drive Phosphor button 423 >/dev/null
+check "a preset saved from the video look has no Game type" "waitfile '$P/From videos.phosphor' && ! grep -q game_type '$P/From videos.phosphor'"
+quit
 rm -f "$OUT/root.png"
 kill $XPID 2>/dev/null
 exit $fail

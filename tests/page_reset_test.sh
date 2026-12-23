@@ -22,8 +22,11 @@ DISPLAY=:93 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD 
 drive() { DISPLAY=:93 timeout 30 wine "$OUT/uidrive.exe" "$@" >/dev/null 2>&1; sleep 1.5; }
 ini() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | awk -F' *= *' -v k="$1" '$0=="[default]"{d=1;next} /^\[/{d=0} d&&$1==k{sub(/ *;.*/, "", $2); print $2}'; }
 appshot() { DISPLAY=:93 import -window root -crop 2200x1700+840+212 "$OUT/$1.png" 2>/dev/null; }
+# A value 0.30 and older left behind ("Filter after Phosphor quits", removed in 0.31): cleaned up at start.
+printf '[app]\r\nfilter_when_closed=1\r\n[default]\r\n' > "$OUT/app/Data/phosphor.ini"
 (cd "$OUT/app" && DISPLAY=:93 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
 drive - click 450 66                       # CRT filter tab
+check "the old filter_when_closed value is removed at start" "! grep -q filter_when_closed '$OUT/app/Data/phosphor.ini'"
 drive - click 972 408                      # Picture page
 drive - click 1852 729                     # Game type: Pixel art
 check "Game type set to Pixel art" "[ \"$(ini decimate_x)\" = 1 ]"
