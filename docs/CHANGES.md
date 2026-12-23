@@ -5,6 +5,11 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.41.0
+- Updates and Get new presets keep working when GitHub's hourly limit is reached. GitHub counts everyone who shares your internet address, for example on a VPN.
+- If a newer version replaces the one you were offered, Phosphor now tells you to check again in 5 minutes.
+- An update without a published checksum is refused.
+
 ## 0.40.0
 - Three features move from Experimental to Stable. All are off until you turn them on, and what you set in the Experimental build is kept.
 - Real composite (Signal page, with the Composite or RF cable): color rainbows, dot crawl and blended dithering, like the waterfalls in Sonic. Pick the game's console.

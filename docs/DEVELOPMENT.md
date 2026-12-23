@@ -199,7 +199,8 @@ then downloads `Phosphor-<version>-portable.zip`, verifies its SHA-256, unpacks 
 `Data\update\new`, backs up the settings, swaps the files (old ones renamed `*.old`, rolled back on failure) and starts
 the new exe with `/updated <pid>`, which cleans up. The repository is public, so no account or token is sent; a token
 left in `Data\update.ini` by a build from before the public release (`Token=`, `TokenEnc=`) is removed on the next
-check. `tests/update_test.sh` runs the whole flow under Wine against a local
+check. The API allows 60 requests an hour per internet address; when it answers 403 or 429, that check, download or
+preset check goes on from `raw.githubusercontent.com`, which can be about 5 minutes behind. `tests/update_test.sh` runs the whole flow under Wine against a local
 stand-in server.
 
 Update channels (app rules, "Update channels"): About has "Update channel: Stable / Experimental", saved as

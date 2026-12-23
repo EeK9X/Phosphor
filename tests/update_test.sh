@@ -3,7 +3,7 @@
 # Checks: nothing published yet, no request ever carries a token and a token left by an earlier build is removed,
 # up to date, a newer version with a wrong checksum is refused, a newer version installs (files swapped, the new
 # Phosphor starts and says so, *.old and Data\update cleaned up, settings kept), the update channel (Experimental asks
-# first, reads latest-experimental.json; with none, the channel gives Stable), and no connection.
+# first, reads latest-experimental.json; with none, the channel gives Stable), GitHub's hourly limit, and no connection.
 # Screenshots of the About tab after each step go to the output folder (default build/test/update).
 # Needs: wine, xvfb, imagemagick, python3. Build first: ./build.sh windows
 set -uo pipefail
@@ -75,6 +75,15 @@ check "newer version offered with its notes" "grep -q 'Phosphor 99.0.0 is availa
 check "zip fetched from the file host without a token" "grep -q 'GET /cdn/Phosphor-99.0.0-portable.zip auth=no' '$OUT/server.log'"
 check "wrong checksum: nothing replaced" "! grep -q UPDATED-PACKAGE-MARKER '$OUT/app/README.txt' && ! ls '$OUT/app/'*.old >/dev/null 2>&1"
 
+# No published checksum: refused before anything is downloaded.
+latest 99.0.0 ""
+n=$(wc -l < "$OUT/server.log")
+press_check
+drive Phosphor button 1 > "$OUT/dialog-no-checksum.txt"   # Install update
+sleep 5
+shot 3b-no-checksum
+check "no published checksum: nothing downloaded or replaced" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-no-checksum.txt' && [ \$(sed -n '$((n + 1)),\$p' '$OUT/server.log' | grep -c '\.zip') -eq 0 ] && ! grep -q UPDATED-PACKAGE-MARKER '$OUT/app/README.txt' && ! ls '$OUT/app/'*.old >/dev/null 2>&1"
+
 cp "$OUT/app/Data/phosphor.ini" "$OUT/settings-before.ini"
 latest 99.0.0 "$GOOD"
 press_check
@@ -120,6 +129,44 @@ check "the switch says it is the Experimental build of the same version" "grep -
 channel 572
 check "Stable again: no question, the channel line goes" "! grep -q '^Channel=' '$OUT/app/Data/update.ini' 2>/dev/null"
 check "no request ever carried a token" "! grep -q 'auth=yes' '$OUT/server.log'"
+
+# GitHub's hourly limit (0.41): the API says 403, so the check and the download go on from the plain address, and each
+# asks the API only once. The app is on the Stable channel here.
+asked() { sed -n "$((n + 1)),\$p" "$OUT/server.log" | grep -c "$1"; }   # requests since line $n of the log
+latest 99.0.0 0000000000000000000000000000000000000000000000000000000000000000
+echo 403 > "$OUT/srv/limited"
+n=$(wc -l < "$OUT/server.log")
+press_check
+drive Phosphor button 1 > "$OUT/dialog-limited.txt"   # Install update; the wrong checksum stops it after the download
+sleep 5
+shot 4c-limited-bad-checksum
+check "at GitHub's limit the newer version is still offered, from the plain address" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-limited.txt' && [ \$(asked '^GET /EeK9X/Phosphor/builds/latest.json auth=no') -eq 1 ]"
+check "at GitHub's limit the zip comes from the plain address too" "[ \$(asked '^GET /EeK9X/Phosphor/builds/Phosphor-99.0.0-portable.zip auth=no') -eq 1 ] && [ \$(asked '^GET /cdn/') -eq 0 ]"
+check "the check and the download each ask the limited API once" "[ \$(asked '^GET /repos/') -eq 2 ]"
+# On the Experimental channel one check reads two files: the second one goes straight to the plain address.
+cp "$OUT/app/Data/update.ini" "$OUT/update-ini-stable.txt" 2>/dev/null
+printf 'Channel=experimental\r\n' > "$OUT/app/Data/update.ini"
+echo 429 > "$OUT/srv/limited"
+n=$(wc -l < "$OUT/server.log")
+press_check
+drive Phosphor button 2 >/dev/null
+check "a check that reads two files leaves the limited API alone after the first" "[ \$(asked '^GET /repos/') -eq 1 ] && [ \$(asked '^GET /EeK9X/Phosphor/builds/latest') -eq 2 ]"
+# The plain address can give an old Experimental file next to a new Stable one: no offer to go back to Stable.
+latest 99.0.0 "$GOOD"
+sed -i 's/"version": "[^"]*"/"version": "0.1.0"/' "$OUT/srv/latest-experimental.json"
+press_check
+shot 4d-experimental-behind
+check "an Experimental file that is behind offers nothing" "! dialog_shows"
+rm -f "$OUT/app/Data/update.ini"
+# The offered zip was replaced by a newer publish: the About tab says to check again in 5 minutes (4e picture).
+mv "$OUT/srv/Phosphor-99.0.0-portable.zip" "$OUT/replaced.zip"
+press_check
+drive Phosphor button 1 >/dev/null
+sleep 4
+shot 4e-zip-replaced
+check "a replaced zip installs nothing" "[ ! -d '$OUT/app/Data/update/new' ] && ! ls '$OUT/app/'*.old >/dev/null 2>&1"
+mv "$OUT/replaced.zip" "$OUT/srv/Phosphor-99.0.0-portable.zip"
+rm -f "$OUT/srv/limited"
 
 # Check at startup (0.39): once a day, silent apart from a line and a dot on About, never downloads, can be turned off.
 quit_app
