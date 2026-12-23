@@ -5,11 +5,6 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
-## 0.41.0
-- Updates and Get new presets keep working when GitHub's hourly limit is reached. GitHub counts everyone who shares your internet address, for example on a VPN.
-- If a newer version replaces the one you were offered, Phosphor now tells you to check again in 5 minutes.
-- An update without a published checksum is refused.
-
 ## 0.42.0
 - When you bring settings back from a copy that kept game profiles on another computer, the profiles now go in Phosphor's own folder. Phosphor tells you, and Options can point back to the other computer.
 - Phosphor loads Windows components only from the Windows folder.
