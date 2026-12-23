@@ -1,7 +1,7 @@
 {
-  "version": "0.43.0",
-  "notes": "- Hold Ctrl+F6 in a game to see it without the filter; let go and the filter is back. Options has the shortcut.\n- New shape, Stretch to 4:3 (Picture page): shows DOS, SNES and NES games as wide as on an old monitor or TV when an emulator draws them with square pixels. Works in DirectX 9 and 11, OpenGL and Vulkan.\n- Browsers and Store apps: Phosphor now asks Windows 11 (24H2 and newer) for every frame of the video. Windows could hold some back.\n- Experimental: a CRT filter for old games that use DirectDraw or DirectX 8 and older. Phosphor copies the screen and goes into no game. The game has to fill the screen.\n- The text size slider is now a plain line with the circle, without a dot at each step. The five sizes are the same.\n- A preview of Phosphor for Linux, with its own download. It hasn't been tried with real games yet.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games).\n",
-  "zip": "Phosphor-0.43.0-experimental-portable.zip",
-  "sha256": "80b9777f66d3ee6506bb00ccb4f6b248893d0febdb07c41adaaeb10df9741e12",
+  "version": "0.44.0",
+  "notes": "- When HDR is on for a game, Windows HDR now also goes back off if Phosphor crashes or is ended while the game runs. If Windows refuses at first, Phosphor tries again.\n- New slider, Corner softness (Tube page): softens the picture toward the corners, as on an old wide-angle tube. Off by default.\n- Experimental: the CRT filter for games that run in their own HDR, in DirectX 11 and 12. Set HDR on the Picture page to On. If Phosphor can't tell whether the game is in HDR, it asks you to choose.\n- Experimental: HDR game white (Color page) sets how bright normal white is in that game, so the filter knows what counts as a highlight.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR).\n",
+  "zip": "Phosphor-0.44.0-experimental-portable.zip",
+  "sha256": "dc92046fb82ea461ae5a44ac13886f9096bcba617c336af5b99cb144f291b537",
   "channel": "experimental"
 }
