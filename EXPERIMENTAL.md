@@ -6,9 +6,8 @@ days (Stable or remove). A feature moves to Stable only with EeK's go.
 
 | Feature | Added | Criteria | 14-day check | 45-day check |
 | --- | --- | --- | --- | --- |
-| Real composite (`signal.frag` `compositeYiq`, Signal page, `exp.composite` per look; runs only while the control block says the Experimental app is open) | 2026-12-06 (0.26.0) | 4 (needs real games and a real eye to judge), 9 (work on every frame of the signal pass) | 2026-12-20 | 2027-01-20 |
-| HDR output for SDR DirectX 11 and 12 games and video players (Picture page switch since 0.31.0; turns Windows HDR on while a filtered game uses it, per game `hdr_output`, `src/dx/hdr_output.cpp`) | 2026-12-06 (0.25.0; DirectX 12 in 0.27.0) | 2 (new swap chain, device and texture hooks in games), 4 (needs a real HDR display; CI has none), 9 (a pass on every frame even with the filter off) | 2026-12-20 | 2027-01-20 |
-| Filter browsers and Store apps (screen copy: `phosphor_screen.exe`, Videos tab, `[app] exp.screen_filter`, `screen_apps.txt`). Rebuilt in 0.36.0 on a screen copy with Windows.Graphics.Capture (a copy of the app's window froze in Edge), tested with a real video in Edge and Firefox on GitHub's Windows runner (`tests/windows/browser_test.ps1`) | 2026-12-06 (0.22.0); paused 0.31.0 to 0.35.0; back 2026-12-15 (0.36.0) | 8 (a new process), 4 (a real GPU's video overlays, Windows HDR and DRM video can't be tested on CI), 9 (work on every copied frame) | 2026-12-29 | 2027-01-29 |
+
+None right now.
 
 Publishing: an Experimental build is published only while this table has shipped features. Then every Stable release also gets an Experimental build (Stable plus the test features, same version);
 `build.sh` writes its notes: "Same as Stable x.y, no new experimental changes" (unless a `docs/CHANGES.md` line starts with
@@ -16,12 +15,14 @@ Publishing: an Experimental build is published only while this table has shipped
 publish no Experimental build and delete `latest-experimental.json` and the old Experimental zip from `builds`: the app
 then gives the Experimental channel Stable and says "No experimental features right now" (0.32).
 
-Real composite revert: nothing outside Phosphor's folder; the Stable app writes `experimental = 0` into the control
-block, so games drop it at once, and keeps `exp.composite` for a later return to Experimental.
+## Moved to Stable
 
-Revert: the feature changes nothing outside Phosphor's folder. Going back to Stable, updating and uninstalling stop
-`phosphor_screen.exe` first; the Stable build ignores `exp.screen_filter` and `screen_apps.txt` and keeps them.
-HDR output changes nothing outside the game's own swap chain while it runs: turning it off brings the game's own
-format back at its next resize, and the Stable build ignores `hdr_output`. Since 0.31.0 it also turns Windows HDR on
-for the game's screen when it was off, and back off when the game closes, Phosphor quits or Windows signs out; if
-Phosphor is ended without that, its next start turns it back off (`[app] exp.hdr_restore`).
+| Feature | Added | Moved |
+| --- | --- | --- |
+| Real composite (Signal page, `exp.composite` per look) | 0.26.0 | 0.40.0, on EeK's go (2026-12-23) |
+| HDR output for SDR DirectX 11 and 12 games and video players (Picture page, `hdr_output`) | 0.25.0 | 0.40.0, on EeK's go (2026-12-23) |
+| Filter browsers and Store apps (Videos tab, `[app] exp.screen_filter`, `screen_apps.txt`) | 0.22.0 | 0.40.0, on EeK's go (2026-12-23) |
+
+All three stay off by default and keep their `exp.` setting names, so what people set in the Experimental build carries
+over. EeK tests them on a real PC after the move; what only a real PC can show is in the last column of
+[docs/FEATURES.md](docs/FEATURES.md).

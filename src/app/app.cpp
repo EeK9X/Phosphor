@@ -264,9 +264,9 @@ enum WidgetId : int {
     W_TATE,            // Truer CRT: vertical game (Screen), video levels (Signal), black level (Tube)
     W_LEVELS,
     W_BLACK,
-    W_COMPOSITE,       // 0.26, Experimental build: real composite (Signal page, composite and RF cables)
+    W_COMPOSITE,       // 0.26: real composite (Signal page, composite and RF cables)
     W_PRESETS,         // 0.20: "Presets" menu on the CRT model card
-    W_HDR,             // 0.25: "HDR (experimental)" (Experimental build only); Picture page since 0.31
+    W_HDR,             // 0.25: HDR output; Picture page since 0.31
     W_NOT_GAME,        // 0.31: Games tab, "Not a game" for the program shown
     W_BEZEL_COLOR,     // 0.31: Bezel page, black or dark gray plastic
     W_PAGE_RESET,      // 0.31: "Reset page" under each settings page
@@ -312,7 +312,7 @@ const wchar_t* kLevelLabels[] = {L"Full", L"Limited"};
 const wchar_t* kCableNames[] = {L"RGB", L"Component", L"S-Video", L"Composite", L"RF (aerial)"};
 // The Phosphors list in the order shown; kPhosphorOrder maps a list position to the saved value (0.24 added
 // Japanese TVs as value 3, so older settings keep their meaning).
-// Real composite (0.26, Experimental build): off, then the console timings (settings.h `composite`).
+// Real composite (0.26): off, then the console timings (settings.h `composite`).
 const wchar_t* kCompositeNames[] = {L"Off", L"PlayStation, Saturn, N64", L"NES and SNES", L"Mega Drive / Genesis"};
 const wchar_t* kCompositeHints[] = {L"Simple soft color (normal)", L"Fine dots that crawl along edges",
                                     L"Rainbow stripes that slant and move", L"Steady rainbows; checkered shading blends"};
@@ -365,7 +365,7 @@ struct RowDef {
 const RowDef kPages[kPageCount][kPageRows] = {
     {{W_LINES, kDropdown, 0, L"Resolution"}, {W_CONTENT, kSegmented, 2, L"Game type"}, {W_SHAPE, kSegmented, 4, L"Shape"},
      {W_EVEN, kSwitch, 0, L"Integer scaling"}, {W_SCAN, kSlider, 0, L"Scanlines"},
-     {W_HDR, kSwitch, 0, L"HDR (experimental)"}},   // 0.31: was on the Tube page
+     {W_HDR, kSwitch, 0, L"HDR"}},   // 0.31: was on the Tube page
     {{W_MASK, kSegmented, 4, L"Mask"}, {W_MASKSIZE, kSegmented, 4, L"Mask size"}, {W_MASKSTR, kSlider, 0, L"Mask strength"},
      {W_HIGHLIGHT, kSlider, 0, L"Mask in highlights"}, {W_MASK_SOFT, kSwitch, 0, L"Soft stripes"},
      {W_TATE, kSwitch, 0, L"Vertical game"}},
@@ -408,16 +408,9 @@ std::vector<std::pair<DWORD, uint64_t>> g_playerPids;    // player processes (pi
 int g_vidScroll = 0;                                     // Videos tab list
 // 0.22: apps the screen-copy filter is on for (browsers, Store apps), by exe name; and its switch.
 GameList g_screenApps(L"screen_apps.txt");
-// 0.31 paused the screen copy in every build; 0.36 brings it back to the Experimental build only, rebuilt on a screen
-// copy and tested with a real video in Edge and Firefox on Windows (EXPERIMENTAL.md).
-constexpr bool kScreenCopy = kExperimentalBuild;
-// Experimental build only (EXPERIMENTAL.md): the Stable build shows none of it and keeps the list and setting as they are.
+// Its key keeps the "exp." name from the Experimental builds (0.22 to 0.39), so their setting carries over.
 bool g_screenOn = false;              // [app] exp.screen_filter: the Videos tab's "Filter browsers and Store apps" switch
-bool ScreenActive() { return kScreenCopy && g_videosOn && g_screenOn && !g_screenApps.Empty(); }
-std::vector<GameEntry> ScreenApps() {
-    if (!kScreenCopy) return {};
-    return g_screenApps.Distinct();
-}
+bool ScreenActive() { return g_videosOn && g_screenOn && !g_screenApps.Empty(); }
 std::wstring g_screenExe;             // phosphor_screen.exe, empty if missing
 HANDLE g_screenProc = nullptr;        // the running screen-copy filter
 
@@ -634,7 +627,7 @@ void OpenControl() {
         g_control->version = kControlVersion;
         __atomic_store_n(&g_control->magic, kControlMagic, __ATOMIC_RELEASE);
     }
-    g_control->experimental = kExperimentalBuild ? 1u : 0u;   // the filter's experimental features follow the open app
+    g_control->experimental = 1;   // modules from before 0.40, still in games that run through an update, ask for it
 }
 
 void SetControlWindow(HWND w) {
@@ -818,7 +811,7 @@ void ApplyGames() {
     ForgetSummaries();
     g_games.Save();
     g_players.Save();
-    if (kScreenCopy) g_screenApps.Save();   // the Stable build leaves the list as it is
+    g_screenApps.Save();
     g_loaderError.clear();
     // Video players that use Vulkan (mpv can) get the layer the same way as games, while they are switched on.
     ApplyLoaderSettings(g_games, g_manifest, g_loaderError, PlayersActive() ? &g_players : nullptr);
@@ -875,7 +868,7 @@ void ReadStatus() {
     }
 }
 
-// ---- Windows HDR (0.31, Experimental build; windows_hdr.h): on while a filtered game with HDR output on runs.
+// ---- Windows HDR (0.31; windows_hdr.h): on while a filtered game with HDR output on runs.
 std::wstring g_hdrTurnedOn;   // the screen Phosphor turned HDR on for (GDI device name), empty if none
 bool g_hdrWanted = false;     // the last state SyncWindowsHdr acted on
 
@@ -890,7 +883,6 @@ void RestoreWindowsHdr() {
 // Called when the game's status changes and when the game shown goes away. Acts only when "wanted" changes, so a
 // game that runs costs nothing here.
 void SyncWindowsHdr() {
-    if (!kExperimentalBuild) return;
     const bool wanted = g_hasCurrent && g_statusValid &&
                         (g_lastStatus.hdr == kHdrActive || g_lastStatus.hdr == kHdrWaiting);
     if (wanted == g_hdrWanted) return;
@@ -1427,9 +1419,8 @@ int ShownMask() {
 // Rows that are about games only (Game type, Integer scaling) are left out of the video look; the rows under them
 // move up (0.16).
 bool RowShown(int id) {
-    // Real composite: Experimental build only, and only for the cables that carried composite video (0.26).
-    if (id == W_COMPOSITE) return kExperimentalBuild && (g_edit.cable == 3 || g_edit.cable == 4);
-    if (id == W_HDR) return kExperimentalBuild;   // Experimental build only; games and the video look (0.31)
+    // Real composite: only for the cables that carried composite video (0.26).
+    if (id == W_COMPOSITE) return g_edit.cable == 3 || g_edit.cable == 4;
     return !(IsVideoSection() && (id == W_CONTENT || id == W_EVEN || id == W_TATE || id == W_LEVELS));
 }
 
@@ -1700,7 +1691,6 @@ void ModelResolution(Settings& s, int m, bool remember = true) {
 // picking it would give (Custom: the custom values it would bring back).
 Settings SampleSettings(int m) {
     Settings s = g_edit;
-    if (!kExperimentalBuild) s.composite = 0;   // as the filter: real composite only in the Experimental build
     if (m == g_edit.model) return s;
     if (m == kModelCustom) {
         const auto it = g_customLook.find(g_section);
@@ -1953,8 +1943,7 @@ void RefreshSuggestions() {
             add(dir + fd.cFileName, k, false);   // the file's own spelling: Vulkan matches paths case by case
         }
     }
-    // Browsers and Store apps, for the screen copy (Experimental build): installed browsers, then Photos and Media Player.
-    if (!kScreenCopy) return;
+    // Browsers and Store apps, for the screen copy: installed browsers, then Photos and Media Player.
     const auto screenListed = g_screenApps.Distinct();
     auto addScreen = [&](const std::wstring& path, const KnownScreenApp& k) {
         for (const auto& e : screenListed)
@@ -1987,7 +1976,7 @@ std::vector<PlayerRow> PlayerRows() {
     for (int i = 0; i < (int)listed.size(); ++i)
         rows.push_back({listed[i].path, listed[i].name.empty() ? Stem(listed[i].path) : listed[i].name, FileName(listed[i].path),
                         W_VID_REMOVE + i});
-    const auto screen = ScreenApps();   // 0.22: after the players, in the same Remove range
+    const auto screen = g_screenApps.Distinct();   // 0.22: after the players, in the same Remove range
     for (int i = 0; i < (int)screen.size(); ++i)
         rows.push_back({screen[i].path, screen[i].name.empty() ? Stem(screen[i].path) : screen[i].name,
                         g_screenOn ? L"Full screen only" : L"Full screen only \u00b7 its switch is off",
@@ -2010,10 +1999,8 @@ constexpr float kVidLabelX = kVidSwitchX - 8 - kVidLabelW;
 void LayoutVideos() {
     g_widgets.push_back({W_VID_ON, kSwitch, Rc(kVidSwitchX, kCardY + 16, 44, 24)});
     AddLabel(kVidLabelX, kCardY + 12, kVidLabelW, 32, W_VID_ON);
-    if (kScreenCopy) {
-        g_widgets.push_back({W_VID_SCREEN, kSwitch, Rc(kVidSwitchX, kCardY + 56, 44, 24)});
-        AddLabel(kVidLabelX, kCardY + 52, kVidLabelW, 32, W_VID_SCREEN);
-    }
+    g_widgets.push_back({W_VID_SCREEN, kSwitch, Rc(kVidSwitchX, kCardY + 56, 44, 24)});
+    AddLabel(kVidLabelX, kCardY + 52, kVidLabelW, 32, W_VID_SCREEN);
     g_widgets.push_back({W_VID_LOOK, kButton, Rc(kWidth - kMargin - kPad - 140, kCardY + kVidCardH - 16 - kButtonH, 140, kButtonH)});
     const auto rows = PlayerRows();
     g_vidScroll = std::clamp(g_vidScroll, 0, std::max(0, (int)rows.size() - kVisibleVidRows));
@@ -2623,10 +2610,6 @@ void PaintFilterText(HDC dc) {
         if (!r.id) break;
         if (!RowShown(r.id)) continue;
         const bool on = RowEnabled(r.id);
-        if (r.id == W_COMPOSITE) {   // an experimental row says so under its name (app rules, "Update channels")
-            Text(dc, r.label, Rc(kSetLabelX, y + 6, kSetCtrlX - kSetLabelX - 8, 20), g_fontBody, col::text, kLine);
-            Text(dc, L"(experimental)", Rc(kSetLabelX, y + 26, kSetCtrlX - kSetLabelX - 8, 18), g_fontSmall, col::muted, kLine);
-        } else
         Text(dc, r.label, Rc(kSetLabelX, y, kSetCtrlX - kSetLabelX - 8, kSetRowH), g_fontBody, on ? col::text : col::disabled, kLine);
         if (const SliderDef* s = SliderFor(r.id))
             Text(dc, SliderValueText(*s), Rc(kSetCtrlX + kSliderW + 8, y, kSetCtrlW - kSliderW - 8, kSetRowH), g_fontBody,
@@ -2782,11 +2765,9 @@ void PaintVideosShapes(gp::Graphics& g) {
 void PaintVideosText(HDC dc) {
     const float x = kMargin + kPad;
     Text(dc, L"Videos", Rc(x, kCardY + 16, 300, 26), g_fontName, col::text, kLine);
-    Text(dc, kScreenCopy ? L"Adds the CRT filter to the players and apps listed below, with one video look for all. "
-                                  L"Browsers and Store apps are filtered in full screen only. Videos with copy protection "
-                                  L"(DRM) stay unfiltered."
-                                : L"Adds the CRT filter to the video players listed below, with one video look for all. "
-                                  L"Videos with copy protection (DRM) stay unfiltered.",
+    Text(dc, L"Adds the CRT filter to the players and apps listed below, with one video look for all. "
+             L"Browsers and Store apps are filtered in full screen only. Videos with copy protection "
+             L"(DRM) stay unfiltered.",
          Rc(x, kCardY + 46, kVidLabelX - 16 - x, kVidCardH - 46 - 12), g_fontBody, col::muted, DT_WORDBREAK | DT_END_ELLIPSIS);
     auto switchRow = [&](int id, const wchar_t* label, bool on, float y) {
         Text(dc, label, Rc(kVidLabelX, y, kVidLabelW, 32), g_fontBody, col::text, kLine | DT_RIGHT);
@@ -2795,7 +2776,7 @@ void PaintVideosText(HDC dc) {
                  col::muted, kLine);
     };
     switchRow(W_VID_ON, L"Filter video players", g_playersOn, kCardY + 12);
-    if (kScreenCopy) switchRow(W_VID_SCREEN, L"Filter browsers and Store apps", g_screenOn, kCardY + 52);
+    switchRow(W_VID_SCREEN, L"Filter browsers and Store apps", g_screenOn, kCardY + 52);
     if (const Widget* w = Find(W_VID_LOOK)) Text(dc, L"Edit video look", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
 
     Heading(dc, L"Your video players and apps", kMargin, kVidListLabelY - 4, 400);
@@ -2824,7 +2805,7 @@ void PaintVideosText(HDC dc) {
              Rc(kMargin, kVidListY, kWidth - 2 * kMargin, kRowH * kVisibleVidRows), g_fontBody, col::muted, kLine | DT_CENTER);
     if (const Widget* w = Find(W_VID_ADD)) Text(dc, L"Add a player\u2026", w->rc, g_fontStrong, col::onAccent, kLine | DT_CENTER);
     if (const Widget* w = Find(W_VID_MPV)) Text(dc, L"Export look for mpv\u2026", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
-    if (kScreenCopy && g_screenExe.empty())
+    if (g_screenExe.empty())
         Text(dc, L"Browsers and Store apps: phosphor_screen.exe is missing from Phosphor's folder.", Rc(kMargin + 296, kGameButtonsY, kWidth - 2 * kMargin - 296, kButtonH), g_fontSmall, col::muted,
          kLine | DT_RIGHT | DT_END_ELLIPSIS);
 }
@@ -3388,15 +3369,14 @@ void ApplyPlayers() {
 
 void AddScreenApp(const std::wstring& path, std::wstring name);
 void AddPlayer(const std::wstring& path, std::wstring name) {
-    if (const KnownScreenApp* k = kScreenCopy ? KnownScreenAppFor(path) : nullptr) {   // a browser or Store app
+    if (const KnownScreenApp* k = KnownScreenAppFor(path)) {   // a browser or Store app
         AddScreenApp(path, k->name);
         return;
     }
     if (NeverAPlayer(path)) {
         ShowMessage(g_hwnd, DlgIcon::Info, L"Phosphor can't filter this app",
-                    kScreenCopy ? L"It isn't a video player, and Phosphor can't go into it. Browsers, Photos and Media "
-                                         L"Player are filtered by screen copy instead: they're suggested in the list."
-                                       : L"It isn't a video player, and Phosphor can't go into it.");
+                    L"It isn't a video player, and Phosphor can't go into it. Browsers, Photos and Media "
+                    L"Player are filtered by screen copy instead: they're suggested in the list.");
         return;
     }
     if (g_games.Contains(path)) {
@@ -4493,7 +4473,7 @@ void DropFiles(HDROP drop) {
 
 void RemovePlayer(int index) {   // index into the list: players, then screen-copy apps
     const auto listed = g_players.Distinct();
-    const auto screen = ScreenApps();
+    const auto screen = g_screenApps.Distinct();
     if (index < 0 || index >= (int)(listed.size() + screen.size())) return;
     if (index < (int)listed.size()) g_players.Remove(listed[index].path);
     else g_screenApps.Remove(screen[index - listed.size()].path);
@@ -5052,14 +5032,14 @@ const wchar_t* TipText(int id) {
     case W_SCAN: return L"How dark the gaps between lines are. Bright areas glow wider, like a real tube.";
     case W_MASKSTR: return L"How visible the color pattern is. Higher looks more like a CRT, but darker.";
     case W_HIGHLIGHT: return L"At 0% the pattern stays visible in bright colors but fades in near-white areas, so nothing clips. Higher keeps it in highlights too, like a real tube, fading gently near white.";
-    case W_HDR: return L"HDR (experimental)\nShows the picture in HDR, so the mask and scanlines no longer make it darker: "
+    case W_HDR: return L"Shows the picture in HDR, so the mask and scanlines no longer make it darker: "
                        L"highlights get brighter instead. DirectX 11 and 12 games and video players. While a game with this on "
                        L"runs, Phosphor turns Windows HDR on for its screen and back off afterwards (video players: turn it on "
                        L"with Win+Alt+B). The Games tab says when HDR is showing. Stays off if the game is already HDR "
                        L"(for example through Flatline's SDR to HDR, RenoDX, Luma or Special K).";
     case W_MASK_SOFT: return L"Grille only. Where a bright color is too strong for its own stripe, its extra light fades out softly into the next stripes instead of lighting them evenly, so bright areas keep more of the tube's pattern. Easiest to see at 4 or 6 px mask size. After the RetroTINK 4K's Spatial Soft mask.";
     case W_TATE: return L"For vertical arcade games (shoot 'em ups) shown upright on a wide screen. The scanlines run top to bottom, as on an arcade monitor turned on its side.";
-    case W_COMPOSITE: return L"Experimental. Mixes color into the picture the way a composite cable did, then separates it "
+    case W_COMPOSITE: return L"Mixes color into the picture the way a composite cable did, then separates it "
                              L"like a TV. Stripes and checkered shading turn into rainbows or blended colors. Pick the game's console.";
     case W_LEVELS: return L"Full suits almost every game. Pick Limited only if blacks look gray and whites look dull. It stretches the game's limited range (16-235) to full range.";
     case W_BLACK: return L"Lifts black a little, like a tube's brightness knob. Brings out detail in very dark games. 0% keeps true black (the default). CRT models don't change this.";
@@ -5995,7 +5975,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         return GetFileAttributesW((dir + L"\\" + name).c_str()) != INVALID_FILE_ATTRIBUTES;
     };
     if (present(L"phosphor_dx.dll")) g_dxModule = dir + L"\\phosphor_dx.dll";
-    if (kScreenCopy && present(L"phosphor_screen.exe")) g_screenExe = dir + L"\\phosphor_screen.exe";
+    if (present(L"phosphor_screen.exe")) g_screenExe = dir + L"\\phosphor_screen.exe";
     if (present(L"phosphor_dx32.dll") && present(L"phosphor_load32.exe")) {
         g_dxModule32 = dir + L"\\phosphor_dx32.dll";
         g_loader32 = dir + L"\\phosphor_load32.exe";

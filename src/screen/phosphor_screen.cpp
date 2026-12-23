@@ -589,7 +589,7 @@ struct ScreenCopy {
 };
 
 // Test files (all optional): PHOSPHOR_SCREEN_DUMP=<file.bmp> saves the first filtered picture (the 30th of the test
-// card); with %d in the name it saves every 30th one (PHOSPHOR_SCREEN_DUMP_EVERY=<n>: every nth), up to 24 (geometry
+// card); with %d in the name it saves every 30th one (PHOSPHOR_SCREEN_DUMP_EVERY=<n>: every nth), up to 60 (geometry
 // over time). PHOSPHOR_SCREEN_STATS=<file> gets "drawn=<n> copied=<n> aside=<0|1> looks=<n>" once a second.
 struct TestFiles {
     wchar_t dump[MAX_PATH] = {}, stats[MAX_PATH] = {};
@@ -606,7 +606,7 @@ struct TestFiles {
     void AfterDraw(ID3D11Device* dev, ID3D11DeviceContext* ctx, IDXGISwapChain1* swap, UINT64 drawn) {
         if (!dump[0]) return;
         const UINT64 first = g_testSource ? 30u : 1u;
-        if (series ? (drawn % every != 0 || drawn > every * 24) : drawn != first) return;
+        if (series ? (drawn % every != 0 || drawn > every * 60) : drawn != first) return;
         wchar_t path[MAX_PATH];
         if (series) swprintf(path, MAX_PATH, dump, (int)(drawn / every));
         else wcscpy(path, dump);

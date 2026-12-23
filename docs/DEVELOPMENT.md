@@ -50,7 +50,7 @@ format, its validation and canonical form are described in [`src/common/preset.h
   with (creation hooks), or for swap chains made before the module loaded, the game's last direct queue. The same
   `crt.frag` is translated to HLSL at build time (spirv-cross) and compiled in the game by `d3dcompiler_47.dll`.
   FP16 (scRGB) and HDR10 swap chains pass through untouched. Switching on needs no restart; the app must be open.
-- HDR output (0.25 Direct3D 11, 0.27 Direct3D 12; Experimental build, `src/dx/hdr_output.cpp`): with the game's
+- HDR output (0.25 Direct3D 11, 0.27 Direct3D 12; `src/dx/hdr_output.cpp`): with the game's
   `hdr_output` on, a flip-model 8-bit swap chain is made `R16G16B16A16_FLOAT` + scRGB at its next `ResizeBuffers` /
   `ResizeBuffers1` (or creation). The game draws into typeless 8-bit stand-ins returned by `GetBuffer` (one for
   Direct3D 11, one per back buffer for 12, made in PRESENT; typed `GetDesc` through hooked texture/resource
@@ -112,15 +112,13 @@ format, its validation and canonical form are described in [`src/common/preset.h
      corners (the beam is drawn three times, so it costs more GPU time); a soft roll-off eases highlights into white instead of clipping, and does nothing when nothing
      can pass white. Last, a static triangular dither of one output step (8-bit or 10-bit, fading to nothing at black
      and white) breaks up banding in dark gradients; Direct3D 9 dithers only where its shader encodes sRGB itself.
-- Real composite (0.26, Experimental build; `exp.composite` 1..3, Signal page for the composite and RF cables):
+- Real composite (0.26; `exp.composite` 1..3, Signal page for the composite and RF cables):
   `signal.frag` `compositeYiq` models the cable as a 3.58 MHz subcarrier, 170.7 cycles across a 4:3 console picture,
   with each source pixel held for its width: Y + I cos + Q sin. It decodes like a TV: luma integrated exactly over one
   carrier cycle (a notch, so 1-pixel dithering blends), chroma demodulated with a Gaussian about two cycles wide,
   sampled eight times a cycle. Luma near the carrier reads as color (rainbows), and chroma edges leave carrier in luma
   (dot crawl). The phase moves half a cycle per line and frame (most consoles), a third (NES and SNES), or not at all
-  (Mega Drive). The DLLs are shared by both builds. The filter uses the setting only while the control block's
-  `experimental` (version 8) says the Experimental app is open, so the Stable build keeps the value but never shows
-  it. `CompositeDecode` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests. Direct3D
+  (Mega Drive). `CompositeDecode` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests. Direct3D
   9 (SM3) keeps the band-limit only.
 - Vertical game (`vertical_game`, per game): `MakeParams` works on the frame turned on its side (width and height
   swapped, the Auto shape's rectangle too), and both passes read their coordinates swapped (`.yx`), so the scanlines
@@ -210,8 +208,9 @@ Update channels (app rules, "Update channels"): About has "Update channel: Stabl
 `latest-experimental.json` instead of `latest.json`, and switching channel offers the other channel's build whatever its
 version, so going back to Stable works at the same or a lower version. The Experimental build is the same source with
 `-DPHOSPHOR_EXPERIMENTAL` (`./build.sh experimental`, after the Windows build): `kExperimentalBuild` turns on the
-features listed in [EXPERIMENTAL.md](../EXPERIMENTAL.md), and the title bar and About say "Experimental". Each publish puts
-both zips and both json files on the `builds` branch.
+features listed in [EXPERIMENTAL.md](../EXPERIMENTAL.md), and the title bar and About say "Experimental". With features listed
+there, each publish puts both zips and both json files on the `builds` branch; with none, `build.sh experimental` refuses and
+only the Stable files are published.
 
 ## Build
 
@@ -245,14 +244,14 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
 | `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset window size, scrolling, reopening |
 | `tests/update_test.sh` | Update check and install against a local stand-in for GitHub |
-| `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed), a player open before Phosphor started, Edit video look and the Auto shape |
+| `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Auto shape |
 | `tests/screen_test.sh` | Screen copy under Wine (test card in place of the screen copy): the filter starts for a listed full-screen app, draws scanlines, keeps the picture in place over time, steps aside while the picture is black and comes back, and leaves windowed and unlisted apps alone |
 | `tests/windows/screen_test.ps1` | Screen copy on a real Windows runner with a stand-in app (job "Screen copy on Windows", full set or `windows_only`): the overlay shows over a full-screen app, has scanlines, lets clicks through, is left out of screenshots, and goes away when the app closes |
 | `tests/windows/browser_test.ps1` | Screen copy with a real VP9 video (`video.html`) in full-screen Edge and Firefox on the Windows runner, mouse still: the filter keeps drawing, the video keeps playing and the page stays visible under the overlay, the picture holds still (the video's frame at the same place in every saved picture), scanlines, clicks through, steps aside on a black picture and comes back, no new frames on a still page, hides behind another window and when the browser closes |
 | `tests/mpv_test.sh` | Export for mpv: the shader loads in a real mpv (Vulkan on Mesa's software renderer, gpu-next and gpu) and shows scanlines and the bezel |
 | `tests/auto_shape_test.sh` | Auto shape finds the black bars in Direct3D 11, 9 and OpenGL, and keeps the whole frame without bars |
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back |
-| `tests/composite_test.sh` | Real composite: with the Experimental app open it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; with the Stable app open the same setting changes nothing; UI at 300% (Experimental build): the Signal page row, off by default, picking a console |
+| `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
 | `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
 | `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve |

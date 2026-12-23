@@ -59,8 +59,8 @@ struct LiveSettings {             // fixed-size copy of phosphor::Settings
     float    blackLevel;          // version 6: black level, video levels, vertical game
     int32_t  videoLevels;
     uint32_t verticalGame;
-    uint32_t hdrOutput;           // version 7: HDR output (Experimental build)
-    int32_t  composite;           // version 8: real composite (Experimental build)
+    uint32_t hdrOutput;           // version 7: HDR output
+    int32_t  composite;           // version 8: real composite
     int32_t  baseModel;           // version 9: model the values came from, bezel color, picture fits the bezel
     int32_t  bezelColor;
     uint32_t bezelFit;
@@ -117,7 +117,8 @@ struct ControlBlock {
     uint32_t hotkeyReload;
     // version 4: OLED pixel shift (phosphor.ini [app] oled_care), the same for every game
     uint32_t oledCare;
-    // version 8: 1 = the Experimental build of the app is open; experimental filter features (real composite) run only then
+    // version 8: always 1 since 0.40. Older modules run real composite only while it is 1 (it said the Experimental
+    // build of the app was open); newer ones ignore it.
     uint32_t experimental;
     // version 11: the preset shortcuts (0 = none)
     uint32_t hotkeyPresetPrev;

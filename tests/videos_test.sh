@@ -6,16 +6,15 @@
 #   Remove write their settings, "Add a player..." opens a file dialog, and "Edit video look" edits [video] (not
 #   [default]) on the CRT filter tab. 0.17: "Export for mpv..." opens a save dialog, and a known player already open
 #   before Phosphor starts is suggested. Screenshots in both themes go to the output folder for the design review.
-# 0.22: the Experimental build (PHOSPHOR_EDITION=experimental, after ./build.sh experimental) adds "Filter browsers and
-#   Store apps" (screen copy); the Stable build must show none of it.
+# 0.22: "Filter browsers and Store apps" (screen copy): off by default, and on again after a restart with the settings an
+#   Experimental build (0.36 to 0.39) left.
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(realpath -m "${1:-build/test/videos}")
 BIN=$(pwd)/build/win
 VERSION=$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/version.h)
-EDITION=${PHOSPHOR_EDITION:-}
-DIST=dist/Phosphor-$VERSION${EDITION:+-$EDITION}
+DIST=dist/Phosphor-$VERSION
 rm -rf "$OUT"
 mkdir -p "$OUT/filter" "$OUT/app/Data" /run/user/0 2>/dev/null
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
@@ -135,18 +134,10 @@ check "Add to mpv.conf adds the line after the user's own settings" \
 click 1920 828                                  # Remove the listed player (mpv)
 check "Remove takes the player off the list" "! grep -q 'mpv.exe' '$A/Data/players.txt'"
 shot 5-videos-empty-dark
-# 0.22: Screen copy for browsers and apps (Experimental build; paused 0.31 to 0.35, back in 0.36). Off by default; it
-# runs phosphor_screen.exe only while on with apps listed. The Stable build has no switch, suggests no Store apps and
-# ships no phosphor_screen.exe.
+# 0.22: Screen copy for browsers and apps (rebuilt in 0.36). Off by default; it runs
+# phosphor_screen.exe only while on with apps listed.
 running() { wine tasklist 2>/dev/null | grep -qi phosphor_screen.exe; }
-if [ "$EDITION" != experimental ]; then
-click 1890 384 2                                # where the Experimental build has its switch
-click 1920 828 2                                # where it suggests Photos
-check "Stable: no screen-copy switch, no Store apps suggested, no filter program" \
-    "[ -z '$(value app exp.screen_filter)' ] && [ ! -f '$A/Data/screen_apps.txt' ] && [ ! -f '$A/phosphor_screen.exe' ] && ! running"
-shot 5b-videos-stable-dark
-else
-check "Experimental: the zip has the filter program" "[ -f '$A/phosphor_screen.exe' ]"
+check "the zip has the filter program" "[ -f '$A/phosphor_screen.exe' ]"
 check "Screen copy is off by default" "[ -z '$(value app exp.screen_filter)' ] || [ '$(value app exp.screen_filter)' = 0 ]"
 click 1890 384 2                                # Filter browsers and Store apps: on
 check "the screen copy switch turns on" "[ '$(value app exp.screen_filter)' = 1 ]"
@@ -159,7 +150,6 @@ click 1890 384 4                                # off
 check "the switch turns it off, and the filter program quits" "[ '$(value app exp.screen_filter)' = 0 ] && ! running"
 click 1920 828                                  # Remove Photos
 check "Remove takes the app off the list" "! grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
-fi
 click 1265 66                                   # About: the update channel (0.20)
 shot 5c-about-dark
 click 426 66                                    # Videos again
@@ -208,6 +198,13 @@ drive Phosphor button 2 > "$OUT/channel-dialog.txt"   # Cancel
 sleep 1
 check "About: picking the Experimental channel asks first, and Cancel changes nothing" \
     "grep -q 'Use Experimental builds' '$OUT/channel-dialog.txt' && [ ! -f '$A/Data/update.ini' ]"
+quit
+# Settings from an Experimental build (0.36 to 0.39): the screen copy was on with an app listed.
+sed -i '/^exp.screen_filter/d; s/^\[app\]\r\?$/[app]\r\nexp.screen_filter=1\r/' "$A/Data/phosphor.ini"
+printf '# apps\r\n133000000000000000\tMicrosoft.Photos.exe\tPhotos\r\n' > "$A/Data/screen_apps.txt"
+start
+check "settings from an Experimental build carry over: the screen copy runs and its app stays listed" \
+    "running && [ '$(value app exp.screen_filter)' = 1 ] && grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
 quit
 wine taskkill /f /im vlc.exe >/dev/null 2>&1
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null

@@ -3,7 +3,7 @@
 #   ./build.sh windows   Windows build (x64 app, x64 and x86 game modules) (cross-compiled with MinGW-w64) and dist/Phosphor-<version>-portable.zip and dist/latest.json
 #   ./build.sh linux     Linux build of the layer, used for automated tests on a software Vulkan device
 #   ./build.sh experimental  after a Windows build: the Experimental edition (dist/Phosphor-<version>-experimental-portable.zip
-#                        and dist/latest-experimental.json)
+#                        and dist/latest-experimental.json). Refused while there are no experimental features.
 #   ./build.sh screenshots   after a Windows build: dist/Phosphor-<version>-screenshots/, the screenshot build for the
 #                        README pictures (Phosphor.exe --screenshot-demo <tab>, made-up games). Never zipped or published.
 #   ./build.sh           both (Linux and Windows)
@@ -123,7 +123,8 @@ build_windows() {
 }
 
 # The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
-EXP_FEATURES="Real composite (Signal page), HDR (Picture page) and Filter browsers and Store apps (Videos tab)."
+# Empty: no Experimental build is made or published.
+EXP_FEATURES=""
 
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),
@@ -137,9 +138,7 @@ package() {
     rm -rf "$dist" "dist/$zipname" "$json"
     mkdir -p "$dist"
     cp "$2" "$out/phosphor_layer.dll" "$out/phosphor_layer.json" "$dx/phosphor_dx.dll" \
-        "$dx/x86/phosphor_dx32.dll" "$out/phosphor_load32.exe" "$dist/"
-    # phosphor_screen.exe (screen copy for browsers and Store apps): Experimental zip only (back in 0.36, EXPERIMENTAL.md).
-    [ "$edition" = experimental ] && cp "$out/phosphor_screen.exe" "$dist/"
+        "$dx/x86/phosphor_dx32.dll" "$out/phosphor_load32.exe" "$out/phosphor_screen.exe" "$dist/"
     sed "s/@VERSION@/$VERSION/g" docs/README-dist.txt | sed 's/$/\r/' > "$dist/README.txt"
     sed 's/$/\r/' LICENSE.txt > "$dist/LICENSE.txt"
     sed 's/$/\r/' docs/THIRD-PARTY-NOTICES.txt > "$dist/THIRD-PARTY-NOTICES.txt"
@@ -162,11 +161,15 @@ package() {
 # The Experimental build (app rules, "Update channels"): the same files with Phosphor.exe built with
 # -DPHOSPHOR_EXPERIMENTAL, which adds the features in EXPERIMENTAL.md. Run after the Windows build.
 build_experimental() {
+    if [ -z "$EXP_FEATURES" ]; then
+        echo "No experimental features (EXPERIMENTAL.md), so there is no Experimental build to make." >&2
+        exit 1
+    fi
     local out=build/win
     mkdir -p "$out/exp"
     x86_64-w64-mingw32-g++-posix $CXXFLAGS -DPHOSPHOR_EXPERIMENTAL -municode -mwindows $APP_SRC "$out/app.res" -o "$out/exp/Phosphor.exe" \
         -static -static-libgcc -static-libstdc++ -s $APP_LIBS
-    # 0.25: the game module too (HDR output)
+    # The game modules too, for features inside games
     local saved="$CXXFLAGS"
     CXXFLAGS="$CXXFLAGS -DPHOSPHOR_EXPERIMENTAL"
     dx_module x86_64 "$out/exp" phosphor_dx.dll

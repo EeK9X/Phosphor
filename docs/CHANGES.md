@@ -8,6 +8,13 @@ dialog lists them as bullets (six at most).
 - Updates and Get new presets keep working when GitHub's hourly limit is reached. GitHub counts everyone who shares your internet address, for example on a VPN.
 - If a newer version replaces the one you were offered, Phosphor now tells you to check again in 5 minutes.
 
+## 0.40.0
+- Three features move from Experimental to Stable. All are off until you turn them on, and what you set in the Experimental build is kept.
+- Real composite (Signal page, with the Composite or RF cable): color rainbows, dot crawl and blended dithering, like the waterfalls in Sonic. Pick the game's console.
+- HDR (Picture page): shows DirectX 11 and 12 SDR games in HDR, so the mask and scanlines don't darken them. Windows HDR goes on with the game and back off after it.
+- Filter browsers and Store apps (Videos tab): the CRT look on full-screen video in Edge, Chrome, Firefox, Photos and Media Player. Copy-protected video such as Netflix stays unfiltered.
+- There are no experimental features right now, so the Experimental channel gives you this Stable build.
+
 ## 0.39.2
 - Headings and bold labels ask Windows for Segoe UI Semibold by name, so they no longer come out in full Bold.
 - About: the note under Updates is no longer cut off at the third line.

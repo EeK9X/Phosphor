@@ -21,9 +21,9 @@ real Windows PC can show. Add a row with every new feature.
 | Video players, Videos tab, Auto shape | videos_test, auto_shape_test, Unit (bar finder) | Real players and videos |
 | Export look for mpv | mpv_test | |
 | Update check, channels | update_test | GitHub itself |
-| Real composite (Experimental) | composite_test | |
-| HDR output (Experimental), Windows HDR switching | hdr_output_test, Unit | An HDR screen; Windows HDR on and off (Wine has no display settings) |
-| Browser screen copy (Experimental; paused 0.31 to 0.35, rebuilt in 0.36) | screen_test, tests/windows/screen_test.ps1, tests/windows/browser_test.ps1 (Edge, Firefox) | A real GPU (hardware video overlays), Windows HDR, copy-protected video, Chrome and Store apps, the yellow capture frame on Windows 11 (the runner keeps it) |
+| Real composite | composite_test | |
+| HDR output, Windows HDR switching | hdr_output_test, Unit | An HDR screen; Windows HDR on and off (Wine has no display settings) |
+| Browser screen copy (rebuilt in 0.36) | videos_test, screen_test, tests/windows/screen_test.ps1, tests/windows/browser_test.ps1 (Edge, Firefox) | A real GPU (hardware video overlays), Windows HDR, copy-protected video, Chrome and Store apps, the yellow capture frame on Windows 11 (the runner keeps it) |
 
 Golden pictures: `tests/golden/model-<n>.ppm` are each CRT model's sample picture. When a look change is meant, run
 `PHOSPHOR_UPDATE_GOLDEN=1 tests/unit/run.sh`, look at the new pictures, and commit them with the change.
