@@ -437,7 +437,7 @@ TEST("dither step follows the back buffer; black level and limited range reach t
     CHECK_NEAR(pf.signal.black, 0.1, 1e-6);
 }
 
-// ---------------------------------------------------------------- 0.25: HDR output (Experimental build)
+// ---------------------------------------------------------------- 0.25: HDR output
 
 TEST("HDR output: off by default, read from the file, sent to the game, and a model never changes it") {
     UseIni("[default]\nsource_lines=240\n");

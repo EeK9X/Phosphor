@@ -27,12 +27,17 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - CRT models from real tubes: Sony PVM, Sony BVM, Trinitron TV, home TV, arcade monitor and PC monitor. Each one sets
   every value at once; change anything afterward to make your own look.
 - Scanlines drawn on the game's own line grid (240, 480, 720 lines, or PC modes like VGA and PC-98), aperture grille,
-  slot and dot masks, cable looks (RGB, component, S-Video, composite, RF), tube gamma, white point and phosphor
+  slot and dot masks, cable looks (RGB, component, S-Video, composite, RF), optional real composite artifacts
+  (rainbows, dot crawl, blended dithering), tube gamma, white point and phosphor
   colors, including Japanese TVs (NTSC-J, 9300 K).
+- Optional HDR output for DirectX 11 and 12 SDR games on an HDR screen, so the mask and scanlines don't darken the
+  picture.
 - Optional screen curve, color fringing and bezels that reflect the picture.
 - Profiles per game, presets you can save, share as small `.phosphor` files and import, and a preset library.
 - Preset suggestions for emulators and retro collections (the console is recognized on your PC; nothing is sent anywhere), and a saved look per console inside RetroArch.
 - Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
+- Optional filter for full-screen video in browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player). Video
+  with copy protection, such as Netflix, stays unfiltered.
 - Hotkeys in game: Ctrl+F10 turns the filter on or off.
 
 ## Requirements
@@ -82,7 +87,7 @@ GitHub (a single small file), so GitHub sees your IP address; it runs only while
 between starts. A newer version is only announced on the About tab, never downloaded or installed without you. Turn it
 off with **Check at startup** on the About tab. You can also open the About tab and click **Check for updates**; if
 there is a new version, click **Install update**. Your settings are kept. The About tab also has an opt-in Experimental channel
-with features that are still being tested.
+for features that are still being tested. There are none right now, so it gives you the Stable build.
 
 ## Uninstall
 

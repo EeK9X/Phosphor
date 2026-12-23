@@ -19,7 +19,7 @@ constexpr UINT kMaxInstances = 256;   // class instances per shader stage (D3D11
 constexpr int kTimers = 4;            // frames of GPU timing in flight
 constexpr int kProbes = 3;            // black-bar probes in flight (Auto picture shape)
 
-// HDR output with the filter off (0.25, Experimental build): the game's 8-bit picture into the 16-bit float back
+// HDR output with the filter off (0.25): the game's 8-bit picture into the 16-bit float back
 // buffer, decoded with gamma 2.2 (the curve SDR games were made on, after Filippo Tarpini's Luma notes) and scaled
 // so white sits at Windows' SDR content brightness (scRGB 1.0 = 80 nits).
 const char kPassThroughHlsl[] = R"(

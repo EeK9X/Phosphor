@@ -75,7 +75,7 @@ bool CompileD3D12Shaders() {
            CompileHlsl(signal_ps_hlsl, sizeof(signal_ps_hlsl) - 1, "ps_5_0", gSignalPsBlob, "Direct3D 12");
 }
 
-// HDR output with the filter off (0.27, Experimental build): the game's picture into the 16-bit float back buffer,
+// HDR output with the filter off (0.27): the game's picture into the 16-bit float back buffer,
 // decoded with gamma 2.2 and scaled so white sits at Windows' SDR content brightness (as d3d11.cpp's pass-through).
 const char kPassThroughHlsl[] = R"(
 Texture2D picture : register(t0);
@@ -786,30 +786,28 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
         }
         if (c->other) c->other->Reset();
     }
-    // HDR output (Experimental build): its hooks go in once the game's switch is on; the swap chain turns HDR at
-    // its next resize (hdr_output.cpp).
-    if (kExperimentalBuild && (c->api == Api::D3D11 || c->api == Api::D3D12) && rt::HdrOutputOn())
+    // HDR output: its hooks go in once the game's switch is on; the swap chain turns HDR at its next resize
+    // (hdr_output.cpp).
+    if ((c->api == Api::D3D11 || c->api == Api::D3D12) && rt::HdrOutputOn())
         hdr::Install(swap, c->api == Api::D3D12);
     const bool hdrApi = c->api == Api::D3D11 || c->api == Api::D3D12;
     const bool converted = hdrApi && hdr::Converted(swap);
-    if (kExperimentalBuild) {
-        const bool wanted = rt::HdrOutputOn();
-        rt::SetHdrState(!wanted ? phosphor::kHdrOff : converted ? phosphor::kHdrActive : hdrApi ? phosphor::kHdrWaiting
-                                                                                                : phosphor::kHdrUnsupported);
-        if (!wanted) c->hdrNudges = 0;
-        const ULONGLONG now = GetTickCount64();
-        if (wanted && hdrApi && !converted && c->hdrNudges < 3 && now >= c->hdrNudgeAt) {
-            // Most games resize their swap chain on WM_SIZE; the same size is enough for Phosphor's hook to switch it.
-            DXGI_SWAP_CHAIN_DESC d{};
-            RECT r{};
-            if (SUCCEEDED(swap->GetDesc(&d)) && d.OutputWindow && IsWindow(d.OutputWindow) && !IsIconic(d.OutputWindow) &&
-                GetClientRect(d.OutputWindow, &r) && r.right > r.left && r.bottom > r.top) {   // never while minimized
-                PostMessageW(d.OutputWindow, WM_SIZE, SIZE_RESTORED, MAKELPARAM(r.right - r.left, r.bottom - r.top));
-                rt::Log("HDR output: asked the game to resize its swap chain (%d).", c->hdrNudges + 1);
-            }
-            c->hdrNudges++;
-            c->hdrNudgeAt = now + 4000;
+    const bool wanted = rt::HdrOutputOn();
+    rt::SetHdrState(!wanted ? phosphor::kHdrOff : converted ? phosphor::kHdrActive : hdrApi ? phosphor::kHdrWaiting
+                                                                                            : phosphor::kHdrUnsupported);
+    if (!wanted) c->hdrNudges = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (wanted && hdrApi && !converted && c->hdrNudges < 3 && now >= c->hdrNudgeAt) {
+        // Most games resize their swap chain on WM_SIZE; the same size is enough for Phosphor's hook to switch it.
+        DXGI_SWAP_CHAIN_DESC d{};
+        RECT r{};
+        if (SUCCEEDED(swap->GetDesc(&d)) && d.OutputWindow && IsWindow(d.OutputWindow) && !IsIconic(d.OutputWindow) &&
+            GetClientRect(d.OutputWindow, &r) && r.right > r.left && r.bottom > r.top) {   // never while minimized
+            PostMessageW(d.OutputWindow, WM_SIZE, SIZE_RESTORED, MAKELPARAM(r.right - r.left, r.bottom - r.top));
+            rt::Log("HDR output: asked the game to resize its swap chain (%d).", c->hdrNudges + 1);
         }
+        c->hdrNudges++;
+        c->hdrNudgeAt = now + 4000;
     }
     if (!rt::Enabled() || c->failed) {
         // A converted swap chain shows only what Phosphor draws into it: the game's picture, unfiltered.
@@ -854,7 +852,7 @@ void NoteNewSwapChain(IUnknown* deviceOrQueue, IUnknown* swap) {
     ID3D12CommandQueue* q = nullptr;
     if (FAILED(deviceOrQueue->QueryInterface(__uuidof(ID3D12CommandQueue), (void**)&q))) q = nullptr;
     Chain* c = GetChain(sc, q, true);
-    if (kExperimentalBuild && c && (c->api == Api::D3D11 || c->api == Api::D3D12) && rt::HdrOutputOn() &&
+    if (c && (c->api == Api::D3D11 || c->api == Api::D3D12) && rt::HdrOutputOn() &&
         hdr::Install(sc, c->api == Api::D3D12))
         hdr::OnNewSwapChain(sc);
     SafeRelease(q);

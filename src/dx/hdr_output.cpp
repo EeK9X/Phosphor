@@ -1,6 +1,6 @@
-// HDR output for SDR Direct3D 11 and 12 games (0.25 and 0.27, Experimental build only; EXPERIMENTAL.md).
+// HDR output for SDR Direct3D 11 and 12 games (0.25 and 0.27).
 //
-// With "HDR (experimental)" on, Phosphor makes the game's swap chain 16-bit float (scRGB) the next time the
+// With "HDR" on, Phosphor makes the game's swap chain 16-bit float (scRGB) the next time the
 // game creates or resizes it (Phosphor joins games after their window is up, too late to change a swap chain in
 // use: a resolution or window mode change, or Alt+Enter twice, is the first safe moment). The game keeps drawing
 // into an 8-bit picture of its own format, a stand-in Phosphor gives it in place of the real back buffer, and on
@@ -34,7 +34,6 @@
 
 #include "MinHook.h"
 
-#include "../common/version.h"
 #include "hdr_output.h"
 namespace phosphor::dx::hdr {
 namespace {
@@ -348,7 +347,7 @@ HRESULT RealResize(IDXGISwapChain* swap, const ResizeCall& r, DXGI_FORMAT format
 
 // Whether to make this swap chain HDR now, for the game's format `format`.
 bool Wanted(IDXGISwapChain* swap, DXGI_FORMAT format, Output& out) {
-    if (!kExperimentalBuild || !rt::Active() || !rt::HdrOutputOn()) return false;
+    if (!rt::Active() || !rt::HdrOutputOn()) return false;
     DXGI_FORMAT typeless{};
     if (!Typeless8Bit(format, typeless)) return false;   // HDR or 10-bit pictures are the game's own
     if (ID3D11Device* d11 = D3D11DeviceOf(swap)) {
@@ -719,7 +718,6 @@ bool SwapHooked(IDXGISwapChain* swap) {
 }  // namespace
 
 bool Install(IDXGISwapChain* swap, bool d3d12) {
-    if (!kExperimentalBuild) return false;
     if (SwapHooked(swap) && (d3d12 ? gDevice12 : gDevice11).load(std::memory_order_acquire)) return true;
     std::lock_guard<std::mutex> lock(gInstallMutex);
     if (gFailed) return false;

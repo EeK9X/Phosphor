@@ -95,13 +95,6 @@ std::string TargetName() {
 #endif
 }
 
-// The Experimental build of the app is (or was last) open: it writes `experimental` into the control block. Its
-// filter features (real composite) run only then, so going back to Stable turns them off without touching settings.
-bool ExperimentalApp() {
-    const phosphor::ControlBlock* c = gState.control;
-    return c && __atomic_load_n(&c->experimental, __ATOMIC_ACQUIRE) != 0;
-}
-
 Settings CurrentSettingsImpl() {
     std::lock_guard<std::mutex> lock(gState.mutex);
     return gState.settings;
@@ -477,7 +470,7 @@ void PollHotkeys(uint32_t api) {
     // HDR output works in Direct3D 11 and 12 games only (hdr_output.cpp, which sets the state for those after this):
     // other APIs report it as not possible while the switch is on.
     if (api != phosphor::kApiD3D11 && api != phosphor::kApiD3D12)
-        gState.hdr = kExperimentalBuild && gState.settings.hdrOutput ? phosphor::kHdrUnsupported : phosphor::kHdrOff;
+        gState.hdr = gState.settings.hdrOutput ? phosphor::kHdrUnsupported : phosphor::kHdrOff;
 }
 void NoteFrame(bool drawing, double gpuMs) { NoteFrameImpl(drawing, gpuMs); }
 void SetOutput(uint32_t output) { gState.output = output; }
@@ -583,9 +576,7 @@ void NoProbe(const char* api) {
 
 
 PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits) {
-    Settings st = CurrentSettingsImpl();
-    if (!ExperimentalApp()) st.composite = 0;   // experimental features run only while the Experimental app is open
-    return MakeParamsFor(st, width, height, encodeSrgb, decodeSrgb, outBits);
+    return MakeParamsFor(CurrentSettingsImpl(), width, height, encodeSrgb, decodeSrgb, outBits);
 }
 
 PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits) {

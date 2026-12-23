@@ -1,5 +1,5 @@
 #pragma once
-// Windows HDR for a screen (0.31, Experimental build): Phosphor's "HDR (experimental)" switch turns Windows HDR on for
+// Windows HDR for a screen (0.31): Phosphor's "HDR" switch turns Windows HDR on for
 // the screen a filtered game is on, and back off when the game ends, the switch goes off or Phosphor quits, so it is
 // the same as pressing Win+Alt+B twice. Phosphor only turns off what it turned on: the screen is remembered in
 // phosphor.ini ([app] exp.hdr_restore) until then, so a crash is undone the next time Phosphor starts.
