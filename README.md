@@ -13,7 +13,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 <td width="50%" valign="top"><a href="docs/screenshots/games.png"><img src="docs/screenshots/games.png" width="400" alt="Games tab: a running game with the filter on in DirectX 11, and a list of five games, each with its CRT model and resolution"></a><br><b>Games</b>: the game in front, whether the filter runs in it, and your games, each with its own look.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/videos.png"><img src="docs/screenshots/videos.png" width="400" alt="Videos tab: the Filter video players switch on, with mpv and MPC-HC listed"></a><br><b>Videos</b>: the same CRT look in video players such as mpv and MPC-HC (Options, Videos and other apps).</td>
+<td width="50%" valign="top"><a href="docs/screenshots/videos.png"><img src="docs/screenshots/videos.png" width="400" alt="Videos tab: the Filter video players switch on, the Filter browsers and Store apps switch off, with mpv and MPC-HC listed"></a><br><b>Videos</b>: the same CRT look in video players such as mpv and MPC-HC, and in full-screen browser video (Options, Videos and other apps).</td>
 <td width="50%" valign="top"><a href="docs/screenshots/options.png"><img src="docs/screenshots/options.png" width="400" alt="Options tab: general settings, in-game shortcuts, theme and text size, and the game profiles folder"></a><br><b>Options</b>: in-game shortcuts, OLED pixel shift, theme, text size and where game profiles are kept.</td>
 </tr>
 <tr>
