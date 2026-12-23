@@ -48,7 +48,8 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - Games using Direct3D 9, 10, 11 or 12, or OpenGL (64-bit and 32-bit), or Vulkan (64-bit). Older DirectX, DirectDraw
   and Glide games work through a wrapper such as DXVK or dgVoodoo2; the included README.txt explains how.
   The Experimental build can also filter old DirectDraw games by copying the screen, without a wrapper.
-- SDR games. Games running in their own HDR mode are left unfiltered.
+- SDR games. Games running in their own HDR mode are left unfiltered. The Experimental build can filter them in
+  DirectX 11 and 12.
 
 Phosphor refuses games with anti-cheat. Don't use it with online multiplayer games.
 

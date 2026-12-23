@@ -153,6 +153,10 @@ struct Chain final : IUnknown {
     int hdrNudges = 0;
     ULONGLONG hdrNudgeAt = 0;
     ColorInfo color;                  // color.known is false for swap chains made before Phosphor loaded
+    // What UpdateHdrKind last decided from
+    DXGI_FORMAT kindFormat = DXGI_FORMAT_UNKNOWN;
+    bool kindOn = false, kindKnown = false;
+    int kindSpace = 0, kindAnswer = 0, kindAge = 0;
     Backend* other = nullptr;         // Direct3D 11 / 10 pass
     // Direct3D 12
     ID3D12Device* device = nullptr;
@@ -504,15 +508,22 @@ bool PlanFormats(Chain* c, DXGI_FORMAT f, Objects* g) {
         g->srgbViews = true;
         return true;
     case DXGI_FORMAT_R10G10B10A2_UNORM: {
-        // 10-bit is HDR10 when the game says so (or, for swap chains made before Phosphor loaded, the display).
-        if (IsHdr10(c->swap, c->color)) return false;
+        bool shaderSrgb;
+        if (!PlanFormat(f, c->color, shaderSrgb)) return false;
         g->copyFormat = DXGI_FORMAT_R10G10B10A2_UNORM;
         g->viewFormat = DXGI_FORMAT_R10G10B10A2_UNORM;
         g->srgbViews = false;
         return true;
     }
+    case DXGI_FORMAT_R16G16B16A16_FLOAT: {
+        bool shaderSrgb;
+        if (!PlanFormat(f, c->color, shaderSrgb)) return false;
+        g->copyFormat = g->viewFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        g->srgbViews = false;
+        return true;
+    }
     default:
-        return false;   // FP16 (scRGB HDR) and anything unusual
+        return false;
     }
 }
 
@@ -591,7 +602,7 @@ bool RunPass(Chain* c, bool passOnly = false) {
         g->hdr = toHdr;
         if (!PlanFormats(c, desc.Format, g)) {
             if (!c->loggedUnsupported)
-                Log("Direct3D 12 swap chain not filtered (format %d): this version handles SDR only.", (int)desc.Format);
+                Log("Direct3D 12 swap chain not filtered (format %d): HDR that isn't filtered, or an unusual format.", (int)desc.Format);
             c->loggedUnsupported = true;
             delete g;
             rt::SetOutput(2);
@@ -692,8 +703,7 @@ bool RunPass(Chain* c, bool passOnly = false) {
     l->SetDescriptorHeaps(1, heaps);
     l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     if (rt::WantProbe()) rt::NoProbe("Direct3D 12");
-    rt::PassParams params = rt::MakeParams(g->width, g->height, !g->srgbViews, !g->srgbViews,
-                                             g->viewFormat == DXGI_FORMAT_R10G10B10A2_UNORM ? 10 : 8);
+    rt::PassParams params = MakeSwapParams(g->viewFormat, g->width, g->height, !g->srgbViews, c->color);
     if (toHdr) rt::ApplyHdrOutput(params, hdrOut.paperNits, hdrOut.peakNits);
     const UINT64 srvBase = g->srvHeap->GetGPUDescriptorHandleForHeapStart().ptr;
 
@@ -769,6 +779,56 @@ bool Ready12(Chain* c) {
     return true;
 }
 
+// Decides what the game's picture holds (hdr_kind.h) when something it depends on changed, and for 10-bit and float
+// pictures every few seconds (Windows HDR may go on or off). The passes start over when the answer changes.
+void UpdateHdrKind(Chain* c, const DXGI_SWAP_CHAIN_DESC& d, const rt::HdrSettings& hs) {
+    ColorInfo& color = c->color;
+    color.whiteNits = hs.white;
+    const DXGI_FORMAT f = d.BufferDesc.Format;
+    HdrClues clues;
+    clues.pixels = f == DXGI_FORMAT_R10G10B10A2_UNORM ? PixelKind::k10Bit
+                 : f == DXGI_FORMAT_R16G16B16A16_FLOAT ? PixelKind::kFloat : PixelKind::k8Bit;
+    const bool mayBeHdr = clues.pixels != PixelKind::k8Bit;
+    if (c->kindFormat == f && c->kindOn == hs.on && c->kindKnown == color.known && c->kindSpace == (int)color.space &&
+        c->kindAnswer == hs.game && !(mayBeHdr && ++c->kindAge >= 240))
+        return;
+    c->kindAge = 0;
+    hdr::Output screen;
+    clues.displayHdr = mayBeHdr && hdr::DisplayHdrNow(d.OutputWindow, screen);
+    // An 8-bit picture is SDR: from here on the color space is known, because a game that turns its HDR on sets another
+    // one. Not a 10-bit one while Windows HDR is off: the game may have set HDR10 before Phosphor came.
+    if (!color.known && clues.pixels == PixelKind::k8Bit) {
+        color.known = true;
+        color.space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    }
+    clues.known = color.known;
+    clues.space = (int)color.space;
+    clues.answer = hs.game;
+    c->kindFormat = f;
+    c->kindOn = hs.on;
+    c->kindKnown = color.known;
+    c->kindSpace = clues.space;
+    c->kindAnswer = hs.game;
+    const HdrKind kind = GameHdrKind(clues);
+    const bool filter = kExperimentalBuild && hs.on && c->api != Api::D3D10;
+    color.peakNits = screen.peakNits;
+    if (kind == color.kind && filter == color.filterHdr) return;
+    if (kind == HdrKind::kHdr10 || kind == HdrKind::kScRgb)
+        Log("The game runs in its own HDR (%s); %s (display peak %.0f nits).", kind == HdrKind::kHdr10 ? "HDR10" : "scRGB",
+            filter ? "filtered" : "not filtered", screen.peakNits);
+    else if (kind == HdrKind::kAsk)
+        Log("A 10-bit picture on an HDR screen: HDR10 or SDR can't be told apart; not filtered until the user says which.");
+    color.kind = kind;
+    color.filterHdr = filter;
+    if (c->gpu) {
+        WaitIdle(c);
+        FreeObjects(c->gpu);
+        c->gpu = nullptr;
+    }
+    if (c->other) c->other->Reset();
+    c->loggedUnsupported = false;
+}
+
 // Called from the present hooks, before the game's present goes ahead.
 void OnPresent(IDXGISwapChain* swap, UINT flags) {
     if (flags & (DXGI_PRESENT_TEST | DXGI_PRESENT_DO_NOT_SEQUENCE)) return;
@@ -789,18 +849,27 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
     // HDR output: its hooks go in once the game's switch is on; the swap chain turns HDR at its next resize
     // (hdr_output.cpp).
     const bool hdrApi = c->api == Api::D3D11 || c->api == Api::D3D12;
-    const bool wanted = rt::HdrOutputOn();
+    const rt::HdrSettings hs = rt::CurrentHdr();
+    const bool wanted = hs.on;
     if (hdrApi && wanted) hdr::Install(swap, c->api == Api::D3D12);
     const bool converted = hdrApi && hdr::Converted(swap);
-    rt::SetHdrState(!wanted ? phosphor::kHdrOff : converted ? phosphor::kHdrActive : hdrApi ? phosphor::kHdrWaiting
-                                                                                            : phosphor::kHdrUnsupported);
+    DXGI_SWAP_CHAIN_DESC d{};
+    const bool described = SUCCEEDED(swap->GetDesc(&d));
+    if (described) UpdateHdrKind(c, d, hs);
+    const HdrKind kind = c->color.kind;
+    const uint32_t state = !wanted ? phosphor::kHdrOff
+                         : converted ? phosphor::kHdrActive
+                         : !hdrApi ? phosphor::kHdrUnsupported
+                         : kind == HdrKind::kHdr10 || kind == HdrKind::kScRgb ? phosphor::kHdrGame
+                         : kind == HdrKind::kAsk ? phosphor::kHdrAsk
+                         : hdr::CanConvert(d.BufferDesc.Format) ? phosphor::kHdrWaiting : phosphor::kHdrNotThisGame;
+    rt::SetHdrState(state);
     if (!wanted) c->hdrNudges = 0;
     const ULONGLONG now = GetTickCount64();
-    if (wanted && hdrApi && !converted && c->hdrNudges < 3 && now >= c->hdrNudgeAt) {
+    if (state == phosphor::kHdrWaiting && c->hdrNudges < 3 && now >= c->hdrNudgeAt) {
         // Most games resize their swap chain on WM_SIZE; the same size is enough for Phosphor's hook to switch it.
-        DXGI_SWAP_CHAIN_DESC d{};
         RECT r{};
-        if (SUCCEEDED(swap->GetDesc(&d)) && d.OutputWindow && IsWindow(d.OutputWindow) && !IsIconic(d.OutputWindow) &&
+        if (described && d.OutputWindow && IsWindow(d.OutputWindow) && !IsIconic(d.OutputWindow) &&
             GetClientRect(d.OutputWindow, &r) && r.right > r.left && r.bottom > r.top) {   // never while minimized
             PostMessageW(d.OutputWindow, WM_SIZE, SIZE_RESTORED, MAKELPARAM(r.right - r.left, r.bottom - r.top));
             rt::Log("HDR output: asked the game to resize its swap chain (%d).", c->hdrNudges + 1);
@@ -833,14 +902,7 @@ void OnSetColorSpace(IDXGISwapChain* swap, DXGI_COLOR_SPACE_TYPE space) {
     Chain* c = GetChain(swap);
     if (!c || (c->color.known && c->color.space == space)) return;
     c->color.space = space;
-    c->color.known = true;
-    if (c->gpu) {   // rebuild on the next present with the new color space in mind
-        WaitIdle(c);
-        FreeObjects(c->gpu);
-        c->gpu = nullptr;
-    }
-    if (c->other) c->other->Reset();
-    c->loggedUnsupported = false;
+    c->color.known = true;   // UpdateHdrKind takes it from here
 }
 
 // Swap chains made after Phosphor loaded. Direct3D 12: the queue passed in is exactly the one to use.
@@ -902,7 +964,10 @@ template <int N>
 struct SetColorSpace1Hook {
     static inline SetColorSpace1Fn original = nullptr;
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain3* swap, DXGI_COLOR_SPACE_TYPE space) {
-        if (!hdr::OwnColorSpaceCall() && hdr::Converted(swap)) return S_OK;   // HDR output keeps scRGB
+        if (hdr::HoldColorSpace(swap, space)) {   // HDR output keeps scRGB
+            OnSetColorSpace(swap, space);         // for when the game's own format comes back
+            return S_OK;
+        }
         HRESULT hr = original(swap, space);
         if (hdr::OwnColorSpaceCall()) return hr;
         if (SUCCEEDED(hr)) OnSetColorSpace(swap, space);

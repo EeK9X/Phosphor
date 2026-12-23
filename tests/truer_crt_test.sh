@@ -81,7 +81,7 @@ drive - click 1854 1180                    # Video levels: Limited
 appshot app-2-signal
 check "app: Video levels Limited is saved" "[ \"$(ini video_levels)\" = 1 ]"
 drive - click 1748 408                     # Tube page
-drive - click 1800 1030                    # Black level, near the right end
+drive - click 1800 1180                    # Black level (fifth row since 0.44), near the right end
 appshot app-3-tube
 check "app: Black level is saved (5..10 %)" "awk 'BEGIN{v=\"$(ini black_level)\"+0; exit !(v >= 0.05 && v <= 0.1)}'"
 check "app: a CRT model is still selected (these rows are not look settings)" "[ \"$(ini crt_model)\" = 1 ]"

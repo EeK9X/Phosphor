@@ -501,9 +501,9 @@ void EnsureSettings() { EnsureSettingsImpl(); }
 bool Active() { return gState.active; }
 bool Enabled() { return gState.enabled && !gState.comparing; }
 Settings CurrentSettings() { return CurrentSettingsImpl(); }
-bool HdrOutputOn() {
+HdrSettings CurrentHdr() {
     std::lock_guard<std::mutex> lock(gState.mutex);
-    return gState.settings.hdrOutput;
+    return {gState.settings.hdrOutput, gState.settings.hdrGame, gState.settings.hdrWhite};
 }
 #ifdef _WIN32
 void ActFor(const std::string& exe, unsigned long pid) {
@@ -776,7 +776,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     c.decimateX = st.decimateX ? 1 : 0;
     c.encodeSrgb = encodeSrgb ? 1 : 0;
     c.curveType = st.curveType == 1 ? 1 : 0;
-    c.convergence = std::clamp(st.convergence, 0.0f, 1.0f);
+    c.convergence = PackConvergence(st.convergence, st.cornerFocus);
     c.bezelStyle = bezel | (bezel && st.bezelColor == 1 ? 16 : 0);
     c.bezelSize = (float)(bezelK * oh);
     c.bezelReflect = std::clamp(st.bezelReflect, 0.0f, 2.0f);
@@ -802,6 +802,25 @@ void ApplyHdrOutput(PassParams& p, float paperNits, float peakNits) {
     p.crt.ditherStep = HdrHeadroom(peakNits, paper);
     // The signal pass keeps decoding as MakeParams set it: in the shader (UNORM views, Direct3D 11) or in hardware
     // (sRGB views, Direct3D 12). Either way the CRT pass gets linear light.
+}
+
+void ApplyGameHdr(PassParams& p, bool hdr10, float whiteNits, float peakNits) {
+    const float white = std::clamp(whiteNits, 80.0f, 480.0f);
+    p.signal.decodeSrgb = hdr10 ? 2 : 3;
+    p.signal.whiteNits = (int32_t)std::lround(white);
+    p.signal.limited = 0;   // HDR formats are full range
+    p.crt.encodeSrgb = 2 + p.signal.whiteNits + (hdr10 ? 2048 : 1024);
+    // The whole range of the screen, not HdrHeadroom's 8 times white: the game's highlights are real ones.
+    p.crt.ditherStep = std::max(peakNits / white, 1.0f);
+    // The tube's color matrix is for BT.709 light, the picture is BT.2020: there and back around it.
+    static const M3 to709 = {{{1.660491, -0.587641, -0.072850}, {-0.124550, 1.132900, -0.008349}, {-0.018151, -0.100579, 1.118730}}};
+    static const M3 to2020 = {{{0.627404, 0.329283, 0.043313}, {0.069097, 0.919540, 0.011362}, {0.016391, 0.088013, 0.895595}}};
+    float* rows[3] = {p.signal.row0, p.signal.row1, p.signal.row2};
+    M3 tube{};
+    for (int r = 0; r < 3; ++r) std::copy(rows[r], rows[r] + 3, tube.m[r]);
+    const M3 m = Mul(to2020, Mul(tube, to709));
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) rows[r][c] = (float)m.m[r][c];
 }
 
 }  // namespace phosphor::rt

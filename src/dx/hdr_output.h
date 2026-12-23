@@ -21,7 +21,6 @@ inline bool Target(IDXGISwapChain*, UINT, REFIID, void** real, void** standIn, O
     *standIn = nullptr;
     return false;
 }
-inline bool OwnColorSpaceCall() { return false; }
 #else
 // Hooks what HDR output needs for a swap chain of that API (once). False if it can't.
 bool Install(IDXGISwapChain* swap, bool d3d12);
@@ -32,8 +31,17 @@ bool Converted(IDXGISwapChain* swap);
 // For the passes: the real back buffer `index` to draw into and the game's picture in it (its stand-in), as `riid`
 // (ID3D11Texture2D or ID3D12Resource), and the display. References are added; false when not converted.
 bool Target(IDXGISwapChain* swap, UINT index, REFIID riid, void** real, void** standIn, Output* out);
-// True inside Phosphor's own SetColorSpace1 calls (the game's own are held back on converted swap chains).
+// True inside Phosphor's own SetColorSpace1 calls.
 bool OwnColorSpaceCall();
+// True when the game's own SetColorSpace1 must not go through: the swap chain is converted. The color space is kept for
+// when the game's own format comes back.
+bool HoldColorSpace(IDXGISwapChain* swap, DXGI_COLOR_SPACE_TYPE space);
+// Whether HDR output can take a swap chain of this format.
+bool CanConvert(DXGI_FORMAT format);
+// Whether the display under the swap chain's window has Windows HDR on; its peak and paper white.
+bool DisplayHdr(HWND window, Output& out);
+// The same for checking often: looks again only when Windows says the screens changed or the window is on another one.
+bool DisplayHdrNow(HWND window, Output& out);
 #endif
 
 }  // namespace phosphor::dx::hdr

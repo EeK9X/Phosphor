@@ -84,23 +84,14 @@ bool Sm4Shaders(const std::vector<char>** vs, const std::vector<char>** signalPs
     return state == 1;
 }
 
-bool IsHdr10(IDXGISwapChain* swap, const ColorInfo& color) {
-    if (color.known) return color.space != DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
-    // Unknown (the swap chain was made before Phosphor loaded): with Windows HDR on, assume the game's HDR10 output.
-    bool hdr = false;
-    IDXGIOutput* out = nullptr;
-    IDXGIOutput6* out6 = nullptr;
-    if (SUCCEEDED(swap->GetContainingOutput(&out)) && out &&
-        SUCCEEDED(out->QueryInterface(__uuidof(IDXGIOutput6), (void**)&out6)) && out6) {
-        DXGI_OUTPUT_DESC1 d{};
-        if (SUCCEEDED(out6->GetDesc1(&d))) hdr = d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-    }
-    SafeRelease(out6);
-    SafeRelease(out);
-    return hdr;
+rt::PassParams MakeSwapParams(DXGI_FORMAT format, UINT width, UINT height, bool shaderSrgb, const ColorInfo& color) {
+    rt::PassParams p = rt::MakeParams(width, height, shaderSrgb, shaderSrgb, format == DXGI_FORMAT_R10G10B10A2_UNORM ? 10 : 8);
+    if (format == DXGI_FORMAT_R16G16B16A16_FLOAT || (format == DXGI_FORMAT_R10G10B10A2_UNORM && color.kind == HdrKind::kHdr10))
+        rt::ApplyGameHdr(p, color.kind == HdrKind::kHdr10, color.whiteNits, color.peakNits);
+    return p;
 }
 
-bool PlanSdrFormat(DXGI_FORMAT format, IDXGISwapChain* swap, const ColorInfo& color, bool& shaderSrgb) {
+bool PlanFormat(DXGI_FORMAT format, const ColorInfo& color, bool& shaderSrgb) {
     switch (format) {
     case DXGI_FORMAT_R8G8B8A8_UNORM:
     case DXGI_FORMAT_B8G8R8A8_UNORM:
@@ -114,9 +105,12 @@ bool PlanSdrFormat(DXGI_FORMAT format, IDXGISwapChain* swap, const ColorInfo& co
         return true;
     case DXGI_FORMAT_R10G10B10A2_UNORM:
         shaderSrgb = true;
-        return !IsHdr10(swap, color);
+        return color.kind == HdrKind::kSdr || (color.kind == HdrKind::kHdr10 && color.filterHdr);
+    case DXGI_FORMAT_R16G16B16A16_FLOAT:
+        shaderSrgb = true;
+        return color.kind == HdrKind::kScRgb && color.filterHdr;
     default:
-        return false;   // FP16 (scRGB HDR) and anything unusual
+        return false;
     }
 }
 }  // namespace phosphor::dx

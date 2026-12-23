@@ -14,7 +14,8 @@
 // 4. Brightness with a soft roll-off near white instead of a hard clip.
 // 5. Tube and bezel (all off by default): the screen curve bulges the picture like curved glass and rounds its corners,
 //    spherical (most TVs) or cylindrical (Trinitron: curved across, flat top to bottom); corner misconvergence moves
-//    red and blue a little apart toward the corners; the bezel is a plastic frame around the glass that reflects the
+//    red and blue a little apart toward the corners; corner focus (0.44) widens the beam toward the corners, where a
+//    tube's beam lands at a slant and focuses less well; the bezel is a plastic frame around the glass that reflects the
 //    picture on its bevel, with a soft glow of the picture's edge on the dark border inside it.
 //    The mask stays on the screen's own pixels; it starts at the picture's top-left pixel, so it moves with the
 //    picture when the OLED pixel shift moves it (runtime.cpp). The bezel moves with the picture too.
@@ -48,8 +49,9 @@ layout(push_constant) uniform Params {
     int   maskSize;       // pixels per color group: 2, 3, 4 or 6; +16 = BGR order; +32 = soft grille stripes (0.35)
     int   decimateX;      // 1 = pixel art: a narrower horizontal spot
     int   encodeSrgb;     // 1 = output is a UNORM swapchain holding sRGB values: encode on write. 2 and up (0.25):
-                          // HDR output, linear scRGB, paper white = encodeSrgb - 2 nits, headroom in ditherStep
-    float convergence;    // corner misconvergence 0..1
+                          // HDR output, linear scRGB, paper white = encodeSrgb - 2 nits, headroom in ditherStep.
+                          // + 1024 / + 2048 (0.44): the game's own HDR, written back as scRGB / as HDR10
+    float convergence;    // corner misconvergence 0..1, + 2 * the corner focus in percent (0.44; the parameters are full)
     float bezelSize;      // bezel width in screen pixels (0 = no bezel)
     float bezelReflect;   // reflection of the picture on the bezel, 0..2 (1 = 100 %)
     float bezelGlow;      // inner glow 0..1
@@ -63,16 +65,21 @@ layout(push_constant) uniform Params {
 // HDR output (0.25): the picture keeps paper white at 1.0, and highlights may reach the display's headroom
 // (peak / paper white) instead of 1.0, so the mask and scanlines don't have to dim the picture to stay under white.
 bool hdrOut() { return P.encodeSrgb >= 2; }
+// A game running in its own HDR (0.44): the signal texture holds BT.2020 light with the game's normal white at 1.0 and
+// highlights above it, and the picture goes back in the game's own format.
+bool hdrGame() { return P.encodeSrgb >= 1024; }
+float paperNits() { return float((P.encodeSrgb & 1023) - 2); }
 float headroom() { return hdrOut() ? max(P.ditherStep, 1.0) : 1.0; }
 
 vec3 toEncoded(vec3 c) {
+    if (hdrGame()) return max(c, vec3(0.0)) * (paperNits() / 80.0);   // the game's light as it is
     if (hdrOut()) {
         // scRGB (1.0 = 80 nits) with paper white at Windows' SDR content brightness. The signal pass decoded the
         // game's sRGB values; re-encoding them and decoding with gamma 2.2 shows the game as the gamma 2.2 displays
         // it was made on would (Filippo Tarpini's advice for SDR in HDR; keeps dark scenes from lifting).
         c = max(c, vec3(0.0));
         vec3 e = mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, lessThanEqual(c, vec3(0.0031308)));
-        return pow(e, vec3(2.2)) * (float(P.encodeSrgb - 2) / 80.0);
+        return pow(e, vec3(2.2)) * (paperNits() / 80.0);
     }
     if (P.encodeSrgb == 0) return c;
     vec3 lo = c * 12.92;
@@ -116,11 +123,18 @@ vec3 pqDecode(vec3 e) {
     vec3 p = pow(clamp(e, 0.0, 1.0), vec3(1.0 / 78.84375));
     return 10000.0 * pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), vec3(1.0 / 0.1593017578125));
 }
+// The result is in the format the output has: HDR10 (PQ) for an HDR10 game, else linear scRGB.
 vec3 ditherHdr(vec3 scrgb, vec2 px) {
     const float step10 = 1.0 / 1023.0;
     vec3 e = pqEncode(max(scrgb, vec3(0.0)) * 80.0);
     vec3 room = clamp(min(e, 1.0 - e) / step10, 0.0, 1.0);
-    return pqDecode(e + ditherNoise(px) * step10 * room) / 80.0;
+    e += ditherNoise(px) * step10 * room;
+    if (P.encodeSrgb >= 2048) return e;
+    vec3 c = pqDecode(e) / 80.0;
+    if (!hdrGame()) return c;
+    // BT.2020 to scRGB's BT.709: colors outside BT.709 come out negative, as scRGB wants them.
+    return vec3(dot(c, vec3(1.660491, -0.587641, -0.072850)), dot(c, vec3(-0.124550, 1.132900, -0.008349)),
+                dot(c, vec3(-0.018151, -0.100579, 1.118730)));
 }
 
 // The signal at a position in cells (x continuous, line = line index).
@@ -138,12 +152,23 @@ vec3 erf3(vec3 x) {
     return s * y;
 }
 
+// Corner focus (0.44): how much wider the beam is at this pixel, 1 = none, up to 1.5 in the corners at 100 %.
+float gSpread = 1.0;
+float cornerFocus() { return floor(P.convergence * 0.5) * 0.01; }
+float misconvergence() { return P.convergence - 2.0 * floor(P.convergence * 0.5); }
+// The beam's sigma with that. It stops at 0.6 line heights: the picture adds up the light of three lines, and wider beams
+// would lose some of it.
+vec3 beamSigma(vec3 c) {
+    vec3 s = mix(vec3(P.beamMin), vec3(P.beamMax), clamp(c, 0.0, 1.0));
+    return min(s * gSpread, max(s, vec3(0.6)));
+}
+
 // Width (sigma, in source pixels) of the spot that draws a pixel of this color. The beam is round: across the line
 // it is as wide as the line's own beam (beamMin for black .. beamMax for white, in line heights), converted to source
 // pixels; pixel art draws it at 60 % so pixels stay crisp. The amplifier blur adds its own spread.
 float spotSigma(vec3 c) {
     float lineToPixel = (P.outRect.w / P.srcSize.y) / (P.outRect.z / P.srcSize.x);
-    float s = mix(P.beamMin, P.beamMax, clamp(max(max(c.r, c.g), c.b), 0.0, 1.0)) * lineToPixel;
+    float s = beamSigma(vec3(max(max(c.r, c.g), c.b))).x * lineToPixel;
     if (P.decimateX != 0) s *= 0.6;
     return clamp(sqrt(s * s + 0.5 * P.blur), 0.04, 0.6);
 }
@@ -171,8 +196,7 @@ vec3 lineColor(float line, float u) {
 // pixel's own height (h = half a pixel, in line heights), so thin beams on few pixels per line neither
 // alias into bands nor lose brightness: over a flat field the lines always add up to the source color.
 vec3 beam(vec3 c, float d, float h) {
-    vec3 sigma = mix(vec3(P.beamMin), vec3(P.beamMax), clamp(c, 0.0, 1.0));
-    vec3 k = 1.0 / (sigma * 1.41421356);
+    vec3 k = 1.0 / (beamSigma(c) * 1.41421356);
     return c * (erf3((d + h) * k) - erf3((d - h) * k)) / (4.0 * h);
 }
 
@@ -378,12 +402,13 @@ void main() {
     }
     vec3 outEnc = vec3(0.0);
     if (inside > 0.0) {
+        vec2 fromCenter = p * 2.0 - 1.0;
+        gSpread = 1.0 + 0.25 * cornerFocus() * dot(fromCenter, fromCenter);
         vec3 col = scanAt(p, h);
         // Corner misconvergence: the red and blue beams land a little off green, more toward the corners (up to
         // 0.75 of a source pixel each way at full strength).
-        if (P.convergence > 0.0) {
-            vec2 cc = p * 2.0 - 1.0;
-            vec2 off = P.convergence * 0.375 * cc * dot(cc, cc) / P.srcSize;
+        if (misconvergence() > 0.0) {
+            vec2 off = misconvergence() * 0.375 * fromCenter * dot(fromCenter, fromCenter) / P.srcSize;
             col.r = scanAt(p + off, h).r;
             col.b = scanAt(p - off, h).b;
         }
@@ -392,6 +417,7 @@ void main() {
         // Highest value a highlight can reach: the brightness gain times the lit-stripe gain kept in highlights.
         float top = P.brightness;
         float H = headroom();   // the highest value the output can show (1 in SDR)
+        if (hdrGame()) top *= H;   // an HDR game's highlights go up to the display's peak already
         if (P.maskType != 0 && P.maskStrength > 0.0) {
             float avg;
             vec3 mSoft;
@@ -437,6 +463,9 @@ void main() {
             float n = (top - knee) / (H - knee);
             float t = clamp((peak - knee) / (top - knee), 0.0, 1.0);
             col *= (knee + (H - knee) * (1.0 - pow(1.0 - t, n))) / peak;
+        } else if (hdrGame() && peak > H) {
+            // Brighter than the screen: as bright as it goes in the same color, not clipped channel by channel.
+            col *= H / peak;
         }
         outEnc = toEncoded(clamp(col, 0.0, H)) * inside;
     }

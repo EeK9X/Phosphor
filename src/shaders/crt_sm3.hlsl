@@ -7,7 +7,7 @@
 //   ENCODE, SPOT, DECIMATE_X, GLOW, BGR: 0 or 1 (SPOT 0 is the fallback without the horizontal spot: plain bilinear,
 //   or nearest pixel for pixel art)
 //   MASK: 0 off, 1 aperture grille, 2 slot mask, 3 shadow mask;  MASK_W: 2, 3, 4 or 6 pixels per color group
-//   CYL: 1 = cylindrical screen curve;  CONV: 1 = corner misconvergence;  BEZEL: 0 none, 1..4 the bezel style;
+//   CYL: 1 = cylindrical screen curve;  CONV: 1 = corner misconvergence;  FOCUS: 1 = corner focus (0.44);  BEZEL: 0 none, 1..4 the bezel style;
 //   BEZEL_EXT: 1 = the bezel reaches the screen's edges;  BEZEL_GRAY: 1 = dark gray plastic (0.31; else black);  TATE: 1 = vertical game (positions transposed, see crt.frag)
 //   DITHER: 1 = dither the encoded output (only with ENCODE; c7.w is the output step)
 //   SOFT: 1 = soft stripes in highlights (0.35, only with MASK 1)
@@ -47,7 +47,9 @@ sampler2D uSignal : register(s0);
 #define GLOW_AMOUNT c4.x
 #define BRIGHTNESS c4.y
 #define CURVE c4.z
-#define CONVERGENCE c4.w
+// Two values in one, see crt.frag.
+#define CORNER_FOCUS (floor(c4.w * 0.5) * 0.01)
+#define CONVERGENCE (c4.w - 2.0 * floor(c4.w * 0.5))
 #define BEZEL_SIZE c7.x
 #define BEZEL_REFLECT c7.y
 #define BEZEL_GLOW c7.z
@@ -56,6 +58,9 @@ sampler2D uSignal : register(s0);
 #endif
 #ifndef CONV
 #define CONV 0
+#endif
+#ifndef FOCUS
+#define FOCUS 0
 #endif
 #ifndef BEZEL
 #define BEZEL 0
@@ -108,6 +113,17 @@ float4 spotCdf(float4 t) {
     return u * u * (3.0 - 2.0 * u);
 }
 
+// The beam's sigma, wider toward the corners with FOCUS (crt.frag's beamSigma).
+#if FOCUS
+static float gSpread;
+float4 beamSigma(float4 c) {
+    float4 s = lerp(BEAM_MIN, BEAM_MAX, saturate(c));
+    return min(s * gSpread, max(s, 0.6));
+}
+#else
+float4 beamSigma(float4 c) { return lerp(BEAM_MIN, BEAM_MAX, saturate(c)); }
+#endif
+
 // What the four taps of the horizontal spot share on all three lines (worked out once per pixel in main). Kept
 // small: shader model 3.0 has 32 temporary registers and Wine's compiler reuses few of them.
 struct Taps {
@@ -137,7 +153,7 @@ float3 lineColor(float line, float u, Taps t) {
     float3 a3 = tex2Dlod(uSignal, float4(tu.w, v, 0.0, 0.0)).rgb;
     float4 pk = float4(max(max(a0.r, a0.g), a0.b), max(max(a1.r, a1.g), a1.b), max(max(a2.r, a2.g), a2.b),
                        max(max(a3.r, a3.g), a3.b));
-    float4 sg = lerp(BEAM_MIN, BEAM_MAX, saturate(pk)) * t.xs.y;
+    float4 sg = beamSigma(pk) * t.xs.y;
     sg = clamp(sqrt(sg * sg + 0.5 * BLUR_AMOUNT), 0.04, 0.6);
     float4 kk = 0.4472136 / sg;
     float4 w = spotCdf((t.left + 1.0) * kk) - spotCdf(t.left * kk);
@@ -152,8 +168,7 @@ float3 lineColor(float line, float u, Taps t) {
 }
 
 float3 beam(float3 c, float d, float h) {
-    float3 sigma = lerp(BEAM_MIN, BEAM_MAX, saturate(c));
-    float3 k = 1.0 / (sigma * 1.41421356);
+    float3 k = 1.0 / (beamSigma(c.rgbb).rgb * 1.41421356);
     return c * (erf3((d + h) * k) - erf3((d - h) * k)) / (4.0 * h);
 }
 
@@ -346,10 +361,15 @@ float4 main(float2 uvIn : TEXCOORD0, PIXEL_POS_TYPE vposIn : PIXEL_POS) : PIXEL_
     float dOpen = roundRect(rel, 0.5 * OUT_RECT.zw, max(BZ.x * OUT_RECT.w, radius));
     inside = min(inside, saturate(0.5 - dOpen));
 #endif
+#if CONV || FOCUS
+    float2 ccv = p * 2.0 - 1.0;
+#endif
+#if FOCUS
+    gSpread = 1.0 + 0.25 * CORNER_FOCUS * dot(ccv, ccv);
+#endif
     float3 col = scanAt(p, h);
 #if CONV
     // Corner misconvergence (see crt.frag).
-    float2 ccv = p * 2.0 - 1.0;
     float2 cvOff = CONVERGENCE * 0.375 * ccv * dot(ccv, ccv) / SRC_SIZE;
     col.r = scanAt(p + cvOff, h).r;
     col.b = scanAt(p - cvOff, h).b;

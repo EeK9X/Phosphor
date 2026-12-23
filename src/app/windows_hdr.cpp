@@ -1,10 +1,43 @@
 #include "windows_hdr.h"
 
+#include "games.h"
+
 #include <dxgi1_6.h>
 
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <sstream>
 #include <vector>
 
 namespace phosphor {
+#ifdef PHOSPHOR_TEST_SERVER
+// The tests' Phosphor.exe (never packed): PHOSPHOR_TEST_WINDOWS_HDR names a file that stands in for a screen with HDR
+// ("on" or "off" in it). While "<file>.refuse" exists, "Windows" refuses the change.
+std::wstring TestScreen() {
+    wchar_t f[MAX_PATH] = {};
+    GetEnvironmentVariableW(L"PHOSPHOR_TEST_WINDOWS_HDR", f, MAX_PATH);
+    return f;
+}
+std::wstring MonitorDeviceName(HMONITOR) { return L"\\\\?\\DISPLAY#TEST#1"; }
+bool WindowsHdrOn(HMONITOR) {
+    char text[8] = {};
+    if (FILE* f = _wfopen(TestScreen().c_str(), L"r")) {
+        std::fgets(text, sizeof(text), f);
+        std::fclose(f);
+    }
+    return std::strncmp(text, "on", 2) == 0;
+}
+bool WindowsHdrSupported(HMONITOR) { return !TestScreen().empty(); }
+bool SetWindowsHdrByName(const std::wstring& device, bool on) {
+    if (device != MonitorDeviceName(nullptr) || TestScreen().empty()) return false;
+    if (GetFileAttributesW((TestScreen() + L".refuse").c_str()) != INVALID_FILE_ATTRIBUTES) return false;
+    FILE* f = _wfopen(TestScreen().c_str(), L"w");
+    if (!f) return false;
+    std::fputs(on ? "on\n" : "off\n", f);
+    return std::fclose(f) == 0;
+}
+#else
 namespace {
 
 // Windows 11 24H2 (build 26100) names, not in every SDK's wingdi.h yet.
@@ -30,8 +63,14 @@ DWORD WindowsBuild() {
     return build;
 }
 
-// The display path (adapter and target) that shows a GDI device such as \\.\DISPLAY1.
-bool FindTarget(const std::wstring& device, LUID& adapter, UINT32& target) {
+std::wstring GdiName(HMONITOR monitor) {
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    return monitor && GetMonitorInfoW(monitor, &mi) ? std::wstring(mi.szDevice) : std::wstring();
+}
+
+// The display path (adapter and target) of a screen: a GDI device such as \\.\DISPLAY1, or the screen's device path.
+bool FindTarget(const std::wstring& device, LUID& adapter, UINT32& target, std::wstring* path = nullptr) {
     UINT32 paths = 0, modes = 0;
     if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &paths, &modes) != ERROR_SUCCESS) return false;
     std::vector<DISPLAYCONFIG_PATH_INFO> p(paths);
@@ -44,7 +83,15 @@ bool FindTarget(const std::wstring& device, LUID& adapter, UINT32& target) {
         name.header.adapterId = p[i].sourceInfo.adapterId;
         name.header.id = p[i].sourceInfo.id;
         if (DisplayConfigGetDeviceInfo(&name.header) != ERROR_SUCCESS) continue;
-        if (_wcsicmp(name.viewGdiDeviceName, device.c_str()) != 0) continue;
+        DISPLAYCONFIG_TARGET_DEVICE_NAME screen{};
+        screen.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+        screen.header.size = sizeof(screen);
+        screen.header.adapterId = p[i].targetInfo.adapterId;
+        screen.header.id = p[i].targetInfo.id;
+        if (DisplayConfigGetDeviceInfo(&screen.header) != ERROR_SUCCESS) screen.monitorDevicePath[0] = 0;
+        if (_wcsicmp(name.viewGdiDeviceName, device.c_str()) != 0 && _wcsicmp(screen.monitorDevicePath, device.c_str()) != 0)
+            continue;
+        if (path) *path = screen.monitorDevicePath;
         adapter = p[i].targetInfo.adapterId;
         target = p[i].targetInfo.id;
         return true;
@@ -55,9 +102,11 @@ bool FindTarget(const std::wstring& device, LUID& adapter, UINT32& target) {
 }  // namespace
 
 std::wstring MonitorDeviceName(HMONITOR monitor) {
-    MONITORINFOEXW mi{};
-    mi.cbSize = sizeof(mi);
-    return monitor && GetMonitorInfoW(monitor, &mi) ? std::wstring(mi.szDevice) : std::wstring();
+    LUID adapter{};
+    UINT32 target = 0;
+    std::wstring path;
+    const std::wstring gdi = GdiName(monitor);
+    return FindTarget(gdi, adapter, target, &path) && !path.empty() ? path : gdi;
 }
 
 bool WindowsHdrOn(HMONITOR monitor) {
@@ -89,7 +138,7 @@ bool WindowsHdrOn(HMONITOR monitor) {
 bool WindowsHdrSupported(HMONITOR monitor) {
     LUID adapter{};
     UINT32 target = 0;
-    if (!FindTarget(MonitorDeviceName(monitor), adapter, target)) return false;
+    if (!FindTarget(GdiName(monitor), adapter, target)) return false;
     if (WindowsBuild() >= 26100) {
         AdvancedColorInfo2 info{};
         info.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE)kGetAdvancedColorInfo2;
@@ -130,6 +179,47 @@ bool SetWindowsHdrByName(const std::wstring& device, bool on) {
     return DisplayConfigSetDeviceInfo(&s.header) == ERROR_SUCCESS;
 }
 
+#endif
+
 bool SetWindowsHdr(HMONITOR monitor, bool on) { return SetWindowsHdrByName(MonitorDeviceName(monitor), on); }
+
+namespace {
+std::vector<std::wstring> HdrNote() {
+    std::vector<std::wstring> screens;
+    std::wstringstream note(ReadAppValue(L"exp.hdr_restore", L""));
+    for (std::wstring s; std::getline(note, s, L'|');)
+        if (!s.empty()) screens.push_back(s);
+    return screens;
+}
+void WriteHdrNote(const std::vector<std::wstring>& screens) {
+    std::wstring note;
+    for (const auto& s : screens) note += (note.empty() ? L"" : L"|") + s;
+    WriteAppValue(L"app", L"exp.hdr_restore", note);
+}
+}  // namespace
+
+void RemoveFromHdrNote(const std::wstring& device) {
+    auto screens = HdrNote();
+    const auto end = std::remove(screens.begin(), screens.end(), device);
+    if (end == screens.end()) return;
+    screens.erase(end, screens.end());
+    WriteHdrNote(screens);
+}
+
+void AddToHdrNote(const std::wstring& device) {
+    auto screens = HdrNote();
+    if (std::find(screens.begin(), screens.end(), device) != screens.end()) return;
+    screens.push_back(device);
+    WriteHdrNote(screens);
+}
+
+bool RestoreHdrNote(const std::wstring& keep) {
+    const auto screens = HdrNote();
+    std::vector<std::wstring> left;
+    for (const auto& s : screens)
+        if (s == keep || !SetWindowsHdrByName(s, false)) left.push_back(s);
+    if (left.size() != screens.size()) WriteHdrNote(left);
+    return left.empty();
+}
 
 }  // namespace phosphor

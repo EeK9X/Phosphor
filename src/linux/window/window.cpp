@@ -229,6 +229,8 @@ const SliderDef kCurve = {"Screen curve", &S::curve, 0, 1, .01f, -1, SliderDef::
     "Curved glass: the picture bulges a little and its corners round off, as on most CRT TVs. 0% is a flat screen."};
 const SliderDef kFringing = {"Color fringing", &S::convergence, 0, 1, .01f, -1, SliderDef::kPercent, false,
     "Red and blue drift a little apart toward the corners, as on real tubes. Costs some GPU time. 0% is perfect."};
+const SliderDef kFocus = {"Corner softness", &S::cornerFocus, 0, 1, .01f, -1, SliderDef::kPercent, false,
+    "The picture gets a little softer toward the corners, as on tubes with weak corner focus. 0% is equally sharp everywhere."};
 const SliderDef kBlack = {"Black level", &S::blackLevel, 0, .1f, .005f, -1, SliderDef::kPercent, false,
     "Lifts black a little, like a tube's brightness knob. Brings out detail in very dark games. 0% keeps true black."};
 const SliderDef kBezelWidth = {"Bezel width", &S::bezelSize, .5f, 1.5f, .01f, 1, SliderDef::kPercent, false,
@@ -803,6 +805,7 @@ void Window::PageRows(QVBoxLayout* card) {
             change(false, [i](Settings& n) { n.curveType = i; });
         }, s.curve > 0), "Round: bulges both ways, like most TVs. Flat top: curved side to side only, like Sony Trinitron tubes.", s.curve > 0));
         slider(kFringing);
+        slider(kFocus);
         slider(kBlack);
         break;
     default: {

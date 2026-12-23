@@ -13,12 +13,13 @@ bool SameLook(const Settings& a, const Settings& b) {
 }
 bool SameSettings(const Settings& a, const Settings& b, bool shape) {
     if (!SameLook(a, b)) return false;
-    return !shape || (a.curve == b.curve && a.curveType == b.curveType && a.convergence == b.convergence && a.bezel == b.bezel);
+    return !shape || (a.curve == b.curve && a.curveType == b.curveType && a.convergence == b.convergence && a.cornerFocus == b.cornerFocus && a.bezel == b.bezel);
 }
 
 bool SamePageValues(const Settings& a, const Settings& b) {
     return SameSettings(a, b, true) && a.sourceLines == b.sourceLines && a.sourceWidth == b.sourceWidth &&
            a.aspect == b.aspect && a.evenLines == b.evenLines && a.decimateX == b.decimateX && a.hdrOutput == b.hdrOutput &&
+           a.hdrGame == b.hdrGame && a.hdrWhite == b.hdrWhite &&
            a.verticalGame == b.verticalGame && a.videoLevels == b.videoLevels && a.blackLevel == b.blackLevel &&
            a.composite == b.composite && a.bezelColor == b.bezelColor && a.bezelFit == b.bezelFit &&
            a.bezelExtended == b.bezelExtended && a.bezelSize == b.bezelSize && a.bezelReflect == b.bezelReflect &&

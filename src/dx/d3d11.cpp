@@ -288,7 +288,18 @@ private:
 
     // Reads finished probes (never waits) and starts a new one from the frame copy.
     void RunProbe() {
-        const bool packed10 = format_ == DXGI_FORMAT_R10G10B10A2_UNORM;
+        const bool isFloat = format_ == DXGI_FORMAT_R16G16B16A16_FLOAT;
+        const size_t pixel = isFloat ? 8 : 4;
+        auto level = [&](const uint8_t* px) {
+            if (isFloat) {
+                uint16_t h[3];
+                std::memcpy(h, px, sizeof(h));
+                return rt::LevelFloat(h);
+            }
+            uint32_t v;
+            std::memcpy(&v, px, 4);
+            return format_ == DXGI_FORMAT_R10G10B10A2_UNORM ? rt::Level10(v) : rt::Level8(px);
+        };
         for (auto& p : probes_) {
             if (!p.issued) continue;
             D3D11_MAPPED_SUBRESOURCE mc{}, mr{};
@@ -302,19 +313,13 @@ private:
             for (UINT y = 0; y < height_; ++y) {
                 const uint8_t* line = (const uint8_t*)mc.pData + (size_t)y * mc.RowPitch;
                 for (UINT i = 0; i < rt::kProbeLines; ++i) {
-                    const uint8_t* px = line + i * 4;
-                    uint32_t v;
-                    std::memcpy(&v, px, 4);
-                    probeCols_[(size_t)i * height_ + y] = packed10 ? rt::Level10(v) : rt::Level8(px);
+                    probeCols_[(size_t)i * height_ + y] = level(line + i * pixel);
                 }
             }
             for (UINT i = 0; i < rt::kProbeLines; ++i) {
                 const uint8_t* line = (const uint8_t*)mr.pData + (size_t)i * mr.RowPitch;
                 for (UINT x = 0; x < width_; ++x) {
-                    const uint8_t* px = line + (size_t)x * 4;
-                    uint32_t v;
-                    std::memcpy(&v, px, 4);
-                    probeRows_[(size_t)i * width_ + x] = packed10 ? rt::Level10(v) : rt::Level8(px);
+                    probeRows_[(size_t)i * width_ + x] = level(line + x * pixel);
                 }
             }
             ctx_->Unmap(p.rows, 0);
@@ -504,8 +509,8 @@ private:
         if (copy_ && (d.Width != width_ || d.Height != height_ || d.Format != format_ || d.SampleDesc.Count != samples_))
             FreeTarget();
         if (!copy_) {
-            if (!PlanSdrFormat(d.Format, swap, color, shaderSrgb_)) {
-                Unsupported("this version handles SDR only.", (int)d.Format);
+            if (!PlanFormat(d.Format, color, shaderSrgb_)) {
+                Unsupported("HDR that isn't filtered, or an unusual format.", (int)d.Format);
                 return false;
             }
             if (!built_) {
@@ -564,8 +569,7 @@ private:
             ctx_->Begin(timer.disjoint);
             ctx_->End(timer.begin);
         }
-        rt::PassParams params = rt::MakeParams(width_, height_, shaderSrgb_, shaderSrgb_,
-                                                 format_ == DXGI_FORMAT_R10G10B10A2_UNORM ? 10 : 8);
+        rt::PassParams params = MakeSwapParams(format_, width_, height_, shaderSrgb_, color);
         if (toHdr) rt::ApplyHdrOutput(params, hdrOut.paperNits, hdrOut.peakNits);
         D3D11_MAPPED_SUBRESOURCE m{};
         if (SUCCEEDED(ctx_->Map(cb_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
