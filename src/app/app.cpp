@@ -967,6 +967,7 @@ void ClearCurrent() {
     g_current = ProcInfo{};
     g_statusValid = false;
     g_consoleSent.clear();
+    g_hdrWanted = true;   // so that a screen whose HDR couldn't be turned off before is tried again, whatever this game was
     SyncWindowsHdr();
     SyncScreenFilter();
 }

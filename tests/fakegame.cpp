@@ -62,7 +62,8 @@ void Notify(int event) {
         HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\PhosphorControl");
         if (h) {
             g_control = (phosphor::ControlBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, sizeof(phosphor::ControlBlock));
-            CloseHandle(h);
+            // The handle stays open, as in the real module (runtime.cpp's TryOpenControl): a Phosphor opened again after a
+            // crash then uses the same block.
             if (g_control) g_generation = g_control->generation;
         }
     }
