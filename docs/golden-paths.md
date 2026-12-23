@@ -39,3 +39,7 @@ adds a feature or fixes a bug adds or changes its line.
 - After an update: the new version starts, your settings are kept and the old files are gone. `update_test`
 - At GitHub's hourly limit, updates still arrive from GitHub's plain file address. `update_test`
 - Offline, the daily check says nothing. It never downloads or installs by itself. `update_test`
+
+## Publishing
+
+- Merging a new version into main puts its zip on the `builds` branch and makes the GitHub release with the same zip and its checksum. An "Experimental only" version leaves Stable alone. `publish_test`, `release_files_test`
