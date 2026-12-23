@@ -20,14 +20,26 @@ Set-Content $env:PHOSPHOR_CONFIG "[app]"
 $names = "dwmapi.dll", "version.dll", "dxgi.dll", "winhttp.dll", "d3d11.dll"
 foreach ($n in $names) { Set-Content (Join-Path $Dir $n) "not a DLL" }
 
-# Whether the program gets past loading its DLLs: it is still running, or ended by itself with a normal code.
+# Whether the program starts and uses Windows' own copies: its modules hold at least one of the names, all from the
+# system folder. Not Start-Process: it goes through the shell, which resets the error mode, and then Windows' message
+# keeps a program that can't start in the process list (and stays on the screen).
 function Starts($exe) {
-    $p = Start-Process -PassThru -WorkingDirectory $Dir (Join-Path $Dir $exe)
-    $null = $p.Handle   # keeps ExitCode readable
-    if ($p.WaitForExit(6000)) { "  $exe ended with 0x{0:x8}" -f $p.ExitCode | Out-Host; return $p.ExitCode -ge 0 }
-    $local = @($p.Modules | Where-Object { $names -contains $_.ModuleName -and $_.FileName -like "$Dir*" })
-    Stop-Process -Id $p.Id -Force
-    return $local.Count -eq 0
+    $info = New-Object Diagnostics.ProcessStartInfo (Join-Path $Dir $exe)
+    $info.UseShellExecute = $false
+    $info.WorkingDirectory = $Dir
+    $p = [Diagnostics.Process]::Start($info)
+    for ($i = 0; $i -lt 30 -and -not $p.HasExited; $i++) {
+        try { $p.Refresh(); $used = @($p.Modules | Where-Object { $names -contains $_.ModuleName } | ForEach-Object { $_.FileName }) } catch { $used = @() }
+        if ($used.Count -gt 0) { break }
+        Start-Sleep -Milliseconds 200
+    }
+    Start-Sleep 1   # long enough to end by itself if a DLL is refused
+    if ($p.HasExited) {
+        "  $exe ended with 0x{0:x8}" -f $p.ExitCode | Out-Host
+        if ($p.ExitCode -ne 0) { return $false }
+    } else { $p.Kill(); $p.WaitForExit() }
+    "  $exe ran with: $($used -join ', ')" | Out-Host
+    return $used.Count -gt 0 -and @($used | Where-Object { $_ -notlike "$env:SystemRoot\System32\*" }).Count -eq 0
 }
 
 foreach ($exe in "Phosphor.exe", "phosphor_screen.exe") {
