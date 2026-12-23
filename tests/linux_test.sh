@@ -38,6 +38,10 @@ wait_log() { for _ in $(seq 60); do grep -q "$1" "$LOG" 2>/dev/null && return 0;
 shot() { import -display "$D" -window root "$P/$1.png"; }
 # Scanlines on the gray bar of the Windows test games: the brightness must vary down a column.
 spread() { convert "$P/$1.png" -crop 1x48+1200+120 +repage -colorspace gray -format "%[fx:maxima-minima]" info:; }
+# A busy machine can take seconds from the swapchain to the first picture on screen.
+wait_scanlines() {
+    for _ in $(seq 40); do shot filtered; awk "BEGIN{exit !($(spread filtered) > 0.15)}" && return 0; sleep 0.5; done; return 1
+}
 key() { xdotool keydown ctrl keydown "$1"; sleep 0.2; xdotool keyup "$1" keyup ctrl; sleep 0.5; }
 
 x11() {
@@ -95,8 +99,7 @@ wine_game() {  # $1 name, $2 display, $3 exe
     timeout 120 "$WINE" reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
     (cd "$P" && timeout 60 "$P/phosphor" "$WINE" game.exe --frames 100000 >/dev/null 2>&1) &
     check "$1: a Windows game in Wine is filtered, by its own name" "wait_log '\[game.exe\] Swapchain 1280x720 ready'"
-    sleep 2; shot filtered
-    check "$1: its own profile applies (scanlines)" "awk 'BEGIN{exit !($(spread filtered) > 0.15)}'"
+    check "$1: its own profile applies (scanlines)" "wait_scanlines"
     link set game.exe 240 1
     check "$1: the window's changes reach it" "wait_link '^game.exe running lines=240 filter=1'"
     wineserver -k 2>/dev/null; wineserver -w   # of this part's prefix
