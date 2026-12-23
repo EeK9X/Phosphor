@@ -39,6 +39,7 @@
 #include "../common/preset.h"
 #include "../common/settings.h"
 #include "../common/suggest.h"
+#include "../common/system_dll.h"
 #include "../common/uifont.h"
 #include "../common/version.h"
 #include "../layer/status.h"
@@ -5845,6 +5846,7 @@ void ShowScreenshotDemo(int) {}
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
+    UseSystemDllsOnly();
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     const bool atStartup = argc >= 2 && _wcsicmp(argv[1], L"--startup") == 0;

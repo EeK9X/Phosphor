@@ -340,6 +340,31 @@ std::string ProfilesDir() {
     return custom.empty() ? DefaultProfilesDir() : custom;
 }
 
+std::string WithoutRemoteProfiles(const std::string& text, std::string& dropped) {
+    // Reads the lines as ForSection does, so every line ProfilesDir() could use is seen.
+    dropped.clear();
+    std::istringstream lines(text);
+    std::string raw, section, out;
+    while (std::getline(lines, raw)) {
+        const std::string line = Trim(raw);
+        const size_t eq = line.find('=');
+        if (line.size() > 1 && line.front() == '[' && line.back() == ']') {
+            section = Lower(Trim(line.substr(1, line.size() - 2)));
+        } else if (section == "paths" && eq != std::string::npos && Lower(Trim(line.substr(0, eq))) == "profiles") {
+            const std::string dir = Trim(line.substr(eq + 1));
+            const bool onDrive = dir.size() > 2 && std::isalpha((unsigned char)dir[0]) && dir[1] == ':' &&
+                                 (dir[2] == '\\' || dir[2] == '/');
+            if (!dir.empty() && !onDrive) {
+                dropped = dir;
+                continue;
+            }
+        }
+        out += raw;
+        if (!lines.eof()) out += '\n';
+    }
+    return out;
+}
+
 std::string ProfilePath(const std::string& exeName) { return Join(ProfilesDir(), Lower(exeName) + ".ini"); }
 
 Settings VideoFactorySettings() {

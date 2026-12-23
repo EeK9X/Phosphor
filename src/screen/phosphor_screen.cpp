@@ -34,6 +34,7 @@
 
 #include "../common/control.h"
 #include "../common/settings.h"
+#include "../common/system_dll.h"
 #include "../common/uifont.h"
 #include "../common/version.h"
 #include "../dx/dx_common.h"
@@ -989,6 +990,7 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
+    UseSystemDllsOnly();
     g_inst = inst;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\PhosphorScreenCopy");

@@ -193,6 +193,25 @@ TEST("profiles folder can be moved with [paths] profiles=") {
     CHECK_EQ(ProfilePath("Moved.exe"), (elsewhere / "moved.exe.ini").string());
 }
 
+TEST("settings brought back from a copy can't point the profiles folder to another computer") {
+    std::string dropped;
+    for (const char* dir : {"\\\\pc\\share", "//pc/share", "\\/pc/share", "\\\\?\\UNC\\pc\\share", "\\??\\UNC\\pc\\share",
+                            "\"\\\\pc\\share\"", "Profiles", "\\Profiles"}) {
+        const std::string text = std::string("[app]\r\ntheme=1\r\n [ Paths ] \r\n Profiles = ") + dir + "\r\n[default]\r\nglow=0.5";
+        CHECK_EQ(WithoutRemoteProfiles(text, dropped), std::string("[app]\r\ntheme=1\r\n [ Paths ] \r\n[default]\r\nglow=0.5"));
+        CHECK_EQ(dropped, std::string(dir));
+    }
+    // Every line Phosphor could read counts, also a repeated key or section.
+    UseIni(WithoutRemoteProfiles("[paths]\nprofiles=C:\\a\nprofiles=\\\\pc\\a\n[app]\n[PATHS]\nprofiles=\\\\pc\\b\n", dropped));
+    CHECK_EQ(ReadIniValue("paths", "profiles"), std::string("C:\\a"));
+    // A folder on a drive stays, and so does everything else.
+    for (const char* text : {"[paths]\r\nprofiles=D:\\Games; old #1\\Profiles\r\n", "[paths]\nprofiles=\n", "",
+                             "[app]\nprofiles=\\\\pc\\share\n"}) {
+        CHECK_EQ(WithoutRemoteProfiles(text, dropped), std::string(text));
+        CHECK_EQ(dropped, std::string());
+    }
+}
+
 TEST("ReadIniValue reads one key of one section") {
     UseIni("[app]\noled_care = 0\n[hotkeys]\ntoggle=Ctrl+F5\n");
     CHECK_EQ(ReadIniValue("app", "oled_care"), std::string("0"));

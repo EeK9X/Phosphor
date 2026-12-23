@@ -15,11 +15,13 @@ mkdir -p "$OUT/app/Data" "$OUT/srv"
 export WINEDEBUG=-all
 BIN=build/win
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
+cp build/win/test/Phosphor.exe "$OUT/app/"   # the same program, able to use the local server
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32
 
 # The "newer" package: this build with a marker in README.txt, called 99.0.0.
 mkdir -p "$OUT/pkg"
 cp dist/Phosphor-$VERSION/* "$OUT/pkg/"
+cp build/win/test/Phosphor.exe "$OUT/pkg/"
 echo "UPDATED-PACKAGE-MARKER" >> "$OUT/pkg/README.txt"
 (cd "$OUT/pkg" && zip -qX "../srv/Phosphor-99.0.0-portable.zip" *)
 GOOD=$(sha256sum "$OUT/srv/Phosphor-99.0.0-portable.zip" | cut -d' ' -f1)

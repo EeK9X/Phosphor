@@ -135,6 +135,11 @@ jobs:
         timeout-minutes: 10
         run: bash tests/textsize_test.sh
 
+      - name: "Programs use Windows' own DLLs"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 5
+        run: bash tests/system_dll_test.sh
+
       - name: "UI test: no text is cut off"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10
@@ -276,7 +281,10 @@ jobs:
         if: env.WINDOWS_TESTS == 'true'
         run: |
           mkdir -p build/screen-win
-          cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 tests/windows/browser_test.ps1 tests/windows/video.html build/screen-win/
+          cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 tests/windows/browser_test.ps1 tests/windows/video.html tests/windows/system_dll_test.ps1 build/screen-win/
+          mkdir -p build/screen-win/app
+          cp -r dist/Phosphor-*/* build/screen-win/app/
+          cp build/win/dx11game.exe build/screen-win/app/control.exe
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
           # The test video for the real browsers: 20 s of a moving test pattern, VP9 (no copy protection), looped by the page.
           command -v ffmpeg >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
@@ -331,6 +339,10 @@ jobs:
         if: always()
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File screen\browser_test.ps1 screen
+      - name: "Programs use Windows' own DLLs"
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\system_dll_test.ps1 screen\app
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

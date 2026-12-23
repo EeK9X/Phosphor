@@ -8,6 +8,8 @@ real Windows PC can show. Add a row with every new feature.
 | Feature | Tests | Only on a real PC |
 | --- | --- | --- |
 | First start, Portable/Standard, themes, uninstall | firstrun_uninstall_test | Windows 11 look of the title bar |
+| Settings brought back from a copy: a profiles folder on another computer isn't kept | Unit, firstrun_uninstall_test | |
+| Windows' DLLs come from the system folder | build.sh (checks each release program), system_dll_test, tests/windows/system_dll_test.ps1 | |
 | Text size, window size, fits at 4K/300% | textsize_test, text_fit_test | Other DPI and monitor mixes |
 | Games tab: finds the game in front, Your games, Not a game list | Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
 | Filter in Vulkan games (layer) | vkcube_test | Real games, anti-cheat |
