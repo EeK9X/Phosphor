@@ -21,6 +21,7 @@ export WINEDEBUG=-all
 export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 mkdir -p /run/user/0 2>/dev/null && export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
+cp build/win/test/Phosphor.exe "$OUT/app/"   # the same program, able to use the local server
 cp presets/*.phosphor "$OUT/app/Presets/Downloaded/"
 printf '[app]\r\n[default]\r\ncrt_model=1\r\nsource_lines=240\r\n' > "$OUT/app/Data/phosphor.ini"
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32
