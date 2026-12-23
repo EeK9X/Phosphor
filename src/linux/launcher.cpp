@@ -15,6 +15,7 @@
 #include "../common/settings.h"
 #include "../common/version.h"
 #include "game_info.h"
+#include "link.h"
 
 namespace {
 
@@ -47,6 +48,7 @@ int main(int argc, char** argv) {
         mkdir(phosphor::ProfilesDir().c_str(), 0755);
         std::ofstream(settings) << phosphor::DefaultSettingsText();
     }
+    phosphor::linux_link::MakeControl();   // the settings window's changes reach the game through it
 
     int first = 1;
     const bool opengl = argc > 1 && std::strcmp(argv[1], "--opengl") == 0;
@@ -64,6 +66,8 @@ int main(int argc, char** argv) {
             antiCheat = phosphor::linux_game::AntiCheatOf(argv[i], appId ? appId : "");
     if (!antiCheat.empty()) {
         std::fprintf(stderr, "phosphor: this game uses %s, so it starts without the filter.\n", antiCheat.c_str());
+        const std::string game = phosphor::linux_game::GameArgument({argv + first, argv + argc});
+        phosphor::linux_link::OpenGame(phosphor::linux_game::FileName(game), game, antiCheat, true);   // so the window can say it
     } else {
         const char* dirs = std::getenv("XDG_DATA_DIRS");
         setenv("XDG_DATA_DIRS", (folder + "/share:" + (dirs && *dirs ? dirs : "/usr/local/share:/usr/share")).c_str(), 1);

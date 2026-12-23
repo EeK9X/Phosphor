@@ -20,6 +20,7 @@
 #else
 #include "../linux/game_info.h"
 #include "../linux/keys.h"
+#include "../linux/link.h"
 #endif
 
 #include "../common/control.h"
@@ -55,7 +56,10 @@ struct GlobalState {
     std::chrono::steady_clock::time_point lastReport = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point lastTick = std::chrono::steady_clock::now();
     phosphor::StatusBlock* status = nullptr;
-    phosphor::ControlBlock* control = nullptr;   // the app's control block, null while the app is closed
+#ifndef _WIN32
+    phosphor::linux_link::GameBlock* link = nullptr;   // this game's file, read by the settings window
+#endif
+    const phosphor::ControlBlock* control = nullptr;   // the app's control block, null while the app is closed
     uint32_t controlGeneration = 0;
     bool appOpen = false;                       // the app's window exists (control block open and guiWindow live)
     uint64_t deadWindow = 0;                    // guiWindow of an app that ended without clearing it (a crash)
@@ -125,8 +129,12 @@ void EnsureSettingsImpl() {
     if (const std::string found = phosphor::linux_game::AntiCheatHere(); !found.empty()) {
         gState.active = false;
         Log("Filter off: this game uses %s.", found.c_str());
+        phosphor::linux_link::OpenGame(gState.exe, phosphor::linux_game::GamePath(), found);   // so the window can say it
         return;
     }
+    // Before the settings are read, so no change falls in between.
+    gState.control = phosphor::linux_link::OpenControl();
+    if (gState.control) gState.controlGeneration = __atomic_load_n(&gState.control->generation, __ATOMIC_ACQUIRE);
 #endif
     gState.video = phosphor::IsVideoPlayer(gState.exe);
     gState.settings = phosphor::LoadSettings(gState.exe);
@@ -154,7 +162,7 @@ void TryOpenControl() {
     if (gState.control) return;
     HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\PhosphorControl");
     if (!h) return;
-    auto* c = (phosphor::ControlBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, sizeof(phosphor::ControlBlock));
+    auto* c = (const phosphor::ControlBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, sizeof(phosphor::ControlBlock));
     // The handle stays open for the game's lifetime: a view alone keeps the memory but not the name, so without it
     // a Phosphor opened again after quitting would make a new block this game never sees.
     if (!c) { CloseHandle(h); return; }
@@ -185,7 +193,7 @@ bool AppRunning() {
 // Every present: one memory read (the app clears guiWindow as it quits). Once a second (`full`): IsWindow,
 // for an app that ended without clearing it. frameMutex held.
 void CheckApp(bool full) {
-    phosphor::ControlBlock* c = gState.control;
+    const phosphor::ControlBlock* c = gState.control;
     if (!c) return;
     const uint64_t w = __atomic_load_n(&c->guiWindow, __ATOMIC_ACQUIRE);
     if (full && w != 0 && w != gState.deadWindow && !IsWindow((HWND)(uintptr_t)w)) gState.deadWindow = w;
@@ -221,9 +229,8 @@ void NotifyApp(int event) {
 #endif
 
 // Applies settings the app changed. One memory read per present when nothing changed. frameMutex held.
-[[maybe_unused]] void PollControl() {
-#ifdef _WIN32
-    phosphor::ControlBlock* c = gState.control;
+void PollControl() {
+    const phosphor::ControlBlock* c = gState.control;
     if (!c) return;
     const uint32_t gen = __atomic_load_n(&c->generation, __ATOMIC_ACQUIRE);
     if (gen == gState.controlGeneration) return;
@@ -286,7 +293,6 @@ void NotifyApp(int event) {
         if (fresh.enabledAtStart) gState.rebuildEpoch++;   // a pass that gave up gets a fresh start
         Log("Filter %s (Phosphor app).", fresh.enabledAtStart ? "on" : "off");
     }
-#endif
 }
 
 #ifdef _WIN32
@@ -347,9 +353,14 @@ void PollHotkeysImpl(uint32_t api) {
         // The game was started with Phosphor's launch line, so the filter doesn't wait for an app.
         gState.started = true;
         gState.hotkeys = phosphor::LoadHotkeys();
-        gState.status = phosphor::OpenStatusBlock(api);
+        gState.link = phosphor::linux_link::OpenGame(gState.exe, phosphor::linux_game::GamePath(), "");
+        if (gState.link) {
+            gState.status = &gState.link->status;
+            phosphor::InitStatus(gState.status, api);
+        }
         if (const char* off = std::getenv("PHOSPHOR_TEST_OFF")) if (off[0] == '1') gState.enabled = false;
     }
+    PollControl();
     if (!phosphor::keys::Refresh()) return;
 #endif
     const phosphor::Hotkeys& hk = gState.hotkeys;
@@ -390,6 +401,10 @@ void PollHotkeysImpl(uint32_t api) {
         Log("%s preset (shortcut).", next ? "Next" : "Previous");
         NotifyApp(next ? phosphor::kEventPresetNext : phosphor::kEventPresetPrev);
     }
+#else
+    // The window picks the preset, when it is open, and sends its look like any change.
+    if (gState.link && next) gState.link->presetNext++;
+    if (gState.link && prev) gState.link->presetPrev++;
 #endif
 }
 

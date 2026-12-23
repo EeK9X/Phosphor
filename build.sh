@@ -61,7 +61,7 @@ embed src/shaders/signal_sm3.hlsl "$GEN/signal_ps30_hlsl.h" signal_ps30_hlsl
 embed presets/suggest.txt "$GEN/suggest_builtin.h" kSuggestBuiltin
 
 LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
-LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
+LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
     src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
@@ -225,7 +225,7 @@ build_linux() {
         g++ -m$arch $CXXFLAGS -fPIC -shared -fvisibility=hidden $LAYER_SRC $LINUX_SRC -o "$out/libphosphor_layer$arch.so" \
             -static-libgcc -static-libstdc++ -Wl,--version-script="$out/layer.map" -Wl,-z,defs -s -lpthread -ldl
     done
-    g++ $CXXFLAGS src/linux/launcher.cpp src/linux/game_info.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp src/common/settings.cpp \
+    g++ $CXXFLAGS src/linux/launcher.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp src/common/settings.cpp \
         -o "$out/phosphor" -static-libgcc -static-libstdc++ -s
     # Runs on Ubuntu 22.04 and newer, SteamOS 3 and others of that age (src/linux/glibc_compat.cpp)
     local f newest

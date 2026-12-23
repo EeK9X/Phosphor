@@ -74,6 +74,16 @@ std::string PickGamePath(const std::string& procExe, const std::string& argv0, c
     return first;   // started under another name than its file's
 }
 
+std::string GameArgument(const std::vector<std::string>& args) {
+    std::string file;
+    for (auto it = args.rbegin(); it != args.rend(); ++it) {
+        if (it->empty() || (*it)[0] != '/' || access(it->c_str(), F_OK) != 0) continue;
+        if (IsWindowsExe(*it)) return *it;
+        if (file.empty()) file = *it;
+    }
+    return file;
+}
+
 std::string GamePath() {
     std::string argv0;
     std::ifstream in("/proc/self/cmdline", std::ios::binary);

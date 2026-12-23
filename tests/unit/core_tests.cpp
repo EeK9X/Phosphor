@@ -14,6 +14,8 @@
 #include "../../src/layer/runtime.h"
 #include "../../src/linux/game_info.h"
 #include "../../src/linux/keys.h"
+#include "../../src/linux/link.h"
+#include "../../src/linux/store.h"
 #include "check.h"
 
 #include <algorithm>
@@ -24,6 +26,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
 
@@ -1774,6 +1777,121 @@ TEST("linux: anti-cheat is found by name, Steam number, loaded libraries, and up
     CHECK_EQ(AntiCheatOf((top / "hl2_linux").string(), "440"), std::string("Valve Anti-Cheat"));
     CHECK_EQ(AntiCheatOf(near, "", {"/x/easyanticheat_x64.so"}), std::string("Easy Anti-Cheat"));
     fs::remove_all(common);
+}
+
+TEST("linux: the window sees a game's file while the game runs, and its changes reach the game") {
+    using namespace linux_link;
+    ControlBlock* window = MakeControl();
+    const ControlBlock* game = OpenControl();
+    CHECK(window && game);
+    if (!window || !game) return;
+    Settings s;
+    s.sourceLines = 240;
+    const uint32_t before = game->generation;
+    WriteControl(window, "game.exe", s, Hotkeys(), true);
+    CHECK_EQ(game->generation, before + 1);
+    CHECK_EQ(game->sequence % 2, 0u);
+    CHECK_EQ(std::string(game->exe), std::string("game.exe"));
+    CHECK_EQ(FromLive(game->settings).sourceLines, 240);
+    CHECK_EQ(MakeControl()->generation, before + 1);   // opening the window again keeps it
+
+    // A process of its own, as its lock ends with it
+    int ready[2], end[2];
+    CHECK(pipe(ready) == 0 && pipe(end) == 0);
+    const pid_t pid = fork();
+    if (pid == 0) {
+        close(end[1]);
+        GameBlock* b = OpenGame("Game.exe", "/games/Game.exe", "");
+        if (b) { InitStatus(&b->status, kApiVulkan); WriteStatus(&b->status, true, 0.2f, 240, 7, true, 1, 1); }
+        char c = b ? 1 : 0;
+        if (write(ready[1], &c, 1) != 1 || read(end[0], &c, 1) < 0) _exit(1);
+        _exit(0);
+    }
+    char ok = 0;
+    CHECK(read(ready[0], &ok, 1) == 1 && ok == 1);
+    std::vector<Game> games = Games();
+    CHECK_EQ(games.size(), (size_t)1);
+    if (games.size() == 1) {
+        CHECK(games[0].running);
+        CHECK_EQ(std::string(games[0].block.exe), std::string("Game.exe"));
+        CHECK_EQ(games[0].block.status.frames, (uint64_t)7);
+        Forget(games[0]);   // still running: kept
+        CHECK_EQ(Games().size(), (size_t)1);
+    }
+    close(end[1]);
+    waitpid(pid, nullptr, 0);
+    games = Games();
+    CHECK_EQ(games.size(), (size_t)1);
+    if (games.size() == 1) {
+        CHECK(!games[0].running);
+        Forget(games[0]);
+    }
+    CHECK(Games().empty());
+}
+
+TEST("settings: everything saved reads back the same, and the HDR key is there only while on") {
+    Settings s;
+    ApplyModel(s, kModelArcade);
+    s.sourceLines = 240; s.aspect = 1; s.decimateX = true; s.blackLevel = 0.035f; s.bezel = 2; s.maskSoft = true; s.composite = 2;
+    s.enabledAtStart = false;
+    for (bool hdr : {false, true}) {
+        s.hdrOutput = hdr;
+        Settings back;
+        for (const auto& [key, value] : SettingsValues(s))
+            if (!value.empty()) ApplySettingValue(back, key, value);
+        CHECK(SettingsValues(back) == SettingsValues(s));
+        CHECK_EQ(back.hdrOutput, hdr);
+    }
+}
+
+TEST("linux: saving a game's look keeps the rest of its file, and [default] keeps the other sections") {
+    using namespace linux_store;
+    const std::string ini = SettingsPath();
+    Write(ini, "; mine\n[default]\nblur = 0.90\n\n[app]\ntheme=1\n");
+    Settings s;
+    s.blur = 0.25f;
+    CHECK(SaveDefaults(s));
+    CHECK(SetAppValue("hotkeys", "toggle", "Ctrl+F6"));
+    const std::string text = ReadRepoFile(ini.c_str());
+    CHECK_EQ(text.find("; mine\n[default]\nblur=0.25\n"), (size_t)0);
+    CHECK(text.find("\n\n[app]\ntheme=1\n") != std::string::npos);
+    CHECK_EQ(LoadHotkeys().toggle, 0x75u | (kModCtrl << 16));
+    CHECK(SetAppValue("app", "theme", ""));
+    CHECK_EQ(ReadIniValue("app", "theme"), std::string());
+
+    CHECK(!HasProfile("Game.exe"));
+    s.sourceLines = 200;
+    CHECK(SaveProfile("Game.exe", s));
+    CHECK(SaveProfile("game.EXE", s));   // any case: one profile
+    CHECK_EQ(LoadSettings("game.exe").sourceLines, 200);
+    DeleteProfile("game.exe");
+    CHECK(!HasProfile("Game.exe"));
+    fs::remove(ini);
+}
+
+TEST("linux: games are listed once, with the name Steam has for them") {
+    using namespace linux_store;
+    const fs::path lib = g_dir / "lib" / "steamapps";
+    fs::create_directories(lib / "common" / "PK");
+    Write((lib / "appmanifest_123.acf").string(), "\"AppState\"\n{\n\t\"appid\"\t\t\"123\"\n\t\"name\"\t\t\"Pixel Knight Saga\"\n}\n");
+    linux_link::GameBlock b{};
+    std::snprintf(b.exe, sizeof(b.exe), "PK.exe");
+    std::snprintf(b.path, sizeof(b.path), "%s", (lib / "common" / "PK" / "PK.exe").c_str());
+    CHECK_EQ(Describe(b).name, std::string("PK"));
+    std::snprintf(b.steamApp, sizeof(b.steamApp), "123");
+    CHECK_EQ(Describe(b).name, std::string("Pixel Knight Saga"));
+    CHECK(Describe(b).windows);
+    std::snprintf(b.steamApp, sizeof(b.steamApp), "../1");
+    CHECK_EQ(Describe(b).name, std::string("PK"));
+    std::snprintf(b.exe, sizeof(b.exe), "a\tb");
+    CHECK(Describe(b).exe.empty());
+
+    CHECK(SaveGames({{"PK.exe", "Pixel Knight Saga", true}, {"drift", "Neon Drift", false}, {"pk.EXE", "again", true}}));
+    const auto games = LoadGames();
+    CHECK_EQ(games.size(), (size_t)2);
+    CHECK(games[0].windows && !games[1].windows);
+    CHECK_EQ(games[1].name, std::string("Neon Drift"));
+    fs::remove_all(g_dir / "lib");
 }
 
 TEST("linux: every key a shortcut can name exists on Linux") {

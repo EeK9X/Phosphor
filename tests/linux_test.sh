@@ -15,6 +15,10 @@ VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | paste -sd:)
 export VK_ICD_FILENAMES WINEDEBUG=-all
 unset PHOSPHOR_CONFIG PHOSPHOR_ENABLE
 WINE=/usr/bin/wine
+# The settings window's side of the link with running games
+g++ -O1 -std=c++17 tests/linux_link_tool.cpp src/linux/link.cpp src/common/settings.cpp -o "$OUT/link" || exit 1
+link() { PHOSPHOR_CONFIG=$P/Data/phosphor.ini "$OUT/link" "$@"; }
+wait_link() { for _ in $(seq 20); do link list | grep -q "$1" && return 0; sleep 0.25; done; return 1; }
 
 # Each part runs in its own copy of the folder, on its own display, so parts can run at the same time.
 part() {  # $1 name, $2 display
@@ -57,7 +61,12 @@ x11() {
     check "shortcuts are ignored while another window has the focus" "! grep -q 'Mask:' '$LOG'"
     xdotool windowfocus "$w"; sleep 0.3; key F11
     check "and work again afterward" "grep -q 'Mask:' '$LOG'"
-    kill %3 %2 2>/dev/null
+    key F8
+    check "the preset shortcuts reach the window" "wait_link '^vkcube running .* presets=0/1'"
+    link set vkcube 240 0
+    check "the window's changes reach the running game" "wait_link '^vkcube running lines=240 filter=0'"
+    kill %3 %2 2>/dev/null; wait %2 2>/dev/null
+    check "a game that ended is seen as ended" "wait_link '^vkcube ended'"
 }
 
 wayland() {
@@ -88,6 +97,8 @@ wine_game() {  # $1 name, $2 display, $3 exe
     check "$1: a Windows game in Wine is filtered, by its own name" "wait_log '\[game.exe\] Swapchain 1280x720 ready'"
     sleep 2; shot filtered
     check "$1: its own profile applies (scanlines)" "awk 'BEGIN{exit !($(spread filtered) > 0.15)}'"
+    link set game.exe 240 1
+    check "$1: the window's changes reach it" "wait_link '^game.exe running lines=240 filter=1'"
     wineserver -k 2>/dev/null   # of this part's prefix
 }
 
@@ -103,7 +114,9 @@ anticheat() {
     part anticheat 77
     mkdir -p "$P/game/bin/x64" "$P/game/BattlEye"
     cp "$(command -v vkcube)" "$P/game/bin/x64/thegame"
-    timeout 4 "$P/phosphor" "$P/game/bin/x64/thegame" --c 100000 > "$P/out.txt" 2>&1
+    timeout 4 "$P/phosphor" "$P/game/bin/x64/thegame" --c 100000 > "$P/out.txt" 2>&1 &
+    check "the window can tell which game runs without the filter, and why" "wait_link '^thegame running .*BattlEye'"
+    wait %2 2>/dev/null
     check "the launcher starts a game with BattlEye without the filter" "grep -q 'uses BattlEye' '$P/out.txt' && [ ! -e '$LOG' ]"
     # A launcher in between hides the game from ours: the filter itself has to step aside.
     printf '#!/bin/sh\nexec "%s" "$@"\n' "$P/game/bin/x64/thegame" > "$P/start.sh"; chmod +x "$P/start.sh"
@@ -118,5 +131,5 @@ run wine_game d3d11 73 "$REPO/build/win/dx11game.exe" & run wine_game d3d12 74 "
 run wine_game d3d11-32bit 75 "$REPO/build/win/x86/dx11game.exe" &
 wait
 cat "$OUT"/*.result
-# 6 + 3 + 1 + 2 + 3 games x 2: a part that stopped early must not pass
-[ "$(grep -h -c '^PASS' "$OUT"/*.result | paste -sd+ | bc)" -eq 19 ] && ! grep -q '^FAIL' "$OUT"/*.result
+# 10 + 3 + 1 + 3 + 3 games x 3: a part that stopped early must not pass
+[ "$(grep -h -c '^PASS' "$OUT"/*.result | paste -sd+ | bc)" -eq 26 ] && ! grep -q '^FAIL' "$OUT"/*.result

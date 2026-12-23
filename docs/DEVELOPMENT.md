@@ -229,6 +229,9 @@ In progress: built and tested, not published yet, no settings window. Notes for 
 - `src/linux/keys.cpp` reads the shortcuts over its own X11 connection, or as a second keyboard on the game's Wayland
   connection. It uses libxcb because Xlib's default error handler ends the game. Keys go by their position on a US keyboard.
 - `src/linux/game_info.cpp` finds the game's name (in Wine, `/proc/self/exe` is Wine) and anti-cheat near it.
+- `src/linux/link.cpp`: the settings window and running games talk through mapped files in `Data/Running`. A game keeps
+  its file locked, so an unlocked one is from a game that ended.
+- `src/linux/store.cpp` reads and writes the window's files: `phosphor.ini`, `Profiles`, `games.txt`.
 - `src/linux/glibc_compat.cpp` and a check in `build.sh` keep the files working on glibc 2.35 and newer.
 - Untested: Steam, Proton, DXVK, gamescope, real graphics cards.
 

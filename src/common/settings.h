@@ -8,6 +8,8 @@
 // [default] applies to every game. A section named after a game's exe ([conker.exe]) overrides it for that game.
 
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace phosphor {
 
@@ -104,6 +106,9 @@ void CopyPageValues(int page, const Settings& from, Settings& to);
 // Sets one value from a settings file (key in lower case), clamped to its range. Unknown keys and values that are not
 // plain numbers are ignored.
 void ApplySettingValue(Settings& s, const std::string& key, const std::string& value);
+
+// Every value as a settings file holds it, in the file's order. An empty value: the key is taken out of the file.
+std::vector<std::pair<std::string, std::string>> SettingsValues(const Settings& s);
 
 // Path of the settings file (created with defaults by the app).
 std::string SettingsPath();

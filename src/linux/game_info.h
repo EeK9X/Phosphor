@@ -13,6 +13,8 @@ std::string ProcExe();
 std::string GamePath();
 // The same from given values (tests): /proc/self/exe, the first entry of /proc/self/cmdline, and the mapped files.
 std::string PickGamePath(const std::string& procExe, const std::string& argv0, const std::vector<std::string>& mapped);
+// The game among a launch line's arguments: the last Windows program, else the last file, else empty.
+std::string GameArgument(const std::vector<std::string>& args);
 // The part after the last / or backslash.
 std::string FileName(const std::string& path);
 // Programs around a game that draw with Vulkan themselves (gamescope): the filter would be drawn twice.

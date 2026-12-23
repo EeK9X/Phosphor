@@ -634,22 +634,8 @@ void SetControlWindow(HWND w) {
     if (g_control) __atomic_store_n(&g_control->guiWindow, (uint64_t)(uintptr_t)w, __ATOMIC_RELEASE);
 }
 
-// Sends settings to running games: exe = a game's lower-case file name, "video" for every listed video player, or
-// empty for the defaults (they go through the settings file, written first).
 void PushTo(const std::string& exe, const Settings& s) {
-    if (!g_control) return;
-    __atomic_fetch_add(&g_control->sequence, 1u, __ATOMIC_ACQ_REL);
-    std::memset(g_control->exe, 0, sizeof(g_control->exe));
-    std::strncpy(g_control->exe, exe.c_str(), sizeof(g_control->exe) - 1);
-    g_control->settings = ToLive(s);
-    g_control->hotkeyToggle = g_hotkeys.toggle;
-    g_control->hotkeyMask = g_hotkeys.mask;
-    g_control->hotkeyReload = g_hotkeys.reload;
-    g_control->hotkeyPresetPrev = g_hotkeys.presetPrev;
-    g_control->hotkeyPresetNext = g_hotkeys.presetNext;
-    g_control->oledCare = g_oledCare ? 1u : 0u;
-    __atomic_fetch_add(&g_control->sequence, 1u, __ATOMIC_ACQ_REL);
-    __atomic_fetch_add(&g_control->generation, 1u, __ATOMIC_ACQ_REL);
+    if (g_control) WriteControl(g_control, exe, s, g_hotkeys, g_oledCare);
 }
 
 // The video look, to players that have Phosphor loaded. Off while video players are switched off.

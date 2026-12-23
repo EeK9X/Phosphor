@@ -126,6 +126,66 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "model_shape") s.modelShape = ParseBool(value, s.modelShape);
 }
 
+std::vector<std::pair<std::string, std::string>> SettingsValues(const Settings& s) {
+    std::vector<std::pair<std::string, std::string>> out;
+    auto put = [&](const char* key, const std::string& value) { out.emplace_back(key, value); };
+    auto fixed = [](double v, int digits) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.*f", digits, v);
+        std::string text = buf;
+        std::replace(text.begin(), text.end(), ',', '.');   // a program that set its country's number format
+        return text;
+    };
+    auto num = [&](double v) { return fixed(v, 2); };
+    auto num3 = [&](double v) { return fixed(v, 3); };
+    put("enabled_at_start", s.enabledAtStart ? "1" : "0");
+    put("crt_model", std::to_string(s.model));
+    put("base_model", std::to_string(s.baseModel));
+    put("source_lines", std::to_string(s.sourceLines));
+    put("source_width", std::to_string(s.sourceWidth));
+    put("picture_shape", std::to_string(s.aspect));
+    put("even_lines", s.evenLines ? "1" : "0");
+    put("decimate_x", s.decimateX ? "1" : "0");
+    put("line_average", s.lineAverage ? "1" : "0");
+    put("scanline_strength", num(s.scanStrength));
+    put("beam_min", num(s.beamMin));
+    put("beam_max", num(s.beamMax));
+    put("mask", "");   // 0.7's key, replaced by the three below
+    put("mask_type", std::to_string(s.mask));
+    put("mask_size", std::to_string(s.maskSize));
+    put("mask_bgr", s.maskBgr ? "1" : "0");
+    put("mask_soft", s.maskSoft ? "1" : "0");
+    put("mask_strength", num(s.maskStrength));
+    put("mask_highlights", num(s.maskHighlights));
+    put("blur", num(s.blur));
+    put("glow", num(s.glow));
+    put("cable", std::to_string(s.cable));
+    put("ringing", num(s.ringing));
+    put("gamma", num(s.gamma));
+    put("color_temperature", std::to_string((int)std::lround(s.temperature)));
+    put("saturation", num(s.saturation));
+    put("phosphors", std::to_string(s.phosphors));
+    put("brightness", num(s.brightness));
+    put("black_level", num3(s.blackLevel));
+    put("video_levels", std::to_string(s.videoLevels));
+    put("vertical_game", s.verticalGame ? "1" : "0");
+    // The key is there only while on (0.25).
+    put("hdr_output", s.hdrOutput ? "1" : "");
+    put("exp.composite", std::to_string(s.composite));
+    put("screen_curve", num(s.curve));
+    put("curve_type", std::to_string(s.curveType));
+    put("convergence", num(s.convergence));
+    put("bezel", std::to_string(s.bezel));
+    put("bezel_size", num(s.bezelSize));
+    put("bezel_reflection", num(s.bezelReflect));
+    put("bezel_glow", num(s.bezelGlow));
+    put("bezel_extended", s.bezelExtended ? "1" : "0");
+    put("bezel_color", std::to_string(s.bezelColor));
+    put("bezel_fit", s.bezelFit ? "1" : "0");
+    put("model_shape", s.modelShape ? "1" : "0");
+    return out;
+}
+
 namespace {
 void Apply(Settings& s, const std::string& key, const std::string& value) { ApplySettingValue(s, key, value); }
 }  // namespace

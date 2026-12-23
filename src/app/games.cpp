@@ -309,65 +309,9 @@ void EnsureSettingsFile() {
 
 namespace {
 void WriteSettings(const std::wstring& ini, const std::wstring& section, const Settings& s) {
-    auto put = [&](const wchar_t* key, const std::wstring& value) {
-        WritePrivateProfileStringW(section.c_str(), key, value.c_str(), ini.c_str());
-    };
-    auto num = [](double v) {
-        wchar_t buf[32];
-        std::swprintf(buf, 32, L"%.2f", v);
-        return std::wstring(buf);
-    };
-    auto num3 = [](double v) {
-        wchar_t buf[32];
-        std::swprintf(buf, 32, L"%.3f", v);
-        return std::wstring(buf);
-    };
-    put(L"enabled_at_start", s.enabledAtStart ? L"1" : L"0");
-    put(L"crt_model", std::to_wstring(s.model));
-    put(L"base_model", std::to_wstring(s.baseModel));
-    put(L"source_lines", std::to_wstring(s.sourceLines));
-    put(L"source_width", std::to_wstring(s.sourceWidth));
-    put(L"picture_shape", std::to_wstring(s.aspect));
-    put(L"even_lines", s.evenLines ? L"1" : L"0");
-    put(L"decimate_x", s.decimateX ? L"1" : L"0");
-    put(L"line_average", s.lineAverage ? L"1" : L"0");
-    put(L"scanline_strength", num(s.scanStrength));
-    put(L"beam_min", num(s.beamMin));
-    put(L"beam_max", num(s.beamMax));
-    WritePrivateProfileStringW(section.c_str(), L"mask", nullptr, ini.c_str());   // 0.7's key, replaced by the three below
-    put(L"mask_type", std::to_wstring(s.mask));
-    put(L"mask_size", std::to_wstring(s.maskSize));
-    put(L"mask_bgr", s.maskBgr ? L"1" : L"0");
-    put(L"mask_soft", s.maskSoft ? L"1" : L"0");
-    put(L"mask_strength", num(s.maskStrength));
-    put(L"mask_highlights", num(s.maskHighlights));
-    put(L"blur", num(s.blur));
-    put(L"glow", num(s.glow));
-    put(L"cable", std::to_wstring(s.cable));
-    put(L"ringing", num(s.ringing));
-    put(L"gamma", num(s.gamma));
-    put(L"color_temperature", std::to_wstring((int)std::lround(s.temperature)));
-    put(L"saturation", num(s.saturation));
-    put(L"phosphors", std::to_wstring(s.phosphors));
-    put(L"brightness", num(s.brightness));
-    put(L"black_level", num3(s.blackLevel));
-    put(L"video_levels", std::to_wstring(s.videoLevels));
-    put(L"vertical_game", s.verticalGame ? L"1" : L"0");
-    // The key is there only while on (0.25).
-    if (s.hdrOutput) put(L"hdr_output", L"1");
-    else WritePrivateProfileStringW(section.c_str(), L"hdr_output", nullptr, ini.c_str());
-    put(L"exp.composite", std::to_wstring(s.composite));
-    put(L"screen_curve", num(s.curve));
-    put(L"curve_type", std::to_wstring(s.curveType));
-    put(L"convergence", num(s.convergence));
-    put(L"bezel", std::to_wstring(s.bezel));
-    put(L"bezel_size", num(s.bezelSize));
-    put(L"bezel_reflection", num(s.bezelReflect));
-    put(L"bezel_glow", num(s.bezelGlow));
-    put(L"bezel_extended", s.bezelExtended ? L"1" : L"0");
-    put(L"bezel_color", std::to_wstring(s.bezelColor));
-    put(L"bezel_fit", s.bezelFit ? L"1" : L"0");
-    put(L"model_shape", s.modelShape ? L"1" : L"0");
+    for (const auto& [key, value] : SettingsValues(s))
+        WritePrivateProfileStringW(section.c_str(), Utf8ToWide(key).c_str(), value.empty() ? nullptr : Utf8ToWide(value).c_str(),
+                                   ini.c_str());
 }
 }  // namespace
 

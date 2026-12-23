@@ -24,6 +24,8 @@ adds a feature or fixes a bug adds or changes its line.
 - After starting a Linux or Windows game through `phosphor`: it's filtered with its own profile, 32- and 64-bit. `linux_test`
 - Shortcuts work on X11 and Wayland, and only while the game has the focus. `linux_test`
 - A game with known anti-cheat files starts without the filter. `linux_test`
+- A settings change reaches a running Linux or Windows game, and a game that ended is seen as ended. `linux_test`
+- Saving a game's look keeps the rest of its file; games are listed once, by the name Steam has. `core_tests`
 
 ## Looks and presets
 
