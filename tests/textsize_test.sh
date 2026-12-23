@@ -59,6 +59,12 @@ stop 2 100
 stop 3 125
 stop 4 150
 stop 2 100
+# The track is a plain line: only the thumb is taller than it. Drop everything less than 20 px tall around the slider
+# (the line is 14 px) and measure how wide the rest is: the 70 px thumb alone, not dots along the track. Done here
+# because after 150% the window sits at the top of the screen, so the slider is where the crop expects it.
+wide=$(convert "$OUT/slider-100.png" +repage -crop 1040x110+190+450 +repage -fuzz 5% -fill black -draw 'color 0,0 replace' \
+    -fill white +opaque black -morphology Erode Rectangle:1x20 -format '%@' info: | sed 's/x.*//')
+check "the slider is a plain line with the thumb, no dots at the stops (${wide:-0} px wide)" "[ ${wide:-0} -ge 40 ] && [ ${wide:-0} -le 80 ]"
 stop 0 70
 stop 4 150
 drive - wheel 1600 1000 -20 >/dev/null; sleep 1
