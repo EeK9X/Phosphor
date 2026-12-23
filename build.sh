@@ -61,7 +61,7 @@ embed presets/suggest.txt "$GEN/suggest_builtin.h" kSuggestBuiltin
 LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
-    src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
+    src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp src/common/load_config.cpp"
 APP_LIBS="-lgdiplus -lgdi32 -ldxgi -ldwmapi -lcomdlg32 -lversion -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -lwinhttp -lcrypt32 -lbcrypt"
 CXXFLAGS="-O2 -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter -Wno-cast-function-type -I$GEN -I$GEN/inc"
 
@@ -96,15 +96,29 @@ build_windows() {
     $RC -I src/layer src/layer/layer.rc -O coff -o "$out/layer.res"
     $RC -I src/app src/app/app.rc -O coff -o "$out/app.res"
     $CXX $CXXFLAGS -shared $LAYER_SRC "$out/layer.res" -o "$out/phosphor_layer.dll" $LDFLAGS -lole32 -lshell32 -luuid
-    $CXX $CXXFLAGS -municode -mwindows $APP_SRC "$out/app.res" -o "$out/Phosphor.exe" $LDFLAGS $APP_LIBS
+    # Phosphor.exe, and the same program for the tests, which can also ask a local server for updates (never packed)
+    local objs="" f o jobs="" test=$out/test
+    mkdir -p "$out/obj" "$test"
+    for f in $APP_SRC; do
+        o=$out/obj/$(basename "$f" .cpp).o
+        $CXX $CXXFLAGS -municode -c "$f" -o "$o" & jobs="$jobs $!"
+        [ "$f" = src/app/update.cpp ] || objs="$objs $o"
+    done
+    $CXX $CXXFLAGS -DPHOSPHOR_TEST_SERVER -municode -c src/app/update.cpp -o "$test/update.o" & jobs="$jobs $!"
+    for f in $jobs; do wait "$f"; done
+    $CXX -municode -mwindows $objs "$out/obj/update.o" "$out/app.res" -o "$out/Phosphor.exe" $LDFLAGS $APP_LIBS
+    $CXX -municode -mwindows $objs "$test/update.o" "$out/app.res" -o "$test/Phosphor.exe" $LDFLAGS $APP_LIBS
+    python3 tools/set_load_config.py "$out/Phosphor.exe"
+    python3 tools/set_load_config.py "$test/Phosphor.exe"
     manifest '.\\\\phosphor_layer.dll' "$out/phosphor_layer.json"
     # Direct3D 12/11/10/9 and OpenGL module (loaded into listed games by Phosphor.exe), 64-bit and 32-bit
     dx_module x86_64 "$out" phosphor_dx.dll
     dx_module i686 "$out/x86" phosphor_dx32.dll
     # Screen-copy filter for browsers and Store apps (0.18): the Direct3D 11 pass over a copy of the screen
     $CXX $CXXFLAGS -DPHOSPHOR_NO_HDR_OUTPUT -municode -mwindows src/screen/phosphor_screen.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/layer/runtime.cpp \
-        src/layer/status.cpp src/common/settings.cpp src/common/look.cpp "$out/app.res" -o "$out/phosphor_screen.exe" $LDFLAGS \
+        src/layer/status.cpp src/common/settings.cpp src/common/look.cpp src/common/load_config.cpp "$out/app.res" -o "$out/phosphor_screen.exe" $LDFLAGS \
         -ld3d11 -ldxgi -ldxguid -lole32 -lshell32 -luuid -ldwmapi -lruntimeobject
+    python3 tools/set_load_config.py "$out/phosphor_screen.exe"
     # Helper that loads the 32-bit module into 32-bit games (a 64-bit program can't start it there itself)
     i686-w64-mingw32-g++-posix $CXXFLAGS -municode -mwindows src/app/load32.cpp src/app/inject.cpp \
         -o "$out/phosphor_load32.exe" $LDFLAGS -lshell32
@@ -134,7 +148,7 @@ package() {
     [ "$edition" = experimental ] && dx=build/win/exp
     if [ -n "$edition" ]; then suffix="-$edition"; json=dist/latest-$edition.json; channel=$(printf ',\n  "channel": "%s"' "$edition"); fi
     local dist="dist/Phosphor-$VERSION$suffix" zipname="Phosphor-$VERSION$suffix-portable.zip"
-    no_screenshot_mode "$2"
+    release_checks "$2"
     rm -rf "$dist" "dist/$zipname" "$json"
     mkdir -p "$dist"
     cp "$2" "$out/phosphor_layer.dll" "$out/phosphor_layer.json" "$dx/phosphor_dx.dll" \
@@ -169,6 +183,7 @@ build_experimental() {
     mkdir -p "$out/exp"
     x86_64-w64-mingw32-g++-posix $CXXFLAGS -DPHOSPHOR_EXPERIMENTAL -municode -mwindows $APP_SRC "$out/app.res" -o "$out/exp/Phosphor.exe" \
         -static -static-libgcc -static-libstdc++ -s $APP_LIBS
+    python3 tools/set_load_config.py "$out/exp/Phosphor.exe"
     # The game modules too, for features inside games
     local saved="$CXXFLAGS"
     CXXFLAGS="$CXXFLAGS -DPHOSPHOR_EXPERIMENTAL"
@@ -178,13 +193,18 @@ build_experimental() {
     package experimental "$out/exp/Phosphor.exe"
 }
 
-# A release must never hold the screenshot mode (APP_RULES "README screenshots").
-no_screenshot_mode() {
-    if python3 -c 'import sys; sys.exit("--screenshot-demo".encode("utf-16-le") in open(sys.argv[1], "rb").read())' "$1"; then
-        return 0
-    fi
-    echo "$1 holds the screenshot mode (--screenshot-demo): a release can't be built from it" >&2
-    exit 1
+# A release never holds the screenshot mode (APP_RULES "README screenshots") or the tests' update server, and its
+# programs take Windows' DLLs from the system folder.
+release_checks() {
+    local mark
+    for mark in --screenshot-demo PHOSPHOR_TEST_UPDATE_SERVER; do
+        if ! python3 -c 'import sys; sys.exit(sys.argv[2].encode("utf-16-le") in open(sys.argv[1], "rb").read())' "$1" "$mark"; then
+            echo "$1 holds $mark: a release can't be built from it" >&2
+            exit 1
+        fi
+    done
+    python3 tools/set_load_config.py --check "$1"
+    python3 tools/set_load_config.py --check build/win/phosphor_screen.exe
 }
 
 # The screenshot build (README pictures): the Stable files with Phosphor.exe built with -DPHOSPHOR_SCREENSHOTS=1.
@@ -193,6 +213,7 @@ build_screenshots() {
     mkdir -p "$out"
     x86_64-w64-mingw32-g++-posix $CXXFLAGS -DPHOSPHOR_SCREENSHOTS=1 -municode -mwindows $APP_SRC build/win/app.res \
         -o "$out/Phosphor.exe" -static -static-libgcc -static-libstdc++ -s $APP_LIBS
+    python3 tools/set_load_config.py "$out/Phosphor.exe"
     rm -rf "$dist"
     cp -r "dist/Phosphor-$VERSION" "$dist"
     cp "$out/Phosphor.exe" "$dist/"

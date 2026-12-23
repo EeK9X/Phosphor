@@ -34,6 +34,7 @@
 
 #include "../common/control.h"
 #include "../common/settings.h"
+#include "../common/system_dll.h"
 #include "../common/uifont.h"
 #include "../common/version.h"
 #include "../dx/dx_common.h"
@@ -694,7 +695,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
         sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
         using CreateFn = HRESULT(WINAPI*)(IDXGIDevice*, REFIID, void**);
-        HMODULE dcompDll = LoadLibraryW(L"dcomp.dll");
+        HMODULE dcompDll = SystemDll(L"dcomp.dll");
         auto create = dcompDll ? (CreateFn)(void*)GetProcAddress(dcompDll, "DCompositionCreateDevice") : nullptr;
         if (create && SUCCEEDED(factory->CreateSwapChainForComposition(dev, &sd, nullptr, &swap)) &&
             SUCCEEDED(create(dxgiDev, __uuidof(IDCompositionDevice), (void**)&dcomp)) &&
@@ -989,6 +990,7 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
+    UseSystemDllsOnly();
     g_inst = inst;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\PhosphorScreenCopy");

@@ -16,6 +16,7 @@ mkdir -p "$OUT/app/Data" "$OUT/app/Presets" "$OUT/srv"
 export WINEDEBUG=-all
 export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
+cp build/win/test/Phosphor.exe "$OUT/app/"   # the same program, able to use the local server
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32
 printf '[app]\r\n[default]\r\ncrt_model=1\r\n' > "$OUT/app/Data/phosphor.ini"
 # One of the person's own presets, which must never change.
