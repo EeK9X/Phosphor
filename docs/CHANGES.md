@@ -2,7 +2,8 @@
 
 The build script copies the section for the version it builds into latest.json, so the app can show it as the release
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
-dialog lists them as bullets (six at most).
+dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
+right under its heading.
 
 ## 0.41.0
 - Updates and Get new presets keep working when GitHub's hourly limit is reached. GitHub counts everyone who shares your internet address, for example on a VPN.

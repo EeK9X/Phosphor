@@ -212,6 +212,11 @@ features listed in [EXPERIMENTAL.md](../EXPERIMENTAL.md), and the title bar and 
 there, each publish puts both zips and both json files on the `builds` branch; with none, `build.sh experimental` refuses and
 only the Stable files are published.
 
+Publishing: merging a new version into main is the publish. The "Publish a new version" job in `.github/workflows/ci.yml`
+puts that build's zips, json files and preset library on the `builds` branch, then creates the GitHub release `v<version>`
+with the zips, `SHA256SUMS.txt` and the notes from `docs/CHANGES.md` (`tools/release-files.sh`, `tools/publish.sh`). An
+"Experimental only" version becomes a pre-release. If the job fails, "Re-run failed jobs" finishes it.
+
 ## Build
 
 ```
