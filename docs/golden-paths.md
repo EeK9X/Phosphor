@@ -45,6 +45,11 @@ adds a feature or fixes a bug adds or changes its line.
 - Video players and browsers are left alone until you turn them on. `videos_test`
 - If the picture goes black, the screen copy steps aside, then comes back with the picture. `screen_test`
 
+## Old games (Experimental)
+
+- Off until you turn it on. Then an old DirectDraw or Direct3D 8 game you listed gets the filter with its own settings when it fills the screen, with nothing loaded into it, and the filter goes when the game ends. `old_games_test`, `tests/windows/old_games_test.ps1`
+- An old game with anti-cheat, or one Phosphor isn't on for, is left alone. `old_games_test`
+
 ## Updates
 
 - If the download doesn't match its checksum, or none is published, nothing is replaced and the old version keeps working. `update_test`

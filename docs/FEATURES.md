@@ -27,6 +27,7 @@ real Windows PC can show. Add a row with every new feature.
 | Update check, channels | update_test | GitHub itself |
 | Real composite | composite_test | |
 | HDR output, Windows HDR switching | hdr_output_test, Unit | An HDR screen; Windows HDR on and off (Wine has no display settings) |
+| Old games through the screen copy (Experimental): DirectDraw, DirectX 8 and older | old_games_test, tests/windows/old_games_test.ps1 (a stand-in game) | Real old games; games in real full screen or a low resolution |
 | Browser screen copy (rebuilt in 0.36) | videos_test, screen_test, tests/windows/screen_test.ps1, tests/windows/browser_test.ps1 (Edge, Firefox) | A real GPU (hardware video overlays), Windows HDR, copy-protected video, Chrome and Store apps, the yellow capture frame on Windows 11 (the runner keeps it) |
 
 Golden pictures: `tests/golden/model-<n>.ppm` are each CRT model's sample picture. When a look change is meant, run

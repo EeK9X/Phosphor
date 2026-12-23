@@ -152,7 +152,7 @@ build_windows() {
 
 # The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
 # Empty: no Experimental build is made or published.
-EXP_FEATURES=""
+EXP_FEATURES="the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games)."
 
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),

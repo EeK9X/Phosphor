@@ -10,7 +10,9 @@
 // same as the one before (a paused video: Windows sends one each time the overlay changes) is found on the GPU and
 // skipped, so the filter never runs on its own. Anything else on screen, or the app in a window, is left alone. Videos with copy protection (DRM) come
 // through the copy black: the filter then steps aside and says so, so protected video always shows as it is.
-// It uses the shared video look ([video]); Ctrl+F10 and the other in-game shortcuts work while it's showing.
+// It also filters old games (0.43, DirectDraw and DirectX 8 and older) that Phosphor.exe names (--game <pid>, then
+// kMsgScreenGame), with the game's own settings: rt::ActFor. Phosphor.exe never names one with anti-cheat.
+// Browsers and apps use the shared video look ([video]); Ctrl+F10 and the other in-game shortcuts work while it's showing.
 //
 // Tests (no screen copy under Wine): PHOSPHOR_SCREEN_TEST_SOURCE=1 draws a test card instead (with
 // PHOSPHOR_SCREEN_TEST_BLANK=1 it goes black for a while, with PHOSPHOR_SCREEN_TEST_STILL=1 it never changes);
@@ -63,6 +65,7 @@ HWND g_target;    // the app window being filtered
 HMONITOR g_monitor;
 RECT g_monitorRect;   // the screen
 bool g_testSource = false;
+DWORD g_game;     // the old game to filter in full screen, 0: none (Phosphor.exe says which)
 
 // ---------------------------------------------------------------- which window to filter
 
@@ -105,9 +108,9 @@ std::wstring WindowExe(HWND w) {
     return exe;
 }
 
-// A listed app's window in front that covers its whole screen, or null. rect: the screen; bounds: the window's
-// picture (without the invisible resize border).
-HWND FilterTarget(HMONITOR* monitor, RECT* rect, RECT* bounds) {
+// Phosphor's old game, or a listed app's window, in front that covers its whole screen, or null. rect: the screen; bounds: the window's
+// picture (without the invisible resize border); game: the old game's exe name, empty for an app.
+HWND FilterTarget(HMONITOR* monitor, RECT* rect, RECT* bounds, std::string* game) {
     HWND w = GetForegroundWindow();
     if (!w || w == g_overlay || !IsWindowVisible(w) || IsIconic(w)) return nullptr;
     w = GetAncestor(w, GA_ROOT);
@@ -122,7 +125,10 @@ HWND FilterTarget(HMONITOR* monitor, RECT* rect, RECT* bounds) {
     const int n = WideCharToMultiByte(CP_UTF8, 0, exe.c_str(), -1, nullptr, 0, nullptr, nullptr);
     std::string u(n > 0 ? n - 1 : 0, '\0');
     if (n > 0) WideCharToMultiByte(CP_UTF8, 0, exe.c_str(), -1, u.data(), n, nullptr, nullptr);
-    if (!IsScreenApp(u)) return nullptr;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    if (g_game && pid == g_game) *game = u;
+    else if (!ScreenFilterActive() || !IsScreenApp(u)) return nullptr;
     *monitor = m;
     *rect = r;
     *bounds = wr;
@@ -814,7 +820,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
                                 "the filter steps aside."
                               : "Screen copy: the picture is back; the filter is on it again.");
             }
-            if (aside && blank.Long() && !noticed) {
+            if (aside && blank.Long() && !noticed && !g_game) {   // an old game's black screen is just that
                 noticed = true;
                 PostMessageW(g_main, WM_SCREEN_NOTICE, kNoticeProtected, 0);
             }
@@ -885,8 +891,9 @@ void StopCapture() {
     g_target = nullptr;
 }
 
-void StartCapture(HWND target, HMONITOR monitor, const RECT& r) {
+void StartCapture(HWND target, HMONITOR monitor, const RECT& r, const std::string& game) {
     StopCapture();
+    rt::ActFor(game, game.empty() ? 0 : g_game);
     g_target = target;
     g_monitor = monitor;
     g_monitorRect = r;
@@ -899,11 +906,12 @@ void StartCapture(HWND target, HMONITOR monitor, const RECT& r) {
 void Recheck() {
     HMONITOR m = nullptr;
     RECT r{}, b{};
-    HWND t = FilterTarget(&m, &r, &b);
+    std::string game;
+    HWND t = FilterTarget(&m, &r, &b, &game);
     if (t && t == g_target && m == g_monitor && EqualRect(&r, &g_monitorRect)) return;
-    if (t) StartCapture(t, m, r);
+    if (t) StartCapture(t, m, r, game);
     else if (g_capture) {
-        rt::Log("Screen copy stopped: no listed app fills a screen.");
+        rt::Log("Screen copy stopped: no listed app or old game fills a screen.");
         StopCapture();
     }
 }
@@ -972,6 +980,14 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_capture) ShowWindow(g_overlay, wp ? SW_SHOWNOACTIVATE : SW_HIDE);
         if (wp) SetWindowPos(g_overlay, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         return 0;
+    case kMsgScreenGame:
+        g_game = (DWORD)wp;
+        if (!g_game) {   // the game ended or was switched off: its status block goes too
+            StopCapture();
+            rt::ActFor("", 0);
+        }
+        Recheck();
+        return 0;
     case WM_SCREEN_NOTICE:
         ShowNotice((int)wp);
         return 0;
@@ -1011,6 +1027,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     // Quits with Phosphor: --parent <pid>.
     HANDLE parent = nullptr;
     if (const wchar_t* p = wcsstr(cmd, L"--parent ")) parent = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)_wtoi(p + 9));
+    if (const wchar_t* g = wcsstr(cmd, L"--game ")) g_game = (DWORD)_wtoi(g + 7);
 
     rt::EnsureSettings();
     rt::Log("Screen copy filter %s running.", PHOSPHOR_VERSION_STRING);

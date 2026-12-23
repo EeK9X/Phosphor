@@ -114,7 +114,7 @@ jobs:
 
       # Only while there are experimental features (EXP_FEATURES in build.sh). Also on ready pull requests, so a merge can't break it.
       - name: Build the Experimental edition
-        if: github.event_name == 'push' || env.FULL_TESTS == 'true'
+        if: github.event_name == 'push' || env.WINDOWS_TESTS == 'true'
         run: if grep -q '^EXP_FEATURES="[^"]' build.sh; then ./build.sh experimental; fi
 
       - name: Prepare Wine
@@ -215,6 +215,11 @@ jobs:
         timeout-minutes: 10
         run: bash tests/screen_test.sh
 
+      - name: "Filter and UI test: old games through the screen copy (Experimental)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/old_games_test.sh
+
       - name: "Filter and UI test: HDR output (Direct3D 11 and 12, Picture page switch)"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15
@@ -283,9 +288,13 @@ jobs:
           mkdir -p build/screen-win
           cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 tests/windows/browser_test.ps1 tests/windows/video.html tests/windows/system_dll_test.ps1 build/screen-win/
           mkdir -p build/screen-win/app
-          cp -r dist/Phosphor-*/* build/screen-win/app/
+          cp -r "dist/Phosphor-$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/version.h)"/* build/screen-win/app/
           cp build/win/dx11game.exe build/screen-win/app/control.exe
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
+          mkdir -p build/screen-win/old
+          cp -r dist/Phosphor-*-experimental/* build/screen-win/old/
+          cp tests/windows/old_games_test.ps1 build/screen-win/
+          x86_64-w64-mingw32-g++-posix -O2 -municode tests/oldgame.cpp -o build/screen-win/oldgame.exe -static -s -lddraw -ldxguid -luser32
           # The test video for the real browsers: 20 s of a moving test pattern, VP9 (no copy protection), looped by the page.
           command -v ffmpeg >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
           ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x480:rate=30 -t 20 -c:v libvpx-vp9 -b:v 800k -deadline realtime -cpu-used 8 build/screen-win/video.webm
@@ -339,6 +348,10 @@ jobs:
         if: always()
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File screen\browser_test.ps1 screen
+      - name: "Old games: DirectDraw and Direct3D 8 through the screen copy (Experimental)"
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\old_games_test.ps1 screen
       - name: "Programs use Windows' own DLLs"
         if: always()
         shell: powershell

@@ -257,6 +257,7 @@ enum WidgetId : int {
     W_MODEL_SHAPE,
     W_TAB_VIDEOS,      // 0.16: the Videos tab (shown while Options > "Videos and other apps" is on) and its controls
     W_OPT_VIDEOS,
+    W_OPT_OLDGAMES,    // 0.43, Experimental builds: old games through the screen copy
     W_VID_ON,
     W_VID_LOOK,
     W_VID_ADD,
@@ -416,6 +417,7 @@ int g_vidScroll = 0;                                     // Videos tab list
 GameList g_screenApps(L"screen_apps.txt");
 // Its key keeps the "exp." name from the Experimental builds (0.22 to 0.39), so their setting carries over.
 bool g_screenOn = false;              // [app] exp.screen_filter: the Videos tab's "Filter browsers and Store apps" switch
+bool g_oldGames = false;              // [app] exp.old_games: Options, "Old games" (Experimental builds)
 bool ScreenActive() { return g_videosOn && g_screenOn && !g_screenApps.Empty(); }
 std::wstring g_screenExe;             // phosphor_screen.exe, empty if missing
 HANDLE g_screenProc = nullptr;        // the running screen-copy filter
@@ -896,6 +898,7 @@ VOID CALLBACK OnProcessExit(PVOID ctx, BOOLEAN) {
     PostMessageW(g_hwnd, kMsgProcessExit, (WPARAM)(uintptr_t)ctx, 0);
 }
 
+void SyncScreenFilter();
 std::wstring g_consoleSent;   // the section whose look the current program shows
 
 void ClearCurrent() {
@@ -907,6 +910,7 @@ void ClearCurrent() {
     g_statusValid = false;
     g_consoleSent.clear();
     SyncWindowsHdr();
+    SyncScreenFilter();
 }
 
 // A game started with a case variant of a listed path: list that variant too, so the loader matches it next time.
@@ -932,6 +936,13 @@ bool VulkanLayerPath(const ProcInfo& p) { return p.vulkan && (VulkanInUse(p) || 
 // Wine) may run it on Direct3D 9 or OpenGL inside, which the module then tries, but the card points to a wrapper.
 bool LegacyOnly(const ProcInfo& p) { return p.legacy && !p.wrapper && !p.d3d12 && !p.d3d11 && !p.d3d10; }
 
+// An old game the screen copy may filter (Experimental, 0.43): Phosphor is on for it and never goes into it. Games
+// with anti-cheat stay out, as everywhere.
+bool OldGameCopy(const ProcInfo& p) {
+    return kExperimentalBuild && g_oldGames && LegacyOnly(p) && g_games.Contains(p.path) && p.antiCheat.empty() &&
+           p.readable && !p.dxModule;
+}
+
 DxEntry* FindDx(const ProcInfo& p) {
     for (auto& [pid, e] : g_dx)
         if (pid == p.pid && e.created == p.created) return &e;
@@ -945,7 +956,7 @@ void StartDx(const ProcInfo& p);
 void MaybeLoadDx(const ProcInfo& p) {
     const std::wstring& module = p.is32bit ? g_dxModule32 : g_dxModule;
     if (module.empty() || !g_games.Contains(p.path)) return;
-    if (!p.antiCheat.empty() || !p.readable || p.dxModule || g_statusValid) return;
+    if (!p.antiCheat.empty() || !p.readable || p.dxModule || g_statusValid || OldGameCopy(p)) return;
     StartDx(p);
 }
 
@@ -1093,6 +1104,7 @@ void SetCurrent(const ProcInfo& p) {
     ReadStatus();
     AddCaseVariant();
     MaybeLoadDx(p);
+    SyncScreenFilter();
     if (!same) {
         // Edit the game that just came up, if Phosphor is on for it; otherwise keep the current selection.
         if (g_games.Contains(p.path)) Select(SectionForProc(p), p.path);
@@ -1253,6 +1265,11 @@ bool ModuleApi(const ProcInfo& p) { return !VulkanInUse(p) && (p.d3d12 || p.d3d1
 // DirectX 8 and older: a wrapper such as dgVoodoo2 turns them into DirectX 11, which Phosphor filters.
 const wchar_t* kLegacyHelp = L"Phosphor can't filter DirectX 8 or older games directly. Set up DXVK or dgVoodoo2 "
                              L"for this game first. README.txt shows how.";
+std::wstring LegacyHelp() {
+    if (!kExperimentalBuild) return kLegacyHelp;
+    if (!g_oldGames) return std::wstring(kLegacyHelp) + L" Or try Options, Old games (test).";
+    return L"Turn on \u201cUse Phosphor in this game\u201d below to filter it through a screen copy.";
+}
 // 32-bit Vulkan games: the Vulkan layer is 64-bit only.
 const wchar_t* kVulkan32 = L"Phosphor can't filter this game in Vulkan mode. If the game's settings offer DirectX or "
                            L"OpenGL, switch to that and restart the game.";
@@ -1294,7 +1311,9 @@ CardView BuildCard() {
     }
     if (g_statusValid) {
         const StatusBlock& st = g_lastStatus;
-        if (st.version >= 3 && !ApiName(st.api).empty()) v.detail += L"   \u00b7   " + ApiName(st.api);
+        const bool copied = OldGameCopy(p);   // the status comes from phosphor_screen.exe, which draws with DirectX 11
+        const std::wstring api = copied ? ApiName(p) + L", screen copy" : ApiName(st.api);
+        if (st.version >= 3 && !api.empty()) v.detail += L"   \u00b7   " + api;
         const bool dx = st.version >= 3 && st.api != kApiVulkan;
         if (!listed) {
             v.dot = col::warn;
@@ -1371,9 +1390,12 @@ CardView BuildCard() {
             v.status = L"Some Phosphor files are missing. Unzip everything from the download into one folder, then "
                        L"start Phosphor again.";
             v.statusColor = col::bad;
+        } else if (OldGameCopy(p)) {
+            v.dot = col::muted;
+            v.status = L"Set the game to a borderless window that fills the screen. The filter starts when it's in front.";
         } else if (LegacyOnly(p)) {
             v.dot = col::muted;
-            v.status = kLegacyHelp;
+            v.status = LegacyHelp();
         } else if (ModuleApi(p)) {
             v.dot = col::muted;
             v.status = L"Starting the filter\u2026";
@@ -1387,7 +1409,7 @@ CardView BuildCard() {
     if (vulkanPath)
         v.status = L"Turn on \u201cUse Phosphor in this game\u201d below, then restart the game.";
     else if (LegacyOnly(p))
-        v.status = kLegacyHelp;
+        v.status = LegacyHelp();
     else if (ModuleApi(p))
         v.status = L"Turn on \u201cUse Phosphor in this game\u201d below to start the filter.";
     else
@@ -1766,30 +1788,36 @@ void LayoutFilter() {
 // Options: General and In-game shortcuts on top, Appearance and Game profiles under them.
 // Appearance: a label above each choice (Theme, Text size), the controls the card's full width.
 constexpr float kUpperCardH = 292;      // General and In-game shortcuts (256 before 0.13, 268 before 0.16)
+// Options, General: six rows, seven in Experimental builds ("Old games").
+constexpr float kOptRowH = kExperimentalBuild ? 35 : 40;
+constexpr float OptRowY(int row) { return 100 + row * kOptRowH; }
 constexpr float kKeyRowH = 37;   // Options, the in-game shortcuts
 constexpr float kLowerY = 60 + kUpperCardH + 16;   // 344: Appearance and Game profiles
 constexpr float kLowerCardH = 180;      // 204 before 0.16 (the Theme note became its tooltip)
 void LayoutOptions() {
     constexpr float kSwitchX = kLeftX + kPad + 184;
     {
-        Widget w{W_OPT_CLOSE, kSegmented, Rc(kSwitchX, 104, kLeftX + kColW - kPad - kSwitchX, kButtonH)};
+        Widget w{W_OPT_CLOSE, kSegmented, Rc(kSwitchX, OptRowY(0) + (kOptRowH - kButtonH) / 2, kLeftX + kColW - kPad - kSwitchX, kButtonH)};
         w.segments = 2;
         g_widgets.push_back(w);
-        AddLabel(kLeftX + kPad, 100, 176, 40, W_OPT_CLOSE);
+        AddLabel(kLeftX + kPad, OptRowY(0), 176, kOptRowH, W_OPT_CLOSE);
     }
-    // Rows 40 apart (0.16; 44 in 0.13, 48 before) to fit "Videos and other apps" as the last row.
-    g_widgets.push_back({W_OPT_OLED, kSwitch, Rc(kSwitchX, 148, 44, 24)});
-    AddLabel(kLeftX + kPad, 140, 176, 40, W_OPT_OLED);
-    g_widgets.push_back({W_OPT_STARTUP, kSwitch, Rc(kSwitchX, 188, 44, 24)});
-    AddLabel(kLeftX + kPad, 180, 176, 40, W_OPT_STARTUP);
-    Widget tray{W_OPT_TRAYSTART, kSwitch, Rc(kSwitchX, 228, 44, 24)};
+    g_widgets.push_back({W_OPT_OLED, kSwitch, Rc(kSwitchX, OptRowY(1) + (kOptRowH - 24) / 2, 44, 24)});
+    AddLabel(kLeftX + kPad, OptRowY(1), 176, kOptRowH, W_OPT_OLED);
+    g_widgets.push_back({W_OPT_STARTUP, kSwitch, Rc(kSwitchX, OptRowY(2) + (kOptRowH - 24) / 2, 44, 24)});
+    AddLabel(kLeftX + kPad, OptRowY(2), 176, kOptRowH, W_OPT_STARTUP);
+    Widget tray{W_OPT_TRAYSTART, kSwitch, Rc(kSwitchX, OptRowY(3) + (kOptRowH - 24) / 2, 44, 24)};
     tray.enabled = StartsWithWindows();
     g_widgets.push_back(tray);
-    AddLabel(kLeftX + kPad + 24, 220, 152, 40, W_OPT_TRAYSTART);
-    g_widgets.push_back({W_OPT_NOTGAMES, kButton, Rc(kSwitchX, 266, kLeftX + kColW - kPad - kSwitchX, kButtonH)});
-    AddLabel(kLeftX + kPad, 260, 176, 40, W_OPT_NOTGAMES);
-    g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kSwitchX, 308, 44, 24)});
-    AddLabel(kLeftX + kPad, 300, 176, 40, W_OPT_VIDEOS);
+    AddLabel(kLeftX + kPad + 24, OptRowY(3), 152, kOptRowH, W_OPT_TRAYSTART);
+    g_widgets.push_back({W_OPT_NOTGAMES, kButton, Rc(kSwitchX, OptRowY(4) + (kOptRowH - kButtonH) / 2, kLeftX + kColW - kPad - kSwitchX, kButtonH)});
+    AddLabel(kLeftX + kPad, OptRowY(4), 176, kOptRowH, W_OPT_NOTGAMES);
+    g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kSwitchX, OptRowY(5) + (kOptRowH - 24) / 2, 44, 24)});
+    AddLabel(kLeftX + kPad, OptRowY(5), 176, kOptRowH, W_OPT_VIDEOS);
+    if (kExperimentalBuild) {
+        g_widgets.push_back({W_OPT_OLDGAMES, kSwitch, Rc(kSwitchX, OptRowY(6) + (kOptRowH - 24) / 2, 44, 24)});
+        AddLabel(kLeftX + kPad, OptRowY(6), 176, kOptRowH, W_OPT_OLDGAMES);
+    }
 
     // Six shortcuts (0.43 added Hold to compare), rows kKeyRowH apart; Reset is a link on the heading's line.
     for (int i = 0; i < kHotkeyCount; ++i) {
@@ -2602,6 +2630,7 @@ void PaintOptionsShapes(gp::Graphics& g) {
         case W_OPT_TRAYSTART: DrawSwitch(g, w, g_trayStart && w.enabled); break;
         case W_OPT_OLED: DrawSwitch(g, w, g_oledCare); break;
         case W_OPT_VIDEOS: DrawSwitch(g, w, g_videosOn); break;
+        case W_OPT_OLDGAMES: DrawSwitch(g, w, g_oldGames); break;
         case W_OPT_THEME: DrawSegmentedShapes(g, w, g_theme); break;
         case W_OPT_TEXTSIZE: DrawTextSizeSlider(g, w); break;
         default:
@@ -2618,17 +2647,17 @@ void PaintOptionsShapes(gp::Graphics& g) {
 void PaintOptionsText(HDC dc) {
     const float lx = kLeftX + kPad, rx = kRightX + kPad, cw = kColW - 2 * kPad;
     Heading(dc, L"General", lx, 72, cw);
-    Text(dc, L"When I close the window", Rc(lx, 100, 176, 40), g_fontBody, col::text, kLine);
+    Text(dc, L"When I close the window", Rc(lx, OptRowY(0), 176, kOptRowH), g_fontBody, col::text, kLine);
     if (const Widget* w = Find(W_OPT_CLOSE)) {
         const wchar_t* labels[] = {L"To tray", L"Quit"};
         DrawSegmentedText(dc, *w, labels, g_closeToTray ? 0 : 1);
     }
-    Text(dc, L"OLED pixel shift", Rc(lx, 140, 176, 40), g_fontBody, col::text, kLine);
-    Text(dc, L"Start with Windows", Rc(lx, 180, 176, 40), g_fontBody, col::text, kLine);
-    Text(dc, L"Programs that aren't games", Rc(lx, 260, 176, 40), g_fontBody, col::text, kLine);
+    Text(dc, L"OLED pixel shift", Rc(lx, OptRowY(1), 176, kOptRowH), g_fontBody, col::text, kLine);
+    Text(dc, L"Start with Windows", Rc(lx, OptRowY(2), 176, kOptRowH), g_fontBody, col::text, kLine);
+    Text(dc, L"Programs that aren't games", Rc(lx, OptRowY(4), 176, kOptRowH), g_fontBody, col::text, kLine);
     if (const Widget* w = Find(W_OPT_NOTGAMES)) Text(dc, L"Edit list\u2026", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
-    Text(dc, L"Videos and other apps", Rc(lx, 300, 176, 40), g_fontBody, col::text, kLine);
-    Text(dc, L"Start in the tray", Rc(lx + 24, 220, 152, 40), g_fontBody, StartsWithWindows() ? col::text : col::disabled, kLine);
+    Text(dc, L"Videos and other apps", Rc(lx, OptRowY(5), 176, kOptRowH), g_fontBody, col::text, kLine);
+    Text(dc, L"Start in the tray", Rc(lx + 24, OptRowY(3), 152, kOptRowH), g_fontBody, StartsWithWindows() ? col::text : col::disabled, kLine);
     if (const Widget* w = Find(W_OPT_VIDEOS))
         Text(dc, g_videosOn ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
              g_fontBody, col::muted, kLine);
@@ -2641,6 +2670,11 @@ void PaintOptionsText(HDC dc) {
     if (const Widget* w = Find(W_OPT_OLED))
         Text(dc, g_oledCare ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
              g_fontBody, col::muted, kLine);
+    if (const Widget* w = Find(W_OPT_OLDGAMES)) {
+        Text(dc, L"Old games (test)", Rc(lx, OptRowY(6), 176, kOptRowH), g_fontBody, col::text, kLine);
+        Text(dc, g_oldGames ? L"On" : L"Off", RECT{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom},
+             g_fontBody, col::muted, kLine);
+    }
 
     Heading(dc, L"In-game shortcuts", rx, 72, cw);
     const std::wstring note = !g_captureNote.empty() ? g_captureNote : L"Click a box, then press the new keys.";
@@ -3179,9 +3213,11 @@ void ToggleCurrentGame() {
         ApplyGames();
         Select(SectionFor(g_current.path), g_current.path);
         MaybeLoadDx(g_current);   // Direct3D and OpenGL: starts right away, no restart
+        SyncScreenFilter();
         return;
     }
     ApplyGames();
+    SyncScreenFilter();
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -4428,6 +4464,7 @@ void AddScreenApp(const std::wstring& path, std::wstring name) {
     g_vidScroll = std::max(0, (int)(g_players.Distinct().size() + g_screenApps.Distinct().size()) - kVisibleVidRows);
 }
 
+DWORD g_screenGame;   // the old game phosphor_screen.exe was told to filter
 bool ScreenFilterRunning() { return g_screenProc && WaitForSingleObject(g_screenProc, 0) == WAIT_TIMEOUT; }
 
 // Stops phosphor_screen.exe: asks it to close, then ends it if it hasn't after 2 seconds.
@@ -4437,12 +4474,24 @@ void StopScreenFilter() {
     if (WaitForSingleObject(g_screenProc, 2000) == WAIT_TIMEOUT) TerminateProcess(g_screenProc, 0);
     CloseHandle(g_screenProc);
     g_screenProc = nullptr;
+    g_screenGame = 0;
 }
 
-// Runs phosphor_screen.exe while the screen copy is on and has apps, and only then. It quits with Phosphor.
+// Runs phosphor_screen.exe while the screen copy is on and has apps, or an old game needs it, and only then. It quits with Phosphor.
 void SyncScreenFilter() {
-    const bool want = ScreenActive() && !g_screenExe.empty() && !g_uninstalled && !g_quitting;
-    if (want == ScreenFilterRunning()) return;
+    const DWORD game = g_hasCurrent && OldGameCopy(g_current) ? g_current.pid : 0;
+    if (g_screenGame && !game && g_hasCurrent && g_current.pid == g_screenGame) {   // switched off: the filter is gone at once
+        CloseStatus();
+        g_statusValid = false;
+    }
+    const bool want = (ScreenActive() || game) && !g_screenExe.empty() && !g_uninstalled && !g_quitting;
+    if (want == ScreenFilterRunning()) {
+        if (!want || game == g_screenGame) return;
+        // No window yet: phosphor_screen.exe is still starting, and the next look at the game sends it.
+        if (HWND w = FindWindowExW(HWND_MESSAGE, nullptr, L"PhosphorScreenCopy", nullptr))
+            if (PostMessageW(w, kMsgScreenGame, game, 0)) g_screenGame = game;
+        return;
+    }
     if (!want) {
         StopScreenFilter();
         return;
@@ -4452,11 +4501,13 @@ void SyncScreenFilter() {
         g_screenProc = nullptr;
     }
     std::wstring cmd = L"\"" + g_screenExe + L"\" --parent " + std::to_wstring(GetCurrentProcessId());
+    if (game) cmd += L" --game " + std::to_wstring(game);
     STARTUPINFOW si{sizeof(si)};
     PROCESS_INFORMATION pi{};
     if (CreateProcessW(g_screenExe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
         CloseHandle(pi.hThread);
         g_screenProc = pi.hProcess;
+        g_screenGame = game;
     }
 }
 
@@ -4629,6 +4680,11 @@ void Activate(int id, int x) {
             else AddPlayer(g.path, g.name);
         }
     } else if (id >= W_VID_REMOVE && id < W_VID_REMOVE + 100) RemovePlayer(id - W_VID_REMOVE);
+    else if (id == W_OPT_OLDGAMES) {
+        g_oldGames = !g_oldGames;
+        WriteAppValue(L"app", L"exp.old_games", g_oldGames ? L"1" : L"0");
+        SyncScreenFilter();
+    }
     else if (id == W_OPT_VIDEOS) {
         g_videosOn = !g_videosOn;
         WriteAppValue(L"app", L"videos", g_videosOn ? L"1" : L"0");
@@ -5022,6 +5078,7 @@ const wchar_t* TipText(int id) {
     case W_OPT_CLOSE: return L"Keep in tray: closing the window leaves Phosphor in the tray, ready for your games. Quit: closing the window ends Phosphor and switches the filter off in running games.";
     case W_OPT_STARTUP: return L"Starts Phosphor when you sign in to Windows. Portable: turn this off before you delete Phosphor's folder.";
     case W_OPT_VIDEOS: return L"Off: Phosphor is for games only, as before. On: a Videos tab appears, where you can add video players (VLC, mpv, MPC and others) that get the filter with their own look. Games are not affected either way.";
+    case W_OPT_OLDGAMES: return L"Experimental. Filters games that use DirectDraw or DirectX 8 and older: Phosphor copies the screen and draws the look on top, and goes into no game. Turn Phosphor on for the game and let it fill the screen in a borderless window. Games with anti-cheat stay unfiltered.";
     case W_VID_ON: return L"Turns the filter on or off in every player on the list. The look is set under Edit video look; in a player, the filter on/off shortcut works too.";
     case W_VID_LOOK: return L"Change how videos look: the same CRT settings as games, saved apart from them. Auto shape finds the black bars around a video.";
     case W_VID_SCREEN: return L"Filters the browsers and Store apps in the list while one fills the screen (a video in full "
@@ -5939,6 +5996,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     g_videosOn = ReadAppValue(L"videos", L"0") == L"1";
     g_playersOn = ReadAppValue(L"video_players", L"1") != L"0";
     g_screenOn = ReadAppValue(L"exp.screen_filter", L"0") == L"1";
+    g_oldGames = ReadAppValue(L"exp.old_games", L"0") == L"1";
     g_theme = std::clamp(_wtoi(ReadAppValue(L"theme", L"0").c_str()), 0, 2);
     ApplyTheme(nullptr);
     // Phosphor always opens at its text size: a size dragged last time is not kept (0.11).

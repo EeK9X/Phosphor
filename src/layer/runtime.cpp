@@ -37,6 +37,7 @@ struct GlobalState {
     std::mutex mutex;                   // settings, exe, loaded
     Settings settings;
     std::string exe;
+    std::atomic<uint32_t> gamePid{0};   // ActFor: the game this process stands in for, 0: itself
     bool loaded = false;
     bool video = false;                 // a video player on the Videos tab: follows the shared video look
     std::atomic<bool> active{true};     // false: this process is not the game the launcher started
@@ -221,11 +222,13 @@ void CheckApp(bool full) {
     }
 }
 
+DWORD GamePid() { return gState.gamePid ? gState.gamePid.load() : GetCurrentProcessId(); }
+
 // Tells the app something changed. A posted message: never blocks the game. frameMutex held.
 void NotifyApp(int event) {
     if (!gState.control) return;
     uint64_t w = __atomic_load_n(&gState.control->guiWindow, __ATOMIC_ACQUIRE);
-    if (w) PostMessageW((HWND)(uintptr_t)w, phosphor::kMsgGameEvent, (WPARAM)GetCurrentProcessId(), (LPARAM)event);
+    if (w) PostMessageW((HWND)(uintptr_t)w, phosphor::kMsgGameEvent, (WPARAM)GamePid(), (LPARAM)event);
 }
 #endif
 
@@ -342,7 +345,7 @@ void PollHotkeysImpl(uint32_t api) {
         // First present: open the status block and tell the app this game is running with the layer.
         gState.started = true;
         gState.hotkeys = phosphor::LoadHotkeys();
-        gState.status = phosphor::OpenStatusBlock(api);
+        gState.status = phosphor::OpenStatusBlock(api, GamePid());
         TryOpenControl();
         if (!gState.filterWhenClosed && !AppRunning() && gState.enabled) {
             gState.enabled = false;
@@ -503,6 +506,28 @@ bool HdrOutputOn() {
     return gState.settings.hdrOutput;
 }
 #ifdef _WIN32
+void ActFor(const std::string& exe, unsigned long pid) {
+    EnsureSettingsImpl();
+    std::lock_guard<std::mutex> frameLock(gState.frameMutex);
+    if (gState.gamePid == pid) return;
+    {
+        std::lock_guard<std::mutex> lock(gState.mutex);
+        gState.exe = pid ? exe : ExeName();
+        gState.video = !pid && phosphor::IsVideoPlayer(gState.exe);
+        gState.settings = phosphor::LoadSettings(gState.exe);
+        gState.enabled = gState.settings.enabledAtStart;
+        Log("Screen copy: settings of %s.", gState.exe.c_str());
+    }
+    gState.gamePid = pid;
+    gState.maskOverride = -1;
+    gState.offForQuit = false;
+    gState.comparing = false;
+    if (gState.status) UnmapViewOfFile(gState.status);
+    gState.status = nullptr;
+    gState.started = false;   // the next frame opens the new status block and tells the app
+    std::lock_guard<std::mutex> lock(gBarsMutex);
+    gBars = BarFinder{};
+}
 void SetShortcutProcess(unsigned long pid) { gShortcutProcess = (DWORD)pid; }
 #else
 void SetShortcutProcess(unsigned long) {}

@@ -9,6 +9,7 @@ right under its heading.
 - Hold Ctrl+F6 in a game to see it without the filter; let go and the filter is back. Options has the shortcut.
 - New shape, Stretch to 4:3 (Picture page): shows DOS, SNES and NES games as wide as on an old monitor or TV when an emulator draws them with square pixels. Works in DirectX 9 and 11, OpenGL and Vulkan.
 - Browsers and Store apps: Phosphor now asks Windows 11 (24H2 and newer) for every frame of the video. Windows could hold some back.
+- Experimental: a CRT filter for old games that use DirectDraw or DirectX 8 and older. Phosphor copies the screen and goes into no game. The game has to fill the screen in a borderless window.
 
 ## 0.42.0
 - When you bring settings back from a copy that kept game profiles on another computer, the profiles now go in Phosphor's own folder. Phosphor tells you, and Options can point back to the other computer.

@@ -59,6 +59,9 @@ void Log(const char* fmt, ...)
 #endif
     ;
 std::string ExeName();
+// phosphor_screen.exe (Windows): draw for an old game from now on, with its own settings, status block and shortcuts,
+// as if this process were the game. An empty exe goes back to the video look. No frame may be drawn meanwhile.
+void ActFor(const std::string& exe, unsigned long pid);
 
 // Loads this game's settings once. Safe to call repeatedly.
 void EnsureSettings();

@@ -20,6 +20,8 @@ namespace phosphor {
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
 constexpr uint32_t kControlVersion = 12;
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
+// App -> phosphor_screen.exe's window: wParam = the old game to filter through the screen copy, 0 for none (0.43).
+constexpr unsigned kMsgScreenGame = 0x8000 + 0x51;
 
 // kEventPresetPrev / kEventPresetNext (0.37): the in-game preset shortcuts; the app applies the preset.
 enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventSwapchain = 4, kEventPresetPrev = 5, kEventPresetNext = 6 };

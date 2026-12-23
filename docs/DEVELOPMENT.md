@@ -154,6 +154,10 @@ format, its validation and canonical form are described in [`src/common/preset.h
 - Stretch to 4:3 (`picture_shape = 4`, 0.43): the same bar finder; `MakeParamsFor` then keeps the picture's height and
   draws it 4:3 (both smaller if that is wider than the frame). Only for pictures from 1:1 to 1.74:1, so a widescreen or
   vertical game, or a frame whose bars aren't found yet, is left alone. The lines still come from the game's own shape.
+- Old games (0.43, Experimental, `exp.old_games`): for a listed game that uses only DirectDraw or Direct3D 8 and older
+  (`OldGameCopy`), the app loads no module and gives phosphor_screen.exe the game's process id (`--game`, then
+  `kMsgScreenGame`). `rt::ActFor` makes it use the game's settings, status block and shortcuts, so the card and the
+  settings pages work as for any game. It needs the game to cover the screen.
 - Hold to compare (Ctrl+F6, 0.43): `Enabled()` is false while the keys are held and the game has the focus. The on/off
   state, the status block and the app don't change, so nothing is saved.
 - CRT models set every look value at once (`ApplyModel` in `src/common/settings.cpp`); changing any of them switches
@@ -275,6 +279,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the Not a game list, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws (`tests/text_check.h`) |
 | `tests/update_test.sh` | Update check and install against a local stand-in for GitHub. Like the preset library and suggestion tests it runs `build/win/test/Phosphor.exe`, the only build that can use a local server |
 | `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Shape list |
+| `tests/old_games_test.sh` | Old games (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |
 | `tests/screen_test.sh` | Screen copy under Wine (test card in place of the screen copy): the filter starts for a listed full-screen app, draws scanlines, keeps the picture in place over time, steps aside while the picture is black and comes back, and leaves windowed and unlisted apps alone |
 | `tests/windows/screen_test.ps1` | Screen copy on a real Windows runner with a stand-in app (job "Screen copy on Windows", full set or `windows_only`): the overlay shows over a full-screen app, has scanlines, lets clicks through, is left out of screenshots, and goes away when the app closes |
 | `tests/system_dll_test.sh`, `tests/windows/system_dll_test.ps1` | Phosphor.exe and phosphor_screen.exe start with junk files named like Windows' DLLs next to them, under Wine and on real Windows; a program linked the usual way doesn't |
