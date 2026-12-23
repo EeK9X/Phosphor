@@ -1,7 +1,7 @@
 {
-  "version": "0.44.0",
-  "notes": "- When HDR is on for a game, Windows HDR now also goes back off if Phosphor crashes or is ended while the game runs. If Windows refuses at first, Phosphor tries again.\n- New slider, Corner softness (Tube page): softens the picture toward the corners, as on an old wide-angle tube. Off by default.\n- Experimental: the CRT filter for games that run in their own HDR, in DirectX 11 and 12. Set HDR on the Picture page to On. If Phosphor can't tell whether the game is in HDR, it asks you to choose.\n- Experimental: HDR game white (Color page) sets how bright normal white is in that game, so the filter knows what counts as a highlight.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR).\n",
-  "zip": "Phosphor-0.44.0-experimental-portable.zip",
-  "sha256": "dc92046fb82ea461ae5a44ac13886f9096bcba617c336af5b99cb144f291b537",
+  "version": "0.45.0",
+  "notes": "- Experimental: 480i, for PS2, GameCube and Dreamcast games. It draws every other line and then the lines between them, 60 times a second, as an older TV did. Pick it under Resolution on the Picture page.\n- 480i shimmers and flickers on fine lines, like the real thing. When a game runs slower than about 40 fps, you get 480p until it speeds up again.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
+  "zip": "Phosphor-0.45.0-experimental-portable.zip",
+  "sha256": "8a531f9d291e67158d8d65657fdf07fcfe8719bc9160f907fe9589696d82a451",
   "channel": "experimental"
 }
