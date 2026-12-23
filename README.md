@@ -1,4 +1,4 @@
-# Phosphor
+# <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> Phosphor
 
 Phosphor adds a real-looking CRT picture (scanlines, phosphor mask, tube glow and the signal of the cable) to PC games
 and emulators on Windows, with a preview for Linux. You switch it on per game, and the filter runs inside the game itself.
