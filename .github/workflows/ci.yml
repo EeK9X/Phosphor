@@ -64,7 +64,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90   # about 40, and 15 more when Qt has to be built
     env:
       WINEDEBUG: -all
     outputs:
@@ -99,7 +99,9 @@ jobs:
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
 
       - name: Install tools
+        timeout-minutes: 15   # a download that hung once took the job's whole hour
         run: |
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/99-timeouts >/dev/null
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
