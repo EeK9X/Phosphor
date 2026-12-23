@@ -33,8 +33,8 @@ snap() { import -display :95 -window root "$OUT/$1.png" 2>/dev/null; }
 app() { (cd "$OUT" && DISPLAY=:95 wine fakeapp.exe "$@" >/dev/null 2>&1 &); }
 game() { (cd "$OUT" && DISPLAY=:95 PHOSPHOR_CONFIG="$WINCONFIG" timeout 120 wine dx11game.exe --frames 1000000 \
           --load phosphor_dx.dll --load-at 2 >/dev/null 2>&1 &); }
-# Waits up to 20 s for a line in the log.
-logged() { for _ in $(seq 80); do grep -q "$1" "$OUT/phosphor.log" 2>/dev/null && return 0; sleep 0.25; done; return 1; }
+# Waits up to 40 s for a line in the log (the stand-in app stays open for 26 s).
+logged() { for _ in $(seq 160); do grep -q "$1" "$OUT/phosphor.log" 2>/dev/null && return 0; sleep 0.25; done; return 1; }
 
 # Takes the picture once the filter shows in it, or after 20 s: on a slow machine the first filtered frame takes a while.
 snap_filtered() {
