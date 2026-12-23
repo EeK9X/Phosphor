@@ -192,7 +192,7 @@ removes the registry values, the data folder and Phosphor's own files only (neve
 
 ## Text size and window size
 
-Options > Appearance > **Text size** (70%, 85%, 100%, 125%, 150%: a slider with a dot at each stop, 100% in the middle; 175% and 200% saved by 0.33 open as 150%) sets the size of all of Phosphor's text and its window;
+Options > Appearance > **Text size** (70%, 85%, 100%, 125%, 150%: a slider that snaps to these five, 100% in the middle; 175% and 200% saved by 0.33 open as 150%) sets the size of all of Phosphor's text and its window;
 100% is the Windows 11 type ramp: body 14 px Regular, Semibold never below 14 px, captions 12 px Regular, headings 16-20 px Semibold (Segoe UI Variable Text if installed, else Segoe UI). Layout is drawn for 12 px text and scaled by 14/12 (`kUiBase`). Dragging the window's edge or the grip in its
 bottom-right corner scales everything until Phosphor closes; it always opens at the text size, centered. **Reset window size** (Options > Appearance, beside Text size) puts it back to that size at once. When the text
 size makes the page taller than the screen (for example 125% and up on a 4K screen at 300% scaling), the page scrolls
