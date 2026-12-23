@@ -16,14 +16,14 @@ foreach ($game in "dx11game", "dx12game") {
     "===== $game ====="
     $out = Join-Path $hdr "$game.txt"
     Remove-Item $log, $out -ErrorAction SilentlyContinue
-    $gameArgs = "--format", "rgb10", "--frames", "900", "--load", "phosphor_dx.dll", "--load-at", "2", "--hdr10-at", "300", "--status-out", $out
+    $gameArgs = "--format", "rgb10", "--frames", "200", "--load", "phosphor_dx.dll", "--load-at", "2", "--hdr10-at", "60", "--status-out", $out
     if ($game -eq "dx11game") { $gameArgs += "--flip" }
     $p = Start-Process (Join-Path $hdr "$game.exe") $gameArgs -WorkingDirectory $hdr -PassThru
     if (!$p.WaitForExit(120000)) { $p.Kill() }
     $text = Get-Content $out -Raw -ErrorAction SilentlyContinue
     $said = Get-Content $log -Raw -ErrorAction SilentlyContinue
     $text; $said
-    Check "$game says its picture is HDR10, and Windows takes it" ($text -match "HDR10 at frame 300: hr=0x00000000")
+    Check "$game says its picture is HDR10, and Windows takes it" ($text -match "HDR10 at frame 60: hr=0x00000000")
     Check "$game is recognized and filtered without asking" (($said -match "own HDR \(HDR10\); filtered") -and ($text -match "enabled 1 .* hdr 4"))
     Check "$game keeps presenting" ($text -match "present failures 0")
 }

@@ -434,8 +434,8 @@ int main(int argc, char** argv) {
         }
         sigRef->Release();
         sigSm3->Release();
-        sPs->Release();
-        cPs->Release();
+        // sPs and cPs are kept: Wine finds its compiled pipelines by the shader's handle, and a new shader that got a
+        // freed one's handle was drawn with the old shader.
         sCode->Release();
         cCode->Release();
     }
