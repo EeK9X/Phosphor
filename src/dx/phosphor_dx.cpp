@@ -31,7 +31,6 @@
 
 #include "MinHook.h"
 
-#include "../common/system_dll.h"
 #include "../common/version.h"
 #include "crt_ps_hlsl.h"
 #include "hdr_output.h"
@@ -1037,7 +1036,7 @@ struct ProbeWindow {
 
 IDXGIFactory* NewFactory() {
     using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
-    HMODULE dxgi = SystemDll(L"dxgi.dll");
+    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
     auto create = dxgi ? (CreateFactoryFn)GetProcAddress(dxgi, "CreateDXGIFactory1") : nullptr;
     IDXGIFactory* f = nullptr;
     if (!create || FAILED(create(__uuidof(IDXGIFactory), (void**)&f))) return nullptr;
@@ -1093,7 +1092,7 @@ bool InstallD3D12Hooks() {
 
 // Direct3D 11 and 10 (both use the same DXGI swap chains): a throwaway Direct3D 11 device and swap chain.
 bool InstallD3D11Hooks() {
-    HMODULE d3d11 = SystemDll(L"d3d11.dll");
+    HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
     auto create = d3d11 ? (PFN_D3D11_CREATE_DEVICE_AND_SWAP_CHAIN)GetProcAddress(d3d11, "D3D11CreateDeviceAndSwapChain")
                         : nullptr;
     if (!create) return false;

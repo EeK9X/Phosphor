@@ -11,7 +11,6 @@
 #include <mutex>
 #include <vector>
 
-#include "../common/system_dll.h"
 #include "crt_ps40_hlsl.h"
 #include "signal_ps40_hlsl.h"
 
@@ -43,7 +42,7 @@ bool CompileHlsl(const char* src, size_t len, const char* target, std::vector<ch
                  unsigned flags) {
     static pD3DCompile compile = nullptr;
     if (!compile) {
-        HMODULE compiler = SystemDll(L"d3dcompiler_47.dll");
+        HMODULE compiler = LoadLibraryW(L"d3dcompiler_47.dll");
         if (compiler) compile = (pD3DCompile)GetProcAddress(compiler, "D3DCompile");
         if (!compile) {
             Log("%s: d3dcompiler_47.dll is missing; the filter stays off.", api);

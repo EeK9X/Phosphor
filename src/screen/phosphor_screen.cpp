@@ -695,7 +695,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
         sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
         using CreateFn = HRESULT(WINAPI*)(IDXGIDevice*, REFIID, void**);
-        HMODULE dcompDll = SystemDll(L"dcomp.dll");
+        HMODULE dcompDll = LoadLibraryW(L"dcomp.dll");
         auto create = dcompDll ? (CreateFn)(void*)GetProcAddress(dcompDll, "DCompositionCreateDevice") : nullptr;
         if (create && SUCCEEDED(factory->CreateSwapChainForComposition(dev, &sd, nullptr, &swap)) &&
             SUCCEEDED(create(dxgiDev, __uuidof(IDCompositionDevice), (void**)&dcomp)) &&
