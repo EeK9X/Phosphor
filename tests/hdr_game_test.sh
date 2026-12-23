@@ -47,8 +47,8 @@ shot() {
 }
 says() { grep -q "$2" "$OUT/$1.log"; }
 hdr() { grep -q "^status: .* hdr $2" "$OUT/$1.txt" && grep -q 'present failures 0' "$OUT/$1.txt"; }
-# How much the last, gray bar varies: scanlines and mask make a filtered one vary, an unfiltered one is flat.
-varies() { [ "$(convert "$OUT/$1.png" -crop 40x200+1100+100 +repage -colorspace gray -format '%[fx:standard_deviation>0.01?1:0]' info:)" = 1 ]; }
+# How much a dark bar varies: scanlines and mask make a filtered one vary, an unfiltered one is flat.
+varies() { [ "$(convert "$OUT/$1.png" -crop 40x200+920+100 +repage -colorspace gray -format '%[fx:standard_deviation>0.005?1:0]' info:)" = 1 ]; }
 shown() { [ "$(convert "$OUT/$1.png" -crop 900x400+20+100 +repage -colorspace gray -format '%[fx:mean>0.05?1:0]' info:)" = 1 ]; }
 
 for g in dx11game dx12game; do

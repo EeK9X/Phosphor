@@ -12,7 +12,7 @@ g++ $FLAGS tests/unit/core_tests.cpp src/app/anticheat.cpp src/app/game_filter.c
 x86_64-w64-mingw32-g++-posix $FLAGS -municode tests/unit/app_tests.cpp src/app/games.cpp src/app/detect.cpp src/app/anticheat.cpp \
     src/app/game_filter.cpp src/app/inject.cpp src/app/install.cpp src/app/windows_hdr.cpp src/app/dialog.cpp src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp -o "$OUT/app_tests.exe" \
     -static -static-libgcc -static-libstdc++ -lgdiplus -lgdi32 -ldwmapi -lcomdlg32 -lversion -lpsapi -lole32 -lshell32 -luuid \
-    -lcomctl32 -lwinhttp -lcrypt32 -lbcrypt
+    -lcomctl32 -lwinhttp -lcrypt32 -lbcrypt -ldxgi
 fail=0
 echo "--- core_tests (Linux)"; "$OUT/core_tests" || fail=1
 echo "--- app_tests (Wine)"; WINEDEBUG=-all wine "$OUT/app_tests.exe" | tr -d '\r'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
