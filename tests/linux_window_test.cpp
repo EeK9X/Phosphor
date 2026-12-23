@@ -299,6 +299,9 @@ void TestOptions(Window& w) {
     Press(&w, "Hold to compare");
     Key(&w, Qt::Key_F6, Qt::ControlModifier | Qt::AltModifier, KEY_F6);
     Check(HotkeyName(w.Edit().Keys().compare) == "Ctrl+Alt+F6", "the hold to compare shortcut can be changed");
+    Press(&w, "Next preset");
+    Key(&w, Qt::Key_F6, Qt::ControlModifier | Qt::AltModifier, KEY_F6);
+    Check(Shows(&w, "Already used for Hold to compare."), "the last shortcut in the list is there, and none can share keys");
     if (auto* s = Find<QSlider>(&w, "Text size")) s->setValue(3);
     Settle();
     Check(ReadIniValue("app", "text_size") == "125" && Shows(&w, "125%"), "the text size slider changes the text and is saved");

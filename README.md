@@ -38,7 +38,8 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
 - Optional filter for full-screen video in browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player). Video
   with copy protection, such as Netflix, stays unfiltered.
-- Hotkeys in game: Ctrl+F10 turns the filter on or off.
+- Hotkeys in game: Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it.
+- Stretch to 4:3, for emulators that draw DOS and console games with square pixels.
 
 ## Requirements
 
@@ -46,6 +47,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - A graphics card with up-to-date drivers.
 - Games using Direct3D 9, 10, 11 or 12, or OpenGL (64-bit and 32-bit), or Vulkan (64-bit). Older DirectX, DirectDraw
   and Glide games work through a wrapper such as DXVK or dgVoodoo2; the included README.txt explains how.
+  The Experimental build can also filter old DirectDraw games by copying the screen, without a wrapper.
 - SDR games. Games running in their own HDR mode are left unfiltered.
 
 Phosphor refuses games with anti-cheat. Don't use it with online multiplayer games.

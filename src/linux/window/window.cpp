@@ -1098,7 +1098,7 @@ void Window::OptionsTab(QVBoxLayout* page) {
     keys->addWidget(Text("In-game shortcuts", "heading"));
     keys->addWidget(Text(captureNote_.isEmpty() ? "Click a box, then press the new keys. Hold to compare shows the game without the filter while you hold it. The preset shortcuts need this window open." : captureNote_,
                          captureNote_.isEmpty() ? "caption" : "warn"));
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < (int)std::size(kKeys); ++i) {
         auto* b = Button(capture_ == i ? "Press keys..." : KeyText(edit_.Keys().*kKeys[i].key), "", [this, i] {
             capture_ = i;
             captureNote_.clear();
@@ -1172,7 +1172,7 @@ void Window::keyPressEvent(QKeyEvent* e) {
     const unsigned code = vk | (e->modifiers() & Qt::ControlModifier ? kModCtrl << 16 : 0) | (e->modifiers() & Qt::AltModifier ? kModAlt << 16 : 0) |
                           (e->modifiers() & Qt::ShiftModifier ? kModShift << 16 : 0);
     Hotkeys keys = edit_.Keys();
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < (int)std::size(kKeys); ++i)
         if (i != slot && keys.*kKeys[i].key == code) {
             captureNote_ = QString("Already used for ") + kKeys[i].label + ".";
             return;
