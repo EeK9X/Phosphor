@@ -2,7 +2,8 @@
 
 The build script copies the section for the version it builds into latest.json, so the app can show it as the release
 notes when it finds an update. Keep each section short and plain: three to five one-line points, the update
-dialog lists them as bullets (six at most).
+dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
+right under its heading.
 
 ## 0.40.0
 - Three features move from Experimental to Stable. All are off until you turn them on, and what you set in the Experimental build is kept.

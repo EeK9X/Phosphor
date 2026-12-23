@@ -8,6 +8,8 @@ name: Build and test
 # - A newer push to a pull request cancels its build that is still running.
 # - Changes to Markdown files and docs/ alone start no build on main; on a pull request they
 #   skip the build and tests, and only "gate" runs (the one check the main-branch rule requires).
+# - A merge into main that changes the version publishes it: "Publish a new version" puts the zips on the builds branch
+#   and creates the GitHub release. Only that job may write, and pull requests never start it.
 on:
   push:
     branches: [main]
@@ -76,6 +78,9 @@ jobs:
           git fetch -q --depth=1 origin main || true
           bash tools/lint.sh
 
+      - name: Publishing tests
+        run: bash tests/publish_test.sh && bash tests/release_files_test.sh
+
       # Drafts run the fast set. A push to main skips the UI and filter tests when the merged pull request was
       # up to date and already passed them (tools/tested-on-pr.sh); otherwise the full set runs.
       - name: Decide which tests run
@@ -105,6 +110,11 @@ jobs:
 
       - name: Build
         run: ./build.sh
+
+      # Only while there are experimental features (EXP_FEATURES in build.sh). Also on ready pull requests, so a merge can't break it.
+      - name: Build the Experimental edition
+        if: github.event_name == 'push' || env.FULL_TESTS == 'true'
+        run: if grep -q '^EXP_FEATURES="[^"]' build.sh; then ./build.sh experimental; fi
 
       - name: Prepare Wine
         run: |
@@ -269,7 +279,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Phosphor-portable
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/latest*.json
           if-no-files-found: error
           retention-days: 30
 
@@ -314,6 +326,33 @@ jobs:
           path: screen/*.png
           if-no-files-found: warn
           retention-days: 7
+
+  # Publishing (tools/publish.sh). Notes come from docs/CHANGES.md. A main build without a new version changes nothing.
+  # If this fails, "Re-run failed jobs" finishes it with the same zips.
+  publish:
+    name: Publish a new version
+    needs: [build-and-test, screen-copy-windows]
+    # The screen-copy tests are skipped on main when the pull request already passed them.
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.build-and-test.result == 'success'
+      && (needs.screen-copy-windows.result == 'success' || needs.screen-copy-windows.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Phosphor-portable
+          path: files
+      - name: Publish
+        run: |
+          bash tools/release-files.sh files
+          bash tools/publish.sh Phosphor "$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/version.h)" files
 
   # The one check the main-branch rule requires. It always runs, so docs-only pull requests
   # aren't left waiting, and it fails if any job it follows failed or was canceled.

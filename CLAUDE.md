@@ -42,5 +42,6 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 
 - CI: drafts run the build and backend unit tests only. Run the full Wine suite (`tests/*.sh`) in the session before marking the PR ready; the full suite then runs on CI.
 - Branch rule (2026-12-17): `main` requires the `gate` check, so every change, docs included, goes through a pull request; Claude merges a docs-only one once `gate` passes. Never make `gate` conditional or require any other job.
+- Publishing: merging a new version (`src/common/version.h`, notes in `docs/CHANGES.md`) into main is the publish. CI's `publish` job updates the `builds` branch and creates the GitHub release by itself; never push to `builds` or make a release by hand. For Experimental alone, put "Experimental only" under the version's heading.
 - Quick check (after each batch of edits): `bash tools/lint.sh && ./build.sh && bash tests/unit/run.sh`. Full gate (once, before ready, in the background): every `tests/*.sh` under Wine.
 - README pictures: `bash tools/screenshots.sh <dev-rules>/snippets/screenshots` (screenshot build `./build.sh screenshots`, `Phosphor.exe --screenshot-demo <tab>`, made-up games; build.sh refuses to pack a Phosphor.exe that holds it). Re-run after any visible change and check each picture at 100%.

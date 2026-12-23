@@ -1,8 +1,8 @@
 # Preset library
 
 The presets "Get new presets..." offers (src/common/library.h). Publishing copies this folder's `.phosphor` files,
-`suggest.txt` and `library.txt` to `presets/` on the `builds` branch. After any change: raise `version` in library.txt and update the
-file's SHA-256 there (`sha256sum *.phosphor`). `tools/lint.sh` checks the SHA-256 values, and a unit test checks that
+`suggest.txt` and `library.txt` to `presets/` on the `builds` branch with the next Phosphor version. After any
+change: raise `version` in library.txt and update the file's SHA-256 there (`sha256sum *.phosphor`). `tools/lint.sh` checks the SHA-256 values, and a unit test checks that
 every file reads cleanly, is in canonical form (as Phosphor writes it) and is listed once.
 
 - Names start with a category so the list sorts into groups: `Arcade:`, `Console:`, `Game:`, `Look:`, `Monitor:`,
