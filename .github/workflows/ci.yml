@@ -318,7 +318,7 @@ jobs:
           mkdir -p build/screen-win
           cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 tests/windows/browser_test.ps1 tests/windows/video.html tests/windows/system_dll_test.ps1 build/screen-win/
           mkdir -p build/screen-win/app
-          cp -r dist/Phosphor-*/* build/screen-win/app/
+          cp -r dist/Phosphor-*[0-9]/* build/screen-win/app/   # not the Linux folder
           cp build/win/dx11game.exe build/screen-win/app/control.exe
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
           # The test video for the real browsers: 20 s of a moving test pattern, VP9 (no copy protection), looped by the page.
