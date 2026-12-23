@@ -1,6 +1,6 @@
 {
-  "version": "0.40.0",
-  "notes": "- Three features move from Experimental to Stable. All are off until you turn them on, and what you set in the Experimental build is kept.\n- Real composite (Signal page, with the Composite or RF cable): color rainbows, dot crawl and blended dithering, like the waterfalls in Sonic. Pick the game's console.\n- HDR (Picture page): shows DirectX 11 and 12 SDR games in HDR, so the mask and scanlines don't darken them. Windows HDR goes on with the game and back off after it.\n- Filter browsers and Store apps (Videos tab): the CRT look on full-screen video in Edge, Chrome, Firefox, Photos and Media Player. Copy-protected video such as Netflix stays unfiltered.\n- There are no experimental features right now, so the Experimental channel gives you this Stable build.\n",
-  "zip": "Phosphor-0.40.0-portable.zip",
-  "sha256": "e41779e4af2005e6229d7374bf8330afb4a12537ebf924737db88fe7b03fd7b8"
+  "version": "0.41.0",
+  "notes": "- Updates and Get new presets keep working when GitHub's hourly limit is reached. GitHub counts everyone who shares your internet address, for example on a VPN.\n- If a newer version replaces the one you were offered, Phosphor now tells you to check again in 5 minutes.\n- An update without a published checksum is refused.\n",
+  "zip": "Phosphor-0.41.0-portable.zip",
+  "sha256": "dbe841237a9f231f9081c80f48e265865757e0b0c867b76f0179fc9c32835b08"
 }
