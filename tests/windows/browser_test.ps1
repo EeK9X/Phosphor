@@ -151,6 +151,15 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
 
     $pg = WaitPage 8 60
     "page at start: $(if ($pg) { "frames $($pg.frames), t $($pg.t)" } else { 'no title' })"
+    # Auto shape finds the video after a number of frames, sooner or later depending on the runner's speed, and the
+    # picture then moves to the video's own line grid, once. Everything below measures the settled picture.
+    $settled = $false
+    for ($i = 0; $i -lt 48 -and -not $settled; $i++) {
+        $settled = (Get-Content -ErrorAction SilentlyContinue $log | Out-String) -match "Picture area: 7\d\dx5\d\d inside"
+        if (-not $settled) { Start-Sleep -Milliseconds 250 }
+    }
+    Check "${name}: Auto shape finds the video in the page" $settled
+    Start-Sleep 1
     # Pictures from here on only (the first ones can show the browser's start-up screen).
     Remove-Item -ErrorAction SilentlyContinue (Join-Path $work "pic-*.bmp")
     Check "$name plays the video (the page reports frames)" ($pg -and $pg.frames -gt 0)
@@ -182,8 +191,7 @@ function Run-Browser([string]$name, [string]$exe, [string[]]$browserArgs, [strin
     foreach ($f in $pics) {
         $b = New-Object System.Drawing.Bitmap $f.FullName
         $edges += LeftEdge $b; $sigs += Signature $b
-        if ($f -eq $pics[-1]) {   # the last one: Auto shape has found the video by then
-            $step = RowStep $b; $b.Save((Join-Path $Dir "${name}-filtered.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
+        if ($f -eq $pics[0]) { $step = RowStep $b; $b.Save((Join-Path $Dir "${name}-filtered.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
         $b.Dispose()
     }
     "pictures: $($pics.Count), left edges: $($edges -join ' '), row-to-row change: $step"
