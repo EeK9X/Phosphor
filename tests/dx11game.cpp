@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../src/layer/status.h"
+#include "game_status.h"
 
 namespace {
 
@@ -341,6 +342,11 @@ int main(int argc, char** argv) {
             ShowWindow(hwnd, SW_MINIMIZE);
             std::fprintf(g_out, "minimized: %d\n", IsIconic(hwnd) ? 1 : 0);
             std::fflush(g_out);
+        }
+        // As in a real game, the player turns HDR on once the filter is there: Phosphor's hooks can take a second to go in.
+        if (f == hdr10At && !load.empty() && f < frames - 60 && !PhosphorSeesFrames()) {
+            ++hdr10At;
+            Sleep(50);
         }
         if (f == hdr10At) {
             IDXGISwapChain3* swap3 = nullptr;

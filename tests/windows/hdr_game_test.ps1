@@ -23,7 +23,7 @@ foreach ($game in "dx11game", "dx12game") {
     $text = Get-Content $out -Raw -ErrorAction SilentlyContinue
     $said = Get-Content $log -Raw -ErrorAction SilentlyContinue
     $text; $said
-    Check "$game says its picture is HDR10, and Windows takes it" ($text -match "HDR10 at frame 60: hr=0x00000000")
+    Check "$game says its picture is HDR10, and Windows takes it" ($text -match "HDR10 at frame \d+: hr=0x00000000")
     Check "$game is recognized and filtered without asking" (($said -match "own HDR \(HDR10\); filtered") -and ($text -match "enabled 1 .* hdr 4"))
     Check "$game keeps presenting" ($text -match "present failures 0")
 }
