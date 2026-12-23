@@ -15,7 +15,7 @@
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 11;
+constexpr uint32_t kControlVersion = 12;
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 
 // kEventPresetPrev / kEventPresetNext (0.37): the in-game preset shortcuts; the app applies the preset.
@@ -123,6 +123,7 @@ struct ControlBlock {
     // version 11: the preset shortcuts (0 = none)
     uint32_t hotkeyPresetPrev;
     uint32_t hotkeyPresetNext;
+    uint32_t hotkeyCompare;       // version 12: hold to see the game without the filter
 };
 
 }  // namespace phosphor

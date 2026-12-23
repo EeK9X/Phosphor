@@ -220,6 +220,7 @@ enum WidgetId : int {
     W_KEY_RELOAD,
     W_KEY_PRESET_PREV,
     W_KEY_PRESET_NEXT,
+    W_KEY_COMPARE,     // 0.43: hold to compare
     W_KEY_RESET,
     W_PROF_OPEN,
     W_PROF_CHANGE,
@@ -301,7 +302,10 @@ const wchar_t* kChannelLabels[] = {L"Stable", L"Experimental"};
 // A slider with 5 stops, the default (100%) in the middle: 70, 85, 100 (default), 125, 150 (textsize.h).
 const int* const kTextSizes = textsize::kStops;
 constexpr int kTextSizeCount = textsize::kCount;
-const wchar_t* kShapeLabels[] = {L"Fill", L"4:3", L"16:9", L"Auto"};
+const wchar_t* kShapeNames[] = {L"Fill", L"4:3", L"16:9", L"Auto", L"Stretch to 4:3"};
+const wchar_t* kShapeHints[] = {L"The picture fills the frame", L"Black bars at the sides (most emulators)", L"Black bars above and below",
+                                L"Finds the black bars", L"For DOS and console games that look too wide or too narrow"};
+constexpr int kShapeCount = 5;
 const wchar_t* kPageLabels[] = {L"Picture", L"Screen", L"Signal", L"Color", L"Tube", L"Bezel"};
 constexpr int kPageCount = 6;
 const wchar_t* kCurveTypeLabels[] = {L"Round", L"Flat top"};
@@ -364,7 +368,7 @@ struct RowDef {
     const wchar_t* label;
 };
 const RowDef kPages[kPageCount][kPageRows] = {
-    {{W_LINES, kDropdown, 0, L"Resolution"}, {W_CONTENT, kSegmented, 2, L"Game type"}, {W_SHAPE, kSegmented, 4, L"Shape"},
+    {{W_LINES, kDropdown, 0, L"Resolution"}, {W_CONTENT, kSegmented, 2, L"Game type"}, {W_SHAPE, kDropdown, 0, L"Shape"},
      {W_EVEN, kSwitch, 0, L"Integer scaling"}, {W_SCAN, kSlider, 0, L"Scanlines"},
      {W_HDR, kSwitch, 0, L"HDR"}},   // 0.31: was on the Tube page
     {{W_MASK, kSegmented, 4, L"Mask"}, {W_MASKSIZE, kSegmented, 4, L"Mask size"}, {W_MASKSTR, kSlider, 0, L"Mask strength"},
@@ -526,8 +530,8 @@ bool g_quitting = false;
 int g_capture = W_NONE;                // shortcut box waiting for keys
 std::wstring g_captureNote;            // "Already used for ..." under the shortcuts
 Hotkeys g_hotkeys;
-constexpr int kHotkeyCount = 5;   // the in-game shortcuts in Options, in order
-const int kHotkeyIds[kHotkeyCount] = {W_KEY_TOGGLE, W_KEY_MASK, W_KEY_RELOAD, W_KEY_PRESET_PREV, W_KEY_PRESET_NEXT};
+constexpr int kHotkeyCount = 6;   // the in-game shortcuts in Options, in order
+const int kHotkeyIds[kHotkeyCount] = {W_KEY_TOGGLE, W_KEY_MASK, W_KEY_RELOAD, W_KEY_PRESET_PREV, W_KEY_PRESET_NEXT, W_KEY_COMPARE};
 unsigned* HotkeyFor(int id);
 const wchar_t* HotkeyLabel(int id);
 HWND g_tip = nullptr;                  // tooltip window
@@ -648,6 +652,7 @@ void PushTo(const std::string& exe, const Settings& s) {
     g_control->hotkeyReload = g_hotkeys.reload;
     g_control->hotkeyPresetPrev = g_hotkeys.presetPrev;
     g_control->hotkeyPresetNext = g_hotkeys.presetNext;
+    g_control->hotkeyCompare = g_hotkeys.compare;
     g_control->oledCare = g_oledCare ? 1u : 0u;
     __atomic_fetch_add(&g_control->sequence, 1u, __ATOMIC_ACQ_REL);
     __atomic_fetch_add(&g_control->generation, 1u, __ATOMIC_ACQ_REL);
@@ -1457,7 +1462,6 @@ int SegmentIndex(int id) {
     case W_CONTENT: return g_edit.decimateX ? 1 : 0;
     case W_MASK: return ShownMask();
     case W_MASKSIZE: return MaskSizeIndex();
-    case W_SHAPE: return std::clamp(g_edit.aspect, 0, 3);
     case W_CURVETYPE: return g_edit.curveType == 1 ? 1 : 0;
     case W_BEZEL_COLOR: return g_edit.bezelColor == 1 ? 1 : 0;
     case W_BEZEL_EXT: return g_edit.bezelExtended ? 2 : g_edit.bezelFit ? 1 : 0;
@@ -1474,7 +1478,6 @@ const wchar_t* const* SegmentLabels(int id) {
     case W_CONTENT: return kContentLabels;
     case W_MASK: return kMaskLabels;
     case W_MASKSIZE: return kMaskSizeLabels;
-    case W_SHAPE: return kShapeLabels;
     case W_CURVETYPE: return kCurveTypeLabels;
     case W_BEZEL_COLOR: return kBezelColorLabels;
     case W_BEZEL_EXT: return kBezelFitLabels;
@@ -1494,18 +1497,20 @@ int ResolutionCount() {
 }
 int StepperCount(int id) {
     return id == W_MODEL ? kModelCount : id == W_LINES ? ResolutionCount() : id == W_CABLE || id == W_BEZEL ? 5
-         : id == W_COMPOSITE ? 4 : kPhosphorsCount;
+         : id == W_COMPOSITE ? 4 : id == W_SHAPE ? kShapeCount : kPhosphorsCount;
 }
 int StepperIndex(int id) {
     return id == W_MODEL ? std::clamp(g_edit.model, 0, kModelCount - 1)
          : id == W_LINES ? ResolutionIndex(g_edit, IsVideoSection())   // -1: a line count from phosphor.ini
          : id == W_CABLE ? std::clamp(g_edit.cable, 0, 4)
+         : id == W_SHAPE ? std::clamp(g_edit.aspect, 0, kShapeCount - 1)
          : id == W_BEZEL ? std::clamp(g_edit.bezel, 0, 4) : id == W_COMPOSITE ? std::clamp(g_edit.composite, 0, 3)
          : PhosphorPosition(g_edit.phosphors);
 }
 std::wstring StepperText(int id) {
     if (id == W_LINES) return ResolutionText(g_edit, IsVideoSection());
     if (id == W_COMPOSITE) return kCompositeNames[std::clamp(g_edit.composite, 0, 3)];
+    if (id == W_SHAPE) return kShapeNames[StepperIndex(id)];
     const int i = StepperIndex(id);
     return id == W_MODEL ? ModelName(i) : id == W_CABLE ? kCableNames[i] : id == W_BEZEL ? BezelName(i) : kPhosphorNames[i];
 }
@@ -1726,7 +1731,7 @@ void SampleScale(const Settings& s, double& ppl, double& cols) {
     ppl = mh / lines;
     if (s.evenLines) ppl = std::max(1.0, std::floor(ppl));
     cols = s.sourceWidth > 0 ? (double)s.sourceWidth   // a PC mode's own width (0.23)
-                             : lines * (s.aspect == 1 ? 4.0 / 3.0 : s.aspect == 2 ? 16.0 / 9.0 : mw / mh);
+                             : lines * (s.aspect == 1 || s.aspect == 4 ? 4.0 / 3.0 : s.aspect == 2 ? 16.0 / 9.0 : mw / mh);
 }
 
 const SampleBitmap* SampleFor(int m, int w, int h, int insetW) {
@@ -1827,6 +1832,7 @@ void LayoutFilter() {
 // Options: General and In-game shortcuts on top, Appearance and Game profiles under them.
 // Appearance: a label above each choice (Theme, Text size), the controls the card's full width.
 constexpr float kUpperCardH = 292;      // General and In-game shortcuts (256 before 0.13, 268 before 0.16)
+constexpr float kKeyRowH = 37;   // Options, the in-game shortcuts
 constexpr float kLowerY = 60 + kUpperCardH + 16;   // 344: Appearance and Game profiles
 constexpr float kLowerCardH = 180;      // 204 before 0.16 (the Theme note became its tooltip)
 void LayoutOptions() {
@@ -1851,10 +1857,10 @@ void LayoutOptions() {
     g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kSwitchX, 308, 44, 24)});
     AddLabel(kLeftX + kPad, 300, 176, 40, W_OPT_VIDEOS);
 
-    // Five shortcuts (0.37 added the preset ones), rows 40 apart; Reset is a link on the heading's line.
+    // Six shortcuts (0.43 added Hold to compare), rows kKeyRowH apart; Reset is a link on the heading's line.
     for (int i = 0; i < kHotkeyCount; ++i) {
-        g_widgets.push_back({kHotkeyIds[i], kKeyBox, Rc(kRightX + kColW - kPad - 128, 120 + i * 40 + 4, 128, kButtonH)});
-        AddLabel(kRightX + kPad, 120 + i * 40, 160, 40, kHotkeyIds[i]);
+        g_widgets.push_back({kHotkeyIds[i], kKeyBox, Rc(kRightX + kColW - kPad - 128, 120 + i * kKeyRowH + 2, 128, kButtonH)});
+        AddLabel(kRightX + kPad, 120 + i * kKeyRowH, 160, kKeyRowH, kHotkeyIds[i]);
     }
     g_widgets.push_back({W_KEY_RESET, kLink, Rc(kRightX + kColW - kPad - kWinResetW, 68, kWinResetW, 28)});
 
@@ -2706,7 +2712,7 @@ void PaintOptionsText(HDC dc) {
     const std::wstring note = !g_captureNote.empty() ? g_captureNote : L"Click a box, then press the new keys.";
     Text(dc, note, Rc(rx, 96, cw, 22), g_fontSmall, g_captureNote.empty() ? col::muted : col::warn, kLine);
     for (int i = 0; i < kHotkeyCount; ++i) {
-        Text(dc, HotkeyLabel(kHotkeyIds[i]), Rc(rx, 120 + i * 40, 160, 40), g_fontBody, col::text, kLine);
+        Text(dc, HotkeyLabel(kHotkeyIds[i]), Rc(rx, 120 + i * kKeyRowH, 160, kKeyRowH), g_fontBody, col::text, kLine);
         if (const Widget* w = Find(kHotkeyIds[i])) {
             const bool cap = g_capture == kHotkeyIds[i];
             Text(dc, cap ? L"Press keys…" : HotkeyText(*HotkeyFor(kHotkeyIds[i])), w->rc, cap ? g_fontBody : g_fontStrong,
@@ -3063,7 +3069,6 @@ void SetSegment(int id, int index) {
         g_edit.decimateX = index == 1;
         g_edit.lineAverage = index == 0;
         break;
-    case W_SHAPE: g_edit.aspect = index; break;
     case W_BEZEL_COLOR:
         if (!RowEnabled(id)) return;
         g_edit.bezelColor = index;
@@ -3101,6 +3106,11 @@ void SetChoice(int id, int index) {
     }
     if (id == W_COMPOSITE) {   // like the black level, the models leave it as it is
         g_edit.composite = index;
+        ChangedEdit(true);
+        return;
+    }
+    if (id == W_SHAPE) {
+        g_edit.aspect = index;
         ChangedEdit(true);
         return;
     }
@@ -3211,13 +3221,14 @@ void OpenDropdown(int id) {
         const int n = StepperCount(id), cur = StepperIndex(id);
         for (int i = 0; i < n; ++i) {
             const std::wstring t = (id == W_BEZEL ? std::wstring(BezelName(i)) + L"\t" + kBezelHints[i]
+                                    : id == W_SHAPE ? std::wstring(kShapeNames[i]) + L"\t" + kShapeHints[i]
                                     : id == W_COMPOSITE ? std::wstring(kCompositeNames[i]) + L"\t" + kCompositeHints[i]
                                     : std::wstring(id == W_CABLE ? kCableNames[i] : kPhosphorNames[i]) + L"\t" +
                                           (id == W_CABLE ? kCableHints[i] : kPhosphorHints[i]));
             AppendMenuW(menu, MF_STRING | (i == cur ? MF_CHECKED : 0), 1 + i, t.c_str());
         }
     }
-    const bool right = id == W_LINES || id == W_COMPOSITE;   // lists wider than their box grow to the left (0.23)
+    const bool right = id == W_LINES || id == W_SHAPE || id == W_COMPOSITE;   // lists wider than their box grow to the left (0.23)
     POINT pt{right ? w->rc.right : w->rc.left, ClientY(w->rc.bottom) + Px(2)};
     ClientToScreen(g_hwnd, &pt);
     HideTip();
@@ -4605,6 +4616,7 @@ void SaveHotkeys() {
     WriteAppValue(L"hotkeys", L"reload", Utf8ToWide(HotkeyName(g_hotkeys.reload)));
     WriteAppValue(L"hotkeys", L"preset_prev", Utf8ToWide(HotkeyName(g_hotkeys.presetPrev)));
     WriteAppValue(L"hotkeys", L"preset_next", Utf8ToWide(HotkeyName(g_hotkeys.presetNext)));
+    WriteAppValue(L"hotkeys", L"compare", Utf8ToWide(HotkeyName(g_hotkeys.compare)));
     PushLive();   // running games pick them up at once
 }
 
@@ -4615,6 +4627,7 @@ unsigned* HotkeyFor(int id) {
     case W_KEY_RELOAD: return &g_hotkeys.reload;
     case W_KEY_PRESET_PREV: return &g_hotkeys.presetPrev;
     case W_KEY_PRESET_NEXT: return &g_hotkeys.presetNext;
+    case W_KEY_COMPARE: return &g_hotkeys.compare;
     }
     return nullptr;
 }
@@ -4625,6 +4638,7 @@ const wchar_t* HotkeyLabel(int id) {
     case W_KEY_MASK: return L"Next mask";
     case W_KEY_RELOAD: return L"Reload settings";
     case W_KEY_PRESET_PREV: return L"Previous preset";
+    case W_KEY_COMPARE: return L"Hold to compare";
     }
     return L"Next preset";
 }
@@ -5057,7 +5071,7 @@ const wchar_t* TipText(int id) {
     case W_BEZEL_REFL: return L"How strongly the bezel reflects the picture. 100% (the tick) is a glossy plastic bezel; up to 200%.";
     case W_BEZEL_GLOW: return L"Light from the picture's edge on the dark border between the picture and the bezel.";
     case W_MODEL_SHAPE: return L"Use the model's tube and bezel\nA model always sets the mask, signal and color; resolution and shape stay as they are. On: picking a CRT model also sets its screen curve, misconvergence and bezel. Off: models leave them alone, so they stay off unless you set them on the Tube and Bezel pages.";
-    case W_SHAPE: return L"Fill: the picture fills the frame. 4:3 or 16:9: the game draws that shape with black bars (most emulators), and the lines follow the picture, not the bars. Auto: Phosphor finds the black bars itself (videos, games that change shape). Works in DirectX 9 and 11, OpenGL and Vulkan.";
+    case W_SHAPE: return L"Fill: the picture fills the frame. 4:3 or 16:9: the game draws that shape with black bars (most emulators), and the lines follow the picture, not the bars. Auto: Phosphor finds the black bars itself (videos, games that change shape). Stretch to 4:3: finds the bars too, then shows the picture as wide as an old TV or monitor did, for DOS and console games that look too wide or too narrow. Auto and Stretch work in DirectX 9 and 11, OpenGL and Vulkan.";
     case W_EVEN: return L"Integer scaling\nEvery scanline gets the same number of screen rows, so all lines look alike. The picture shrinks to the nearest whole number, with black borders. When the lines already fit exactly, nothing changes: on a 4K screen (2160 rows) that is 240p (9 rows each) and 720p (3 rows each).";
     case W_CABLE: return L"How the console was connected\nRGB is sharpest. Composite and RF blur color and soften detail like a home TV; RF adds a faint echo and snow.";
     case W_RING: return L"Light and dark halos beside sharp edges, as analog video showed them.";
@@ -5122,7 +5136,8 @@ const wchar_t* TipText(int id) {
     case W_KEY_PRESET_PREV: case W_KEY_PRESET_NEXT:
         return L"Click, then press the new keys. Steps through your presets and the downloaded ones in the Presets menu's "
                L"order, also in fullscreen games. Phosphor must be open.";
-    case W_KEY_RESET: return L"Back to Ctrl+F10, Ctrl+F11, Ctrl+F9, Ctrl+F7 and Ctrl+F8.";
+    case W_KEY_COMPARE: return L"Click, then press the new keys. In the game, hold them to see the picture without the filter; let go and it's back.";
+    case W_KEY_RESET: return L"Back to Ctrl+F10, Ctrl+F11, Ctrl+F9, Ctrl+F7, Ctrl+F8 and Ctrl+F6.";
     case W_UPD_AUTO: return L"On (the default): when Phosphor starts, it waits a few seconds and looks once for a newer version, at most once a day. It only tells you on this tab; nothing is downloaded or installed until you press Check for updates. Off: Phosphor never looks by itself. It contacts GitHub, so GitHub sees your IP address.";
     case W_UPD_CHANNEL: return L"Stable: tested builds (the default). Experimental: new features before they are widely tested. Changing it downloads nothing; press Check for updates.";
     case W_SOURCE: return L"Opens Phosphor's page on GitHub in your browser.";

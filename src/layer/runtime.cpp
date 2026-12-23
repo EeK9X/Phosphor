@@ -62,6 +62,7 @@ struct GlobalState {
     uint32_t hdr = 0;                           // status block: Phosphor's HDR output state (kHdrOff...)
     bool filterWhenClosed = false;              // phosphor.ini [app] test.filter_without_app: automated tests only
     bool started = false;                       // first present seen
+    std::atomic<bool> comparing{false};         // the compare shortcut is held (0.43)
     std::atomic<uint32_t> output{0};            // status.h: 0 no swapchain yet, 1 filtered, 2 not supported
     std::atomic<uint32_t> rebuildEpoch{1};      // bumped by Ctrl+F9 and by the app switching the filter on
     std::atomic<uint64_t> presents{0};          // every present seen, for RetryGate
@@ -215,7 +216,7 @@ void NotifyApp(int event) {
     if (gen == gState.controlGeneration) return;
     char exe[sizeof(c->exe)];
     phosphor::LiveSettings live;
-    uint32_t keys[5] = {};
+    uint32_t keys[6] = {};
     uint32_t oled = 1;
     bool consistent = false;
     for (int attempt = 0; attempt < 4 && !consistent; ++attempt) {
@@ -228,6 +229,7 @@ void NotifyApp(int event) {
         keys[2] = c->hotkeyReload;
         keys[3] = c->hotkeyPresetPrev;
         keys[4] = c->hotkeyPresetNext;
+        keys[5] = c->hotkeyCompare;
         oled = c->oledCare;
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         consistent = __atomic_load_n(&c->sequence, __ATOMIC_ACQUIRE) == before;
@@ -239,6 +241,7 @@ void NotifyApp(int event) {
     if (keys[2]) gState.hotkeys.reload = keys[2];
     if (keys[3]) gState.hotkeys.presetPrev = keys[3];
     if (keys[4]) gState.hotkeys.presetNext = keys[4];
+    if (keys[5]) gState.hotkeys.compare = keys[5];
     gState.oledCare = oled != 0;
     exe[sizeof(exe) - 1] = '\0';
     const std::string self = CurrentExe();
@@ -288,13 +291,17 @@ bool OurWindowHasFocus() {
 
 bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
-// A shortcut (settings.h packing) went down this frame: its key, with exactly its modifiers held.
-bool Pressed(unsigned code, bool& wasDown) {
+// A shortcut (settings.h packing) is held: its key, with exactly its modifiers.
+bool Held(unsigned code) {
     const int vk = (int)(code & 0xFFFF);
     const unsigned mods = code >> 16;
-    if (!vk) return wasDown = false;
-    bool down = Down(vk) && Down(VK_CONTROL) == ((mods & phosphor::kModCtrl) != 0) &&
-                Down(VK_MENU) == ((mods & phosphor::kModAlt) != 0) && Down(VK_SHIFT) == ((mods & phosphor::kModShift) != 0);
+    return vk && Down(vk) && Down(VK_CONTROL) == ((mods & phosphor::kModCtrl) != 0) &&
+           Down(VK_MENU) == ((mods & phosphor::kModAlt) != 0) && Down(VK_SHIFT) == ((mods & phosphor::kModShift) != 0);
+}
+
+// It went down this frame.
+bool Pressed(unsigned code, bool& wasDown) {
+    const bool down = Held(code);
     bool edge = down && !wasDown;
     wasDown = down;
     return edge;
@@ -330,6 +337,7 @@ void PollHotkeysImpl(uint32_t api) {
     bool prev = Pressed(hk.presetPrev, gState.keyPrev);
     bool next = Pressed(hk.presetNext, gState.keyNext);
     if ((reload || toggle || cycle || prev || next) && !OurWindowHasFocus()) reload = toggle = cycle = prev = next = false;
+    gState.comparing = gState.enabled && Held(hk.compare) && OurWindowHasFocus();
     if (toggle) {
         gState.enabled = !gState.enabled;
         gState.offForQuit = false;   // the player chose: reopening the app does not override it
@@ -394,7 +402,7 @@ void NoteFrameImpl(bool drawing, double gpuMs) {
     }
     float shown = gState.gpuSamples ? (float)(gState.gpuMsSum / (double)gState.gpuSamples) : gState.lastAverage;
     if (gState.status)
-        phosphor::WriteStatus(gState.status, drawing, drawing ? shown : -1.0f, lines, gState.frames, gState.enabled,
+        phosphor::WriteStatus(gState.status, drawing || gState.comparing, drawing ? shown : -1.0f, lines, gState.frames, gState.enabled,
                               mask, gState.output, gState.hdr);
 #ifdef _WIN32
     if (now - gState.lastTick >= std::chrono::seconds(1)) {
@@ -453,7 +461,7 @@ void Log(const char* fmt, ...) {
 
 void EnsureSettings() { EnsureSettingsImpl(); }
 bool Active() { return gState.active; }
-bool Enabled() { return gState.enabled; }
+bool Enabled() { return gState.enabled && !gState.comparing; }
 Settings CurrentSettings() { return CurrentSettingsImpl(); }
 bool HdrOutputOn() {
     std::lock_guard<std::mutex> lock(gState.mutex);
@@ -552,7 +560,8 @@ void BarFinder::Rect(uint32_t w, uint32_t h, double out[4]) const {
 
 bool WantProbe() {
     if (!gState.enabled) return false;
-    if (CurrentSettingsImpl().aspect != kShapeAuto) return false;
+    const int shape = CurrentSettingsImpl().aspect;
+    if (shape != kShapeAuto && shape != kShapeStretch) return false;
     return (gState.presents.load() & 3u) == 0;
 }
 
@@ -589,7 +598,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
 
     // Where the picture sits in the frame (uv).
     double ix = 0.0, iy = 0.0, iw = 1.0, ih = 1.0;
-    if (st.aspect == kShapeAuto) {
+    if (st.aspect == kShapeAuto || st.aspect == kShapeStretch) {
         double r[4];
         {
             std::lock_guard<std::mutex> lock(gBarsMutex);
@@ -613,6 +622,14 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
 
     // Where it is drawn on screen: the same place, or (even lines) a whole number of screen rows per line.
     double ox = ix * W, oy = iy * H, ow = picW, oh = picH;
+    // Stretched to 4:3: the height stays, so the scanlines do too, unless the wider picture wouldn't fit. Only from square
+    // up to CPS-2's 384 x 224 (1.71): a taller one is a vertical game, a wider one a widescreen game or bars not found
+    // yet (or not looked for, Direct3D 10 and 12).
+    if (st.aspect == kShapeStretch && picW / picH >= 1.0 && picW / picH < 1.74) {
+        const double nw = std::min(picH * 4.0 / 3.0, W), nh = nw * 3.0 / 4.0;
+        ox += (ow - nw) * 0.5; oy += (oh - nh) * 0.5;
+        ow = nw; oh = nh;
+    }
     // Bezel: a frame bezelK x the picture's height wide on every side. With "Fit bezel" (bezelFit; always before 0.31)
     // the picture shrinks, around its center, until the whole frame fits on the screen; otherwise the picture keeps its
     // size and the frame shows only where there is room (side bars, a picture smaller than the screen). The width

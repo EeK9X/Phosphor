@@ -37,7 +37,7 @@ void Fail(const char* what, HRESULT hr) {
 }
 
 // The picture as 8-bit RGBA: bars on the top half, a white box below.
-bool g_letterbox = false;
+bool g_letterbox = false, g_pillarbox = false;
 
 std::vector<uint32_t> Picture(int frame) {
     std::vector<uint32_t> px((size_t)g_width * g_height, 0xff0d0505u);
@@ -52,6 +52,10 @@ std::vector<uint32_t> Picture(int frame) {
         for (int y = 0; y < g_height; ++y)
             if (y < g_height / 8 || y >= g_height - g_height / 8)
                 for (int x = 0; x < g_width; ++x) px[(size_t)y * g_width + x] = 0xff000000u;
+    if (g_pillarbox)   // black bars at the sides, a sixteenth of the width each: 1120 x 720, about DOS's 320 x 200
+        for (int y = 0; y < g_height; ++y)
+            for (int x = 0; x < g_width; ++x)
+                if (x < g_width / 16 || x >= g_width - g_width / 16) px[(size_t)y * g_width + x] = 0xff000000u;
     if (g_format == DXGI_FORMAT_B8G8R8A8_UNORM)
         for (auto& p : px) p = (p & 0xff00ff00u) | ((p >> 16) & 0xffu) | ((p & 0xffu) << 16);
     return px;
@@ -243,6 +247,7 @@ int main(int argc, char** argv) {
         else if (k == "--load-early") early = true;
         else if (k == "--flip") flip = true;
         else if (k == "--letterbox") g_letterbox = true;
+        else if (k == "--pillarbox") g_pillarbox = true;
         else if (k == "--msaa") g_msaa = (UINT)std::atoi(next().c_str());
         else if (k == "--format") {
             std::string f = next();

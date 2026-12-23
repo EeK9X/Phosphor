@@ -66,6 +66,12 @@ struct IGraphicsCaptureSession3 : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE get_IsBorderRequired(boolean* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE put_IsBorderRequired(boolean value) = 0;
 };
+// {67C0EA62-1F85-5061-925A-239BE0AC09CB} (Windows 11 24H2)
+constexpr GUID IID_IGraphicsCaptureSession5 = {0x67c0ea62, 0x1f85, 0x5061, {0x92, 0x5a, 0x23, 0x9b, 0xe0, 0xac, 0x09, 0xcb}};
+struct IGraphicsCaptureSession5 : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_MinUpdateInterval(TimeSpan* value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_MinUpdateInterval(TimeSpan value) = 0;
+};
 // {2224A540-5974-49AA-B232-0882536F4CB5}
 constexpr GUID IID_IGraphicsCaptureSessionStatics = {0x2224a540, 0x5974, 0x49aa, {0xb2, 0x32, 0x08, 0x82, 0x53, 0x6f, 0x4c, 0xb5}};
 struct IGraphicsCaptureSessionStatics : IInspectable {

@@ -2,6 +2,7 @@
 # The Auto picture shape (0.16): the stand-in games draw their picture with black bars above and below (an eighth of
 # the height each), and the filter must find the picture area through its black-bar probes in Direct3D 11, OpenGL and
 # Direct3D 9, without breaking the game's state. Without bars the picture must keep the whole frame.
+# Stretch to 4:3 (0.43): the same bar finder, then the picture is drawn 4:3 (measured on the screen).
 # Runs under Wine on a virtual X display (Mesa's software drivers). Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -72,6 +73,23 @@ check "Direct3D 9: filtered, state kept" "ok d3d9-bars 6 1"
 rm -f "$OUT/phosphor.log"
 run d3d11-full dx11game.exe --frames 200 $L
 check "Direct3D 11: no bars, whole frame kept" "ok d3d11-full 3 1 && ! grep -q 'Picture area' '$OUT/phosphor.log'"
+
+# Stretch to 4:3: a 1120 x 720 picture between side bars (80 to 1200) must show 960 wide (160 to 1120), as high as before.
+rm -f "$OUT/phosphor.log"
+sed -i 's/^picture_shape = 3/picture_shape = 4/' "$OUT/phosphor.ini"
+(cd "$OUT" && PHOSPHOR_CONFIG="$WINCONFIG" timeout 90 wine dx11game.exe --frames 1000000 --pillarbox $L >/dev/null 2>&1 &)
+light() { convert "$OUT/stretch.png" -crop "$1" +repage -colorspace gray -format '%[fx:mean]' info:; }   # $1 WxH+X+Y
+for _ in $(seq 120); do
+    import -display :95 -window root "$OUT/stretch.png" 2>/dev/null
+    grep -q 'Picture area: 1120x720 inside 1280x720' "$OUT/phosphor.log" 2>/dev/null &&
+        awk "BEGIN{exit !($(light 60x100+90+100) < 0.01)}" && break
+    sleep 0.5
+done
+wineserver -k 2>/dev/null
+echo "stretch: outside $(light 60x100+90+100), inside $(light 60x100+170+100), top $(light 60x6+170+2)"
+check "Stretch to 4:3: the picture is 960 pixels wide" \
+    "awk 'BEGIN{exit !($(light 60x100+90+100) < 0.01 && $(light 60x100+170+100) > 0.05)}'"
+check "Stretch to 4:3: the picture keeps its height" "awk 'BEGIN{exit !($(light 60x6+170+2) > 0.05)}'"
 
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 echo "--- phosphor.log"; grep -v "loaded\." "$OUT/phosphor.log" 2>/dev/null | sort | uniq -c | sort -rn | head -20

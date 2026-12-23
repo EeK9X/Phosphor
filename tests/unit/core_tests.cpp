@@ -219,14 +219,16 @@ TEST("default shortcuts: Ctrl+F10, Ctrl+F11, Ctrl+F9") {
     CHECK_EQ(HotkeyName(h.toggle), std::string("Ctrl+F10"));
     CHECK_EQ(HotkeyName(h.mask), std::string("Ctrl+F11"));
     CHECK_EQ(HotkeyName(h.reload), std::string("Ctrl+F9"));
+    CHECK_EQ(HotkeyName(h.compare), std::string("Ctrl+F6"));
 }
 
 TEST("shortcuts from phosphor.ini; bad ones keep the default") {
-    UseIni("[hotkeys]\ntoggle=Alt+Shift+F2\nmask=Banana\nreload=ctrl+num5\n");
+    UseIni("[hotkeys]\ntoggle=Alt+Shift+F2\nmask=Banana\nreload=ctrl+num5\ncompare=F4\n");
     const Hotkeys h = LoadHotkeys();
     CHECK_EQ(HotkeyName(h.toggle), std::string("Alt+Shift+F2"));
     CHECK_EQ(HotkeyName(h.mask), std::string("Ctrl+F11"));
     CHECK_EQ(HotkeyName(h.reload), std::string("Ctrl+Num5"));
+    CHECK_EQ(HotkeyName(h.compare), std::string("F4"));
 }
 
 TEST("shortcut names round-trip through ParseHotkey") {
@@ -537,11 +539,35 @@ TEST("a listed player stays unfiltered unless Videos and other apps and the play
     fs::remove(g_dir / "players.txt", ec);
 }
 
-TEST("picture_shape 3 (Auto) is read; out of range is clamped") {
+TEST("picture_shape 3 (Auto) and 4 (Stretch to 4:3) are read; out of range is clamped") {
     UseIni("[default]\npicture_shape=3\n");
     CHECK_EQ(LoadSettings("x.exe").aspect, 3);
     UseIni("[default]\npicture_shape=9\n");
-    CHECK_EQ(LoadSettings("x.exe").aspect, 3);
+    CHECK_EQ(LoadSettings("x.exe").aspect, 4);
+}
+
+TEST("Stretch to 4:3: same height and lines, 4:3 wide; widescreen and vertical pictures are left alone") {
+    Settings st;
+    st.sourceLines = 200;
+    st.aspect = rt::kShapeStretch;
+    auto out = [&](uint32_t w, uint32_t h) { return rt::MakeParamsFor(st, w, h, true, false); };
+    // DOS 320 x 200 filling its frame: 1600 x 1000 becomes 1333 x 1000 in the middle; the input stays the whole frame.
+    const rt::PassParams dos = out(1600, 1000);
+    CHECK_NEAR(dos.crt.outRect[3], 1000, 1e-2);
+    CHECK_NEAR(dos.crt.outRect[2], 4000.0 / 3, 1e-2);
+    CHECK_NEAR(dos.crt.outRect[0], (1600 - 4000.0 / 3) / 2, 1e-2);
+    CHECK_NEAR(dos.signal.inRect[2], 1.0, 1e-6);
+    CHECK_EQ(dos.srcW, 320u);   // the game's own columns
+    // SNES 256 x 224 with no room to grow wider: smaller, still 4:3 and in the middle.
+    const rt::PassParams snes = out(1024, 896);
+    CHECK_NEAR(snes.crt.outRect[2], 1024, 1e-2);
+    CHECK_NEAR(snes.crt.outRect[3], 768, 1e-2);
+    CHECK_NEAR(snes.crt.outRect[1], 64, 1e-2);
+    CHECK_NEAR(out(1536, 896).crt.outRect[2], 896 * 4.0 / 3, 1e-2);   // CPS-2, 384 x 224
+    CHECK_NEAR(out(1920, 1080).crt.outRect[2], 1920, 1e-2);           // widescreen
+    CHECK_NEAR(out(900, 1200).crt.outRect[3], 1200, 1e-2);            // a vertical game
+    st.verticalGame = true;                                            // on its side: 3:4 on the screen
+    CHECK_NEAR(out(1000, 1600).crt.outRect[2], 4000.0 / 3, 1e-2);
 }
 
 namespace {

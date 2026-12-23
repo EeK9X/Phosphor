@@ -83,7 +83,8 @@ a model brings your own values back. The values are split over four pages:
 - Picture: Resolution (the console's line count, or a PC mode: VGA 320 x 200 for most DOS games, EGA 640 x 350,
   PC-98 640 x 400, PC-88 640 x 200; picking PC monitor for a game on a TV line count switches it to VGA and pixel art), Game type (3D or pixel art), Shape (fill the screen, a 4:3
   or 16:9 picture with black bars, or Auto: Phosphor finds the black bars itself in DirectX 9 and 11, OpenGL and
-  Vulkan), Integer scaling (every line gets the same number of screen pixels: sharper
+  Vulkan. Stretch to 4:3 finds them too, then makes the picture 4:3, for DOS and console games that an emulator
+  draws too wide or too narrow; in a game with a mouse pointer, clicks can land a little beside it), Integer scaling (every line gets the same number of screen pixels: sharper
   lines, slightly smaller picture), Scanlines. Vertical game (on its own per game): for arcade games made for a
   monitor on its side, the scanlines run top to bottom.
 - Mask: the pattern of colored stripes or dots on the glass. Grille (Trinitron-style stripes), Slot (most
@@ -107,6 +108,7 @@ IN GAME (change them on the Options tab)
     Ctrl+F10   filter on/off
     Ctrl+F11   next mask: off, aperture grille, slot mask, dot (shadow) mask
     Ctrl+F9    reload settings and restart the filter (use it if the filter ever stops showing)
+    Ctrl+F6    hold it to see the game without the filter
     Ctrl+F7    previous preset, Ctrl+F8 next preset (in the Presets menu's order; Phosphor must be open)
 
 VIDEO PLAYERS (optional, off by default)

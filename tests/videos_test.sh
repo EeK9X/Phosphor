@@ -157,12 +157,18 @@ click 1830 528 2                                # Edit video look: the CRT filte
 shot 6-filter-video-dark
 click 1575 579                                  # Resolution: opens its list (the video line counts)
 drive - pick 1 >/dev/null; sleep 1             # 288p
-click 1389 729                                  # Shape: Fill (Game type is hidden for videos)
+click 1575 729                                  # Shape: its list (Game type is hidden for videos)
+shot 6b-shape-list-dark
+drive - pick 0 >/dev/null; sleep 1             # Fill
 check "Edit video look edits [video]: 288 lines" "[ '$(value video source_lines)' = 288 ]"
 check "Edit video look edits [video]: shape" "[ '$(value video picture_shape)' = 0 ]"
 check "the default settings are untouched" "[ -z '$(value default source_lines)' ] || [ '$(value default source_lines)' != 288 ]"
-click 1947 729                                  # Shape: Auto (fourth segment)
-check "Shape has an Auto segment" "[ '$(value video picture_shape)' = 3 ]"
+click 1575 729
+drive - pick 4 >/dev/null; sleep 1
+check "Shape: Stretch to 4:3" "[ '$(value video picture_shape)' = 4 ]"
+click 1575 729
+drive - pick 3 >/dev/null; sleep 1
+check "Shape: Auto" "[ '$(value video picture_shape)' = 3 ]"
 click 1008 66                                   # Options
 click 738 960                                   # Videos and other apps: off again
 check "Videos and other apps turns off" "[ '$(value app videos)' = 0 ]"

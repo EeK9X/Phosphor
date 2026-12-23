@@ -1,6 +1,7 @@
 // Stands in for Phosphor.exe in tests/quit_test.sh: opens the control block and a window like the app does,
 // then quits cleanly (clears guiWindow) or, with --crash, ends without clearing it.
-//   fakeapp.exe <seconds open> [--crash] [--ctrl-f10 <s>] [--switch-on <s> <exe>]
+//   fakeapp.exe <seconds open> [--crash] [--ctrl-f10 <s>] [--hold-ctrl-f6 <s>] [--switch-on <s> <exe>]
+// --hold-ctrl-f6 holds the compare shortcut from s seconds on, for 8 seconds.
 // --ctrl-f10 presses the filter's on/off shortcut after s seconds (the game must have the focus); --switch-on sends the
 // game's settings with the filter on, as the app's switch does.
 #include <windows.h>
@@ -11,11 +12,11 @@
 
 #include "../src/common/control.h"
 
-static void PressCtrlF10() {
+static void HoldCtrl(BYTE key, DWORD ms) {
     keybd_event(VK_CONTROL, 0, 0, 0);
-    keybd_event(VK_F10, 0, 0, 0);
-    Sleep(1500);   // the game looks once per frame, and a frame can take a while on a busy runner
-    keybd_event(VK_F10, 0, KEYEVENTF_KEYUP, 0);
+    keybd_event(key, 0, 0, 0);
+    Sleep(ms);
+    keybd_event(key, 0, KEYEVENTF_KEYUP, 0);
     keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0);
 }
 
@@ -35,11 +36,12 @@ static void SwitchOn(phosphor::ControlBlock* c, const wchar_t* exe) {
 int wmain(int argc, wchar_t** argv) {
     const int seconds = argc > 1 ? _wtoi(argv[1]) : 5;
     bool crash = false;
-    DWORD keyAt = 0, onAt = 0;   // seconds, 0: never
+    DWORD keyAt = 0, holdAt = 0, onAt = 0;   // seconds, 0: never
     const wchar_t* onExe = L"";
     for (int a = 2; a < argc; ++a) {
         if (wcscmp(argv[a], L"--crash") == 0) crash = true;
         else if (wcscmp(argv[a], L"--ctrl-f10") == 0 && a + 1 < argc) keyAt = _wtoi(argv[++a]);
+        else if (wcscmp(argv[a], L"--hold-ctrl-f6") == 0 && a + 1 < argc) holdAt = _wtoi(argv[++a]);
         else if (wcscmp(argv[a], L"--switch-on") == 0 && a + 2 < argc) onAt = _wtoi(argv[++a]), onExe = argv[++a];
     }
     HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(phosphor::ControlBlock),
@@ -59,7 +61,11 @@ int wmain(int argc, wchar_t** argv) {
     MSG m;
     while (GetTickCount() < end) {
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
-        if (keyAt && GetTickCount() - start >= keyAt * 1000) keyAt = 0, PressCtrlF10();
+        if (keyAt && GetTickCount() - start >= keyAt * 1000) {
+            keyAt = 0;
+            HoldCtrl(VK_F10, 1500);   // the game looks once per frame, and a frame can take a while on a busy runner
+        }
+        if (holdAt && GetTickCount() - start >= holdAt * 1000) holdAt = 0, HoldCtrl(VK_F6, 8000);
         if (onAt && GetTickCount() - start >= onAt * 1000) onAt = 0, SwitchOn(c, onExe);
         Sleep(20);
     }

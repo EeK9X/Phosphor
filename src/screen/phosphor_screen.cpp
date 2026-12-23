@@ -536,6 +536,14 @@ struct ScreenCopy {
             s3->put_IsBorderRequired(0);
             s3->Release();
         }
+        // Windows 11 24H2 can hold back frames that come close together, and with its default it was seen to pass on only
+        // about 50 a second (github.com/robmikh/Win32CaptureSample/issues/82). 1 ms lets every frame of any screen through.
+        wgc::IGraphicsCaptureSession5* s5 = nullptr;
+        if (SUCCEEDED(session->QueryInterface(wgc::IID_IGraphicsCaptureSession5, (void**)&s5))) {
+            const HRESULT set = s5->put_MinUpdateInterval({10000});   // in 100 ns
+            rt::Log("Screen copy: asked Windows for every frame (0x%08lx).", (unsigned long)set);
+            s5->Release();
+        }
         return session->StartCapture();
     }
     // The newest frame (null if none; older waiting ones are skipped), as a texture, and the size of the screen's

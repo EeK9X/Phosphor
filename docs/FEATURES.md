@@ -14,14 +14,14 @@ real Windows PC can show. Add a row with every new feature.
 | Games tab: finds the game in front, Your games, Not a game list | Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
 | Filter in Vulkan games (layer) | vkcube_test | Real games, anti-cheat |
 | Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test | Real games and drivers |
-| Quit turns the filter off; games started before the app | quit_test | |
+| Quit turns the filter off; games started before the app; Ctrl+F10 and hold to compare (Ctrl+F6) | quit_test | |
 | CRT look: models, mask, scanlines, signal, color | Unit (golden model pictures in `tests/golden/`; soft stripes: light kept, never past white, grille only), truer_crt_test, model_preview_test, sm3check, soft_stripes_test | How it looks to the eye |
 | PC monitor model and Resolution list | pc_monitor_test, Unit | |
 | Tube and bezel: curve, bezel color, picture size | bezel_test (measured pixels), Unit | OLED black level |
 | Presets and the preset library | presets_test, preset_library_test, Unit | GitHub itself (the test uses a local stand-in) |
 | Preset submenus, Browse presets, Pick over the game, preset shortcuts | preset_picker_test (a stand-in game for the shortcuts), Unit (categories, published presets) | Real games in exclusive fullscreen; how the panel feels over a game |
 | Discard and Reset on each settings page | page_reset_test, Unit | |
-| Video players, Videos tab, Auto shape | videos_test, auto_shape_test, Unit (bar finder) | Real players and videos |
+| Video players, Videos tab, Auto shape, Stretch to 4:3 | videos_test, auto_shape_test, Unit (bar finder) | Real players and videos |
 | Export look for mpv | mpv_test | |
 | Update check, channels | update_test | GitHub itself |
 | Real composite | composite_test | |

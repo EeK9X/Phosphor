@@ -19,6 +19,8 @@ adds a feature or fixes a bug adds or changes its line.
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
 - After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`
 - After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
+- While Ctrl+F6 is held in a game, it shows without the filter; after letting go, the filter is back and still on. `quit_test`
+- With Stretch to 4:3, a DOS-shaped picture between side bars shows 4:3 at the same height; widescreen and vertical games keep their shape. `auto_shape_test`, unit tests
 - With the bezel on, its reflection is smooth and the corners stay dark. `bezel_test`
 
 ## Looks and presets

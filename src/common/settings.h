@@ -19,7 +19,7 @@ struct Settings {
     int   sourceLines = 480;     // the game's original line count (240, 480, ...)
     int   sourceWidth = 0;       // 0 = derive from the picture's aspect ratio
     int   aspect = 0;            // picture shape: 0 fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9,
-                                 // 3 = auto: finds black bars around the picture (0.16)
+                                 // 3 = auto: finds black bars around the picture (0.16), 4 = auto, shown as 4:3 (0.43)
     bool  evenLines = false;     // every line gets the same number of screen rows (the picture may shrink a little)
     bool  decimateX = false;     // snap to the source pixel grid horizontally (pixel art)
     bool  lineAverage = true;    // average rows inside a line (3D rendered above the line count)
@@ -144,7 +144,7 @@ bool VideoPlayersActive();
 // Reads [video] for a listed video player. Otherwise reads [default], then the game's profile (or, from Phosphor 0.6 and older, a [<exe>] section in phosphor.ini).
 Settings LoadSettings(const std::string& exeName);
 
-// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next = e.g. "Ctrl+F10".
+// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next, compare = e.g. "Ctrl+F10".
 // A shortcut is packed as key code | modifiers << 16 (kModCtrl, kModAlt, kModShift); 0 = none.
 constexpr unsigned kModCtrl = 1, kModAlt = 2, kModShift = 4;
 struct Hotkeys {
@@ -154,6 +154,7 @@ struct Hotkeys {
     // 0.37: the previous or next preset, in the Presets menu's order (the app applies it; it must be open)
     unsigned presetPrev = 0x76 | (kModCtrl << 16);   // Ctrl+F7
     unsigned presetNext = 0x77 | (kModCtrl << 16);   // Ctrl+F8
+    unsigned compare = 0x75 | (kModCtrl << 16);      // Ctrl+F6 (0.43): shows the game without the filter while held
 };
 Hotkeys LoadHotkeys();
 std::string HotkeyName(unsigned code);   // "Ctrl+F10"; empty for 0
