@@ -2158,8 +2158,8 @@ void DrawSliderShapes(gp::Graphics& g, const Widget& w, const SliderDef& s) {
 // The stop shown: the one being dragged to, else the saved one.
 int TextSizeShown() { return g_textPreview >= 0 ? g_textPreview : TextSizeIndex(); }
 
-// Text size: a track with 5 stops (the default, 100%, in the middle), a dot on the track at each stop, and a thumb on
-// the chosen one. 100% scale: 4 px track, 8 px dots (accent on the filled part, muted after it), 20 px thumb around a 12 px accent center.
+// Text size: a plain track (accent up to the thumb, no dots at the 5 stops) and a thumb on the chosen stop.
+// 100% scale: 4 px track, 20 px thumb around a 12 px accent center.
 constexpr float kTextThumbR = 10.f;
 void DrawTextSizeSlider(gp::Graphics& g, const Widget& w) {
     const float cy = (w.rc.top + w.rc.bottom) / 2.f;
@@ -2172,10 +2172,6 @@ void DrawTextSizeSlider(gp::Graphics& g, const Widget& w) {
     FillRound(g, track, th / 2, col::border);
     RECT fill{(int)x0, track.top, (int)x, track.bottom};
     if (fill.right > fill.left) FillRound(g, fill, th / 2, col::accent);
-    for (int i = 0; i < kTextSizeCount; ++i) {   // a dot at every stop
-        const float tx = x0 + (x1 - x0) * i / (kTextSizeCount - 1);
-        FillCircle(g, tx, cy, 4.f * g_scale, i <= idx ? col::accent : col::muted);
-    }
     const bool hot = g_hover == w.id || g_dragSlider == w.id;
     const float tr = hot ? r + g_scale : r;
     FillCircle(g, x, cy, tr, col::border);
