@@ -64,12 +64,25 @@ LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/status.c
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
     src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
-APP_LIBS="-lgdiplus -lgdi32 -ldxgi -ldwmapi -lcomdlg32 -lversion -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -lwinhttp -lcrypt32 -lbcrypt"
+# Windows looks for a program's DLLs in the program's own folder first, except for the KnownDLLs, and does so before any
+# of its code runs. The others (delay_*) load on first use instead, after UseSystemDllsOnly() (src/common/system_dll.h).
+APP_LIBS="-L$GEN/delay -lgdiplus -lgdi32 -ldelay_dxgi -ldelay_dwmapi -lcomdlg32 -ldelay_version -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -ldelay_winhttp -lcrypt32 -ldelay_bcrypt"
 CXXFLAGS="-O2 -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter -Wno-cast-function-type -I$GEN -I$GEN/inc"
 
 manifest() {  # $1 library path as it appears in JSON, $2 output
     sed -e "s|@LIBRARY_PATH@|$1|" -e "s|@VERSION@|$VERSION|" \
         -e "s|@IMPL_VERSION@|$(echo "$VERSION" | awk -F. '{print $1*10000+$2*100+$3}')|" src/layer/phosphor_layer.json.in > "$2"
+}
+
+# Import libraries that load a DLL on first use, made from MinGW's own ones.
+delay_libs() {
+    local lib dll
+    mkdir -p "$GEN/delay"
+    for dll in dxgi dwmapi version winhttp bcrypt d3d11; do
+        lib=$(x86_64-w64-mingw32-g++-posix -print-file-name="lib$dll.a")
+        { echo "LIBRARY $dll.dll"; echo EXPORTS; x86_64-w64-mingw32-nm "$lib" 2>/dev/null | awk '$2 == "T" {print $3}' | sort -u; } > "$GEN/delay/$dll.def"
+        x86_64-w64-mingw32-dlltool -d "$GEN/delay/$dll.def" -D "$dll.dll" -y "$GEN/delay/libdelay_$dll.a"
+    done
 }
 
 dx_module() {  # $1 x86_64 or i686, $2 output directory, $3 file name
@@ -95,10 +108,22 @@ build_windows() {
     local CXX=x86_64-w64-mingw32-g++-posix
     local RC=x86_64-w64-mingw32-windres
     local LDFLAGS="-static -static-libgcc -static-libstdc++ -s"
+    delay_libs
     $RC -I src/layer src/layer/layer.rc -O coff -o "$out/layer.res"
     $RC -I src/app src/app/app.rc -O coff -o "$out/app.res"
     $CXX $CXXFLAGS -shared $LAYER_SRC "$out/layer.res" -o "$out/phosphor_layer.dll" $LDFLAGS -lole32 -lshell32 -luuid
-    $CXX $CXXFLAGS -municode -mwindows $APP_SRC "$out/app.res" -o "$out/Phosphor.exe" $LDFLAGS $APP_LIBS
+    # Phosphor.exe, and the same program for the tests, which can also ask a local server for updates (never packed)
+    local objs="" f o jobs="" test=$out/test
+    mkdir -p "$out/obj" "$test"
+    for f in $APP_SRC; do
+        o=$out/obj/$(basename "$f" .cpp).o
+        $CXX $CXXFLAGS -municode -c "$f" -o "$o" & jobs="$jobs $!"
+        [ "$f" = src/app/update.cpp ] || objs="$objs $o"
+    done
+    $CXX $CXXFLAGS -DPHOSPHOR_TEST_SERVER -municode -c src/app/update.cpp -o "$test/update.o" & jobs="$jobs $!"
+    for f in $jobs; do wait "$f"; done
+    $CXX -municode -mwindows $objs "$out/obj/update.o" "$out/app.res" -o "$out/Phosphor.exe" $LDFLAGS $APP_LIBS
+    $CXX -municode -mwindows $objs "$test/update.o" "$out/app.res" -o "$test/Phosphor.exe" $LDFLAGS $APP_LIBS
     manifest '.\\\\phosphor_layer.dll' "$out/phosphor_layer.json"
     # Direct3D 12/11/10/9 and OpenGL module (loaded into listed games by Phosphor.exe), 64-bit and 32-bit
     dx_module x86_64 "$out" phosphor_dx.dll
@@ -106,7 +131,7 @@ build_windows() {
     # Screen-copy filter for browsers and Store apps (0.18): the Direct3D 11 pass over a copy of the screen
     $CXX $CXXFLAGS -DPHOSPHOR_NO_HDR_OUTPUT -municode -mwindows src/screen/phosphor_screen.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/layer/runtime.cpp \
         src/layer/status.cpp src/common/settings.cpp src/common/look.cpp "$out/app.res" -o "$out/phosphor_screen.exe" $LDFLAGS \
-        -ld3d11 -ldxgi -ldxguid -lole32 -lshell32 -luuid -ldwmapi -lruntimeobject
+        -L"$GEN/delay" -ldelay_d3d11 -ldelay_dxgi -ldxguid -lole32 -lshell32 -luuid -ldelay_dwmapi -lruntimeobject
     # Helper that loads the 32-bit module into 32-bit games (a 64-bit program can't start it there itself)
     i686-w64-mingw32-g++-posix $CXXFLAGS -municode -mwindows src/app/load32.cpp src/app/inject.cpp \
         -o "$out/phosphor_load32.exe" $LDFLAGS -lshell32
@@ -136,7 +161,7 @@ package() {
     [ "$edition" = experimental ] && dx=build/win/exp
     if [ -n "$edition" ]; then suffix="-$edition"; json=dist/latest-$edition.json; channel=$(printf ',\n  "channel": "%s"' "$edition"); fi
     local dist="dist/Phosphor-$VERSION$suffix" zipname="Phosphor-$VERSION$suffix-portable.zip"
-    no_screenshot_mode "$2"
+    release_checks "$2"
     rm -rf "$dist" "dist/$zipname" "$json"
     mkdir -p "$dist"
     cp "$2" "$out/phosphor_layer.dll" "$out/phosphor_layer.json" "$dx/phosphor_dx.dll" \
@@ -180,13 +205,25 @@ build_experimental() {
     package experimental "$out/exp/Phosphor.exe"
 }
 
-# A release must never hold the screenshot mode (APP_RULES "README screenshots").
-no_screenshot_mode() {
-    if python3 -c 'import sys; sys.exit("--screenshot-demo".encode("utf-16-le") in open(sys.argv[1], "rb").read())' "$1"; then
-        return 0
-    fi
-    echo "$1 holds the screenshot mode (--screenshot-demo): a release can't be built from it" >&2
-    exit 1
+# A release never holds the screenshot mode (APP_RULES "README screenshots") or the tests' update server, and its
+# programs are linked only to KnownDLLs, which Windows never takes from their folder.
+release_checks() {
+    local mark
+    for mark in --screenshot-demo PHOSPHOR_TEST_UPDATE_SERVER; do
+        if ! python3 -c 'import sys; sys.exit(sys.argv[2].encode("utf-16-le") in open(sys.argv[1], "rb").read())' "$1" "$mark"; then
+            echo "$1 holds $mark: a release can't be built from it" >&2
+            exit 1
+        fi
+    done
+    local exe other
+    for exe in "$1" build/win/phosphor_screen.exe build/win/phosphor_load32.exe; do
+        other=$(x86_64-w64-mingw32-objdump -p "$exe" | sed -n 's/.*DLL Name: //p' |
+            grep -viE '^((advapi32|comdlg32|gdi32|gdiplus|kernel32|msvcrt|ole32|shell32|user32)\.dll|api-ms-win-.*)$' || true)
+        if [ -n "$other" ]; then
+            echo "$exe loads these from its own folder first, use delay_libs:" $other >&2
+            exit 1
+        fi
+    done
 }
 
 # The screenshot build (README pictures): the Stable files with Phosphor.exe built with -DPHOSPHOR_SCREENSHOTS=1.

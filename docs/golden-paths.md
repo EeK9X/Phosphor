@@ -7,6 +7,8 @@ adds a feature or fixes a bug adds or changes its line.
 
 - Always: a first start asks how to keep the settings and writes nothing outside the app folder unless you say so. `firstrun_uninstall_test`
 - Always: no text is cut off, on any tab or settings page, at 70, 100 and 150% text size on a 4K screen at 300%. `text_fit_test`
+- If a settings copy keeps game profiles on another computer, they come back in Phosphor's own folder and Phosphor says so. `firstrun_uninstall_test`
+- If files named like Windows' DLLs sit next to Phosphor, it still starts and uses Windows' own. `system_dll_test`, `tests/windows/system_dll_test.ps1`
 - After uninstall: Cancel removes nothing, "keep" leaves only the settings, "delete" leaves nothing. `firstrun_uninstall_test`
 - Any broken or out-of-range value in `phosphor.ini` loads as a safe one. Unit tests
 

@@ -119,6 +119,9 @@ bool IsPortable();               // the Data folder exists
 //   portable: <Phosphor folder>\Profiles     standard: %APPDATA%\Phosphor\Profiles (roaming)
 //   or the folder set in phosphor.ini [paths] profiles = <folder> (so several Phosphor versions can share one).
 std::string ProfilesDir();
+// Settings text brought back from a copy, without a [paths] profiles= that isn't a folder on a drive of this PC
+// (X:\...): a network address there would have Phosphor contact that computer. `dropped` gets the folder left out.
+std::string WithoutRemoteProfiles(const std::string& text, std::string& dropped);
 std::string DefaultProfilesDir();
 std::string ProfilePath(const std::string& exeName);
 // Video players (0.16, the Videos tab): one shared look in phosphor.ini [video], over VideoFactorySettings (the

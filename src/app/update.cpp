@@ -94,12 +94,16 @@ struct Response {
 };
 
 // One GET of `host`+`path`, with no credentials. Redirects are returned, not followed.
-// Tests: PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:<port> sends every request there over plain HTTP.
 thread_local bool t_quick = false;   // 0.39: the start-up check gives up sooner than a button press
 
+// The test build (build/win/test/Phosphor.exe, never in a release) sends every request to
+// PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:<port> over plain HTTP.
 std::wstring TestServer() {
+#ifdef PHOSPHOR_TEST_SERVER
     wchar_t v[64] = {};
-    return GetEnvironmentVariableW(L"PHOSPHOR_TEST_UPDATE_SERVER", v, 64) ? v : L"";
+    if (GetEnvironmentVariableW(L"PHOSPHOR_TEST_UPDATE_SERVER", v, 64)) return v;
+#endif
+    return {};
 }
 
 Response Get(const std::wstring& host, const std::wstring& path, bool raw) {

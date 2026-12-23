@@ -121,6 +121,25 @@ check "delete: settings and files are gone" "[ ! -e '$OUT/app/Data/phosphor.ini'
 check "delete: no copy outside the folder" "[ ! -e '$ROAMING/Phosphor Settings' ]"
 quit
 
+# --- First start with a settings copy whose profiles folder is on another computer: this PC's folder is used instead
+fresh
+mkdir -p "$ROAMING/Phosphor Settings/Profiles"
+printf '[app]\r\ntheme=1\r\n[paths]\r\nprofiles=\\\\phosphor-test.invalid\\share\r\n' > "$ROAMING/Phosphor Settings/phosphor.ini"
+printf '[profile]\r\nglow=0.5\r\n' > "$ROAMING/Phosphor Settings/Profiles/mygame.exe.ini"
+(cd "$OUT/app" && wine Phosphor.exe >/dev/null 2>&1 &)
+drive Phosphor wait >/dev/null
+drive Phosphor button 101 >/dev/null; sleep 2         # Portable
+drive Phosphor wait >/dev/null
+drive Phosphor button 300 >/dev/null; sleep 4         # No copy
+drive Phosphor wait > "$OUT/restore.txt"
+shot 9-restored-profiles 3840x2160+0+0
+check "restore: says the profiles are now on this PC" "grep -q 'Your profiles are now on this PC' '$OUT/restore.txt'"
+drive Phosphor button 1 >/dev/null; sleep 6
+check "restore: the settings came back without the other computer" "grep -q '^theme=1' '$OUT/app/Data/phosphor.ini' && ! grep -q 'phosphor-test' '$OUT/app/Data/phosphor.ini'"
+check "restore: the game's profile is in Phosphor's own folder" "[ -f '$OUT/app/Profiles/mygame.exe.ini' ]"
+quit
+rm -rf "$ROAMING/Phosphor Settings"
+
 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 96 /f >/dev/null 2>&1
 kill $XPID 2>/dev/null
 exit $fail

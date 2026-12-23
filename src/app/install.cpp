@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -112,6 +113,19 @@ std::wstring FindBackup() {
     for (const std::wstring& d : {RoamingBackup(), OldRoamingBackup(), DocumentsBackup()})
         if (HasSettings(d)) return d;
     return {};
+}
+
+// Leaves a profiles folder on another computer out of settings that were just brought back. Returns that folder.
+std::wstring DropRemoteProfiles(const std::wstring& ini) {
+    std::string text, dropped;
+    {
+        std::ifstream in(ini.c_str(), std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), {});
+    }
+    const std::string kept = WithoutRemoteProfiles(text, dropped);
+    if (dropped.empty()) return {};
+    std::ofstream(ini.c_str(), std::ios::binary | std::ios::trunc) << kept;
+    return Utf8ToWide(dropped);
 }
 
 bool CopyKept(const std::wstring& from, const std::wstring& to) {
@@ -327,8 +341,13 @@ bool FirstRunSetup() {
         if (portable && oldSettings) MoveOldSettingsInto(dir, fr.restore.empty());
         if (!fr.restore.empty()) {
             CopyKept(fr.restore, dir);
+            const std::wstring remote = DropRemoteProfiles(dir + L"\\phosphor.ini");
             CopyProfiles(fr.restore + L"\\Profiles", Utf8ToWide(DefaultProfilesDir()));
             CopyPresets(fr.restore + L"\\Presets", Utf8ToWide(PresetsDir()));
+            if (!remote.empty())
+                ShowMessage(nullptr, DlgIcon::Info, L"Your profiles are now on this PC",
+                            L"The settings you brought back kept game profiles on another computer. To use that folder "
+                            L"again, choose it in Options.", remote);
         }
         WriteInstall(dir, portable, backup);
         MirrorBackup();

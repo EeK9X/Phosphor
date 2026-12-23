@@ -33,23 +33,33 @@ snap() { import -display :95 -window root "$OUT/$1.png" 2>/dev/null; }
 app() { (cd "$OUT" && DISPLAY=:95 wine fakeapp.exe "$@" >/dev/null 2>&1 &); }
 game() { (cd "$OUT" && DISPLAY=:95 PHOSPHOR_CONFIG="$WINCONFIG" timeout 120 wine dx11game.exe --frames 1000000 \
           --load phosphor_dx.dll --load-at 2 >/dev/null 2>&1 &); }
+# Waits up to 40 s for a line in the log (the stand-in app stays open for 26 s).
+logged() { for _ in $(seq 160); do grep -q "$1" "$OUT/phosphor.log" 2>/dev/null && return 0; sleep 0.25; done; return 1; }
+
+# Takes the picture once the filter shows in it, or after 20 s: on a slow machine the first filtered frame takes a while.
+snap_filtered() {
+    for _ in $(seq 40); do
+        snap "$1"; awk "BEGIN{exit !($(spread "$1") > 0.15)}" && return
+        sleep 0.5
+    done
+}
 
 # 1. Clean quit, then reopen
-app 14; sleep 3
-game; sleep 8; snap open1
-sleep 6; snap quit1          # the app quit at about 14 s
-app 30; sleep 5; snap reopen1
+app 26; sleep 3
+game; snap_filtered open1
+logged 'Filter off: Phosphor was closed'; sleep 1; snap quit1
+app 30; snap_filtered reopen1
 pkill -f dx11game.exe; pkill -f fakeapp.exe; sleep 2
 cp "$OUT/phosphor.log" "$OUT/clean.log" 2>/dev/null; rm -f "$OUT/phosphor.log"
 # 2. Crash (guiWindow left set)
-app 12 --crash; sleep 3
-game; sleep 8; snap open2
-sleep 7; snap crash2
+app 26 --crash; sleep 3
+game; snap_filtered open2
+logged 'Filter off: Phosphor was closed'; sleep 1; snap crash2
 pkill -f dx11game.exe; pkill -f fakeapp.exe; sleep 2
 cp "$OUT/phosphor.log" "$OUT/crash.log" 2>/dev/null; rm -f "$OUT/phosphor.log"
 # 3. Game started with the app closed (0.13 default): no filter until the app opens
 game; sleep 8; snap noapp3
-app 30; sleep 5; snap appopen3
+app 30; snap_filtered appopen3
 pkill -f dx11game.exe; pkill -f fakeapp.exe; sleep 2
 cp "$OUT/phosphor.log" "$OUT/noapp.log" 2>/dev/null; rm -f "$OUT/phosphor.log"
 # 4. An old "Filter after Phosphor quits" value (removed in 0.31): still no filter without the app, off after a quit
@@ -63,7 +73,6 @@ rm -f "$OUT/phosphor.log"
 # 5. Off with Ctrl+F10 in the game, then on again with the app's switch (0.6: the switch did nothing after the shortcut,
 #    because the filter's own saved state was still on). The app keeps the shortcut's state, then sends "on".
 sed -i '/filter_when_closed/d' "$OUT/phosphor.ini"
-logged() { for _ in $(seq 80); do grep -q "$1" "$OUT/phosphor.log" 2>/dev/null && return 0; sleep 0.25; done; return 1; }
 game; logged 'Filter waiting'
 app 60 --ctrl-f10 4 --switch-on 15 dx11game.exe
 logged 'Filter off (shortcut'; sleep 1; snap keyoff5
