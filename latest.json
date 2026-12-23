@@ -1,6 +1,6 @@
 {
-  "version": "0.42.0",
-  "notes": "- When you bring settings back from a copy that kept game profiles on another computer, the profiles now go in Phosphor's own folder. Phosphor tells you, and Options can point back to the other computer.\n- Phosphor loads Windows components only from the Windows folder.\n- The option Phosphor's own tests use for updates is no longer in the released app.\n",
-  "zip": "Phosphor-0.42.0-portable.zip",
-  "sha256": "9fcef65ed307b1f532d7e811e191b5f3dfa2d1a6953a93fd4736097eb9456262"
+  "version": "0.43.0",
+  "notes": "- Hold Ctrl+F6 in a game to see it without the filter; let go and the filter is back. Options has the shortcut.\n- New shape, Stretch to 4:3 (Picture page): shows DOS, SNES and NES games as wide as on an old monitor or TV when an emulator draws them with square pixels. Works in DirectX 9 and 11, OpenGL and Vulkan.\n- Browsers and Store apps: Phosphor now asks Windows 11 (24H2 and newer) for every frame of the video. Windows could hold some back.\n- Experimental: a CRT filter for old games that use DirectDraw or DirectX 8 and older. Phosphor copies the screen and goes into no game. The game has to fill the screen.\n- The text size slider is now a plain line with the circle, without a dot at each step. The five sizes are the same.\n- A preview of Phosphor for Linux, with its own download. It hasn't been tried with real games yet.\n",
+  "zip": "Phosphor-0.43.0-portable.zip",
+  "sha256": "1690ce1313da75e3467f62e20a5410a7f136da73165dec2156d26dbe719a49bb"
 }
