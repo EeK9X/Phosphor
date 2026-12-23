@@ -28,7 +28,7 @@ struct SignalParams {
     float cable[4];                    // luma sigma, chroma sigma, ghost offset, ghost strength
     int32_t decodeSrgb, lineAverage, frame;
     float black;                       // black level 0..0.1
-    int32_t limited, transpose;   // limited-range video; vertical game (the grid is transposed)
+    int32_t limited, transpose;   // limited-range video; vertical game (the grid is transposed), + 2 x the 480i field
     int32_t composite;            // real composite: 0 off, 1..3 console timing (settings.h)
     int32_t whiteNits;            // games in their own HDR: the nits of normal white (ApplyGameHdr)
 };
@@ -45,7 +45,7 @@ struct CrtParams {
     float convergence;                 // PackConvergence (look.h)
     float bezelSize, bezelReflect, bezelGlow;   // 0.14: tube and bezel
     int32_t curveType, bezelStyle, bezelExtended;
-    int32_t transpose;                 // vertical game: the rectangles above are for the transposed screen
+    int32_t transpose;                 // vertical game: the rectangles above are for the transposed screen; + 2 x the 480i field
     float ditherStep;                  // one output step (1/255 for 8 bits), 0 = no dither
 };
 static_assert(sizeof(CrtParams) == 128, "layout must match crt.frag");
@@ -169,8 +169,28 @@ struct BarFinder {
 // decodes on read (UNORM formats holding sRGB values).
 // outBits: bits per color of the back buffer (8 or 10), for the dither step.
 PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8);
-// The same for given settings (tests).
-PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8);
+// The same for given settings (tests). field: 480i's field for this frame, 1 or 2; 0 = every line.
+PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8,
+                         int field = 0);
+
+// 480i (0.45, Experimental): a TV drew every other line of the picture, then the lines between them, 60 fields a second.
+// Which field the next frame shows, called once per frame with the seconds since the last one: 1, 2, 1, 2... at 60 frames
+// a second. A faster game keeps each field for as many frames as it takes to stay near 60 fields: without vsync a 60 Hz
+// screen might otherwise show only every second frame, always the same field. 0 (every line at once) while the game is
+// slower than about 40 frames a second, where the switching would flicker badly. Once in 3600 fields one shows twice, so
+// an LCD panel never sees the same bright-dark swap for long, which can leave a faint temporary ghost on some of them.
+struct FieldClock {
+    double seconds = 1.0 / 30.0;   // smoothed frame time
+    bool running = false;
+    uint32_t fields = 0;           // fields begun so far
+    int32_t  held = 0;             // frames this field has been shown
+    int Next(double sinceLast);
+};
+// How far a field's lines sit from the grid's own place, in line heights (SignalParams / CrtParams transpose).
+inline float FieldShift(int32_t transpose) {
+    const int field = transpose >> 1;
+    return field ? 0.5f * (float)field - 0.75f : 0.0f;
+}
 
 // HDR output (0.25): the CRT pass writes linear scRGB into a 16-bit float swap chain. Paper
 // white comes from Windows' SDR content brightness, the headroom from the display's peak (crt.frag: encodeSrgb

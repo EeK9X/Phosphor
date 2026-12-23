@@ -162,6 +162,9 @@ format, its validation and canonical form are described in [`src/common/preset.h
   state, the status block and the app don't change, so nothing is saved.
 - CRT models set every look value at once (`ApplyModel` in `src/common/settings.cpp`); changing any of them switches
   the model to Custom.
+- 480i (0.45, Experimental, `interlaced`): `FieldClock` in `src/layer/runtime.cpp` picks this frame's field once per present, about 60 fields a second.
+  The grid is then one field, half the lines, moved a quarter of a line up or down in both passes (`fieldShift`). The
+  Experimental zip has its own `phosphor_layer.dll` for it. The screen copy and the mpv export always draw every line.
 - Resolution (0.23, `ResolutionChoices` in `src/common/settings.cpp`): TV line counts, then PC modes that also fix the
   width (`source_width`) so pixel art lands on the real grid: VGA 320 x 200 is 400 lines of 320 pixels (a VGA monitor
   draws each line twice), EGA 640 x 350, PC-98 640 x 400, PC-88 640 x 200. Picking the PC monitor model for a game on a
@@ -297,6 +300,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/auto_shape_test.sh` | Auto shape finds the black bars in Direct3D 11, 9 and OpenGL, and keeps the whole frame without bars; Stretch to 4:3 (measured on the screen) |
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
+| `tests/interlace_test.sh` | 480i (Experimental build): brightness and line places of both fields, moving lines in a stand-in game, still ones at 480p and in Stable, the Resolution list |
 | `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
 | `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve, a smooth reflection |

@@ -58,7 +58,8 @@ layout(push_constant) uniform Params {
     int   curveType;      // 0 spherical, 1 cylindrical
     int   bezelStyle;     // 0 none, 1 home TV, 2 PVM, 3 slim, 4 rounded; + 16 = dark gray plastic (0.31; else black)
     int   bezelExtended;  // 1 = the bezel reaches the screen's edges (side bars filled)
-    int   transpose;      // 1 = vertical game: the rectangles above are given for the transposed screen (x <-> y)
+    int   transpose;      // 1 = vertical game: the rectangles above are given for the transposed screen (x <-> y);
+                          // + 2 / + 4 = 480i (0.45): this frame is the first / second field, see fieldShift
     float ditherStep;     // one step of the output format (1/255 for 8 bits), 0 = no dither; HDR output: the headroom
 } P;
 
@@ -136,6 +137,10 @@ vec3 ditherHdr(vec3 scrgb, vec2 px) {
     return vec3(dot(c, vec3(1.660491, -0.587641, -0.072850)), dot(c, vec3(-0.124550, 1.132900, -0.008349)),
                 dot(c, vec3(-0.018151, -0.100579, 1.118730)));
 }
+
+// 480i (0.45): the grid is one field, every other line of the picture. The two fields' lines sit a quarter of a line height
+// above and below the grid's place, so they fall between each other. The signal pass reads the picture there too.
+float fieldShift() { int f = P.transpose >> 1; return f == 0 ? 0.0 : 0.5 * float(f) - 0.75; }
 
 // The signal at a position in cells (x continuous, line = line index).
 vec3 fetch(float x, float line) {
@@ -300,7 +305,7 @@ float roundRect(vec2 q, vec2 b, float r) {
 vec3 scanAt(vec2 p, float h) {
     p = clamp(p, 0.0, 1.0);
     float u = p.x;
-    float ys = p.y * P.srcSize.y;
+    float ys = clamp(p.y * P.srcSize.y - fieldShift(), 0.0, P.srcSize.y - 0.001);
     float li = floor(ys);
     float f = ys - li - 0.5;           // distance from the center of line li, in line heights
     vec3 base = lineColor(li, u);
@@ -337,7 +342,8 @@ vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, vec2 px, out float c
     cover = P.bezelExtended != 0 ? 1.0 : clamp(0.5 - dOuter, 0.0, 1.0);
     vec2 toCell = P.srcSize / P.outRect.zw;
     // The picture's light at the nearest point of its edge, softly blurred: it lights the bezel and the inner border.
-    vec3 edgeLight = blurAt((clamp(rel, -half_, half_) + half_) * toCell, 2.0) * P.brightness;
+    vec2 shift = vec2(0.0, fieldShift());
+    vec3 edgeLight = blurAt((clamp(rel, -half_, half_) + half_) * toCell - shift, 2.0) * P.brightness;
     // Inner glow: the picture's edge lighting the dark border between the picture and the bezel.
     vec3 col = P.bezelGlow * 0.25 * edgeLight * exp(-max(dPic, 0.0) / (0.012 * P.outRect.w));
     float onBezel = clamp(dOpen + 0.5, 0.0, 1.0);
@@ -350,7 +356,7 @@ vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, vec2 px, out float c
     if (o.x > 0.0) m.x = sign(rel.x) * max(half_.x - 1.6 * o.x, -half_.x);
     if (o.y > 0.0) m.y = sign(rel.y) * max(half_.y - 1.6 * o.y, -half_.y);
     float spreadCells = 1.5 + 0.8 * length(o) * toCell.y;
-    vec3 refl = reflBlurAt((m + half_) * toCell, clamp(spreadCells, 2.0, 3.0), px) * P.brightness;
+    vec3 refl = reflBlurAt((m + half_) * toCell - shift, clamp(spreadCells, 2.0, 3.0), px) * P.brightness;
     // Glossy bevel (steep, toward the glass) reflects most; the flat face a little, fading out across it.
     float bevel = 1.0 - smoothstep(shape.y * 0.6, shape.y, t);
     float k = P.bezelReflect * mix(0.010, 0.06, bevel) * exp(-max(0.0, dOpen - shape.y * T) / (0.3 * T));
@@ -377,8 +383,8 @@ vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, vec2 px, out float c
 
 void main() {
     // Vertical game: work on the transposed screen (see 6 at the top).
-    vec2 uv = P.transpose != 0 ? vUv.yx : vUv;
-    vec2 frag = P.transpose != 0 ? gl_FragCoord.yx : gl_FragCoord.xy;
+    vec2 uv = (P.transpose & 1) != 0 ? vUv.yx : vUv;
+    vec2 frag = (P.transpose & 1) != 0 ? gl_FragCoord.yx : gl_FragCoord.xy;
     vec2 s = uv * P.outSize;
     vec2 p = warp((s - P.outRect.xy) / P.outRect.zw);   // position on the picture, 0..1
     // Half a screen pixel in line heights, from how fast the line position changes here: on a curved screen the lines
@@ -451,7 +457,7 @@ void main() {
             top *= 1.0 / (1.0 - sHigh + sHigh * avg);
         }
 
-        if (P.glow > 0.0) col = mix(col, blurAt(vec2(u, clamp(p.y, 0.0, 1.0)) * P.srcSize, 1.0), P.glow);
+        if (P.glow > 0.0) col = mix(col, blurAt(vec2(u, clamp(p.y, 0.0, 1.0)) * P.srcSize - vec2(0.0, fieldShift()), 1.0), P.glow);
 
         col *= P.brightness;
         // Soft roll-off: values from 70 % up to the highest reachable value are eased into 70..100 % of what the

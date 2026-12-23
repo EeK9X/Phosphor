@@ -9,7 +9,8 @@
 //   LIMITED 0/1        limited-range video (16..235) stretched to full range
 //   TATE 0/1           vertical game: the grid is the frame's transpose
 // Registers: c0..c2 color matrix rows (w: tube gamma, ringing, noise), c3 inRect, c4 inSize.xy srcSize.xy,
-// c5 cable (luma sigma, chroma sigma, ghost offset, ghost strength), c6.x frame, c6.y black level. All of c0..c6 stay in use: the
+// c5 cable (luma sigma, chroma sigma, ghost offset, ghost strength), c6.x frame, c6.y black level, c6.zw 480i: where this
+// field's line starts in its cell and how much of the cell it is (0 and 1 without 480i). All of c0..c6 stay in use: the
 // compiler places its own constants right after the last register used. Keep in step with signal.frag.
 
 #ifndef LIMITED
@@ -47,7 +48,8 @@ float3 toLinear(float3 c) {
 
 float3 cellLight(float cx, float cy) {
     float2 d = IN_RECT.zw / SRC_SIZE;
-    float2 corner = IN_RECT.xy + float2(cx, cy) * d;
+    float2 corner = IN_RECT.xy + float2(cx, cy + c6.z) * d;
+    d.y *= c6.w;
     // Taps written out: Wine's compiler has no loops.
 #if TATE
 #define TAP_AT(i, j) toLinear(tex2Dlod(uImage, float4((corner + d * float2((i + 0.5) / NX, (j + 0.5) / NY)).yx, 0.0, 0.0)).rgb)

@@ -33,7 +33,8 @@ layout(push_constant) uniform Params {
     int   frame;        // frame counter, for noise
     float black;        // black level 0..0.1: the tube's brightness knob lifts black (0 = true black)
     int   limited;      // 1 = the game sends limited-range video (16..235): stretch it to full range
-    int   transpose;    // 1 = vertical game (TATE): lines run up and down; the grid is the frame's transpose
+    int   transpose;    // 1 = vertical game (TATE): lines run up and down; the grid is the frame's transpose;
+                        // + 2 / + 4 = 480i: this frame is the first / second field (crt.frag's fieldShift)
     int   composite;    // real composite: 0 off, 1 most consoles, 2 NES/SNES, 3 Mega Drive
     int   whiteNits;    // HDR games: the brightness of the game's normal white, 1.0 from here on
 } P;
@@ -56,6 +57,12 @@ vec3 toLinear(vec3 c) {
 vec3 cellLight(float cx, float cy) {
     vec2 d = P.inRect.zw / P.srcSize;              // cell size in uv
     vec2 corner = P.inRect.xy + vec2(cx, cy) * d;
+    // 480i: a cell of the grid holds two lines of the picture, and this field draws only the first or the second.
+    int field = P.transpose >> 1;
+    if (field != 0) {
+        d.y *= 0.5;
+        corner.y += float(field - 1) * d.y;
+    }
     vec2 pixels = d * P.inSize;                     // frame pixels per cell
     int nx = clamp(int(ceil(pixels.x * 0.5)), 1, 4);
     int ny = P.lineAverage != 0 ? clamp(int(ceil(pixels.y * 0.5)), 1, 4) : 1;
@@ -63,7 +70,7 @@ vec3 cellLight(float cx, float cy) {
     for (int j = 0; j < ny; ++j) {
         for (int i = 0; i < nx; ++i) {
             vec2 uv = corner + d * vec2((float(i) + 0.5) / float(nx), (float(j) + 0.5) / float(ny));
-            sum += toLinear(textureLod(uImage, P.transpose != 0 ? uv.yx : uv, 0.0).rgb);
+            sum += toLinear(textureLod(uImage, (P.transpose & 1) != 0 ? uv.yx : uv, 0.0).rgb);
         }
     }
     return sum / float(nx * ny);

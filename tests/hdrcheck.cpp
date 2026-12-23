@@ -3,6 +3,8 @@
 // patch must keep its brightness in nits and its color, highlights far above normal white included. What is brighter than
 // the screen can show comes out as bright as the screen goes, in the same color. Runs under Wine or on
 // Windows. Exit code 0 when every case matches.
+// hdrcheck.exe --480i checks 480i (0.45) the same way: both fields as bright as the whole picture, their lines half a line
+// apart, and each showing its own lines of the picture.
 
 #include <windows.h>
 #include <d3d11.h>
@@ -10,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -127,9 +130,81 @@ float Half(uint16_t h) {
     return (h & 0x8000) ? -v : v;
 }
 
+ID3D11PixelShader *gSignalPs, *gCrtPs;
+
+// The light of each screen row (0..1) for a 1920 x 960 SDR picture whose rows are gray levels: 2 pixels a line at 480 lines.
+std::vector<double> Rows480(const Settings& st, int field, uint8_t (*level)(int y)) {
+    constexpr int h = 960;
+    std::vector<uint32_t> px;
+    for (int y = 0; y < h; ++y) px.insert(px.end(), W, level(y) * 0x010101u | 0xff000000u);
+    const rt::PassParams p = rt::MakeParamsFor(st, W, h, false, true, 8, field);
+    ID3D11Texture2D* game = Texture(DXGI_FORMAT_R8G8B8A8_UNORM, W, h, D3D11_BIND_SHADER_RESOURCE, px.data(), W * 4);
+    ID3D11Texture2D* signal = Texture(DXGI_FORMAT_R16G16B16A16_FLOAT, rt::kSignalTexW, rt::kSignalTexH,
+                                      D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, nullptr, 0);
+    ID3D11Texture2D* out = Texture(DXGI_FORMAT_R32G32B32A32_FLOAT, W, h, D3D11_BIND_RENDER_TARGET, nullptr, 0);
+    ID3D11Texture2D* read = Texture(DXGI_FORMAT_R32G32B32A32_FLOAT, W, h, 0, nullptr, 0);
+    Draw(gSignalPs, game, signal, &p.signal, sizeof(p.signal), (int)p.srcW, (int)p.srcH);
+    Draw(gCrtPs, signal, out, &p.crt, sizeof(p.crt), W, h);
+    gCtx->CopyResource(read, out);
+    D3D11_MAPPED_SUBRESOURCE m{};
+    std::vector<double> rows;
+    if (SUCCEEDED(gCtx->Map(read, 0, D3D11_MAP_READ, 0, &m)))
+        for (int y = 80; y < 880; ++y) rows.push_back(((const float*)((const uint8_t*)m.pData + (size_t)y * m.RowPitch))[4 * (W / 2) + 1]);
+    for (ID3D11Texture2D* t : {game, signal, out, read}) t->Release();
+    return rows;
+}
+double Mean(const std::vector<double>& v) {
+    double s = 0;
+    for (double x : v) s += x;
+    return v.empty() ? -1 : s / (double)v.size();
+}
+// Where the lines sit: the phase of the pattern that repeats every 4 rows (a field's line), in lines.
+double LinePhase(const std::vector<double>& v) {
+    std::complex<double> s;
+    for (size_t y = 0; y < v.size(); ++y) s += v[y] * std::polar(1.0, -2 * 3.14159265358979 * (double)y / 4.0);
+    return std::arg(s) / (2 * 3.14159265358979);
+}
+
+int Check480i(Settings st) {
+    int failures = 0;
+    auto check = [&](const char* what, bool ok, double a, double b) {
+        std::printf("%s 480i: %s (%.4f, %.4f)\n", ok ? "PASS" : "FAIL", what, a, b);
+        failures += !ok;
+    };
+    st.sourceLines = 480;
+    st.interlaced = true;
+    st.mask = 0;
+    st.lineAverage = false;
+    using Level = uint8_t (*)(int);
+    for (const Level flat : {Level([](int) { return (uint8_t)60; }), Level([](int) { return (uint8_t)128; }), Level([](int) { return (uint8_t)225; })}) {   // below where the lines' peaks clip
+        const double whole = Mean(Rows480(st, 0, flat));
+        const std::vector<double> a = Rows480(st, 1, flat), b = Rows480(st, 2, flat);
+        check("the first field is as bright as the whole picture", std::fabs(Mean(a) - whole) < 0.01 * whole, Mean(a), whole);
+        check("so is the second", std::fabs(Mean(b) - whole) < 0.01 * whole, Mean(b), whole);
+        double apart = std::fabs(LinePhase(a) - LinePhase(b));
+        apart = std::min(apart, 1.0 - apart);
+        check("their lines are half a line apart", std::fabs(apart - 0.5) < 0.02, apart, 0.5);
+    }
+    const Level stripes = [](int y) { return (uint8_t)((y / 2) % 2 == 0 ? 225 : 0); };   // every other line of the 480 white
+    for (const bool average : {false, true}) {   // Game type: Pixel art, 3D
+        st.lineAverage = average;
+        const double first = Mean(Rows480(st, 1, stripes)), second = Mean(Rows480(st, 2, stripes)), white = Mean(Rows480(st, 0, [](int) { return (uint8_t)225; }));
+        check("each field shows its own lines of the picture", std::fabs(first - white) < 0.02 * white && second < 0.02 * white, first, second);
+    }
+    // The glow stays in place: on a picture that gets brighter from top to bottom, both fields give the same light. Glow
+    // half a line off between them would show as 0.001.
+    st.lineAverage = false;
+    st.glow = 0.5f;
+    st.scanStrength = 0.0f;
+    const Level ramp = [](int y) { return (uint8_t)std::lround(255 * std::pow((y / 2) / 480.0, 1 / 2.2)); };
+    const double g1 = Mean(Rows480(st, 1, ramp)), g2 = Mean(Rows480(st, 2, ramp));
+    check("the glow stays in place", std::fabs(g1 - g2) < 0.0003, g1, g2);
+    return failures ? 1 : 0;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &gDev, nullptr, &gCtx))) {
         std::printf("FAIL no Direct3D 11 device\n");
         return 2;
@@ -137,11 +212,10 @@ int main() {
     ID3DBlob* code = Compile(kVertex, "vs_4_0");
     ID3D11VertexShader* vs = nullptr;
     gDev->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &vs);
-    ID3D11PixelShader *signalPs = nullptr, *crtPs = nullptr;
     code = Compile(signal_ps40_hlsl, "ps_4_0");
-    gDev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &signalPs);
+    gDev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &gSignalPs);
     code = Compile(crt_ps40_hlsl, "ps_4_0");
-    gDev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &crtPs);
+    gDev->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &gCrtPs);
     D3D11_SAMPLER_DESC sd{};
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -171,6 +245,7 @@ int main() {
     st.saturation = 1.0f;
     st.phosphors = 0;
     st.brightness = 1.0f;
+    if (argc > 1 && std::strcmp(argv[1], "--480i") == 0) return Check480i(st);
 
     int failures = 0;
     for (const bool hdr10 : {true, false})
@@ -198,8 +273,8 @@ int main() {
                                               D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, nullptr, 0);
             ID3D11Texture2D* out = Texture(format, W, H, D3D11_BIND_RENDER_TARGET, nullptr, 0);
             ID3D11Texture2D* read = Texture(format, W, H, 0, nullptr, 0);
-            Draw(signalPs, game, signal, &p.signal, sizeof(p.signal), (int)p.srcW, (int)p.srcH);
-            Draw(crtPs, signal, out, &p.crt, sizeof(p.crt), W, H);
+            Draw(gSignalPs, game, signal, &p.signal, sizeof(p.signal), (int)p.srcW, (int)p.srcH);
+            Draw(gCrtPs, signal, out, &p.crt, sizeof(p.crt), W, H);
             gCtx->CopyResource(read, out);
             D3D11_MAPPED_SUBRESOURCE m{};
             if (FAILED(gCtx->Map(read, 0, D3D11_MAP_READ, 0, &m))) return 2;

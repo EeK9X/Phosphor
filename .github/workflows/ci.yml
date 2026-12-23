@@ -265,6 +265,11 @@ jobs:
         timeout-minutes: 25
         run: bash tests/hdr_game_test.sh
 
+      - name: "Filter test: 480i (Experimental)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/interlace_test.sh
+
       - name: "UI test: CRT model sample picture and Undo"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10

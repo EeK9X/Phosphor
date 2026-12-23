@@ -5,6 +5,11 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.45.0
+Experimental only
+- Experimental: 480i, for PS2, GameCube and Dreamcast games. It draws every other line and then the lines between them, 60 times a second, as an older TV did. Pick it under Resolution on the Picture page.
+- 480i shimmers and flickers on fine lines, like the real thing. When a game runs slower than about 40 fps, you get 480p until it speeds up again.
+
 ## 0.44.0
 - When HDR is on for a game, Windows HDR now also goes back off if Phosphor crashes or is ended while the game runs. If Windows refuses at first, Phosphor tries again.
 - New slider, Corner softness (Tube page): softens the picture toward the corners, as on an old wide-angle tube. Off by default.

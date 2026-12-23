@@ -20,6 +20,7 @@
 #include <string>
 
 #include "../src/layer/status.h"
+#include "game_status.h"
 
 namespace {
 
@@ -221,6 +222,11 @@ int main(int argc, char** argv) {
             UINT support = 0;
             const HRESULT asked = g_swap->CheckColorSpaceSupport(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, &support);
             std::fprintf(g_out, "asked about HDR10: hr=0x%08lx\n", (unsigned long)asked);
+        }
+        // As in a real game, the player turns HDR on once the filter is there: Phosphor's hooks can take a second to go in.
+        if (f == hdr10At && !load.empty() && f < frames - 60 && !PhosphorSeesFrames()) {
+            ++hdr10At;
+            Sleep(50);
         }
         if (f == hdr10At) {
             hr = g_swap->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);

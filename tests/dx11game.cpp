@@ -1,7 +1,7 @@
 // Test stand-in for a Direct3D 11 or 10 game. Runs under Wine or on Windows.
 //   dx11game.exe [--api d3d11|d3d10] [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N]
 //                [--format unorm|srgb|bgra|rgb10|fp16] [--msaa N] [--flip] [--status-out FILE] [--hold-at N]
-//                [--minimize-at N] [--hdr10-at N]
+//                [--minimize-at N] [--hdr10-at N] [--small]
 // Draws color bars and a moving white box (uploaded from the CPU), presents with Present(1, 0).
 // Before each present it binds a render target, viewport and topology of its own, and checks after the present
 // that they are still bound: Phosphor must put the game's pipeline state back exactly.
@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../src/layer/status.h"
+#include "game_status.h"
 
 namespace {
 
@@ -248,6 +249,7 @@ int main(int argc, char** argv) {
         else if (k == "--status-out") statusOut = next();
         else if (k == "--load-early") early = true;
         else if (k == "--flip") flip = true;
+        else if (k == "--small") g_width = 400, g_height = 300;   // fast enough for 60 fps on a software driver
         else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--pillarbox") g_pillarbox = true;
         else if (k == "--msaa") g_msaa = (UINT)std::atoi(next().c_str());
@@ -340,6 +342,11 @@ int main(int argc, char** argv) {
             ShowWindow(hwnd, SW_MINIMIZE);
             std::fprintf(g_out, "minimized: %d\n", IsIconic(hwnd) ? 1 : 0);
             std::fflush(g_out);
+        }
+        // As in a real game, the player turns HDR on once the filter is there: Phosphor's hooks can take a second to go in.
+        if (f == hdr10At && !load.empty() && f < frames - 60 && !PhosphorSeesFrames()) {
+            ++hdr10At;
+            Sleep(50);
         }
         if (f == hdr10At) {
             IDXGISwapChain3* swap3 = nullptr;

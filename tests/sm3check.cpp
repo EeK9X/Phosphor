@@ -82,6 +82,7 @@ struct Case {
     int tate = 0;         // vertical game: positions transposed
     int dither = 0;       // dither the encoded output
     int focus = 0;        // corner focus, percent
+    int field = 0;        // 480i: 1 or 2
 };
 
 ID3D11Device* gDev;
@@ -241,6 +242,9 @@ int main(int argc, char** argv) {
         // 0.44 corner focus, alone and with misconvergence (the two share a parameter).
         {"corner focus", 240, false, 0, 0.0f, 2.4f, 1, 1, 1, 3, 0.5f, 0.3f, 0.1f, 0.0f, 1.0f, 1.1f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 100},
         {"corner focus, misconvergence, curve, pixel art", 240, true, 0, 0.0f, 2.4f, 1, 1, 2, 4, 0.5f, 0.3f, 0.0f, 0.0f, 1.0f, 1.1f, 1, 0.4f, 0, 0.7f, 0, 0, 0.0f, 0, 0, 0, 60},
+        // 0.45 480i: one field, half the lines, a quarter of a line up or down.
+        {"480i, first field, composite, curve", 240, false, 3, 0.0f, 2.4f, 1, 1, 1, 3, 0.5f, 0.3f, 0.1f, 0.1f, 1.0f, 1.1f, 0, 0.4f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 0, 1},
+        {"480i, second field, 4:3, scanlines at 60 %, bezel, glow", 240, true, 0, 0.0f, 2.4f, 1, 1, 2, 4, 0.5f, 0.3f, 0.0f, 0.1f, 0.6f, 1.1f, 0, 0.0f, 0, 0.0f, 1, 0, 0.0f, 0, 0, 0, 0, 2},
         {"vertical game, slot mask in highlights, curve, bezel", 480, false, 3, 0.0f, 2.4f, 1, 1, 2, 4, 0.7f, 0.6f, 0.1f, 0.0f, 1.0f, 1.2f, 0, 0.5f, 0, 0.0f, 1, 0, 0.0f, 0, 1, 0},
     };
     const float samplesPerLine[5][2] = {{0, 0}, {600, 300}, {440, 140}, {300, 110}, {240, 80}};
@@ -286,14 +290,15 @@ int main(int argc, char** argv) {
         sp.frame = 37;
         sp.black = c.black;
         sp.limited = c.limited;
-        sp.transpose = c.tate;
+        sp.transpose = c.tate | c.field << 1;
         const int srcW = (int)sp.srcW, srcH = (int)sp.srcH;
         // The Direct3D 9 version of the same constants (d3d9.cpp): c0..c5 as above, c6.x the frame.
         float sc[28];
         std::memcpy(sc, &sp, 24 * sizeof(float));
         sc[24] = (float)(sp.frame % 1024);
         sc[25] = c.black;
-        sc[26] = sc[27] = 0.0f;
+        sc[26] = c.field == 2 ? 0.5f : 0.0f;
+        sc[27] = c.field ? 0.5f : 1.0f;
 
         CrtParams cp{};
         cp.outRect[0] = (float)picX;
@@ -326,17 +331,17 @@ int main(int argc, char** argv) {
         cp.bezelReflect = 1.2f;
         cp.bezelGlow = 0.4f;
         cp.bezelExtended = c.bezelExtended;
-        cp.transpose = c.tate;
+        cp.transpose = sp.transpose;
         cp.ditherStep = c.dither ? 1.0f / 255.0f : 0.0f;
         const float cc[32] = {cp.outRect[0], cp.outRect[1], cp.outRect[2], cp.outRect[3], cp.outW, cp.outH, cp.srcW, cp.srcH,
                               cp.texW, cp.texH, cp.scanStrength, cp.beamMin, cp.beamMax, cp.maskStrength, cp.maskHighlights,
                               cp.blur, cp.glow, cp.brightness, cp.curve, cp.convergence,
                               0.3275911f, 1.061405429f, -1.453152027f, 1.421413741f,
-                              -0.284496736f, 0.254829592f, 0.70710678f, 5040.0f,
+                              -0.284496736f, 0.254829592f, c.field ? 0.5f * c.field - 0.75f : 0.0f, 5040.0f,
                               cp.bezelSize, cp.bezelReflect, cp.bezelGlow, cp.ditherStep};
 
         // The variants d3d9.cpp would pick (SignalKey / CrtKey).
-        const double cellPx = sp.inRect[2] * Wt / sp.srcW, linePx = (double)Ht / sp.srcH;
+        const double cellPx = sp.inRect[2] * Wt / sp.srcW, linePx = (double)Ht / sp.srcH * (c.field ? 0.5 : 1.0);
         const float sy = sp.cable[0], sch = sp.cable[1], sr = sp.row1[3] > 0.0f ? std::max(1.0f, sy * 1.5f) : 0.0f;
         const int radius = (int)std::min(6.0, std::ceil(2.5 * std::max({sy, sch, sr})));
         char sd[8][8], cd[15][8];

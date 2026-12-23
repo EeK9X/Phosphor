@@ -78,9 +78,10 @@ sampler2D uSignal : register(s0);
 #define DITHER 0
 #endif
 // Fixed numbers sent as constants (Wine's compiler gives every literal a register of its own, and there are only 224):
-// c5 = erf coefficients 0.3275911, 1.061405429, -1.453152027, 1.421413741; c6 = -0.284496736, 0.254829592, (unused), 5040.
+// c5 = erf coefficients 0.3275911, 1.061405429, -1.453152027, 1.421413741; c6 = -0.284496736, 0.254829592, 480i's line shift (rt::FieldShift), 5040.
 #define ERF_A c5
 #define ERF_B c6
+#define FIELD_SHIFT c6.z
 
 float3 toEncoded(float3 c) {
 #if ENCODE
@@ -216,7 +217,7 @@ float roundRect(float2 q, float2 b, float r) {
 float3 scanAt(float2 p, float h) {
     p = saturate(p);
     float u = p.x;
-    float ys = min(p.y * SRC_SIZE.y, SRC_SIZE.y - 0.001);
+    float ys = min(max(p.y * SRC_SIZE.y - FIELD_SHIFT, 0.0), SRC_SIZE.y - 0.001);
     float li = floor(ys);
     float f = ys - li - 0.5;
     Taps taps = spotTaps(u);
@@ -300,7 +301,8 @@ float3 bezelAt(float2 rel, float dOpen, float dPic, float2 px, out float cover) 
     cover = saturate(0.5 - dOuter);
 #endif
     float2 toCell = SRC_SIZE / OUT_RECT.zw;
-    float3 edgeLight = blurAt((clamp(rel, -hf, hf) + hf) * toCell, 2.0) * BRIGHTNESS;
+    float2 shift = float2(0.0, FIELD_SHIFT);
+    float3 edgeLight = blurAt((clamp(rel, -hf, hf) + hf) * toCell - shift, 2.0) * BRIGHTNESS;
     float3 col = BEZEL_GLOW * 0.25 * edgeLight * exp(-max(dPic, 0.0) / (0.012 * OUT_RECT.w));
     float onBezel = saturate(dOpen + 0.5);
     float t = saturate(dOpen / T);
@@ -309,7 +311,7 @@ float3 bezelAt(float2 rel, float dOpen, float dPic, float2 px, out float cover) 
     float2 out_ = saturate(o * 1e8);
     float2 m = lerp(rel, sg * max(hf - 1.6 * o, -hf), out_);
     float spreadCells = 1.5 + 0.8 * length(o) * toCell.y;
-    float3 refl = reflBlurAt((m + hf) * toCell, clamp(spreadCells, 2.0, 3.0), px) * BRIGHTNESS;
+    float3 refl = reflBlurAt((m + hf) * toCell - shift, clamp(spreadCells, 2.0, 3.0), px) * BRIGHTNESS;
     float bevel = 1.0 - sstep(BZ.y * 0.6, BZ.y, t);
     float k = BEZEL_REFLECT * lerp(0.010, 0.06, bevel) * exp(-max(0.0, dOpen - BZ.y * T) / (0.3 * T));
     float corner = sstep(0.0, 0.35 * T, min(o.x, o.y));
@@ -428,7 +430,7 @@ float4 main(float2 uvIn : TEXCOORD0, PIXEL_POS_TYPE vposIn : PIXEL_POS) : PIXEL_
 #endif
 
 #if GLOW
-    col = lerp(col, blurAt(p * SRC_SIZE, 1.0), GLOW_AMOUNT);
+    col = lerp(col, blurAt(p * SRC_SIZE - float2(0.0, FIELD_SHIFT), 1.0), GLOW_AMOUNT);
 #endif
 
     col *= BRIGHTNESS;
