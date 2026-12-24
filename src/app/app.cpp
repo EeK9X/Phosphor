@@ -4027,7 +4027,10 @@ bool RenamePreset(const PresetEntry& e, std::wstring& newPath) {
         ReadPresets();
         return false;
     }
-    if (_wcsicmp(path.c_str(), e.path.c_str()) != 0) DeleteFileW(e.path.c_str());
+    if (_wcsicmp(path.c_str(), e.path.c_str()) != 0) {
+        DeleteFileW(e.path.c_str());
+        ForgetInBackup(e.path);
+    }
     MirrorBackup();
     ReadPresets();
     newPath = path;
@@ -4094,6 +4097,7 @@ bool PresetDetails(std::wstring path) {   // true: the preset was used (close th
             if (Confirm(L"Delete “" + Utf8ToWide(e.p.name) + L"”?", L"This can't be undone. Export it first to keep a copy.",
                         L"Delete")) {
                 DeleteFileW(e.path.c_str());
+                ForgetInBackup(e.path);
                 MirrorBackup();
                 ReadPresets();
                 InvalidateRect(g_hwnd, nullptr, FALSE);

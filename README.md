@@ -96,7 +96,7 @@ written elsewhere unless you choose the standard setup on the first start. The f
 ## Settings copy
 
 On the first start you can choose to keep a copy of your settings outside the app folder
-(`%APPDATA%\Phosphor Settings` or a folder you pick), so they survive deleting the app. A new copy of Phosphor
+(`%APPDATA%\Phosphor Settings`, or a `Phosphor Settings` folder inside one you pick), so they survive deleting the app. A new copy of Phosphor
 offers to restore them.
 
 ## Updates

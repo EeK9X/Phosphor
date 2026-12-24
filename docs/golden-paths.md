@@ -10,6 +10,8 @@ adds a feature or fixes a bug adds or changes its line.
 - If a settings copy keeps game profiles on another computer, they come back in Phosphor's own folder and Phosphor says so. `firstrun_uninstall_test`
 - If files named like Windows' DLLs sit next to Phosphor, it still starts and uses Windows' own. `system_dll_test`, `tests/windows/system_dll_test.ps1`
 - After uninstall: Cancel removes nothing, "keep" leaves only the settings, "delete" leaves nothing. `firstrun_uninstall_test`
+- Files that aren't Phosphor's survive a start, the settings copy and both uninstall choices, wherever Phosphor was unzipped. `other_files_test`
+- The settings copy keeps its game profiles when their drive isn't connected or another PC shares it. `other_files_test`, unit tests
 - Any broken or out-of-range value in `phosphor.ini` loads as a safe one. Unit tests
 
 ## The filter in a game
