@@ -34,6 +34,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
   picture.
 - Optional screen curve, color fringing and bezels that reflect the picture.
 - Profiles per game, presets you can save, share as small `.phosphor` files and import, and a preset library.
+- Pick over the game: a small panel over the running game to try presets and CRT models live, then keep one or undo.
 - Preset suggestions for emulators and retro collections (the console is recognized on your PC; nothing is sent anywhere), and a saved look per console inside RetroArch.
 - Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
 - Optional filter for full-screen video in browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player). Video

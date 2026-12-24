@@ -41,6 +41,7 @@ ini() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | awk -F' *= *' -v k="$1" '$0=
 browse() { drive "Browse presets" expect "Groups:" "$@"; }
 picker() { drive "Pick over the game" expect "Showing:" "$@"; }
 S=3
+pick_over() { drive - click $(( 486 * S )) $(( 78 * S )) >/dev/null; }   # the button at the top of the CRT filter tab
 
 start
 drive - click 450 66 >/dev/null                         # CRT filter tab
@@ -97,7 +98,7 @@ sleep 1
 check "Close changes nothing" "[ '$(ini saturation)' = 0.00 ]"
 
 # Pick over the game: opens at the group of the preset in use (TV, Black-and-white set).
-drive - send 9106 >/dev/null
+pick_over
 OUTTXT=$(picker 0)
 echo "$OUTTXT" | head -6 | sed 's/^/    /'
 shot 5-picker
@@ -114,7 +115,7 @@ sleep 1
 check "Undo puts the look back" "[ '$(ini cable)' = 4 ] && [ '$(ini saturation)' = 0.00 ]"
 check "the main window comes back" "drive - visible | grep -q 'main visible'"
 
-drive - send 9106 >/dev/null
+pick_over
 picker 493 >/dev/null                                   # CRT models
 OUTTXT=$(picker $(( 700 + 1 )))                         # Sony BVM
 sleep 1
@@ -124,7 +125,7 @@ picker 490 >/dev/null                                   # Keep
 sleep 1
 check "Keep keeps the pick" "[ '$(ini crt_model)' = 2 ] && drive - visible | grep -q 'main visible'"
 
-drive - send 9106 >/dev/null
+pick_over
 picker 0 >/dev/null
 drive - key PhosphorPicker 40 >/dev/null                # Down: the next model (Trinitron TV) once it rests
 sleep 1
@@ -149,7 +150,15 @@ LOG=$(tr -d '\r' < "$OUT/game/fakegame.log" 2>/dev/null)
 echo "$LOG" | grep 'exe=conker' | tail -3 | sed 's/^/    game: /'
 check "next again, then previous, comes back to it" \
     "[ \"\$(echo \"\$LOG\" | grep 'exe=conker' | tail -1 | sed 's/.*mask=/mask=/')\" = \"\$(echo \"\$LOG\" | grep 'exe=conker' | tail -3 | head -1 | sed 's/.*mask=/mask=/')\" ] && [ \"\$(echo \"\$LOG\" | grep 'exe=conker' | tail -2 | head -1 | sed 's/.*mask=/mask=/')\" != \"\$(echo \"\$LOG\" | grep 'exe=conker' | tail -1 | sed 's/.*mask=/mask=/')\" ]"
+# The button is blue only while the game shown runs. The last click was on it, so it has the lighter blue of a button
+# being pointed at, which nothing else on the tab has then.
+blue() { shot "$1"; convert "$OUT/$1.png" -format '%c' histogram:info:- | awk -F: '/#2E80DE/{n=$1} END{print n+0}'; }
+RUNNING=$(blue 7-running)
 DISPLAY=:97 wine taskkill /f /im conker.exe >/dev/null 2>&1
+
+sleep 6
+ENDED=$(blue 7-ended)
+check "the button is blue while the game runs, plain after it ends ($RUNNING, then $ENDED blue pixels)" "[ $RUNNING -gt 20000 ] && [ $ENDED -eq 0 ]"
 
 # Options: the five in-game shortcuts.
 drive - click 744 66 >/dev/null                         # Options tab
@@ -167,9 +176,10 @@ drive - send 9103 >/dev/null
 browse 0 >/dev/null
 shot 8-light-browse
 browse 2 >/dev/null
-drive - send 9106 >/dev/null
+drive - click $(awk -v s=4.5 'BEGIN{printf "%d %d", 486*s, 78*s}') >/dev/null    # Pick over the game at 150%
 picker 0 >/dev/null
 shot 9-light-picker
+check "the button opens the panel at text size 150%" "picker 0 | grep -q Showing:"
 picker 491 >/dev/null
 quit
 kill $XPID 2>/dev/null

@@ -85,7 +85,7 @@ for SIZE in ${SIZES:-100 70 150}; do
         drive "Browse presets" expect "Groups:" 2 >/dev/null
         # Pick over the game: CRT models (a model is in use), then presets.
         : > "$LOG"
-        drive - send 9106 >/dev/null
+        click 1458 234   # its button, on the CRT filter tab
         drawn "Up and Down try a CRT model"
         drive "Pick over the game" expect "Showing:" 492 >/dev/null
         drawn "Up and Down try a preset"
