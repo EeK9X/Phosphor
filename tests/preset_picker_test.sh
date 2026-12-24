@@ -150,7 +150,15 @@ LOG=$(tr -d '\r' < "$OUT/game/fakegame.log" 2>/dev/null)
 echo "$LOG" | grep 'exe=conker' | tail -3 | sed 's/^/    game: /'
 check "next again, then previous, comes back to it" \
     "[ \"\$(echo \"\$LOG\" | grep 'exe=conker' | tail -1 | sed 's/.*mask=/mask=/')\" = \"\$(echo \"\$LOG\" | grep 'exe=conker' | tail -3 | head -1 | sed 's/.*mask=/mask=/')\" ] && [ \"\$(echo \"\$LOG\" | grep 'exe=conker' | tail -2 | head -1 | sed 's/.*mask=/mask=/')\" != \"\$(echo \"\$LOG\" | grep 'exe=conker' | tail -1 | sed 's/.*mask=/mask=/')\" ]"
+# The button is blue only while the game shown runs. The last click was on it, so it has the lighter blue of a button
+# being pointed at, which nothing else on the tab has then.
+blue() { shot "$1"; convert "$OUT/$1.png" -format '%c' histogram:info:- | awk -F: '/#2E80DE/{n=$1} END{print n+0}'; }
+RUNNING=$(blue 7-running)
 DISPLAY=:97 wine taskkill /f /im conker.exe >/dev/null 2>&1
+
+sleep 6
+ENDED=$(blue 7-ended)
+check "the button is blue while the game runs, plain after it ends ($RUNNING, then $ENDED blue pixels)" "[ $RUNNING -gt 20000 ] && [ $ENDED -eq 0 ]"
 
 # Options: the five in-game shortcuts.
 drive - click 744 66 >/dev/null                         # Options tab

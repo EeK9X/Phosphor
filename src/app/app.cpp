@@ -2243,7 +2243,7 @@ std::wstring SliderValueText(const SliderDef& s) {
 }
 
 // The game whose settings the CRT filter tab shows is the one running now.
-bool SelectedIsRunning() { return g_hasCurrent && SectionForProc(g_current) == g_section; }
+bool SelectedIsRunning() { return g_hasCurrent && _wcsicmp(g_sectionPath.c_str(), g_current.path.c_str()) == 0; }
 
 void DrawButtonShape(gp::Graphics& g, const Widget& w, bool primary) {
     COLORREF fill = g_pressed == w.id ? col::pressed : Hot(w.id) ? col::hover : col::surface;
@@ -3235,7 +3235,7 @@ std::wstring DropdownText(int id) {
         if (IsDefaults()) return L"Default settings";
         if (IsVideoSection()) return L"Video players";
         std::wstring name = SelectedName();
-        if (g_hasCurrent && _wcsicmp(g_sectionPath.c_str(), g_current.path.c_str()) == 0) name += L"  (running)";
+        if (SelectedIsRunning()) name += L"  (running)";
         return name;
     }
     return StepperText(id);
