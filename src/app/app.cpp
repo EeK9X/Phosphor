@@ -166,6 +166,7 @@ static_assert(kVidListY + kRowH * kVisibleVidRows + 12 <= kGameButtonsY, "Videos
 
 // CRT filter tab: the model card on the left, the settings card on the right
 constexpr float kCtxY = 60, kCtxH = 36;  // "Settings for" bar
+constexpr float kGamePickW = 284, kPickOverX = kMargin + 92 + kGamePickW + 12, kPickOverW = 148;   // 412 to 560, where the Filter label starts
 constexpr float kPanelY = 108;
 constexpr float kModelX = kMargin, kModelW = 240;
 constexpr float kModelRowY = 148, kModelRowH = 24;   // 24 since 0.23: seven rows in the space six had
@@ -280,6 +281,7 @@ enum WidgetId : int {
     W_MASK_SOFT,       // 0.35: Screen page, soft stripes (aperture grille)
     W_SUGGEST_TRY,     // 0.38: Games tab, the suggested preset's "Try it" (or "Get it")
     W_SUGGEST_NOT,     // 0.38: Games tab, "Not now" for the suggestion
+    W_PICK_OVER,       // 0.46: CRT filter tab, "Pick over the game" (was in the Presets menu)
     W_ROW = 100,      // + row index (0 = defaults)
     W_REMOVE = 300,   // + row index
     W_MODEL_ROW = 400,   // + model (CRT model list)
@@ -1816,7 +1818,8 @@ void DrawPixels(HDC dc, int x, int y, int w, int h, const std::vector<uint32_t>&
 }
 
 void LayoutFilter() {
-    g_widgets.push_back({W_GAME_PICK, kDropdown, Rc(kMargin + 92, kCtxY, 300, kCtxH)});
+    g_widgets.push_back({W_GAME_PICK, kDropdown, Rc(kMargin + 92, kCtxY, kGamePickW, kCtxH)});
+    g_widgets.push_back({W_PICK_OVER, kButton, Rc(kPickOverX, kCtxY, kPickOverW, kCtxH)});
     g_widgets.push_back({W_FILTER, kSwitch, Rc(kWidth - kMargin - 28 - 8 - 44, kCtxY + 6, 44, 24)});
     AddLabel(kWidth - kMargin - 28 - 8 - 44 - 8 - 48, kCtxY, 48, kCtxH, W_FILTER);
     for (int slot = 0; slot < kModelSlots; ++slot)
@@ -2239,6 +2242,9 @@ std::wstring SliderValueText(const SliderDef& s) {
     return buf;
 }
 
+// The game whose settings the CRT filter tab shows is the one running now.
+bool SelectedIsRunning() { return g_hasCurrent && SectionForProc(g_current) == g_section; }
+
 void DrawButtonShape(gp::Graphics& g, const Widget& w, bool primary) {
     COLORREF fill = g_pressed == w.id ? col::pressed : Hot(w.id) ? col::hover : col::surface;
     if (primary) fill = g_pressed == w.id ? RGB(30, 96, 176) : Hot(w.id) ? RGB(46, 128, 222) : col::accentFill;
@@ -2509,6 +2515,7 @@ void PaintSample(HDC dc, int m) {
 
 void PaintFilterShapes(gp::Graphics& g) {
     if (const Widget* w = Find(W_GAME_PICK)) DrawDropdownShape(g, *w);
+    if (const Widget* w = Find(W_PICK_OVER)) DrawButtonShape(g, *w, SelectedIsRunning());   // blue while its game runs
     if (const Widget* w = Find(W_FILTER)) DrawSwitch(g, *w, ShownFilterOn());
 
     // model card
@@ -2575,6 +2582,8 @@ const Preset& PresetAt(int i);
 void PaintFilterText(HDC dc) {
     Text(dc, L"Settings for", Rc(kMargin, kCtxY, 88, kCtxH), g_fontBody, col::muted, kLine);
     if (const Widget* w = Find(W_GAME_PICK)) DrawDropdownText(dc, *w);
+    if (const Widget* w = Find(W_PICK_OVER))
+        Text(dc, L"Pick over the game", w->rc, g_fontStrong, SelectedIsRunning() ? col::onAccent : col::text, kLine | DT_CENTER);
     Text(dc, L"Filter", Rc(kWidth - kMargin - 28 - 8 - 44 - 8 - 48, kCtxY, 48, kCtxH), g_fontBody, col::text, kLine | DT_RIGHT);
     Text(dc, ShownFilterOn() ? L"On" : L"Off", Rc(kWidth - kMargin - 28, kCtxY, 28, kCtxH), g_fontBody, col::muted, kLine);
 
@@ -4185,7 +4194,7 @@ void PickOverGameWindow() {
         g_edit.enabledAtStart = enabled;
         ChangedEdit(true);
     };
-    if (g_hasCurrent && SectionFor(g_current.path) == g_section) h.screenOf = g_current.window ? g_current.window : MainWindowOf(g_current.pid);
+    if (SelectedIsRunning()) h.screenOf = g_current.window ? g_current.window : MainWindowOf(g_current.pid);
     // Opens where the look in use is: its preset's group, else its model.
     const int active = ActivePreset();
     if (active >= 0) {
@@ -4220,7 +4229,7 @@ void StepPresetForGame(int dir) {
 
 // The ids are kept from older versions for the UI tests: Manage (9103) opens Browse presets now, More (9104) opens it
 // at the person's own presets.
-enum { kMenuSave = 9100, kMenuImport, kMenuPaste, kMenuBrowse, kMenuMore, kMenuLibrary, kMenuPick, kMenuSuggest, kMenuFirst = 9200 };
+enum { kMenuSave = 9100, kMenuImport, kMenuPaste, kMenuBrowse, kMenuMore, kMenuLibrary, kMenuSuggest = 9107, kMenuFirst = 9200 };
 void GetNewPresets();
 void PresetCommand(int pick);
 constexpr int kMenuPresets = 10;   // the person's own presets shown in the menu; the rest are in Browse presets
@@ -4278,7 +4287,6 @@ void OpenPresetsMenu() {
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (list.empty() ? MF_GRAYED : 0), kMenuBrowse, L"Browse presets\u2026");
-    AppendMenuW(menu, MF_STRING, kMenuPick, L"Pick over the game\u2026");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuSave, L"Save these settings as a preset\u2026");
     AppendMenuW(menu, MF_STRING, kMenuImport, L"Import preset from file\u2026");
@@ -4485,7 +4493,6 @@ void PresetCommand(int pick) {
     else if (pick == kMenuImport) ImportPresetDialog();
     else if (pick == kMenuPaste) PastePreset();
     else if (pick == kMenuBrowse) BrowsePresetsWindow(false);
-    else if (pick == kMenuPick) PickOverGameWindow();
     else if (pick == kMenuLibrary) GetNewPresets();
     else if (pick == kMenuMore) BrowsePresetsWindow(true);
     else if (pick == kMenuSuggest) {   // 0.38: on brings back the suggestions the person said "Not now" for too
@@ -4794,6 +4801,7 @@ void Activate(int id, int x) {
     else if (w->kind == kModelRow) PickModel(id - W_MODEL_ROW);
     else if (id == W_MODEL_UNDO) UndoModel();
     else if (id == W_PRESETS) OpenPresetsMenu();
+    else if (id == W_PICK_OVER) PickOverGameWindow();
     else if (id == W_UPD_CHECK) CheckForUpdates();
     else if (id == W_UPD_AUTO) SetAutoCheck(!AutoCheckEnabled());
     else if (id == W_SOURCE) ShellExecuteW(g_hwnd, L"open", kSourceUrl, nullptr, nullptr, SW_SHOWNORMAL);
@@ -5197,6 +5205,8 @@ const wchar_t* TipText(int id) {
     case W_OPT_TRAYSTART: return L"Needs Start with Windows. When Phosphor starts with Windows, it goes straight to the tray instead of opening its window.";
     case W_OPT_NOTGAMES: return L"Programs that aren't games\nPrograms you marked \u201cNot a game\u201d on the Games tab. Phosphor never shows them as the game. Browsers, launchers, chat, Windows' own apps and other common programs are never games already.";
     case W_OPT_THEME: return L"Phosphor's colors. Match Windows follows your Windows app mode (Settings, Personalization, Colors).";
+    case W_PICK_OVER: return L"Pick over the game\nPhosphor steps aside for a small panel on the game's screen. Try presets and CRT models live in the game, "
+                             L"then keep one or undo.";
     case W_PRESETS: return L"Presets\nSave the settings shown here as a preset, use one on this game, or import and share presets "
                            L"as small .phosphor files. You can also drop a .phosphor file on this window.";
     case W_MODEL_UNDO: {

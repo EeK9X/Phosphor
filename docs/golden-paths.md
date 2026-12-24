@@ -42,6 +42,7 @@ adds a feature or fixes a bug adds or changes its line.
 - After picking PC monitor and then a TV model, or pressing Undo, Game type is what it was before. `pc_monitor_test`
 - After Reset or Discard on a settings page, only that page changes. `page_reset_test`
 - Using a preset applies everything in it, even if only the Black level differs from the current look. `presets_test`
+- The Pick over the game button on the CRT filter tab opens the panel over the game; Keep keeps the look, Undo puts the old one back. `preset_picker_test`
 - A preset used in the video look leaves Game type alone. `presets_test`
 - If a pasted or imported preset is damaged, it's refused and nothing is added. `presets_test`
 - If a downloaded preset has the wrong checksum, it's refused. Your own presets are never changed. `preset_library_test`

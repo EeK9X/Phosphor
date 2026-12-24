@@ -62,10 +62,11 @@ PRESETS: SAVE, SHARE AND IMPORT
 - Browse presets: every preset with a small picture, by group or by search, and a large picture of the one
   you select. Nothing changes until you press Use. More... exports (a .phosphor file to send), copies as
   text (to paste in a chat or forum), renames, or deletes or removes the selected preset.
-- Pick over the game: Phosphor steps aside and a small panel opens at the bottom left of the game's screen.
-  Up and Down try presets (or CRT models) live in the game, Left and Right change the group. Keep keeps the
-  look, Undo (or Esc) puts back the one you had. Works over windowed and borderless games; in exclusive
-  fullscreen use the in-game shortcuts Ctrl+F7 and Ctrl+F8 (previous and next preset) instead.
+- Pick over the game, the button at the top of the CRT filter tab: Phosphor steps aside and a small panel
+  opens at the bottom left of the game's screen. Up and Down try presets (or CRT models) live in the game,
+  Left and Right change the group. Keep keeps the look, Undo (or Esc) puts back the one you had. Works over
+  windowed and borderless games; in exclusive fullscreen use the in-game shortcuts Ctrl+F7 and Ctrl+F8
+  (previous and next preset) instead.
 - Get new presets: adds presets from Phosphor's own preset library on GitHub, only when you choose it. You see the new
   presets first, then "Add". They show under "Downloaded" in the Presets menu and can be used, exported
   or removed; your own presets are never changed. A removed preset isn't added again unless you choose

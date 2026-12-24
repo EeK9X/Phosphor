@@ -5,6 +5,9 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.46.0
+- Pick over the game now has its own button at the top of the CRT filter tab, blue while the game runs. It used to be in the Presets menu.
+
 ## 0.45.0
 Experimental only
 - Experimental: 480i, for PS2, GameCube and Dreamcast games. It draws every other line and then the lines between them, 60 times a second, as an older TV did. Pick it under Resolution on the Picture page.
