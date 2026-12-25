@@ -19,22 +19,10 @@ static const wchar_t *kMain = L"Phosphor-Rust.Main";
 static HWND g_main;
 static HWND Main() { return g_main = FindWindowW(kMain, nullptr); }
 
+// The open question, also before the main window is there.
 static HWND Dialog() {
-    // The newest visible window of the program that isn't the main one.
-    static HWND found;
-    found = nullptr;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(Main(), &pid);
-    EnumWindows([](HWND h, LPARAM p) -> BOOL {
-        DWORD own = 0;
-        GetWindowThreadProcessId(h, &own);
-        if (own == DWORD(p) && h != g_main && IsWindowVisible(h) && (GetWindowLongW(h, GWL_STYLE) & WS_CAPTION)) {
-            found = h;
-            return FALSE;
-        }
-        return TRUE;
-    }, pid);
-    return found;
+    HWND d = FindWindowW(L"TDialog", nullptr);
+    return d && IsWindowVisible(d) ? d : nullptr;
 }
 
 static long long Ask(unsigned long long n) {

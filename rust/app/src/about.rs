@@ -8,7 +8,7 @@ use appkit::update::{self, UPDATE_ROW_H};
 use phosphor_core::VERSION;
 
 use crate::Phosphor;
-use crate::widgets::{FOOTER, HALF, LEFT_X, RIGHT_X, heading};
+use crate::widgets::{FOOTER, HALF, LEFT_X, RIGHT_X, WIDE, heading};
 
 const UPDATE: u32 = 500;
 const LICENSE: u32 = 505;
@@ -25,11 +25,18 @@ const IDEAS: &str = "Shader ideas from public CRT research: CRTSim and CRTSim-Re
 impl Phosphor {
     pub fn about_page(&mut self, ui: &mut Ui, y: f32) {
         let p = ui.colors();
-        let h = FOOTER + 44.0;
-        let r = rect(LEFT_X, y, HALF, h);
+        let up = rect(LEFT_X, y, WIDE, UPDATE_ROW_H + 52.0);
+        ui.card(up);
+        update::row(ui, UPDATE, rect(up.x, up.y + 4.0, up.w, UPDATE_ROW_H), &mut self.updater);
+        let text = "Phosphor contacts GitHub to look for a newer version (once a day while the box above is on, and when you press the \
+                    button), and when you choose Get new presets. GitHub sees your IP address. Nothing else is sent.";
+        ui.paragraph(text, rect(up.x + 16.0, up.y + UPDATE_ROW_H + 6.0, up.w - 32.0, 40.0), Font::Small, p.text2);
+
+        let y = up.bottom() + 16.0;
+        let r = rect(LEFT_X, y, HALF, FOOTER + 44.0 - up.h - 16.0);
         ui.card(r);
         let (x, w) = (r.x + 16.0, r.w - 32.0);
-        ui.text("Phosphor", rect(x, y + 14.0, w, 28.0), Font::Title, p.text, LEFT);
+        ui.text(self.host.info().name, rect(x, y + 14.0, w, 28.0), Font::Title, p.text, LEFT);
         let mut line = y + 48.0;
         for text in [&format!("Version {VERSION}"), "Developed by EeK9X", "License: GPL-3.0 · © 2026 EeK9X"] {
             ui.text(text, rect(x, line, w, 20.0), Font::Body, p.text, LEFT);
@@ -57,29 +64,22 @@ impl Phosphor {
             }
         }
         ui.tip("What the filter did in your games, for bug reports. It stays on your PC.");
-        line += 48.0;
-        ui.divider(x, line, w);
-        heading(ui, x, line + 12.0, w, "Credits");
-        line += 40.0;
-        line += ui.paragraph(CREDITS, rect(x, line, w, 120.0), Font::Small, p.text2) + 8.0;
-        ui.paragraph(IDEAS, rect(x, line, w, 140.0), Font::Small, p.text2);
 
-        let up = rect(RIGHT_X, y, HALF, UPDATE_ROW_H + 124.0);
-        ui.card(up);
-        update::row(ui, UPDATE, rect(up.x, up.y + 4.0, up.w, UPDATE_ROW_H), &mut self.updater);
-        let text = "Phosphor contacts GitHub to look for a newer version (once a day while the box above is on, and when you press the \
-                    button), and when you choose Get new presets. GitHub sees your IP address. Nothing else is sent.";
-        ui.paragraph(text, rect(up.x + 16.0, up.y + UPDATE_ROW_H + 16.0, up.w - 32.0, 96.0), Font::Small, p.text2);
-
-        let code = rect(RIGHT_X, up.bottom() + 16.0, HALF, 80.0);
-        ui.card(code);
-        heading(ui, code.x + 16.0, code.y + 12.0, w, "Source code");
-        ui.text("Free and open source:", rect(code.x + 16.0, code.y + 42.0, 200.0, 20.0), Font::Body, p.text2, LEFT);
+        let r = rect(RIGHT_X, y, HALF, r.h);
+        ui.card(r);
+        let x = r.x + 16.0;
+        heading(ui, x, r.y + 12.0, w, "Source code");
+        ui.text("Free and open source:", rect(x, r.y + 42.0, 200.0, 20.0), Font::Body, p.text2, LEFT);
         let after = ui.c.text_width("Free and open source:", Font::Body) + 6.0;
-        if ui.link(SOURCE, code.x + 16.0 + after, code.y + 42.0, "github.com/EeK9X/Phosphor", Font::Body).0 {
+        if ui.link(SOURCE, x + after, r.y + 42.0, "github.com/EeK9X/Phosphor", Font::Body).0 {
             sys::open("https://github.com/EeK9X/Phosphor/tree/rust");
         }
         ui.tip("Opens Phosphor's page on GitHub in your browser.");
+        ui.divider(x, r.y + 78.0, w);
+        heading(ui, x, r.y + 90.0, w, "Credits");
+        let line = r.y + 118.0;
+        let used = ui.paragraph(CREDITS, rect(x, line, w, 120.0), Font::Small, p.text2) + 8.0;
+        ui.paragraph(IDEAS, rect(x, line + used, w, 180.0), Font::Small, p.text2);
     }
 
     fn show_license(&self) {
