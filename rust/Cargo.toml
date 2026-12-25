@@ -1,12 +1,19 @@
 [workspace]
 resolver = "3"
-members = ["core", "oracle"]
+members = ["core", "oracle", "win", "d3d", "dx", "layer", "screen", "load32"]
+default-members = ["core", "oracle"]
 
 [workspace.package]
 version = "0.46.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
+
+[workspace.dependencies]
+phosphor-core = { path = "core" }
+phosphor-d3d = { path = "d3d" }
+phosphor-win = { path = "win" }
+windows = { version = "=0.101.0", default-features = false, features = ["std"] }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

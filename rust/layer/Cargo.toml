@@ -1,0 +1,26 @@
+[package]
+name = "phosphor-layer"
+description = "Phosphor inside Vulkan games: a Vulkan layer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "phosphor_rust_layer"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+phosphor-core.workspace = true
+phosphor-win.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+]
+
+[lints]
+workspace = true

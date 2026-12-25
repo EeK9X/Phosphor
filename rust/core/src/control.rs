@@ -6,7 +6,7 @@
 //! again on the next frame.
 
 use std::array;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*, fence};
+use std::sync::atomic::{AtomicU32, Ordering::*, fence};
 
 use crate::hotkeys::{Hotkey, Hotkeys};
 use crate::settings::{FIELD_COUNT, FIELDS, Settings};
@@ -54,8 +54,8 @@ pub enum Target {
 pub struct ControlBlock {
     magic: AtomicU32,
     version: AtomicU32,
-    /// The app's window, 0 when it is closed.
-    pub window: AtomicU64,
+    /// The app's window, 0 when it is closed. Windows keeps handles within 32 bits, so 32-bit games can use it too.
+    pub window: AtomicU32,
     sequence: AtomicU32,
     generation: AtomicU32,
     exe: [AtomicU32; EXE_WORDS],
@@ -115,7 +115,7 @@ impl Default for ControlBlock {
         ControlBlock {
             magic: AtomicU32::new(0),
             version: AtomicU32::new(0),
-            window: AtomicU64::new(0),
+            window: AtomicU32::new(0),
             sequence: AtomicU32::new(0),
             generation: AtomicU32::new(0),
             exe: array::from_fn(zero),

@@ -1,0 +1,14 @@
+{
+    "file_format_version": "1.2.0",
+    "layer": {
+        "name": "VK_LAYER_PHOSPHOR_rust_crt",
+        "type": "GLOBAL",
+        "library_path": ".\\phosphor_rust_layer.dll",
+        "api_version": "1.3.0",
+        "implementation_version": "4600",
+        "description": "Phosphor CRT filter 0.46.0-rust.1",
+        "functions": {
+            "vkNegotiateLoaderLayerInterfaceVersion": "vkNegotiateLoaderLayerInterfaceVersion"
+        }
+    }
+}

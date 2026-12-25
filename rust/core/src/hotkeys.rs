@@ -59,6 +59,9 @@ impl Hotkey {
     pub fn mods(self) -> u32 {
         self.0 >> 16
     }
+    pub fn ctrl_alt_shift(self) -> [bool; 3] {
+        [CTRL, ALT, SHIFT].map(|m| self.mods() & m != 0)
+    }
 
     /// "Ctrl+F10"; empty for none.
     pub fn name(self) -> String {

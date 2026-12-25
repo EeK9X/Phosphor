@@ -1,0 +1,25 @@
+[package]
+name = "phosphor-load32"
+description = "Loads Phosphor's 32-bit part into a 32-bit game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "phosphor_rust_load32"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+phosphor-core.workspace = true
+phosphor-win.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+]
+
+[lints]
+workspace = true

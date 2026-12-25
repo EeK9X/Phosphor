@@ -1,0 +1,24 @@
+[package]
+name = "phosphor-d3d"
+description = "The Direct3D 11 pass and what the Direct3D passes share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+phosphor-core.workspace = true
+phosphor-win.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+]
+
+[lints]
+workspace = true

@@ -1,0 +1,27 @@
+[package]
+name = "phosphor-dx"
+description = "Phosphor inside Direct3D 9 to 12 and OpenGL games"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "phosphor_rust_dx"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+phosphor-core.workspace = true
+phosphor-win.workspace = true
+phosphor-d3d.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+]
+
+[lints]
+workspace = true
