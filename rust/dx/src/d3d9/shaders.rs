@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::ffi::CStr;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use phosphor_core::params::{Crt, Signal};
@@ -23,12 +24,12 @@ VSOut main(VSIn i) { VSOut o; o.pos = i.pos; o.uv = i.uv; return o; }
 pub type Code = Arc<[u32]>;
 
 /// The names are the shader sources' (`signal_sm3.hlsl`, `crt_sm3.hlsl`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Variant {
     Signal { decode: bool, nx: u32, ny: u32, radius: u32, ring: bool, ghost: bool, limited: bool, tate: bool },
     Crt(CrtVariant),
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CrtVariant {
     encode: bool,
     spot: bool,
@@ -183,8 +184,13 @@ pub fn pixel(variant: Variant) -> Option<Code> {
     }
     let made = std::iter::successors(Some(variant), |v| v.simpler()).find_map(|v| {
         let code = code(&(v.defines() + v.source()), c"ps_3_0").filter(|c| fits_registers(c))?;
-        if v != variant {
-            log!("{NAME}: this computer's shader compiler needs a simpler pass ({v:?}).");
+        static LOGGED: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+        let (pass, logged) = match v {
+            Variant::Signal { .. } => ("signal", &LOGGED[0]),
+            Variant::Crt(_) => ("CRT", &LOGGED[1]),
+        };
+        if v != variant && !logged.swap(true, Relaxed) {
+            log!("{NAME}: this computer's shader compiler needs a simpler {pass} pass for some looks.");
         }
         Some(code)
     });
