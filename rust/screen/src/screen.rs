@@ -1,12 +1,14 @@
 //! The main thread: watches which window is in front, and starts and stops the filter over it.
 
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use phosphor_core::VERSION;
 use phosphor_core::control::{MSG_SCREEN_GAME, SCREEN_CLASS};
 use phosphor_win::game::game;
+use phosphor_win::places::anti_cheat;
 use phosphor_win::{handle, log, wide};
 use windows::Win32::Foundation::{
     COLORREF, ERROR_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WPARAM,
@@ -19,7 +21,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Owned, PCWSTR, Result, w};
 
 use crate::capture::{Capture, End};
-use crate::{notice, target, testing};
+use crate::target::{self, Front, Target};
+use crate::{notice, testing};
 
 // From the copy's thread, with the copy's number in lParam.
 /// wParam 1: the first filtered picture is up. 0: hide it.
@@ -141,6 +144,8 @@ struct Screen {
     unsupported: bool,
     /// The installed version's screen copy runs.
     stands_aside: bool,
+    /// The program last looked at for anti-cheat, and whether it has any.
+    checked: Option<(PathBuf, bool)>,
     /// Moves of the watched program's windows, and its process. Moves of every window on the PC would come with each step
     /// of the mouse.
     moves: Option<(Hook, u32)>,
@@ -164,6 +169,7 @@ impl Screen {
             tries: 0,
             unsupported: false,
             stands_aside: false,
+            checked: None,
             moves: None,
         })
     }
@@ -196,16 +202,17 @@ impl Screen {
         self.capture = None;
     }
 
-    fn start(&mut self, target: target::Target, exe: Option<&str>) {
+    fn start(&mut self, target: Target, front: &Front) {
         self.stop();
-        game().act_for(exe.map(|exe| (exe, self.game)));
+        let exe = front.path.file_name().unwrap_or_default().to_string_lossy();
+        game().act_for(front.is_game.then_some((exe.as_ref(), self.game)));
         let r = target.screen;
         let (width, height) = (r.right - r.left, r.bottom - r.top);
         let flags = SWP_NOACTIVATE | SWP_HIDEWINDOW;
         // SAFETY: a window of this thread.
         let _ = unsafe { SetWindowPos(self.overlay.0, Some(HWND_TOPMOST), r.left, r.top, width, height, flags) };
         self.last_id += 1;
-        self.capture = Capture::start(self.last_id, self.main.0, self.overlay.0, target, exe.is_some()).ok();
+        self.capture = Capture::start(self.last_id, self.main.0, self.overlay.0, target, front.is_game).ok();
         if self.capture.is_none() {
             self.ended(End::NotStarted);
         }
@@ -222,19 +229,30 @@ impl Screen {
         runs
     }
 
+    /// Programs with anti-cheat are left alone, whatever the lists say.
+    fn has_anti_cheat(&mut self, front: &Front) -> bool {
+        if self.checked.as_ref().is_none_or(|c| c.0 != front.path) {
+            let found = anti_cheat(&front.path);
+            if let Some(name) = found {
+                log!("Screen copy: {name} found next to this program, so it is left alone.");
+            }
+            self.checked = Some((front.path.clone(), found.is_some()));
+        }
+        self.checked.as_ref().is_some_and(|c| c.1)
+    }
+
     /// Looks at the window in front: starts, keeps or stops the filter.
     fn look(&mut self) {
         let front = target::front(self.game);
-        let watched = front.as_ref().filter(|f| f.watched).map(|f| f.pid);
+        let nothing_in_front = front.is_none();
+        let front = front.unwrap_or_default();
+        let watched = front.watched.then_some(front.pid);
         if watched != self.moves.as_ref().map(|m| m.1) {
             self.moves = watched.map(|pid| (Hook::new(EVENT_OBJECT_LOCATIONCHANGE, pid), pid));
         }
-        let target = front.as_ref().and_then(|f| f.target);
-        match target {
+        match front.target {
             Some(t) if self.capture.as_ref().is_some_and(|c| c.target == t) => return,
-            Some(t) if !self.unsupported && !self.other_version_runs() => {
-                self.start(t, front.as_ref().and_then(|f| f.game.as_deref()));
-            }
+            Some(t) if !self.unsupported && !self.other_version_runs() && !self.has_anti_cheat(&front) => self.start(t, &front),
             _ => {
                 self.tries = 0;
                 if self.capture.is_some() {
@@ -245,8 +263,8 @@ impl Screen {
         }
         // An old game that isn't in full screen yet: look again every second, as some change windows without a word. And
         // while nothing is in front, as Windows may not say when the same window is back.
-        let game_in_front = |f: &target::Front| self.game != 0 && f.pid == self.game;
-        if self.capture.is_none() && target.is_none() && front.as_ref().is_none_or(game_in_front) {
+        let game_in_window = self.game != 0 && front.pid == self.game && front.target.is_none();
+        if self.capture.is_none() && (game_in_window || nothing_in_front) {
             self.look_in(1000);
         }
     }

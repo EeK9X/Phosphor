@@ -1,6 +1,7 @@
 //! Which window to filter: an old game or a listed app that is in front and covers its whole screen.
 
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::path::PathBuf;
 
 use phosphor_core::profiles::{VideoSwitches, list_has, read};
 use phosphor_core::text::file_name;
@@ -34,8 +35,10 @@ pub struct Front {
     pub watched: bool,
     /// It covers its screen.
     pub target: Option<Target>,
-    /// The old game's file name.
-    pub game: Option<String>,
+    /// The old game, not an app.
+    pub is_game: bool,
+    /// The program's file; empty when it isn't watched or can't be found out.
+    pub path: PathBuf,
 }
 
 pub fn front_window() -> Option<HWND> {
@@ -58,7 +61,7 @@ pub fn class_name(window: HWND) -> String {
     String::from_utf16_lossy(&buf[..usize::try_from(n).unwrap_or(0).min(buf.len())])
 }
 
-fn process_name(pid: u32) -> String {
+fn process_path(pid: u32) -> String {
     let mut buf = vec![0u16; 32_768];
     let mut len = buf.len() as u32;
     // SAFETY: the process is closed when this returns; Windows writes at most `len` characters.
@@ -69,7 +72,7 @@ fn process_name(pid: u32) -> String {
         })
     };
     let len = if known.is_ok() { buf.len().min(len as usize) } else { 0 };
-    file_name(&String::from_utf16_lossy(&buf[..len])).to_string()
+    String::from_utf16_lossy(&buf[..len])
 }
 
 unsafe extern "system" fn find_core_window(window: HWND, found: LPARAM) -> BOOL {
@@ -84,14 +87,14 @@ unsafe extern "system" fn find_core_window(window: HWND, found: LPARAM) -> BOOL 
 /// The program behind a window. Store apps show in a frame window of ApplicationFrameHost.exe; the app itself owns the
 /// CoreWindow inside it.
 fn program(window: HWND, pid: u32) -> String {
-    let exe = process_name(pid);
-    if !exe.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
-        return exe;
+    let path = process_path(pid);
+    if !file_name(&path).eq_ignore_ascii_case("ApplicationFrameHost.exe") {
+        return path;
     }
     let mut core = HWND::default();
     // SAFETY: `core` outlives the call.
     let _ = unsafe { EnumChildWindows(Some(window), Some(find_core_window), LPARAM(&raw mut core as isize)) };
-    if core.is_invalid() { exe } else { process_name(process_of(core)) }
+    if core.is_invalid() { path } else { process_path(process_of(core)) }
 }
 
 fn covered_screen(window: HWND) -> Option<Target> {
@@ -121,12 +124,14 @@ pub fn front(game: u32) -> Option<Front> {
     }
     let pid = process_of(window);
     let is_game = game != 0 && pid == game;
-    let is_app = || {
-        VideoSwitches::read(&folders().read_settings()).screen && {
-            let list = read(&folders().screen_apps());
-            !list.is_empty() && list_has(&list, &program(window, pid))
-        }
-    };
-    let watched = is_game || is_app();
-    Some(Front { pid, watched, target: covered_screen(window).filter(|_| watched), game: is_game.then(|| program(window, pid)) })
+    let list =
+        if VideoSwitches::read(&folders().read_settings()).screen { read(&folders().screen_apps()) } else { String::new() };
+    if !is_game && list.is_empty() {
+        return Some(Front { pid, ..Default::default() });
+    }
+    let path = program(window, pid);
+    if !is_game && !list_has(&list, file_name(&path)) {
+        return Some(Front { pid, ..Default::default() });
+    }
+    Some(Front { pid, watched: true, target: covered_screen(window), is_game, path: path.into() })
 }
