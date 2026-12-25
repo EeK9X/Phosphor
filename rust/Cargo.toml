@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "oracle", "win", "d3d", "dx", "layer", "screen", "load32"]
+members = ["core", "oracle", "win", "d3d", "dx", "layer", "screen", "load32", "appkit", "app"]
 default-members = ["core", "oracle"]
 
 [workspace.package]

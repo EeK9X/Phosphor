@@ -46,6 +46,7 @@ pub struct Home {
     /// Folder with the copy of the settings.
     pub copy: Option<PathBuf>,
     hooks: Hooks,
+    restored: Option<PathBuf>,
 }
 
 /// Result of [`start`].
@@ -58,6 +59,8 @@ pub struct Started {
     pub autostart: bool,
     /// Just updated.
     pub updated: bool,
+    /// Folder the settings were restored from in this first run, for files an older version kept next to them.
+    pub restored: Option<PathBuf>,
     _single: sys::SingleInstance,
 }
 
@@ -99,13 +102,14 @@ pub fn start(info: &'static AppInfo, hooks: Hooks) -> Option<Started> {
         theme::set(mode, size);
     }
     home.sync_autostart();
-    Some(Started { home, store, settings, autostart, updated, _single: single })
+    let restored = home.restored.take();
+    Some(Started { restored, home, store, settings, autostart, updated, _single: single })
 }
 
 impl Home {
     pub fn new(info: &'static AppInfo, exe: PathBuf, hooks: Hooks) -> Home {
         let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
-        Home { info, data: dir.join("Data"), dir, exe, copy: None, hooks }
+        Home { info, data: dir.join("Data"), dir, exe, copy: None, hooks, restored: None }
     }
 
     fn settings_file(&self) -> PathBuf {
@@ -285,7 +289,14 @@ impl Home {
         if fsx::write_replace(&self.settings_file(), text.as_bytes()).is_err() {
             return false;
         }
-        _ = self.copy_extras(&dir, &self.data);
+        if let Err(e) = self.copy_extras(&dir, &self.data) {
+            self.tell(
+                None,
+                "Not everything was restored",
+                &format!("Some files are still in:\n{}\n{e}", dir.display()),
+            );
+        }
+        self.restored = Some(dir.clone());
         // Only a folder this app made itself goes on as its copy.
         let own = self.is_copy_folder(&dir);
         if own {
@@ -328,7 +339,9 @@ impl Home {
         s.load();
         match s.set_copy(Some(to.clone())) {
             Ok(()) => {
-                _ = self.copy_extras(&self.data, &to);
+                if let Err(e) = self.copy_extras(&self.data, &to) {
+                    self.tell(owner, "The copy isn't complete", &format!("{}\n{e}", to.display()));
+                }
                 self.write_copy_note(Some(to));
             }
             Err(_) => self.tell(owner, "Couldn't keep a copy there", &format!("{}", to.display())),
@@ -471,9 +484,9 @@ impl Home {
             out.push(self.data.join(f));
             out.push(self.data.join(format!("{f}.tmp")));
         }
-        for f in self.info.data_files {
-            out.extend(matching(&self.data, f.trim_start_matches('+')));
-            out.extend(matching(&self.data, &format!("{}.tmp", f.trim_start_matches('+'))));
+        for f in self.info.data_files.iter().map(|f| Pattern::new(f)) {
+            out.extend(matching(&self.data, f.files));
+            out.extend(matching(&self.data, &format!("{}.tmp", f.files)));
         }
         for (name, text) in self.info.shipped {
             // Programs are not here: they may be in use, see `delete_programs`.
@@ -500,16 +513,22 @@ impl Home {
         let text = format!("Removes {name}, its settings, its startup entry and its files.");
         let mut d = Dialog::new(name, "Uninstall?", &text);
         d = if have {
-            d.choice(
-                100,
-                "Uninstall and keep my settings",
-                "Saved to a folder you choose. Restore them later.",
-                Kind::Normal,
-            )
-            .choice(
+            // Files with a name of their own are named, so nobody deletes them by accident.
+            let mut names: Vec<&str> = vec!["settings"];
+            for p in self.extras().filter(|p| !p.name.is_empty()) {
+                if !names.contains(&p.name) && !matching(&self.data, p.files).is_empty() {
+                    names.push(p.name);
+                }
+            }
+            let keep = format!("Uninstall and keep my {}", and(&names));
+            let gone = match names.len() {
+                1 => "Also deletes the outside settings copy, if any.".to_string(),
+                _ => format!("Also deletes your {}, here and in the outside copy, if any.", and(&names[1..])),
+            };
+            d.choice(100, &keep, "Saved to a folder you choose. Restore them later.", Kind::Normal).choice(
                 101,
                 "Uninstall and delete everything",
-                "Also deletes the outside settings copy, if any.",
+                &gone,
                 Kind::Danger,
             )
         } else {
@@ -550,9 +569,8 @@ impl Home {
         let mut left = Vec::new();
         if !keep && let Some(c) = &self.copy {
             let f = c.join(self.info.settings_file);
-            let extras = self.info.data_files.iter().filter_map(|f| f.strip_prefix('+'));
             let side = (1..=SIDE_FILES).map(|n| side_name(&f, "previous", n));
-            let extras: Vec<PathBuf> = extras.flat_map(|f| matching(c, f)).collect();
+            let extras: Vec<PathBuf> = self.extras().flat_map(|f| matching(c, f.files)).collect();
             for p in std::iter::once(f.clone()).chain(side).chain(extras.iter().cloned()) {
                 if fsx::delete_file(&p).is_err() {
                     left.push(p);
@@ -583,10 +601,14 @@ impl Home {
 
     // ---- files that belong to the settings: `data_files` that start with "+" ----
 
+    fn extras(&self) -> impl Iterator<Item = Pattern> {
+        self.info.data_files.iter().map(|f| Pattern::new(f)).filter(|p| p.extra)
+    }
+
     /// Copies them from one folder to another. Files there that are the same or newer stay.
     fn copy_extras(&self, from: &Path, to: &Path) -> std::io::Result<()> {
-        for f in self.info.data_files.iter().filter_map(|f| f.strip_prefix('+')) {
-            for p in matching(from, f) {
+        for f in self.extras() {
+            for p in matching(from, f.files) {
                 if let Ok(rel) = p.strip_prefix(from) {
                     copy_if_newer(&p, &to.join(rel))?;
                 }
@@ -643,7 +665,7 @@ impl Home {
             }
         }
         for f in self.info.data_files {
-            let mut folder = Path::new(f.trim_start_matches('+')).parent();
+            let mut folder = Path::new(Pattern::new(f).files).parent();
             while let Some(d) = folder.filter(|d| !d.as_os_str().is_empty()) {
                 fsx::remove_if_empty(&self.data.join(d));
                 folder = d.parent();
@@ -696,6 +718,32 @@ impl Home {
     }
 }
 
+/// An entry of `data_files`: `+folder\*.ext|name`.
+struct Pattern {
+    /// Goes along with the settings copy.
+    extra: bool,
+    files: &'static str,
+    /// What people call these files, for the uninstall question.
+    name: &'static str,
+}
+
+impl Pattern {
+    fn new(entry: &'static str) -> Pattern {
+        let (files, name) = entry.split_once('|').unwrap_or((entry, ""));
+        let extra = files.starts_with('+');
+        Pattern { extra, files: files.trim_start_matches('+'), name }
+    }
+}
+
+/// "a", "a and b", "a, b and c"
+fn and(parts: &[&str]) -> String {
+    match parts {
+        [] => String::new(),
+        [a] => a.to_string(),
+        [head @ .., last] => format!("{} and {last}", head.join(", ")),
+    }
+}
+
 /// The file with this name in `base`, or for `folder\\*.ext` the files of that kind in the folder. No links.
 fn matching(base: &Path, pattern: &str) -> Vec<PathBuf> {
     let Some((folder, ext)) = pattern.split_once("\\*.") else { return vec![base.join(pattern)] };
@@ -711,21 +759,40 @@ fn matching(base: &Path, pattern: &str) -> Vec<PathBuf> {
     fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(of_kind).collect()
 }
 
+/// Copies one file as a whole: the new one is complete before it takes its place. A missing or empty source and a newer
+/// target are left alone; anything else that goes wrong is an error, because the original may be deleted next.
 fn copy_if_newer(from: &Path, to: &Path) -> std::io::Result<()> {
-    let data = match fsx::read_limited(from, 4 << 20) {
-        Ok(d) if !d.is_empty() => d,
-        _ => return Ok(()),
+    let info = match fs::metadata(from) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        r => r?,
     };
-    if to.parent().is_some_and(fsx::is_link) {
-        return Err(std::io::Error::other("the folder is a link"));
-    }
-    let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-    let same = fs::read(to).is_ok_and(|old| old == data);
-    if same || time(to).is_some_and(|t| Some(t) > time(from)) {
+    if info.len() == 0 {
         return Ok(());
     }
-    fs::create_dir_all(to.parent().unwrap_or(to))?;
-    fsx::write_replace(to, &data)
+    if let Ok(old) = fs::metadata(to) {
+        // Windows keeps the time of a copied file, so the same time and size is the same file.
+        let (new_time, old_time) = (info.modified()?, old.modified()?);
+        if old_time > new_time || (old_time == new_time && old.len() == info.len()) {
+            return Ok(());
+        }
+    }
+    let dir = to.parent().unwrap_or(to);
+    if fsx::is_link(dir) {
+        return Err(std::io::Error::other(format!("{} is a link", dir.display())));
+    }
+    fs::create_dir_all(dir)?;
+    let part = fsx::with_suffix(to, ".tmp");
+    let done = fs::copy(from, &part).and_then(|_| {
+        if fs::metadata(&part)?.len() != info.len() {
+            return Err(std::io::Error::other("the copy is not complete"));
+        }
+        fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
+        fs::rename(&part, to)
+    });
+    if done.is_err() {
+        _ = fsx::delete_file(&part);
+    }
+    done
 }
 
 fn can_write(dir: &Path) -> bool {
@@ -840,6 +907,33 @@ mod tests {
         fs::write(old.join("settings.ini"), "\0\0").unwrap();
         assert!(h.find_settings(&d.join("picked")).is_none());
         fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_file_that_cant_be_copied_stops_the_uninstall() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = test_dir("extras-fail");
+        let h = home(&d);
+        fs::create_dir_all(h.data.join("Apps")).unwrap();
+        fs::write(h.data.join("settings.ini"), "a=1").unwrap();
+        // Larger than a settings file may be.
+        fs::write(h.data.join("Apps\\big.txt"), vec![b'x'; 5 << 20]).unwrap();
+        h.keep_settings(&d.join("to")).unwrap();
+        assert_eq!(fs::metadata(d.join("to\\Apps\\big.txt")).unwrap().len(), 5 << 20);
+        assert!(!d.join("to\\Apps\\big.txt.tmp").exists());
+        fs::write(h.data.join("Apps\\locked.txt"), "1").unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(h.data.join("Apps\\locked.txt")).unwrap();
+        assert!(h.keep_settings(&d.join("to")).is_err());
+        drop(held);
+    }
+
+    #[test]
+    fn names_for_people() {
+        let p = Pattern::new("+backups\\*.zip|safety copies");
+        assert!(p.extra && p.files == "backups\\*.zip" && p.name == "safety copies");
+        assert!(!Pattern::new("cache.bin").extra);
+        assert_eq!(and(&["settings"]), "settings");
+        assert_eq!(and(&["settings", "a", "b"]), "settings, a and b");
     }
 
     #[test]

@@ -768,7 +768,9 @@ impl<A: App> Shell<A> {
             && !key_down(VK_MENU)
             && (vk.0 >= b'A' as u16 && vk.0 <= b'Z' as u16)
             && !own.contains(&vk.0);
-        if !(matches!(vk, VK_TAB | VK_ESCAPE) || (vk == VK_RETURN && !multi) || shortcut) {
+        // Up and Down do nothing in a box with one line.
+        let passed = matches!(vk, VK_TAB | VK_ESCAPE) || (matches!(vk, VK_RETURN | VK_UP | VK_DOWN) && !multi);
+        if !passed && !shortcut {
             return false;
         }
         self.key(vk, m.lParam.0, true);
@@ -778,7 +780,8 @@ impl<A: App> Shell<A> {
     fn key(&'static self, vk: VIRTUAL_KEY, lp: isize, edit: bool) {
         let repeat = lp & (1 << 30) != 0;
         let (ctrl, shift) = (key_down(VK_CONTROL), key_down(VK_SHIFT));
-        if !edit && self.raw(Raw::Key { vk: vk.0, repeat, ctrl, shift, alt: false }) {
+        if (!edit || matches!(vk, VK_UP | VK_DOWN)) && self.raw(Raw::Key { vk: vk.0, repeat, ctrl, shift, alt: false })
+        {
             return;
         }
         let letter = (b'A' as u16..=b'Z' as u16).contains(&vk.0);

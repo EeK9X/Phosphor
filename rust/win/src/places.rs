@@ -7,11 +7,9 @@ use std::sync::OnceLock;
 
 use phosphor_core::profiles::Folders;
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW,
 };
-use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath};
 use windows::core::PCWSTR;
 
 /// Names the settings file to use, for the automated tests.
@@ -56,37 +54,14 @@ pub fn app_folder() -> PathBuf {
     own_file().parent().map(PathBuf::from).unwrap_or_default()
 }
 
-/// `%LOCALAPPDATA%\Phosphor Rust`, for people who chose not to be portable.
-pub fn standard_data() -> Option<PathBuf> {
-    // SAFETY: Windows gives a string it allocated, freed below.
-    unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KNOWN_FOLDER_FLAG(0), None).ok()?;
-        let folder = OsString::from_wide(path.as_wide());
-        CoTaskMemFree(Some(path.0.cast()));
-        Some(PathBuf::from(folder).join("Phosphor Rust"))
-    }
-}
-
-pub fn portable_data() -> PathBuf {
-    app_folder().join("Data")
-}
-
-/// Portable is a `Data` folder next to Phosphor's files.
-pub fn is_portable() -> bool {
-    portable_data().is_dir()
-}
-
-/// Looked up anew: the app calls this again when the person moves between portable and standard.
+/// Phosphor is portable: everything it keeps is in `Data` next to its files.
 pub fn find() -> Folders {
     if let Some(file) = std::env::var_os(CONFIG).map(PathBuf::from) {
         let mut folders = Folders::in_data(file.parent().unwrap_or(&file));
         folders.settings = file;
         return folders;
     }
-    match standard_data() {
-        Some(data) if !is_portable() => Folders::in_data(&data),
-        _ => Folders::in_data(&portable_data()),
-    }
+    Folders::in_data(&app_folder().join("Data"))
 }
 
 /// The same, found once: inside a game, where the folder never changes while it runs.

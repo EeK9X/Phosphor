@@ -14,4 +14,7 @@ flock 9
 run() { env -i PATH=/usr/bin:/bin HOME="$HOME" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all XDG_RUNTIME_DIR=/tmp/xdg "$@"; }
 mkdir -p /tmp/xdg && chmod 700 /tmp/xdg
 [ -d "$WINEPREFIX/drive_c" ] || run xvfb-run -a wineboot -i >/dev/null 2>&1
-run bash "$tree/tests/$name.sh" "$@" 9>&-
+script=$tree/tests/$name.sh
+[ -f "$PWD/rust/layer/tests/$name.sh" ] && script=$PWD/rust/layer/tests/$name.sh
+[ -f "$PWD/rust/app/tests/$name.sh" ] && script=$PWD/rust/app/tests/$name.sh
+run bash "$script" "$@" 9>&-

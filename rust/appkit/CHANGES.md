@@ -1,5 +1,13 @@
 # Changes
 
+## 0.3.0
+
+- Fixed: "Uninstall and keep my settings" went on when a "+" file couldn't be copied (unreadable, or over 4 MB). Now nothing is removed then, and files of any size are copied.
+- `data_files` entries can end with a name for people ("+backups\*.zip|safety copies"); the uninstall question then names them.
+- `Started::restored`: the folder the settings came from in the first run.
+- Up and Down in a text box with one line go to `App::input` and then move the focus.
+- A test press (`WM_TEST_PRESS`) also takes the keyboard focus, like a click.
+
 ## 0.2.0
 
 New, nothing breaks:

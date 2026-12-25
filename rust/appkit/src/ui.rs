@@ -1298,7 +1298,9 @@ impl Ui {
         }
         let id = self.focus;
         let here = self.hits.iter().any(|h| h.id == id);
-        let moves = matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT);
+        // Controls with a few stops or lines leave Page Up and Page Down to the page.
+        let moves = matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END)
+            || (matches!(vk, VK_PRIOR | VK_NEXT) && self.wants(id).parts == 0);
         if here
             && !edit
             && self.wants(id).keys
@@ -1395,12 +1397,17 @@ impl Ui {
 
     /// What a click on `id` does: a control, or one stop of a slider or line of a drop-down list. None when it isn't
     /// on the page.
-    pub(crate) fn press(&self, id: Id) -> Option<(Id, Input)> {
-        let h = self.hits.iter().find(|h| (h.id..h.id + h.wants.parts.max(1)).contains(&id))?;
-        Some((h.id, if h.wants.parts > 0 { Input::Pick((id - h.id) as usize) } else { Input::Click }))
+    fn hit(&self, id: Id) -> Option<&Hit> {
+        self.hits.iter().find(|h| (h.id..h.id + h.wants.parts.max(1)).contains(&id))
+    }
+    /// A test presses a control: like a click it also takes the keyboard.
+    pub(crate) fn press(&mut self, id: Id) -> Option<(Id, Input)> {
+        let (to, parts) = self.hit(id).map(|h| (h.id, h.wants.parts))?;
+        self.focus = to;
+        Some((to, if parts > 0 { Input::Pick((id - to) as usize) } else { Input::Click }))
     }
     pub(crate) fn drawn(&self, id: Id) -> bool {
-        self.press(id).is_some()
+        self.hit(id).is_some()
     }
     pub fn stats(&self) -> Stats {
         self.stats

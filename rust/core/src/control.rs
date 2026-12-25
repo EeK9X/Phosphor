@@ -13,6 +13,8 @@ use crate::settings::{FIELD_COUNT, FIELDS, Settings};
 
 /// The preview's own names: the installed version never sees them.
 pub const CONTROL_NAME: &str = "Local\\PhosphorRustControl";
+/// The class of the screen copy's hidden window, where [`MSG_SCREEN_GAME`] goes.
+pub const SCREEN_CLASS: &str = "PhosphorRustScreenCopy";
 const MAGIC: u32 = u32::from_le_bytes(*b"PRCT");
 const VERSION: u32 = 1;
 const EXE_WORDS: usize = 32;

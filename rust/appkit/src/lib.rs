@@ -38,6 +38,7 @@ pub struct AppInfo {
     /// Other files the app itself writes in `Data` (relative names). Uninstall deletes exactly these.
     /// `folder\*.ext` stands for all files of that kind in a folder of the app. A `+` in front ("+Apps\*.txt") marks
     /// files that belong to the settings: they go into the settings copy and come back with it.
+    /// `|safety copies` at the end is what people call them; the uninstall question then names them.
     pub data_files: &'static [&'static str],
     /// Files of the zip next to the exe, and a text each holds. Updates replace and uninstall deletes them only when it
     /// is there. An empty text is for programs with a name nobody else uses (`myapp_layer.dll`): the name is enough.

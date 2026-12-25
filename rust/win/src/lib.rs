@@ -3,9 +3,12 @@
 #![cfg(windows)]
 
 pub mod game;
+pub mod inject;
 pub mod log;
 pub mod places;
 pub mod shared;
+
+pub use inject::handle;
 
 /// Runs code a game or Windows calls: a panic stays here, is logged, and the caller gets `otherwise`.
 pub fn guard<T>(what: &str, otherwise: T, run: impl FnOnce() -> T) -> T {
