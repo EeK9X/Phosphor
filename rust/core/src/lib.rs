@@ -3,8 +3,11 @@
 //! the C++ version on the same inputs (`rust/oracle`).
 #![forbid(unsafe_code)]
 
+pub mod anticheat;
 pub mod control;
 pub mod edit;
+pub mod game_filter;
+pub mod games;
 pub mod hotkeys;
 pub mod ini;
 pub mod library;

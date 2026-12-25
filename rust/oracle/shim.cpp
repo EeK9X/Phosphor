@@ -1,5 +1,6 @@
 // The C++ version's functions behind plain C ones. Settings travel as the 47 numbers of rust/core's table, text through a
 // callback.
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -50,6 +51,9 @@ void Walk(Settings& s, Bits b) {
 Settings In(const uint32_t* w) { Settings s; Walk(s, {const_cast<uint32_t*>(w), 0, true}); return s; }
 void Back(Settings s, uint32_t* w) { Walk(s, {w, 0, false}); }
 void Put(Out out, void* ctx, const std::string& s) { out(ctx, s.data(), s.size()); }
+std::wstring Widen(const std::string& s) {   // plain ASCII is all the tests send
+    return std::wstring(s.begin(), s.end());
+}
 std::string Narrow(const std::wstring& w) {   // wide text here is UTF-32
     std::string s;
     for (wchar_t c : w) {
@@ -215,4 +219,35 @@ int o_levels(uint32_t a, uint32_t b) {
     const uint16_t half[4] = {(uint16_t)a, (uint16_t)(a >> 16), (uint16_t)b, (uint16_t)(b >> 16)};
     return rt::Level8((const uint8_t*)&a) | rt::Level10(a) << 8 | rt::LevelFloat(half) << 16;
 }
+
+// ---- which programs are games
+void o_program(Str path, Str modules, Str nearby, Str windows, Str own, Out out, void* ctx) {
+    const auto lines = [](const std::string& s) {
+        std::vector<std::wstring> all;
+        for (size_t at = 0; at < s.size();) {
+            const size_t end = std::min(s.find('\n', at), s.size());
+            all.push_back(Widen(s.substr(at, end - at)));
+            at = end + 1;
+        }
+        return all;
+    };
+    const std::wstring p = Widen(path);
+    const wchar_t* group = NotGameCategory(p);
+    Put(out, ctx, (group ? Narrow(group) : "") + "|" + std::to_string(NeverAPlayer(p)) + "|" + std::to_string(IsEmulator(p)) + "|" +
+                      std::to_string((int)FindGameEvidence(p, lines(modules))) + "|" +
+                      std::to_string(IsNotGame(p, Widen(windows), SplitNameList(Widen(own)))) + "|" +
+                      Narrow(DetectAntiCheat(p, lines(modules), lines(nearby))));
+}
+void o_name_list(Str list, Str exe, bool present, Out out, void* ctx) {
+    Put(out, ctx, Narrow(WithName(Widen(list), Widen(exe), present)));
+}
+// flags: the seven facts in their order, evidence in the next two bits
+int o_score(int flags) {
+    GameFacts f;
+    f.filtered = flags & 1, f.listed = flags & 2, f.notGame = flags & 4, f.vulkanOrD3D12 = flags & 8;
+    f.otherApi = flags & 16, f.fullscreen = flags & 32, f.emulator = flags & 64;
+    f.evidence = (GameEvidence)(flags >> 7);
+    return GameScore(f);
+}
+bool o_follow(int shown, int now) { return FollowForeground(shown, now); }
 }

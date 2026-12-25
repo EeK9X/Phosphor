@@ -72,6 +72,10 @@ unsafe extern "C" {
     pub fn o_bars(fresh: bool, w: u32, h: u32, cols: *const u8, rows: *const u8, out: *mut u32);
     pub fn o_field(fresh: bool, since: f64) -> i32;
     pub fn o_levels(a: u32, b: u32) -> i32;
+    pub fn o_program(path: Str, modules: Str, nearby: Str, windows: Str, own: Str, out: Out, ctx: *mut c_void);
+    pub fn o_name_list(list: Str, exe: Str, present: bool, out: Out, ctx: *mut c_void);
+    pub fn o_score(flags: i32) -> i32;
+    pub fn o_follow(shown: i32, now: i32) -> bool;
 }
 
 /// Random numbers with a fixed start, so a failure comes back on the next run.

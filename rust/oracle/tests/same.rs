@@ -3,7 +3,9 @@
 
 use std::sync::Mutex;
 
+use phosphor_core::anticheat;
 use phosphor_core::edit::{self, Memory};
+use phosphor_core::game_filter::{self, Evidence, Facts as Program};
 use phosphor_core::hotkeys::{Hotkey, Hotkeys};
 use phosphor_core::library::{Index, LibraryError, State};
 use phosphor_core::look::{Model, bezel_name};
@@ -756,5 +758,112 @@ fn black_bars_fields_and_levels() {
             | i32::from(level10(a)) << 8
             | i32::from(level_float([a as u16, (a >> 16) as u16, b as u16, (b >> 16) as u16])) << 16;
         assert_eq!(mine, unsafe { o_levels(a, b) });
+    }
+}
+
+/// Every name either version knows: taken from the C++ sources, so one missing here shows.
+fn known_names() -> Vec<String> {
+    let mut out = Vec::new();
+    for file in ["game_filter.cpp", "anticheat.cpp"] {
+        let source = std::fs::read_to_string(format!("{}/../../src/app/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        out.extend(source.split("L\"").skip(1).filter_map(|s| s.split('"').next()).map(|s| s.replace("\\\\", "\\")));
+    }
+    assert!(out.len() > 350);
+    out
+}
+
+#[test]
+fn programs_are_judged_the_same() {
+    let _turn = turn();
+    let mut r = Rng::new(21);
+    let known = known_names();
+    let odd = |r: &mut Rng, s: &str| match r.below(6) {
+        0 => s.to_uppercase(),
+        1 => format!(" {s}"),
+        2 => format!("x{s}"),
+        3 => format!("{s}x"),
+        _ => s.to_string(),
+    };
+    let mut all = known.clone();
+    for _ in 0..4000 {
+        let name = r.below(known.len());
+        all.push(odd(&mut r, &known[name]));
+    }
+    let folders = [
+        "",
+        "C:\\Games\\",
+        "c:/windows/",
+        "C:\\Windows\\System32\\",
+        "C:\\Windowsx\\",
+        "D:\\SteamApps\\common\\A\\",
+        "D:\\XboxGames\\B/",
+    ];
+    for name in &all {
+        let path = format!("{}{name}", r.pick(&folders));
+        let mut list = |n: usize| -> Vec<String> {
+            (0..r.below(n))
+                .map(|_| {
+                    let i = r.below(known.len());
+                    odd(&mut r, &known[i])
+                })
+                .collect()
+        };
+        let (modules, nearby, own) = (list(6), list(4), list(3).join(";"));
+        let windows = *r.pick(&[&"C:\\Windows", &"", &"c:/windows/"]);
+        let old = text(|out, ctx| unsafe {
+            let (m, n) = (modules.join("\n"), nearby.join("\n"));
+            o_program(Str::new(&path), Str::new(&m), Str::new(&n), Str::new(windows), Str::new(&own), out, ctx)
+        });
+        let evidence = match game_filter::evidence(&path, &modules) {
+            Evidence::None => 0,
+            Evidence::Weak => 1,
+            Evidence::Strong => 2,
+        };
+        let new = format!(
+            "{}|{}|{}|{evidence}|{}|{}",
+            game_filter::not_game_group(&path).unwrap_or_default(),
+            u8::from(game_filter::never_a_player(&path)),
+            u8::from(game_filter::is_emulator(&path)),
+            u8::from(game_filter::is_not_game(&path, windows, &game_filter::names(&own))),
+            anticheat::find(&path, &modules, &nearby).unwrap_or_default(),
+        );
+        assert_eq!(new, old, "{path} {modules:?} {nearby:?} {own}");
+        let present = r.below(2) == 0;
+        let old = text(|out, ctx| unsafe { o_name_list(Str::new(&own), Str::new(&path), present, out, ctx) });
+        assert_eq!(game_filter::with_name(&own, &path, present), old);
+    }
+    // Every emulator with a suggestion counts as a game.
+    let suggest = String::from_utf8_lossy(suggest::BUILT_IN);
+    let mut emulators = 0;
+    for exe in suggest.split([' ', ',', '=', '|', '\t', '\r', '\n']).filter(|w| w.ends_with(".exe")) {
+        assert_eq!(game_filter::is_emulator(exe), unsafe {
+            text(|out, ctx| o_program(Str::new(exe), Str::new(""), Str::new(""), Str::new(""), Str::new(""), out, ctx))
+                .split('|')
+                .nth(2)
+                == Some("1")
+        });
+        emulators += 1;
+    }
+    assert!(emulators > 20, "{emulators}");
+}
+
+#[test]
+fn the_likeliest_game_is_the_same() {
+    for flags in 0..3 << 7 {
+        let on = |bit: i32| flags >> bit & 1 == 1;
+        let f = Program {
+            filtered: on(0),
+            listed: on(1),
+            not_game: on(2),
+            vulkan_or_d3d12: on(3),
+            other_api: on(4),
+            fullscreen: on(5),
+            emulator: on(6),
+            evidence: [Evidence::None, Evidence::Weak, Evidence::Strong][(flags >> 7) as usize],
+        };
+        assert_eq!(game_filter::score(&f) as i32, unsafe { o_score(flags) }, "{f:?}");
+    }
+    for (shown, now) in (0..5).flat_map(|a| (0..5).map(move |b| (a, b))) {
+        assert_eq!(game_filter::follow(shown, now), unsafe { o_follow(shown as i32, now as i32) });
     }
 }
