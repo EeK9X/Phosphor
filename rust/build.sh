@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Rust version's Windows files into ../build/rust: the app, and the parts for games.
-#   ./build.sh          everything that ships
+#   ./build.sh          everything that ships, and its zip
 #   ./build.sh games    only the parts for games
+#   ./build.sh app      only the app
 #   ./build.sh tests    the stand-in games and tools the tests in ../tests use, with the preview's names
 # Needs what ../build.sh needs, and Rust with the targets in rust-toolchain.toml.
 set -euo pipefail
@@ -10,23 +11,64 @@ OUT=$(realpath -m ../build/rust)
 WHAT=${1:-all}
 mkdir -p "$OUT/x86"
 
+# No path of the building computer in the files.
+FLAGS="\"-Ctarget-feature=+crt-static\""
+for p in "$(realpath ..)=phosphor" "${CARGO_HOME:-$HOME/.cargo}=cargo" "$(rustc --print sysroot)=rust" "$HOME=home"; do
+    FLAGS="\"--remap-path-prefix=$p\",$FLAGS"
+done
+build() {   # build <target> <profile> <packages...>
+    local target=$1 profile=$2
+    shift 2
+    cargo build -q --locked --profile "$profile" --target "$target" --config "target.$target.rustflags=[$FLAGS]" "${@/#/-p}"
+}
+
+# Every file: Windows' own DLLs only, no path of this computer, and thread-locals that work wherever Windows loads it.
+check() {
+    local f other
+    for f; do
+        other=$(x86_64-w64-mingw32-objdump -p "$f" | sed -n 's/.*DLL Name: //p' |
+            grep -viE '^((advapi32|bcrypt|bcryptprimitives|combase|comctl32|comdlg32|d3d11|dcomp|dwmapi|dxgi|gdi32|gdiplus|imm32|kernel32|msvcrt|ntdll|ole32|oleaut32|psapi|shell32|shlwapi|user32|userenv|uxtheme|version|winhttp|ws2_32)\.dll|api-ms-win-.*)$' || true)
+        [ -z "$other" ] || { echo "$f needs files that aren't part of Windows:" $other >&2; exit 1; }
+        # -c instead of -q: with -q strings dies of the closed pipe and pipefail hides the find.
+        [ "$(strings -a "$f" | grep -cF -e "$HOME" -e "$(realpath ..)" || true)" = 0 ] || { echo "$f names folders of this computer" >&2; exit 1; }
+    done
+    python3 -I check-relocations.py "$@"
+}
+
 games() {
-    cargo build -q --locked --profile ingame --target x86_64-pc-windows-gnu -p phosphor-dx -p phosphor-layer
-    cargo build -q --locked --profile ingame --target i686-pc-windows-gnu -p phosphor-dx
-    cargo build -q --locked --release --target i686-pc-windows-gnu -p phosphor-load32
-    cargo build -q --locked --release --target x86_64-pc-windows-gnu -p phosphor-screen
+    build x86_64-pc-windows-gnu ingame phosphor-dx phosphor-layer
+    build i686-pc-windows-gnu ingame phosphor-dx
+    build i686-pc-windows-gnu release phosphor-load32
+    build x86_64-pc-windows-gnu release phosphor-screen
     local x64=target/x86_64-pc-windows-gnu x86=target/i686-pc-windows-gnu
     cp "$x64/ingame/phosphor_rust_dx.dll" "$x64/ingame/phosphor_rust_layer.dll" "$x64/release/phosphor_rust_screen.exe" "$OUT/"
     cp "$x86/ingame/phosphor_rust_dx.dll" "$OUT/x86/phosphor_rust_dx32.dll"
     cp "$x86/release/phosphor_rust_load32.exe" "$OUT/"
     cp layer/phosphor_rust_layer.json "$OUT/"
-    # Windows' own DLLs only: anything else would be missing on a PC.
-    local f other
-    for f in "$OUT"/*.dll "$OUT"/x86/*.dll "$OUT"/phosphor_*.exe; do
-        other=$(x86_64-w64-mingw32-objdump -p "$f" | sed -n 's/.*DLL Name: //p' |
-            grep -viE '^((advapi32|bcrypt|bcryptprimitives|combase|comdlg32|d3d11|dcomp|dwmapi|dxgi|gdi32|gdiplus|kernel32|msvcrt|ntdll|ole32|oleaut32|psapi|shell32|user32|userenv|winhttp|ws2_32)\.dll|api-ms-win-.*)$' || true)
-        [ -z "$other" ] || { echo "$f needs files that aren't part of Windows:" $other >&2; exit 1; }
-    done
+    check "$OUT"/phosphor_rust_*.dll "$OUT"/x86/phosphor_rust_dx32.dll "$OUT"/phosphor_rust_*.exe
+}
+
+app() {
+    build x86_64-pc-windows-gnu release phosphor-app
+    cp target/x86_64-pc-windows-gnu/release/Phosphor-Rust.exe "$OUT/"
+    check "$OUT/Phosphor-Rust.exe"
+}
+
+# The zip people download: Phosphor-Rust-<version>-portable.zip, with the files at its top level.
+package() {
+    local version dir
+    version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml)
+    dir=$OUT/zip
+    rm -rf "$dir" "$OUT"/Phosphor-Rust-*-portable.zip
+    mkdir -p "$dir"
+    cp "$OUT"/Phosphor-Rust.exe "$OUT"/phosphor_rust_{dx,layer}.dll "$OUT"/x86/phosphor_rust_dx32.dll "$OUT"/phosphor_rust_layer.json \
+        "$OUT"/phosphor_rust_{screen,load32}.exe "$dir/"
+    sed 's/$/\r/' ../LICENSE.txt > "$dir/LICENSE.txt"
+    sed 's/$/\r/' app/README.txt > "$dir/README.txt"
+    { printf "MinHook and the Hacker Disassembler Engine\n\n"; cat ../third_party/minhook/LICENSE.txt; printf "\n\n"; cat appkit/THIRD-PARTY.txt; } | tr -d "\r" | sed 's/$/\r/' > "$dir/THIRD-PARTY.txt"
+    find "$dir" -exec touch -d "$(git log -1 --format=%cI)" {} +
+    (cd "$dir" && zip -q -X -9 "$OUT/Phosphor-Rust-$version-portable.zip" *)
+    echo "$OUT/Phosphor-Rust-$version-portable.zip"
 }
 
 # ../tests with the preview's names, in ../build/rust-src, where build/win is this build.
@@ -58,6 +100,8 @@ tests() {
 case "$WHAT" in
     games) games ;;
     tests) tests ;;
-    all) games ;;
-    *) sed -n '2,6p' "$0"; exit 1 ;;
+    app) app ;;
+    package) package ;;
+    all) games; app; package ;;
+    *) sed -n '2,7p' "$0"; exit 1 ;;
 esac
