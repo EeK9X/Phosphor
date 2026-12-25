@@ -1,8 +1,8 @@
 //! Copies the screen, filters the copy and shows it in the overlay window, on a thread of its own.
 
 use std::os::windows::io::AsRawHandle;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Once};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -24,11 +24,10 @@ use windows::Win32::Graphics::Dxgi::{
     IDXGISwapChain1,
 };
 use windows::Win32::Graphics::Gdi::HMONITOR;
-use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::{
     MSG, MsgWaitForMultipleObjects, PM_NOREMOVE, PM_QS_SENDMESSAGE, PeekMessageW, PostMessageW, QS_SENDMESSAGE,
 };
-use windows::core::{Interface, Result};
+use windows::core::{Interface, Result, init_mta};
 
 use crate::checks::{BlankCheck, ChangeCheck, texture};
 use crate::copy::{self, ScreenCopy};
@@ -118,14 +117,14 @@ impl Drop for Capture {
 }
 
 fn thread(job: Job, stop: &AtomicBool, wake: &Arc<Event>) {
-    // SAFETY: undone below, after everything `run` made is gone.
-    let ready = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok();
+    // For the rest of the program, not for this thread: the `windows` crate keeps the makers of Windows' objects between
+    // copies, and they are gone once the last thread that uses COM ends.
+    static COM: Once = Once::new();
+    COM.call_once(|| {
+        let _ = init_mta(); // without it the copy itself fails, and says so
+    });
     let end = run(&job, stop, wake);
     game().set_shortcut_process(0);
-    if ready {
-        // SAFETY: as above.
-        unsafe { RoUninitialize() };
-    }
     if let Err(end) = end {
         job.tell(WM_ENDED, end as usize);
     }

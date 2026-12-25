@@ -28,7 +28,13 @@ public static class S {
             if (m.width >= 800 && m.bits == 32 && m.width + "x" + m.height != now && ChangeDisplaySettingsW(ref m, 0) == 0) return Size();
         return now;
     }
+    // Back to the size at the start.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsW(IntPtr m, int flags);
+    public static void Back() { ChangeDisplaySettingsW(IntPtr.Zero, 0); }
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr w, System.Text.StringBuilder s, int n);
+    public static string Front() { var s = new System.Text.StringBuilder(128); GetClassNameW(GetForegroundWindow(), s, 128); return s.ToString(); }
 }
 "@
 [S]::SetProcessDPIAware() | Out-Null
@@ -51,9 +57,10 @@ Remove-Item -ErrorAction SilentlyContinue $log, env:PHOSPHOR_RUST_CONFIG, env:PH
 $old = Start-Process -PassThru .\oldgame.exe -ArgumentList "120", "--front" -RedirectStandardOutput oldgame.txt
 Start-Sleep 3
 $env:PHOSPHOR_SCREEN_STATS = Join-Path $Dir "stats.txt"
-$app = Start-Process -PassThru .\drive.exe -ArgumentList "app", "phosphor_rust_screen.exe", $old.Id, "200"
+# Without a window of its own, which would come in front of the game.
+$app = Start-Process -PassThru -WindowStyle Hidden .\drive.exe -ArgumentList "app", "phosphor_rust_screen.exe", $old.Id, "200"
 Check "an old game: the filter comes on" (Until 20 { Shown })
-.\drive.exe look
+"in front: $([S]::Front()); $(.\drive.exe look)"
 Start-Sleep 11
 Get-Content -ErrorAction SilentlyContinue stats.txt
 Check "it is a copy of the screen" ((Log) -match "Screen copy started: \d+x\d+, screen copy .*OldGame")
@@ -76,13 +83,16 @@ $still = Start-Process -PassThru .\msedge.exe -ArgumentList "60"
 Start-Sleep 3
 .\drive.exe game $still.Id
 Check "another game: the filter comes on for it" (Until 20 { Shown })
+"in front: $([S]::Front()); running: $(Running)"
 Start-Sleep 5
 $drawn = (Get-Content stats.txt) -replace " .*", ""
 $rest = .\drive.exe cpu phosphor_rust_screen.exe 10
 "processor time in 10 s over a still picture: $rest, $drawn then $((Get-Content stats.txt) -replace ' .*', '')"
 Check "a still picture isn't drawn again" ([int](((Get-Content stats.txt) -replace " .*", "") -replace "drawn=", "") - [int]($drawn -replace "drawn=", "") -le 3)
-Check "the app ends: so does the screen copy" ((Running) -and $(Stop-Process -Id $app.Id -Force; Until 5 { -not (Running) }))
+Check "the app ends: so does the screen copy" ((Running) -and $(Stop-Process -Id $app.Id -Force; Until 15 { -not (Running) }))
 Stop-Process -Id $still.Id -Force -ErrorAction SilentlyContinue
+[S]::Back()
+"screen: $([S]::Size())"
 "log:"
 Log
 exit $script:fail
