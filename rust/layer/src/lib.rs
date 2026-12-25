@@ -9,11 +9,12 @@ mod vk;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Once};
 
 use phosphor_core::VERSION;
 use phosphor_core::status::{Api, Output};
 use phosphor_win::game::game;
+use phosphor_win::places::{anti_cheat, exe_path};
 use phosphor_win::{guard, log};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::core::w;
@@ -81,7 +82,14 @@ fn stands_aside() -> bool {
         log!("Phosphor {VERSION}: the installed Phosphor is in this game too, so this one stands aside.");
         return true;
     }
-    false
+    static LOOKED: Once = Once::new();
+    LOOKED.call_once(|| {
+        if let Some(what) = anti_cheat(&exe_path()) {
+            ASIDE.store(true, Relaxed);
+            log!("Phosphor {VERSION}: this game has anti-cheat ({what}), so the filter stays out.");
+        }
+    });
+    ASIDE.load(Relaxed)
 }
 
 /// The loader's note of this kind for a layer.

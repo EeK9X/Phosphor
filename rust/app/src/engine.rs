@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::os::windows::io::OwnedHandle;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::OnceLock;
 
@@ -25,6 +25,7 @@ use phosphor_core::settings::Settings;
 use phosphor_core::status::{self, Api, Hdr, Status, StatusBlock};
 use phosphor_core::suggest::{self, Console, SuggestList};
 use phosphor_core::text::{file_name, lower};
+use phosphor_win::places::anti_cheat;
 use phosphor_win::shared::Shared;
 use phosphor_win::{handle, inject};
 use windows::Win32::Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE};
@@ -339,7 +340,9 @@ impl Phosphor {
         } else {
             // Players that use Vulkan (mpv can) get the layer like games do.
             let players = data.players.paths().filter(|_| data.choices.players_on());
-            if let Err(e) = loader::apply(&data.home.data, &self.engine.files.manifest, data.games.paths().chain(players)) {
+            // Nothing is loaded into a program with anti-cheat, also when it got it after it was added.
+            let programs = data.games.paths().chain(players).filter(|p| anti_cheat(Path::new(p)).is_none());
+            if let Err(e) = loader::apply(&data.home.data, &self.engine.files.manifest, programs) {
                 self.engine.loader_error =
                     Some(format!("Vulkan games won't get the filter: Windows didn't save the setting for them ({e})."));
             }
@@ -413,7 +416,8 @@ impl Phosphor {
         }
         self.load_module();
         self.sync_screen();
-        if !same && self.data.games.has(&path) {
+        // A question or panel about another game's settings stays about that one.
+        if !same && self.panels.is_empty() && self.data.games.has(&path) {
             let section = self.engine.current.as_ref().map(|c| self.section_of(&c.program)).unwrap_or_default();
             self.select(&section, &path);
         }
@@ -519,12 +523,20 @@ impl Phosphor {
             return;
         };
         match event {
-            GameEvent::PresetPrev => return self.step_preset(false),
-            GameEvent::PresetNext => return self.step_preset(true),
+            GameEvent::PresetPrev | GameEvent::PresetNext => {
+                let (section, path) = (self.section_of(&c.program), c.program.path.clone());
+                if self.panels.is_empty() {
+                    if self.editor.section != section {
+                        self.select(&section, &path);
+                    }
+                    self.step_preset(event == GameEvent::PresetNext);
+                }
+                return;
+            }
             GameEvent::Started if self.is_copied(&c.program) => {
                 // The screen copy starts with the saved settings: send what the app shows, unsaved changes too.
                 let s = self.settings_of(&self.section_of(&c.program));
-                self.push(&Target::Game(section_for(&c.program.path)), &s);
+                self.push(&Target::Game { exe: section_for(&c.program.path), own: self.has_own(&self.section_of(&c.program)) }, &s);
             }
             _ => {}
         }
@@ -569,10 +581,11 @@ impl Phosphor {
         // The game starts with the emulator's look, so only a console with its own, or one after it, needs anything.
         let own = |s: &str| !s.is_empty() && s != program && (self.data.has_profile(s) || self.editor.unsaved(s));
         if self.data.games.has(&path) && (own(&section) || own(&self.engine.console)) {
-            self.push(&Target::Game(program.clone()), &self.settings_of(&section));
+            self.push(&Target::Game { exe: program.clone(), own: self.has_own(&section) }, &self.settings_of(&section));
         }
         self.engine.console.clone_from(&section);
-        if self.editor.section != section && crate::editor::program_of(&self.editor.section) == program {
+        if self.panels.is_empty()
+            && self.editor.section != section && crate::editor::program_of(&self.editor.section) == program {
             self.select(&section, &path);
         }
     }

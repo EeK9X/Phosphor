@@ -55,6 +55,8 @@ struct Look {
     exe: String,
     /// A player on the Videos tab, or the screen copy: follows the shared video look.
     video: bool,
+    /// Settings of its own, saved or not: changes to the defaults leave it alone.
+    own: bool,
     settings: Settings,
 }
 
@@ -158,8 +160,12 @@ fn on_off(on: bool) -> &'static str {
 
 impl Look {
     fn of(exe: &str) -> Look {
-        Look { exe: exe.to_string(), video: folders().is_video_player(exe), settings: folders().load(exe) }
+        Look { exe: exe.to_string(), video: folders().is_video_player(exe), own: has_own(exe), settings: folders().load(exe) }
     }
+}
+
+fn has_own(exe: &str) -> bool {
+    folders().profile(&folders().read_settings(), exe).is_file()
 }
 
 /// `[app] test.filter_without_app`: the automated tests run games without the app.
@@ -363,10 +369,13 @@ impl Game {
         self.oled_care.store(change.oled_care, Relaxed);
         let mut look = lock(&self.look);
         let was_on = match change.target {
-            // The defaults changed, which is rare: read the files again.
+            // Rare.
             Target::Everyone => {
-                let fresh = folders().load(&look.exe);
-                std::mem::replace(&mut look.settings, fresh).enabled
+                let fresh = Look::of(&look.exe);
+                std::mem::replace(&mut *look, fresh).settings.enabled
+            }
+            Target::Defaults if !look.video && !look.own => {
+                std::mem::replace(&mut look.settings, change.settings).enabled
             }
             Target::Video if look.video => {
                 // The look's own switch reaches players and the screen copy only while theirs is on. The app writes the
@@ -377,8 +386,9 @@ impl Game {
                 self.enabled.load(Relaxed)
             }
             // The app shows what the shortcut did, so what it sends for this game always wins.
-            Target::Game(_) if change.target.is_game(&look.exe) => {
+            Target::Game { own, .. } if change.target.is_game(&look.exe) => {
                 look.settings = change.settings;
+                look.own = own;
                 self.enabled.load(Relaxed)
             }
             _ => return,
