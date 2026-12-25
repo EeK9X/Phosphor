@@ -94,6 +94,8 @@ pub struct Data {
     store: Store,
     /// The last save failed: what the banner says until one works.
     pub trouble: Option<String>,
+    /// The app is being removed: nothing is written any more.
+    pub frozen: bool,
 }
 
 impl Data {
@@ -113,6 +115,7 @@ impl Data {
             keys: Hotkeys::default(),
             text: String::new(),
             trouble: None,
+            frozen: false,
             folders,
         };
         match settings {
@@ -132,8 +135,10 @@ impl Data {
     }
 
     fn save(&mut self, text: String) {
-        let r = self.store.save(&text);
-        self.note(r, "its settings file");
+        if !self.frozen {
+            let r = self.store.save(&text);
+            self.note(r, "its settings file");
+        }
         // Kept in memory also when the disk refuses it, so the app goes on as the person chose.
         self.adopt(text);
     }
@@ -156,6 +161,10 @@ impl Data {
         if text != self.text {
             self.save(text);
         }
+    }
+    /// The whole file, from another copy.
+    pub fn replace(&mut self, text: String) {
+        self.save(text);
     }
     /// A choice in `[app]`; an empty value takes the key out.
     pub fn choose(&mut self, key: &str, value: &str) {
