@@ -1,0 +1,10 @@
+[package]
+name = "phosphor-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Phosphor's settings, looks, presets and filter math. No Windows calls."
+
+[lints]
+workspace = true
