@@ -15,6 +15,7 @@ run() { env -i PATH=/usr/bin:/bin HOME="$HOME" WINEPREFIX="$WINEPREFIX" WINEDEBU
 mkdir -p /tmp/xdg && chmod 700 /tmp/xdg
 [ -d "$WINEPREFIX/drive_c" ] || run xvfb-run -a wineboot -i >/dev/null 2>&1
 script=$tree/tests/$name.sh
-[ -f "$PWD/rust/layer/tests/$name.sh" ] && script=$PWD/rust/layer/tests/$name.sh
-[ -f "$PWD/rust/app/tests/$name.sh" ] && script=$PWD/rust/app/tests/$name.sh
+for part in layer app dx screen; do
+    [ -f "$PWD/rust/$part/tests/$name.sh" ] && script=$PWD/rust/$part/tests/$name.sh
+done
 run bash "$script" "$@" 9>&-

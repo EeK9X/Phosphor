@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "appkit"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "phosphor-app"
-version = "0.46.0-rust.1"
+version = "0.47.0-rust.1"
 dependencies = [
  "appkit",
  "phosphor-core",
@@ -21,11 +21,11 @@ dependencies = [
 
 [[package]]
 name = "phosphor-core"
-version = "0.46.0"
+version = "0.47.0"
 
 [[package]]
 name = "phosphor-d3d"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "phosphor-core",
  "phosphor-win",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "phosphor-dx"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "phosphor-core",
  "phosphor-d3d",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "phosphor-layer"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "phosphor-core",
  "phosphor-win",
@@ -53,7 +53,7 @@ dependencies = [
 
 [[package]]
 name = "phosphor-load32"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "phosphor-core",
  "phosphor-win",
@@ -62,14 +62,14 @@ dependencies = [
 
 [[package]]
 name = "phosphor-oracle"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "phosphor-core",
 ]
 
 [[package]]
 name = "phosphor-screen"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "phosphor-core",
  "phosphor-d3d",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "phosphor-win"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "phosphor-core",
  "windows",

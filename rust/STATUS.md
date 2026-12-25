@@ -1,12 +1,12 @@
 # Where the Rust version stands
 
-Paused on December 25, 2026. It can't be used yet and nothing has been published.
+Being worked on. It can't be used yet and nothing has been published.
 
 **Works**
 - `core`: settings, presets, profiles, shaders' numbers, sample picture, game detection rules, card texts. Its 15 tests pass; `oracle` (17 tests, last run before the pause) compares it with the C++ code.
 - `layer`: the filter in Vulkan games. `rust/test.sh` ran its 21 checks before some later clean-up in `win/src/places.rs`; run them again first.
 - `win`, `load32`, `d3d`: compile without lint errors. `d3d` (the shared Direct3D 11 pass) hasn't drawn anything yet.
-- `appkit` 0.3.0: copied, never edited here (`sh rust/appkit/kit.sh check`).
+- `appkit` 0.4.1: copied, never edited here (`sh rust/appkit/kit.sh check`).
 
 **Doesn't compile yet**
 - `dx` (Direct3D 10 to 12): `d3d10`, `dxgi`, `hdr` and `present` are missing. `d3d9` and `opengl` are empty places.
