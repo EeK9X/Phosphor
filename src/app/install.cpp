@@ -134,13 +134,10 @@ std::wstring FindBackup() {
 // Leaves a profiles folder on another computer out of settings that were just brought back. Returns that folder.
 std::wstring DropRemoteProfiles(const std::wstring& ini) {
     std::string text, dropped;
-    {
-        std::ifstream in(ini.c_str(), std::ios::binary);
-        text.assign(std::istreambuf_iterator<char>(in), {});
-    }
+    ReadFileBytes(ini, text);
     const std::string kept = WithoutRemoteProfiles(text, dropped);
     if (dropped.empty()) return {};
-    std::ofstream(ini.c_str(), std::ios::binary | std::ios::trunc) << kept;
+    WriteFileUtf8(ini, kept);
     return Utf8ToWide(dropped);
 }
 
