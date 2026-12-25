@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anticheat;
+pub mod card;
 pub mod control;
 pub mod edit;
 pub mod game_filter;
@@ -16,6 +17,7 @@ pub mod mpv;
 pub mod params;
 pub mod preset;
 pub mod profiles;
+pub mod program;
 pub mod sample;
 pub mod settings;
 pub mod shaders;
