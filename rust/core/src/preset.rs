@@ -12,7 +12,7 @@ use crate::settings::{Field, Page, Settings};
 use crate::text::lower;
 
 pub const FORMAT: i32 = 1;
-const MAX_BYTES: usize = 16 * 1024;
+pub const MAX_BYTES: usize = 16 * 1024;
 const MAX_LINES: usize = 256;
 const MAX_LINE: usize = 1024;
 pub const NAME_MAX: usize = 40;
