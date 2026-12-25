@@ -52,8 +52,8 @@ struct Place {
 
 impl<const N: usize> Hook<N> {
     pub const fn new(name: &'static str) -> Self {
-        const EMPTY: Place = Place { target: AtomicPtr::new(null_mut()), original: AtomicPtr::new(null_mut()) };
-        Hook { name, places: [EMPTY; N] }
+        let places = [const { Place { target: AtomicPtr::new(null_mut()), original: AtomicPtr::new(null_mut()) } }; N];
+        Hook { name, places }
     }
 
     pub fn has(&self, target: *const c_void) -> bool {

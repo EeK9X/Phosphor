@@ -104,6 +104,8 @@ pub struct Pass {
     /// Milliseconds per timestamp step.
     step_ms: Option<f64>,
     unsupported: bool,
+    /// The set-up failed: not tried again before `reset`.
+    refused: bool,
     objects: Option<Objects>,
 }
 
@@ -250,11 +252,8 @@ impl Views {
         unsafe { device.CreateShaderResourceView(texture, Some(&desc), self.cpu(i)) };
     }
     fn draw_into(&self, device: &ID3D12Device, i: u32, texture: &ID3D12Resource, format: DXGI_FORMAT) {
-        let desc = D3D12_RENDER_TARGET_VIEW_DESC {
-            Format: format,
-            ViewDimension: D3D12_RTV_DIMENSION_TEXTURE2D,
-            ..Default::default()
-        };
+        let desc =
+            D3D12_RENDER_TARGET_VIEW_DESC { Format: format, ViewDimension: D3D12_RTV_DIMENSION_TEXTURE2D, ..Default::default() };
         // SAFETY: `desc` outlives the call. The GPU doesn't read these: they are copied when a command is recorded.
         unsafe { device.CreateRenderTargetView(texture, Some(&desc), self.cpu(i)) };
     }
@@ -317,14 +316,11 @@ fn root_signature(device: &ID3D12Device) -> Option<ID3D12RootSignature> {
         *mut Option<ID3DBlob>,
         *mut Option<ID3DBlob>,
     ) -> HRESULT;
-    let texture =
-        D3D12_DESCRIPTOR_RANGE { RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors: 1, ..Default::default() };
+    let texture = D3D12_DESCRIPTOR_RANGE { RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors: 1, ..Default::default() };
     let pixel = D3D12_SHADER_VISIBILITY_PIXEL;
     let numbers = D3D12_ROOT_PARAMETER {
         ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
-        Anonymous: D3D12_ROOT_PARAMETER_0 {
-            Constants: D3D12_ROOT_CONSTANTS { Num32BitValues: WORDS, ..Default::default() },
-        },
+        Anonymous: D3D12_ROOT_PARAMETER_0 { Constants: D3D12_ROOT_CONSTANTS { Num32BitValues: WORDS, ..Default::default() } },
         ShaderVisibility: pixel,
     };
     let table = D3D12_ROOT_PARAMETER {
@@ -516,7 +512,7 @@ impl Pass {
         // SAFETY: a new event that `OwnedHandle` closes.
         let event = unsafe { OwnedHandle::from_raw_handle(CreateEventW(None, false, false, None).ok()?.0) };
         let (fence, step_ms, objects) = (None, None, None);
-        Some(Pass { device, queue, fence, submitted: 0, event, step_ms, unsupported: false, objects })
+        Some(Pass { device, queue, fence, submitted: 0, event, step_ms, unsupported: false, refused: false, objects })
     }
 
     /// The exact queue, seen when the swap chain was made.
@@ -528,7 +524,7 @@ impl Pass {
     pub fn reset(&mut self) {
         self.wait_idle();
         self.objects = None;
-        self.unsupported = false;
+        (self.unsupported, self.refused) = (false, false);
     }
 
     /// Our last frame has long run when this is called; at most 2 seconds.
@@ -552,10 +548,7 @@ impl Pass {
     pub fn ready(&mut self) -> std::result::Result<bool, Failed> {
         if self.queue.is_none() {
             let last = lock(&LAST_QUEUE).take();
-            // SAFETY: gives the device the queue was made with.
-            let ours = |q: &ID3D12CommandQueue| {
-                unsafe { q.GetDevice::<ID3D12Device>() }.is_ok_and(|d| d.as_raw() == self.device.as_raw())
-            };
+            let ours = |q: &ID3D12CommandQueue| device_of(q).is_some_and(|d| d.as_raw() == self.device.as_raw());
             self.queue = last.filter(ours);
             QUEUE_WANTED.store(self.queue.is_none(), Relaxed);
             if self.queue.is_some() {
@@ -647,6 +640,9 @@ impl Pass {
         if self.objects.is_some() {
             return Ok(());
         }
+        if self.refused {
+            return Err(Failed::Frame);
+        }
         if !desc.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) || desc.SampleDesc.Count != 1 {
             game().set_output(Output::NotSupported);
             return Err(Failed::Frame);
@@ -660,10 +656,11 @@ impl Pass {
             return Err(Failed::Frame);
         };
         self.objects = Objects::new(&self.device, shape, formats, self.step_ms.is_some());
-        match self.objects {
-            Some(_) => Ok(()),
-            None => Err(Failed::SetUp("Direct3D 12: could not set up the filter for this swap chain")),
+        self.refused = self.objects.is_none();
+        if self.refused {
+            return Err(Failed::SetUp("Direct3D 12: could not set up the filter for this swap chain"));
         }
+        Ok(())
     }
 
     /// Records a frame and runs it on the game's queue: after the game's frame, before it is shown.
@@ -791,6 +788,11 @@ impl Objects {
         }
         Ok(())
     }
+}
+
+pub fn device_of(queue: &ID3D12CommandQueue) -> Option<ID3D12Device> {
+    // SAFETY: gives the device the queue was made with.
+    made(|out| unsafe { queue.GetDevice(out) })
 }
 
 /// Which back buffer the next present shows.

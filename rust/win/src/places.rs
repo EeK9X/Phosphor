@@ -1,10 +1,11 @@
 //! Which folder this copy of Phosphor keeps its files in.
 
 use std::ffi::OsString;
-use std::os::windows::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use phosphor_core::anticheat;
 use phosphor_core::profiles::Folders;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::{
@@ -32,6 +33,27 @@ fn module_path(module: Option<HMODULE>) -> PathBuf {
 pub fn exe_name() -> &'static str {
     static NAME: OnceLock<String> = OnceLock::new();
     NAME.get_or_init(|| module_path(None).file_name().unwrap_or_default().to_string_lossy().into_owned())
+}
+
+/// The program's full path.
+pub fn exe_path() -> PathBuf {
+    module_path(None)
+}
+
+/// Names in a game's folder and up to three above it, where anti-cheat programs keep their files.
+pub fn nearby(exe: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    // Not a whole drive.
+    for dir in exe.ancestors().skip(1).take(4).take_while(|d| d.as_os_str().encode_wide().count() > 3) {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        out.extend(entries.take(4000).map(|e| e.file_name().to_string_lossy().into_owned()));
+    }
+    out
+}
+
+/// The anti-cheat a program that isn't running has, by its name and the files next to it.
+pub fn anti_cheat(exe: &Path) -> Option<&'static str> {
+    anticheat::find::<&str, _>(&exe.to_string_lossy(), &[], &nearby(exe))
 }
 
 /// The file this code is in: Phosphor's DLL inside a game, else the program.

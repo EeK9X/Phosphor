@@ -1,6 +1,5 @@
 //! Looks at running programs: which one is a game, what it draws with, and what else is in it.
 
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -8,6 +7,7 @@ use std::sync::OnceLock;
 use phosphor_core::program::Program;
 use phosphor_core::text::lower;
 use phosphor_core::{anticheat, game_filter};
+use phosphor_win::places::nearby;
 use phosphor_win::{handle, wide};
 use windows::Win32::Foundation::{ERROR_BAD_LENGTH, FILETIME, HMODULE, HWND, LPARAM, RECT, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -215,17 +215,6 @@ fn image_name(process: &OwnedHandle) -> Option<String> {
     Some(String::from_utf16_lossy(buf.get(..n as usize)?))
 }
 
-/// Names in the game's folder and up to three above it, where anti-cheat programs keep their files.
-fn nearby(exe: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    // Not a whole drive.
-    for dir in Path::new(exe).ancestors().skip(1).take(4).take_while(|d| d.as_os_str().encode_wide().count() > 3) {
-        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-        out.extend(entries.take(4000).map(|e| e.file_name().to_string_lossy().into_owned()));
-    }
-    out
-}
-
 /// Everything about one process, or `None` when it has ended or belongs to someone else.
 pub fn inspect(pid: u32, window: Option<HWND>) -> Option<Program> {
     let mut p = Program { pid, ..Default::default() };
@@ -254,7 +243,7 @@ pub fn inspect(pid: u32, window: Option<HWND>) -> Option<Program> {
         p.note_module(name, path, windows_folder());
     }
     let names: Vec<&str> = modules.iter().map(|m| m.0.as_str()).collect();
-    p.anti_cheat = anticheat::find(&p.path, &names, &nearby(&p.path));
+    p.anti_cheat = anticheat::find(&p.path, &names, &nearby(Path::new(&p.path)));
     p.evidence = game_filter::evidence(&p.path, &names);
     Some(p)
 }

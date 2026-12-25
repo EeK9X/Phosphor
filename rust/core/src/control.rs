@@ -11,12 +11,18 @@ use std::sync::atomic::{AtomicU32, Ordering::*, fence};
 use crate::hotkeys::{Hotkey, Hotkeys};
 use crate::settings::{FIELD_COUNT, FIELDS, Settings};
 
-/// The preview's own names: the installed version never sees them.
-pub const CONTROL_NAME: &str = "Local\\PhosphorRustControl";
+/// The preview's own names: the installed version never sees them. It ends with the layout's number: after an update, a
+/// game that is still open keeps to the block it knows, and new games get a new one.
+pub const CONTROL_NAME: &str = "Local\\PhosphorRustControl-1";
 /// The class of the screen copy's hidden window, where [`MSG_SCREEN_GAME`] goes.
 pub const SCREEN_CLASS: &str = "PhosphorRustScreenCopy";
 const MAGIC: u32 = u32::from_le_bytes(*b"PRCT");
+/// Goes up, here and in the name, with any change to [`ControlBlock`], the settings' fields or the events.
 const VERSION: u32 = 1;
+const _: () = {
+    let name = CONTROL_NAME.as_bytes();
+    assert!(name[name.len() - 1] == b'0' + VERSION as u8 && name[name.len() - 2] == b'-');
+};
 const EXE_WORDS: usize = 32;
 
 /// Posted to the app's window by a game: wParam is the game's process, lParam the event.
@@ -44,12 +50,14 @@ impl GameEvent {
 /// Who a change is for.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Target {
-    /// The defaults changed: every game reads its files again.
+    /// Files changed: every game reads them again.
     Everyone,
+    /// The default settings: every game without settings of its own.
+    Defaults,
     /// The video look: every listed player.
     Video,
-    /// One game, by its file name.
-    Game(String),
+    /// One game, by its file name. `own`: it has settings of its own, saved or not, so the defaults leave it alone.
+    Game { exe: String, own: bool },
 }
 
 #[repr(C)]
@@ -61,6 +69,7 @@ pub struct ControlBlock {
     sequence: AtomicU32,
     generation: AtomicU32,
     exe: [AtomicU32; EXE_WORDS],
+    own: AtomicU32,
     settings: [AtomicU32; FIELD_COUNT],
     hotkeys: [AtomicU32; 6],
     oled_care: AtomicU32,
@@ -80,8 +89,9 @@ fn exe_words(target: &Target) -> [u32; EXE_WORDS] {
     let mut bytes = [0u8; EXE_WORDS * 4];
     let name = match target {
         Target::Everyone => "",
+        Target::Defaults => "default",
         Target::Video => "video",
-        Target::Game(exe) => exe,
+        Target::Game { exe, .. } => exe,
     };
     // A name too long is cut the same way on both sides (`Target::is_for`).
     let name = cut(name);
@@ -98,16 +108,17 @@ fn cut(name: &str) -> &str {
 }
 
 impl Target {
-    fn from_words(words: [u32; EXE_WORDS]) -> Target {
+    fn from_words(words: [u32; EXE_WORDS], own: bool) -> Target {
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).take_while(|b| *b != 0).collect();
         match String::from_utf8_lossy(&bytes).as_ref() {
             "" => Target::Everyone,
+            "default" => Target::Defaults,
             "video" => Target::Video,
-            exe => Target::Game(exe.to_string()),
+            exe => Target::Game { exe: exe.to_string(), own },
         }
     }
     pub fn is_game(&self, exe: &str) -> bool {
-        matches!(self, Target::Game(name) if name.eq_ignore_ascii_case(cut(exe)))
+        matches!(self, Target::Game { exe: name, .. } if name.eq_ignore_ascii_case(cut(exe)))
     }
 }
 
@@ -121,6 +132,7 @@ impl Default for ControlBlock {
             sequence: AtomicU32::new(0),
             generation: AtomicU32::new(0),
             exe: array::from_fn(zero),
+            own: AtomicU32::new(0),
             settings: array::from_fn(zero),
             hotkeys: array::from_fn(zero),
             oled_care: AtomicU32::new(0),
@@ -142,13 +154,14 @@ impl ControlBlock {
         self.generation.load(Acquire)
     }
 
-    /// The app: sends settings to running games. For `Everyone`, write the settings file first.
+    /// The app: sends settings to running games. For `Everyone`, write the files first.
     pub fn send(&self, target: &Target, s: &Settings, keys: &Hotkeys, oled_care: bool) {
         self.sequence.fetch_add(1, AcqRel);
         fence(Release);
         for (to, word) in self.exe.iter().zip(exe_words(target)) {
             to.store(word, Relaxed);
         }
+        self.own.store(u32::from(matches!(target, Target::Game { own: true, .. })), Relaxed);
         for (to, field) in self.settings.iter().zip(FIELDS) {
             to.store(field.bits(s), Relaxed);
         }
@@ -171,7 +184,7 @@ impl ControlBlock {
             if before & 1 != 0 {
                 return None;
             }
-            let target = Target::from_words(array::from_fn(|i| self.exe[i].load(Relaxed)));
+            let target = Target::from_words(array::from_fn(|i| self.exe[i].load(Relaxed)), self.own.load(Relaxed) != 0);
             let mut settings = Settings::default();
             for (from, field) in self.settings.iter().zip(FIELDS) {
                 field.set_bits(&mut settings, from.load(Relaxed));
@@ -206,18 +219,22 @@ mod tests {
         assert_eq!(block.poll(0), None);
         let s = Settings { source_lines: 240, curve: 0.3, bezel_fit: true, ..Settings::factory() };
         let keys = Hotkeys { mask: Hotkey(0), ..Hotkeys::default() };
-        block.send(&Target::Game("Conker.exe".into()), &s, &keys, true);
+        block.send(&Target::Game { exe: "Conker.exe".into(), own: true }, &s, &keys, true);
         let c = block.poll(0).unwrap();
         assert_eq!((c.settings, c.hotkeys, c.oled_care, c.generation), (s, keys, true, 1));
-        assert!(c.target.is_game("conker.EXE") && !c.target.is_game("conker2.exe"));
+        assert!(matches!(c.target, Target::Game { own: true, .. }) && c.target.is_game("conker.EXE") && !c.target.is_game("conker2.exe"));
         assert_eq!(block.poll(1), None);
+        for target in [Target::Everyone, Target::Defaults, Target::Video] {
+            block.send(&target, &s, &keys, false);
+            assert_eq!(block.poll(0).unwrap().target, target);
+        }
     }
 
     #[test]
     fn a_very_long_name_still_matches() {
         let name = format!("{}é.exe", "a".repeat(126));
         let block = ControlBlock::default();
-        block.send(&Target::Game(name.clone()), &Settings::default(), &Hotkeys::default(), false);
+        block.send(&Target::Game { exe: name.clone(), own: false }, &Settings::default(), &Hotkeys::default(), false);
         assert!(block.poll(0).unwrap().target.is_game(&name));
     }
 

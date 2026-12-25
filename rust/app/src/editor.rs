@@ -14,6 +14,9 @@ use phosphor_core::suggest;
 use crate::Phosphor;
 use crate::data::{DEFAULTS, Data, VIDEO};
 
+/// Runs out a moment after the last step of a slider.
+pub const SAVE_TIMER: u32 = 1;
+
 #[derive(Default)]
 pub struct Editor {
     /// `default`, `video`, a file name in lower case, or `retroarch.exe@nes` for one console of an emulator.
@@ -24,7 +27,7 @@ pub struct Editor {
     /// The game has saved settings of its own.
     pub saved: bool,
     /// A slider still moves: written when it stops.
-    dirty: bool,
+    pub dirty: bool,
     /// Unsaved changes of games, until the game or the app closes.
     pending: HashMap<String, Settings>,
     /// The section and what it was before one or more picks in a row.
@@ -121,8 +124,16 @@ impl Phosphor {
         self.editor.pending.get(section).copied().unwrap_or_else(|| self.data.load(section))
     }
 
+    /// Settings of its own, saved or not.
+    pub fn has_own(&self, section: &str) -> bool {
+        self.data.has_profile(section)
+            || self.editor.unsaved(section)
+            || (self.editor.dirty && self.editor.section == section)
+    }
+
     /// Writes what a slider left unwritten.
     pub fn commit(&mut self) {
+        self.host.timer(SAVE_TIMER, 0, 0);
         if self.editor.dirty {
             self.write_edit();
         }
@@ -139,49 +150,41 @@ impl Phosphor {
         }
     }
 
-    /// `f` changes a value by hand, which ends Undo.
-    pub fn change(&mut self, f: impl FnOnce(&mut Settings)) {
-        self.editor.undo = None;
-        f(&mut self.editor.now);
-        self.changed(false);
-    }
-    /// The same for a value of the CRT model's look: the model becomes Custom.
-    pub fn change_look(&mut self, f: impl FnOnce(&mut Settings)) {
-        self.change(|s| {
-            f(s);
+    /// `f` changes a value by hand, which ends Undo. `look`: a value of the CRT model's look, so the model becomes
+    /// Custom. `moving`: a slider that may still move.
+    pub fn set(&mut self, look: bool, moving: bool, f: impl FnOnce(&mut Settings)) {
+        let mut s = self.editor.now;
+        f(&mut s);
+        if s == self.editor.now {
+            return;
+        }
+        if look {
             s.model = Model::Custom.index();
-        });
+        }
+        self.editor.undo = None;
+        self.editor.now = s;
+        self.changed(moving);
+    }
+    pub fn change(&mut self, f: impl FnOnce(&mut Settings)) {
+        self.set(false, false, f);
     }
     /// Running games see it at once. `moving`: a slider, so the file waits until it stops.
     pub fn changed(&mut self, moving: bool) {
         self.editor.summaries.clear();
-        if moving && (self.editor.saved || self.editor.is_shared()) {
+        if moving {
             self.editor.dirty = true;
+            self.host.timer(SAVE_TIMER, 300, 100);
         } else {
             self.write_edit();
         }
         self.push_live();
         self.host.repaint();
     }
-    /// A slider at `value`; `done` when it was let go.
-    pub fn slide(&mut self, look: bool, f: impl FnOnce(&mut Settings)) {
-        self.editor.undo = None;
-        f(&mut self.editor.now);
-        if look {
-            self.editor.now.model = Model::Custom.index();
-        }
-        self.changed(true);
-    }
-
     pub fn push_live(&mut self) {
         let target = match self.editor.section.as_str() {
-            DEFAULTS => {
-                // Every game reads its files again, so they come first.
-                self.commit();
-                Target::Everyone
-            }
+            DEFAULTS => Target::Defaults,
             VIDEO => Target::Video,
-            section => Target::Game(program_of(section).to_string()),
+            section => Target::Game { exe: program_of(section).to_string(), own: self.has_own(section) },
         };
         let now = self.editor.now;
         self.push(&target, &now);
@@ -280,15 +283,18 @@ impl Phosphor {
         self.editor.undo = None;
         self.editor.now = before;
         self.changed(false);
+        let e = &mut self.editor;
+        if !e.is_shared() && !e.saved && self.data.load(&e.section) == before {
+            // Nothing is left to save.
+            e.pending.remove(&e.section);
+            self.push_live();
+        }
     }
 
     pub fn pick_phosphors(&mut self, phosphors: i32) {
-        self.editor.undo = None;
         let mut s = self.editor.now;
         set_phosphors(&mut s, phosphors, self.editor.memory());
-        s.model = Model::Custom.index();
-        self.editor.now = s;
-        self.changed(false);
+        self.set(true, false, |now| *now = s);
     }
 
     /// "Use the model's tube and bezel". A look changed by hand brings the tube of the model it came from.
@@ -331,6 +337,7 @@ impl Phosphor {
             }
             self.data.delete_profile(&self.editor.section);
         }
+        self.host.timer(SAVE_TIMER, 0, 0);
         self.editor.summaries.clear();
         self.editor.pending.remove(&self.editor.section);
         self.load_edit();
