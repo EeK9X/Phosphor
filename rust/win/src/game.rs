@@ -27,7 +27,8 @@ const MASKS: [&str; 4] = ["off", "aperture grille", "slot mask", "shadow mask"];
 pub struct Game {
     look: Mutex<Look>,
     turn: Mutex<Turn>,
-    bars: Mutex<BarFinder>,
+    /// One for each size of window the game shows, the one used last at the end.
+    bars: Mutex<[(u32, u32, BarFinder); 4]>,
     loaded_at: Instant,
     /// The game this process stands in for (`act_for`), 0: itself.
     stand_in: AtomicU32,
@@ -134,7 +135,7 @@ pub fn game() -> &'static Game {
                 field_time: now,
                 field_changes: 0,
             }),
-            bars: Mutex::new(BarFinder::default()),
+            bars: Mutex::default(),
             loaded_at: now,
             stand_in: AtomicU32::new(0),
             shortcut_process: AtomicU32::new(0),
@@ -247,7 +248,7 @@ impl Game {
         turn.off_for_quit = false;
         turn.status = None;
         turn.started = false; // the next frame opens the new status block and tells the app
-        *lock(&self.bars) = BarFinder::default();
+        *lock(&self.bars) = Default::default();
     }
 
     /// Once per present, before drawing: the app's changes and the shortcuts. The first call opens the status block and
@@ -478,6 +479,8 @@ impl Game {
     /// The numbers both passes need for a frame.
     pub fn params(&self, frame: Frame) -> Params {
         let settings = self.settings();
+        let bars = *lock(&self.bars);
+        let bars = bars.iter().find(|b| (b.0, b.1) == (frame.width, frame.height)).map(|b| b.2).unwrap_or_default();
         Params::new(
             &settings,
             frame,
@@ -485,7 +488,7 @@ impl Game {
                 frame: self.frames.load(Relaxed),
                 mask: Some(self.mask.load(Relaxed)).filter(|m| *m >= 0),
                 oled_minutes: self.oled_care.load(Relaxed).then(|| self.loaded_at.elapsed().as_secs() / 60),
-                bars: (!self.no_probe.load(Relaxed)).then(|| *lock(&self.bars)).as_ref(),
+                bars: (!self.no_probe.load(Relaxed)).then_some(&bars),
                 field: self.field.load(Relaxed),
                 field_pairs: self.field_pairs.load(Relaxed),
             },
@@ -499,7 +502,14 @@ impl Game {
     }
     /// The brightness of `PROBE_LINES` columns and rows of a frame, a few frames later.
     pub fn feed_probe(&self, width: u32, height: u32, cols: &[u8], rows: &[u8]) {
-        let mut bars = lock(&self.bars);
+        let mut all = lock(&self.bars);
+        // Two windows of different sizes don't start each other's search over.
+        let at = all.iter().position(|b| (b.0, b.1) == (width, height)).unwrap_or_else(|| {
+            all[0] = (width, height, BarFinder::default());
+            0
+        });
+        all[at..].rotate_left(1);
+        let bars = &mut all[3].2;
         let before = bars.bars();
         bars.feed(width, height, cols, rows);
         let [x, y] = bars.bars();
@@ -548,7 +558,7 @@ impl Turn {
 }
 
 /// A pass that failed (a swap chain made anew in the background, video memory short for a moment) tries again by itself:
-/// after the reload shortcut or the app's switch, or up to 5 times, 240 presents apart. No timers.
+/// after the reload shortcut or the app's switch, or after 240 presents, then after ever longer waits. No timers.
 #[derive(Default)]
 pub struct Retry {
     epoch: u32,
@@ -568,7 +578,7 @@ impl Retry {
             self.tries = 0;
             log!("Restarting the filter.");
             true
-        } else if self.tries < 5 && game().frames.load(Relaxed) - self.frame > 240 {
+        } else if game().frames.load(Relaxed) - self.frame > 240 << self.tries.saturating_sub(1).min(6) {
             log!("Trying the filter again (attempt {}).", self.tries + 1);
             true
         } else {
