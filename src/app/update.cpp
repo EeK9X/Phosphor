@@ -21,6 +21,7 @@
 #include "../common/suggest.h"
 #include "../common/version.h"
 #include "games.h"
+#include "install.h"
 
 namespace phosphor {
 
@@ -569,8 +570,8 @@ UpdateResult* Download(const UpdateResult& newer) {
     if (Sha256(r.body) != newer.sha256)
         return Fail(L"The downloaded update doesn't match its published checksum, so Phosphor didn't install it. Try again later.");
     const std::wstring dir = UpdateDir();
-    DeleteTree(dir);
-    if (!CreateDirectoryW(dir.c_str(), nullptr)) return Fail(L"Phosphor can't write to its Data folder, so it can't update itself.");
+    ClearUpdateDir();
+    if (!CreateDirectoryW(dir.c_str(), nullptr) && !Exists(dir)) return Fail(L"Phosphor can't write to its Data folder, so it can't update itself.");
     const std::wstring zip = dir + L"\\" + newer.zip;
     {
         std::ofstream out(zip.c_str(), std::ios::binary | std::ios::trunc);
@@ -917,16 +918,30 @@ void ForgetOldToken() {
     if (!ReadIniLine("TokenEnc").empty()) SetIniLine("TokenEnc", "");
 }
 
+void ClearUpdateDir() {
+    const std::wstring dir = UpdateDir();
+    if (!Exists(dir)) return;
+    if (Exists(dir + L"\\new")) DeleteTree(dir + L"\\new");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\Phosphor-*-portable.zip").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do DeleteFileW((dir + L"\\" + fd.cFileName).c_str());
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryW(dir.c_str());   // only when nothing else is in it
+}
+
 void CleanUpAfterUpdate() {
     const std::wstring app = AppDirW();
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((app + L"\\*.old").c_str(), &fd);
     if (h != INVALID_HANDLE_VALUE) {
-        do DeleteFileW((app + L"\\" + fd.cFileName).c_str());   // a game may still hold an old DLL: next time then
+        do if (IsOldProgramFile(fd.cFileName)) DeleteFileW((app + L"\\" + fd.cFileName).c_str());   // a game may still hold an old DLL: next time then
         while (FindNextFileW(h, &fd));
         FindClose(h);
     }
-    if (Exists(UpdateDir())) DeleteTree(UpdateDir());
+    ClearUpdateDir();
 }
 
 }  // namespace phosphor

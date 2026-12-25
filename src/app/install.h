@@ -6,7 +6,7 @@
 // Standard: settings in %LOCALAPPDATA%\Phosphor and an entry in Windows' Apps list. The Vulkan loader settings are
 //   registered only while the app is open, as in portable mode.
 // Either way, a copy of phosphor.ini and games.txt can be kept in a folder outside (default
-//   %APPDATA%\Phosphor). A later Phosphor finds it there, or in Documents\Phosphor Backup, and offers it back.
+//   %APPDATA%\Phosphor Settings). A later Phosphor finds it there, or in Documents\Phosphor Backup, and offers it back.
 //
 // <data folder>\install.ini records the choice:  mode=portable|standard  and  backup=<folder> (empty for none).
 
@@ -22,8 +22,12 @@ bool FirstRunSetup();
 void UpdateAppsEntry();
 // The folder holding the settings copy, or empty.
 std::wstring BackupDir();
-// Copies phosphor.ini and games.txt to the backup folder, if there is one.
+// Copies the settings, game profiles and presets to the backup folder, if there is one. Deletes nothing there.
 void MirrorBackup();
+// A game profile or preset (full path) was deleted in Phosphor: its copy in the backup folder goes too.
+void ForgetInBackup(const std::wstring& file);
+// Whether a file next to Phosphor.exe is one of Phosphor's own that an update set aside ("phosphor_dx.dll.old").
+bool IsOldProgramFile(const std::wstring& name);
 // Asks, then removes Phosphor. True when Phosphor was removed and must quit at once (without saving anything).
 bool Uninstall(HWND owner);
 // A folder picker; empty when canceled.

@@ -3,6 +3,7 @@
 // which programs are never offered as games.
 #include "../../src/app/detect.h"
 #include "../../src/app/games.h"
+#include "../../src/app/install.h"
 #include "../../src/app/textsize.h"
 #include "../../src/app/update.h"
 #include "../../src/common/uifont.h"
@@ -13,6 +14,7 @@
 #include <shellapi.h>
 
 #include <cstdlib>
+#include <fstream>
 #include <string>
 
 using namespace phosphor;
@@ -326,6 +328,49 @@ TEST("OLEDTextFix note shows only over windowed games") {
     CHECK(ScreenTextFixNote(true, false).find(L"Ctrl+Alt+F") != std::wstring::npos);
     ScreenTextFixRunning();   // the process list can be read (none running here)
     CHECK(!ScreenTextFixRunning());
+}
+
+TEST("only Phosphor's own set-aside files count as old files") {
+    CHECK(IsOldProgramFile(L"Phosphor.exe.old"));
+    CHECK(IsOldProgramFile(L"PHOSPHOR_DX.dll.3.old"));
+    CHECK(!IsOldProgramFile(L"notes.txt.old"));   // deleted at every start up to 0.46
+    CHECK(!IsOldProgramFile(L"phosphor_dx.dll.older"));
+    CHECK(!IsOldProgramFile(L"phosphor_dx.dll.33.old"));
+    CHECK(!IsOldProgramFile(L"phosphor_dx.dll"));
+}
+
+TEST("a game profile deleted in Phosphor goes from the settings copy, and nothing else does") {
+    const std::wstring config = _wgetenv(L"PHOSPHOR_CONFIG");
+    _wputenv_s(L"PHOSPHOR_CONFIG", L"");   // the test exe's folder is a portable Phosphor folder for a moment
+    const std::wstring data = Utf8ToWide(AppFolder()) + L"\\Data", copy = g_dir + L"\\Phosphor Settings";
+    CreateDirectoryW(data.c_str(), nullptr);
+    CreateDirectoryW(copy.c_str(), nullptr);
+    CreateDirectoryW((copy + L"\\Profiles").c_str(), nullptr);
+    std::ofstream((data + L"\\install.ini").c_str()) << "mode=portable\nbackup=" << WideToUtf8(copy) << "\n";
+    // Another PC's profile in the same copy, and another program's file.
+    std::ofstream((copy + L"\\Profiles\\other-pc.exe.ini").c_str()) << "[profile]\n";
+    std::ofstream((copy + L"\\Profiles\\other.ini").c_str()) << "[main]\n";
+    auto inCopy = [&](const wchar_t* name) { return GetFileAttributesW((copy + L"\\Profiles\\" + name).c_str()) != INVALID_FILE_ATTRIBUTES; };
+    WriteAppValue(L"paths", L"profiles", L"");   // forgets the profiles folder of the tests before
+    CHECK(BackupDir() == copy);
+    CHECK(ProfilesDirW() == Utf8ToWide(AppFolder()) + L"\\Profiles");
+    const std::wstring profile = Utf8ToWide(AppFolder()) + L"\\Profiles\\unit.exe.ini";
+    CreateDirectoryW((Utf8ToWide(AppFolder()) + L"\\Profiles").c_str(), nullptr);
+    std::ofstream(profile.c_str()) << "[profile]\nglow=0.5\n";
+    MirrorBackup();
+    CHECK(inCopy(L"unit.exe.ini"));
+    DeleteFileW(profile.c_str());
+    MirrorBackup();
+    CHECK(inCopy(L"unit.exe.ini"));   // gone from the folder, but not deleted in Phosphor
+    DeleteProfile(L"unit.exe");
+    CHECK(!inCopy(L"unit.exe.ini"));
+    CHECK(inCopy(L"other-pc.exe.ini"));
+    CHECK(inCopy(L"other.ini"));
+    for (const wchar_t* name : {L"\\install.ini", L"\\phosphor.ini", L"\\games.txt"}) DeleteFileW((data + name).c_str());
+    RemoveDirectoryW(data.c_str());
+    RemoveDirectoryW((Utf8ToWide(AppFolder()) + L"\\Profiles").c_str());
+    _wputenv_s(L"PHOSPHOR_CONFIG", config.c_str());
+    WriteAppValue(L"paths", L"profiles", L"");
 }
 
 int wmain() {

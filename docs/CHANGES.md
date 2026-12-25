@@ -5,6 +5,12 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.47.0
+- Phosphor now deletes and changes only its own files, also when its folder or the folder of the settings copy holds other files.
+- The settings copy has its own folder, Phosphor Settings, inside the folder you pick. An existing copy moves there by itself.
+- If the drive with your game profiles isn't connected, the settings copy keeps them. Two PCs can share one copy.
+- Pick a folder with an older settings copy on the first start, and Phosphor offers to bring those settings back.
+
 ## 0.46.0
 - Pick over the game now has its own button at the top of the CRT filter tab, blue while the game runs. It used to be in the Presets menu.
 

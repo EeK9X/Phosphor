@@ -57,6 +57,8 @@ bool InstallUpdate(const UpdateResult& ready, std::wstring& error);
 // At start: removes what an earlier update left (*.old files that are free now, Data\update). Returns true when this
 // start follows an update (/updated on the command line).
 void CleanUpAfterUpdate();
+// Deletes the downloaded update in Data\update (what Phosphor put there), if one was started and not finished.
+void ClearUpdateDir();
 
 // Earlier builds kept a GitHub access token in update.ini (Token=, TokenEnc=) for the then-private repository. Each
 // update or preset check removes a leftover one and keeps every other line.

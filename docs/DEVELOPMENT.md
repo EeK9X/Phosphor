@@ -189,8 +189,10 @@ Phosphor quits" (it kept a registry value after the app ended); the app deletes 
 value. The automated tests run games without the app through `[app] test.filter_without_app = 1`.
 Direct3D and OpenGL games always need the app, since it starts their filter. Every module finds the
 data folder from its own file's location (`AppFolder()` in `src/common/settings.cpp`). An optional backup copy of
-`phosphor.ini`, `games.txt`, the profiles and presets is mirrored to a folder outside (default `%APPDATA%\Phosphor Settings`)
-on every save, and the first start offers it back (the update token is never copied). Uninstall (button, `--uninstall`, or the Apps list) asks whether to keep settings, then
+`phosphor.ini`, `games.txt`, the profiles and presets is mirrored to a folder outside (default `%APPDATA%\Phosphor Settings`,
+or `Phosphor Settings` in a folder the person picks) on every save, and the first start offers it back.
+Mirroring never deletes. What the person deletes in Phosphor goes from the copy through `ForgetInBackup`; comparing folders would
+empty the copy when the profiles drive isn't connected. `OwnFiles` tells Phosphor's `.ini` files from others by their content. Uninstall (button, `--uninstall`, or the Apps list) asks whether to keep settings, then
 removes the registry values, the data folder and Phosphor's own files only (never other files in its folder).
 
 ## Text size and window size
@@ -298,6 +300,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/windows/browser_test.ps1` | Screen copy with a real VP9 video (`video.html`) in full-screen Edge and Firefox on the Windows runner, mouse still: the filter keeps drawing, the video keeps playing and the page stays visible under the overlay, the picture holds still (the video's frame at the same place in every saved picture), scanlines, clicks through, steps aside on a black picture and comes back, no new frames on a still page, hides behind another window and when the browser closes |
 | `tests/mpv_test.sh` | Export for mpv: the shader loads in a real mpv (Vulkan on Mesa's software renderer, gpu-next and gpu) and shows scanlines and the bezel |
 | `tests/auto_shape_test.sh` | Auto shape finds the black bars in Direct3D 11, 9 and OpenGL, and keeps the whole frame without bars; Stretch to 4:3 (measured on the screen) |
+| `tests/other_files_test.sh` | Files that aren't Phosphor's survive a start, the settings copy and both uninstall choices; a copy loose in a picked folder moves into its own folder |
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
 | `tests/interlace_test.sh` | 480i (Experimental build): brightness and line places of both fields, moving lines in a stand-in game, still ones at 480p and in Stable, the Resolution list |
