@@ -213,7 +213,7 @@ impl Pass {
             return None;
         }
         let mut desc = D3DSURFACE_DESC::default();
-        // SAFETY: `desc` outlives the call. Not every method named GetDesc has this type, this one does.
+        // SAFETY: `desc` outlives the call.
         unsafe { back.GetDesc(&mut desc) }.ok()?;
         let Some(bits) = bits(desc.Format) else {
             if !self.logged_format {
@@ -255,6 +255,10 @@ impl Pass {
         if self.objects.is_none() {
             self.objects = counted(held, device, || Objects::new(device));
             self.objects.as_ref().ok_or("Direct3D 9: could not set up the filter")?;
+        }
+        // Here and not when a new one comes: then the frame's other shader is in use, and would go uncounted.
+        if self.shaders.len() >= KEPT_SHADERS {
+            counted(held, device, || self.shaders.clear());
         }
         let now = self.presents;
         if self.copies.iter().any(|c| c.last + IDLE < now) {
@@ -298,9 +302,6 @@ impl Pass {
             return known.clone();
         }
         let made = counted(held, device, || {
-            if self.shaders.len() >= KEPT_SHADERS {
-                self.shaders.clear();
-            }
             let code = shaders::pixel(variant)?;
             // SAFETY: the code is complete and outlives the call.
             unsafe { device.CreatePixelShader(code.as_ptr()) }.ok()
