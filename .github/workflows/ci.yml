@@ -160,6 +160,11 @@ jobs:
         timeout-minutes: 10
         run: bash tests/firstrun_uninstall_test.sh
 
+      - name: "UI test: files that aren't Phosphor's stay"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 5
+        run: bash tests/other_files_test.sh
+
       - name: "UI test: text size and window size at 300%"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10
