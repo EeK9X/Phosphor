@@ -495,10 +495,10 @@ impl Game {
         )
     }
 
-    /// Whether this present should copy a few lines of the frame to look for black bars: every 4th while the picture
-    /// shape is Auto.
+    /// Whether this present should copy a few lines of the frame to look for black bars: every 5th while the picture
+    /// shape is Auto. An odd number, so that two windows taking turns both get theirs.
     pub fn wants_probe(&self) -> bool {
-        self.enabled.load(Relaxed) && self.frames.load(Relaxed) & 3 == 0 && finds_bars(&self.settings())
+        self.enabled.load(Relaxed) && self.frames.load(Relaxed).is_multiple_of(5) && finds_bars(&self.settings())
     }
     /// The brightness of `PROBE_LINES` columns and rows of a frame, a few frames later.
     pub fn feed_probe(&self, width: u32, height: u32, cols: &[u8], rows: &[u8]) {

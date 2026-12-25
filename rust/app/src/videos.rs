@@ -42,7 +42,7 @@ impl Phosphor {
     /// Known players and browsers that are installed or were seen running, and aren't on the lists yet.
     pub fn find_players(&mut self) {
         self.suggested.clear();
-        if !self.data.choices.videos || self.engine.demo {
+        if !self.data.choices.videos {
             return;
         }
         self.note_running_players();
@@ -186,7 +186,7 @@ impl Phosphor {
             self.export_for_mpv();
         }
         ui.tip("Save the video look as a shader file for mpv, so mpv draws the CRT look itself. Export again after changing it.");
-        if !self.engine.has_screen_copy() && !self.engine.demo {
+        if !self.engine.has_screen_copy() {
             let r = rect(export.right() + 16.0, y, LEFT_X + WIDE - export.right() - 16.0, CONTROL_H);
             let text = "phosphor_rust_screen.exe is missing: no filter for browsers and Store apps.";
             ui.text_cut(text, r, Font::Small, p.text2, RIGHT);

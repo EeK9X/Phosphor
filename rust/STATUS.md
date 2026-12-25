@@ -1,20 +1,26 @@
 # Where the Rust version stands
 
-Being worked on. It can't be used yet and nothing has been published.
+Close to a first preview, nothing published yet. Paused on 2026-12-25.
 
-**Works**
-- `core`: settings, presets, profiles, shaders' numbers, sample picture, game detection rules, card texts. Its 15 tests pass; `oracle` (17 tests, last run before the pause) compares it with the C++ code.
-- `layer`: the filter in Vulkan games. `rust/test.sh` ran its 21 checks before some later clean-up in `win/src/places.rs`; run them again first.
-- `win`, `load32`, `d3d`: compile without lint errors. `d3d` (the shared Direct3D 11 pass) hasn't drawn anything yet.
-- `appkit` 0.4.1: copied, never edited here (`sh rust/appkit/kit.sh check`).
+**Works, under Wine**
+- The filter in Direct3D 9 to 12, OpenGL and Vulkan, 64-bit, and Direct3D and OpenGL in 32-bit. Pictures match the C++ version's to the pixel in 26 of 27 comparisons (`dx/tests/dx_compare_test.sh`) and in the Direct3D 9 and OpenGL tests of `../tests`.
+- The screen copy for browsers and old games, also on GitHub's Windows with Edge and Firefox (`rust.yml`).
+- The app: all tabs, panels and the picker over the game. It found a test game, filtered it, and the game got its own picture back when Phosphor was stopped.
+- `app/tests/window_test.sh`: first start, all pages at 5 text sizes and settings pass, except the points below. Its other parts are written but haven't passed yet.
+- `build.sh` makes the zip and checks every file; Rust 1.100.1, because 1.101.0 makes files that crash on real Windows here.
 
-**Doesn't compile yet**
-- `dx` (Direct3D 10 to 12): `d3d10`, `dxgi`, `hdr` and `present` are missing. `d3d9` and `opengl` are empty places.
-- `app`: `presets.rs`, `library.rs`, `menu.rs` and `samples.rs` are written and not connected. `main.rs` still needs `Tab`, the open panels, and the pages. The last commit where `app` compiles is c403cfe; its window is empty.
+**Known problems**
+1. `window_test.sh game`: the test game isn't found on the 4K test screen, though it is on a small one. Everything after that in this part fails because of it.
+2. The loader file of a preview copy that crashed in another folder is taken for Vulkan Configurator's. `app/src/loader.rs` should recognize its own.
+3. `dx_compare_test.sh`: `d3d12-resized` differs, and the three `two-windows` parts fail. Not looked at yet; `wants_probe` changed since (every 5th picture).
+4. `window_test.sh settings`: two checks expect the wrong thing (Undo without a saved model; a file changed from outside is read only when the window comes to the front).
 
 **Left, in this order**
-1. `app`: panels, the five tabs, the picker over the game, tray menu, reading the installed version's settings.
-2. `dx`: the four missing files, then Direct3D 9, OpenGL and the 32-bit build.
-3. `screen`: the screen copy for old games and browsers.
-4. `PARITY.md`, `THREAT_MODEL.md`, the window tests under Wine for both versions, speed numbers.
-5. The preview on the `rust-builds` branch.
+1. The points above, then the parts `game presets library videos import folders remove` of `window_test.sh`.
+2. The tests of `../tests` that need a window: videos, old games, DLLs next to the exe, quitting. Their steps use the old window's numbers, so they move into `window_test.sh`.
+3. An update while a game holds the module, with a second build.
+4. `PARITY.md`, `THREAT_MODEL.md`, pictures side by side, speed and memory numbers.
+5. A job in `rust.yml` that starts the app on GitHub's Windows.
+6. The preview on the `rust-builds` branch.
+
+**Different on purpose, for PARITY.md**: one build with a switch for each experimental feature instead of a Stable and an Experimental one; no Linux version; portable only; panels in the window instead of separate windows.

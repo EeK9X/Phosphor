@@ -9,7 +9,7 @@ tree=$PWD/build/rust-src
 name=${1:?which test}
 shift
 export WINEPREFIX=${WINEPREFIX:-/tmp/phosphor-prefix}
-exec 9>/tmp/phosphor-wine.lock
+exec 9>"/tmp/$(basename "$WINEPREFIX").lock"   # one test at a time in a prefix
 flock 9
 run() { env -i PATH=/usr/bin:/bin HOME="$HOME" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all XDG_RUNTIME_DIR=/tmp/xdg "$@"; }
 mkdir -p /tmp/xdg && chmod 700 /tmp/xdg

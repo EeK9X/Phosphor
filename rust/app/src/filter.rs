@@ -8,7 +8,7 @@ use phosphor_core::preset::split_name;
 use phosphor_core::settings::{PAGES, Settings, resolutions};
 
 use crate::Phosphor;
-use crate::data::{DEFAULTS, VIDEO};
+use crate::data::VIDEO;
 use crate::menu::{self, Line};
 use crate::panels::{Browse, Panel, SaveForm};
 use crate::widgets::{LEFT_X, WIDE, chevron, choice_box, heading, right_link};
@@ -24,6 +24,17 @@ const RESET: u32 = 47;
 const SAVE: u32 = 48;
 const MODELS: u32 = 50;
 const PAGE: u32 = 70;
+// The Presets menu.
+const SAVE_PRESET: u32 = 9100;
+const IMPORT: u32 = 9101;
+const PASTE: u32 = 9102;
+const BROWSE: u32 = 9103;
+const MORE: u32 = 9104;
+const LIBRARY: u32 = 9105;
+const SUGGEST: u32 = 9107;
+const FIRST: u32 = 9200;
+/// Every command of the Presets menu, and the first 700 presets.
+pub const PRESET_COMMANDS: std::ops::Range<u32> = SAVE_PRESET..FIRST + 700;
 /// Ten ids for each line of the page.
 const ROWS: u32 = 100;
 
@@ -724,7 +735,7 @@ impl Phosphor {
             self.reset();
         }
         ui.tip(tip);
-        ui.text(note, rect(x, by, left - 12.0 - x, 36.0), Font::Small, ink, WRAP);
+        ui.text(note, rect(x, by - 4.0, left - 12.0 - x, 44.0), Font::Small, ink, WRAP);
     }
 
     fn setting(&mut self, ui: &mut Ui, id: u32, row: &'static Row, r: Rect) {
@@ -848,14 +859,6 @@ impl Phosphor {
     // ---- the Presets menu ----
 
     fn presets_menu(&mut self, ui: &Ui, at: Rect) {
-        const SAVE: u32 = 9100;
-        const IMPORT: u32 = 9101;
-        const PASTE: u32 = 9102;
-        const BROWSE: u32 = 9103;
-        const MORE: u32 = 9104;
-        const LIBRARY: u32 = 9105;
-        const SUGGEST: u32 = 9107;
-        const FIRST: u32 = 9200;
         const YOURS: usize = 10;
         self.commit();
         self.presets_changed();
@@ -895,16 +898,21 @@ impl Phosphor {
             lines.extend([Line::item(BROWSE, "Browse presets…"), Line::Rule]);
         }
         lines.extend([
-            Line::item(SAVE, "Save these settings as a preset…"),
+            Line::item(SAVE_PRESET, "Save these settings as a preset…"),
             Line::item(IMPORT, "Import preset from file…"),
             Line::item(PASTE, "Paste preset from clipboard…"),
             Line::Rule,
             Line::item(LIBRARY, "Get new presets…"),
             Line::check(SUGGEST, "Suggest presets for emulators", self.data.choices.suggest),
         ]);
-        let Some(id) = self.menu(ui, at, true, &lines) else { return };
+        if let Some(id) = self.menu(ui, at, true, &lines) {
+            self.preset_command(id);
+        }
+    }
+
+    pub fn preset_command(&mut self, id: u32) {
         match id {
-            SAVE => {
+            SAVE_PRESET => {
                 let form = SaveForm::new(self);
                 self.open(Panel::Save(form));
             }
@@ -926,12 +934,9 @@ impl Phosphor {
             }
             LIBRARY => self.get_new_presets(),
             SUGGEST => self.switch_suggestions(),
-            id => self.use_preset_at((id - FIRST) as usize),
+            FIRST.. => self.use_preset_at((id - FIRST) as usize),
+            _ => {}
         }
-    }
-
-    pub fn show_defaults(&mut self) {
-        self.select(DEFAULTS, "");
     }
 }
 

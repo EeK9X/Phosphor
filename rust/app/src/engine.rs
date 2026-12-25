@@ -143,8 +143,6 @@ pub struct Engine {
     descriptions: std::cell::RefCell<HashMap<String, Option<String>>>,
     hook: HWINEVENTHOOK,
     closing: bool,
-    /// Made-up games for screenshots: nothing on this PC is looked at.
-    pub demo: bool,
 }
 
 impl Engine {
@@ -175,7 +173,6 @@ impl Engine {
             descriptions: Default::default(),
             hook: HWINEVENTHOOK::default(),
             closing: false,
-            demo: false,
         }
     }
     pub fn has_screen_copy(&self) -> bool {
@@ -281,7 +278,7 @@ impl Phosphor {
 
     /// The installed version opened or closed. True when that changed something.
     pub fn check_normal(&mut self) -> bool {
-        let open = !self.engine.demo && is_open(NORMAL_MUTEX);
+        let open = is_open(NORMAL_MUTEX);
         if open == self.engine.waiting {
             return false;
         }
@@ -330,9 +327,6 @@ impl Phosphor {
     pub fn apply_games(&mut self) {
         self.editor.summaries.clear();
         self.data.save_lists();
-        if self.engine.demo {
-            return;
-        }
         let data = &self.data;
         self.engine.loader_error = None;
         if self.engine.waiting {
@@ -445,9 +439,6 @@ impl Phosphor {
 
     /// Looks at everything again.
     pub fn rescan(&mut self) {
-        if self.engine.demo {
-            return;
-        }
         if let Some(pid) = self.engine.current.as_ref().map(|c| c.program.pid) {
             if let Some(fresh) = detect::inspect(pid, detect::main_window(pid)).filter(|p| self.score(p) > 0) {
                 self.set_current(fresh);
@@ -474,7 +465,7 @@ impl Phosphor {
     /// Another program's window came to the front.
     pub fn on_foreground(&mut self, window: HWND) {
         let pid = detect::process_of(window);
-        if pid == 0 || self.engine.demo || self.engine.current.as_ref().is_some_and(|c| c.program.pid == pid) {
+        if pid == 0 || self.engine.current.as_ref().is_some_and(|c| c.program.pid == pid) {
             return;
         }
         if !detect::is_app_window(window) {
@@ -511,7 +502,7 @@ impl Phosphor {
         let Some(c) = self.engine.current.as_ref().filter(|c| c.program.pid == pid) else {
             // Another game keeps running while this one is shown, or a video player.
             let shown = self.engine.current.as_ref().is_some_and(|c| c.status.is_some());
-            if (event == GameEvent::Tick && shown) || self.engine.is_player_process(pid) || self.engine.demo {
+            if (event == GameEvent::Tick && shown) || self.engine.is_player_process(pid) {
                 return;
             }
             let Some(p) = detect::inspect(pid, detect::main_window(pid)) else { return };
@@ -613,7 +604,7 @@ impl Phosphor {
         // The layer comes with the loader. A game that also has Direct3D 12 gets the module too: it stands aside when
         // the layer is there (an NVIDIA Vulkan game presents through DXGI).
         let layer_only = p.vulkan && !p.d3d12 && !p.is_32bit;
-        if e.waiting || e.demo || layer_only || p.anti_cheat.is_some() || !p.readable || p.module || p.other_phosphor {
+        if e.waiting || layer_only || p.anti_cheat.is_some() || !p.readable || p.module || p.other_phosphor {
             return;
         }
         if matches!(e.module(p), Module::Loading | Module::Loaded) {
@@ -667,7 +658,7 @@ impl Phosphor {
     }
     /// Listed players that run already.
     fn scan_players(&mut self) {
-        if self.engine.demo || !self.data.choices.players_on() || self.data.players.is_empty() {
+        if !self.data.choices.players_on() || self.data.players.is_empty() {
             return;
         }
         for p in detect::with_windows() {
@@ -687,7 +678,7 @@ impl Phosphor {
     }
     /// Known players that are open now, for the Videos tab's suggestions.
     pub fn note_running_players(&mut self) {
-        if self.engine.demo || !self.data.choices.videos {
+        if !self.data.choices.videos {
             return;
         }
         for p in detect::with_windows() {
@@ -712,7 +703,7 @@ impl Phosphor {
             // Switched off: the filter is gone at once.
             (cur.status, cur.block) = (None, None);
         }
-        let want = (apps || game != 0) && !e.closing && !e.waiting && !e.demo;
+        let want = (apps || game != 0) && !e.closing && !e.waiting;
         let Some(exe) = e.files.screen.clone().filter(|_| want) else {
             e.stop_screen();
             return;
@@ -767,7 +758,7 @@ impl Phosphor {
         let state = e.current.as_ref().and_then(|c| c.status).map(|(s, _)| s.hdr);
         // `NotThisGame`: with HDR on, the game may offer its own, which the filter can take.
         let wanted = matches!(state, Some(Hdr::Active | Hdr::Waiting | Hdr::Game | Hdr::Ask | Hdr::NotThisGame));
-        if wanted == e.hdr_wanted || e.demo {
+        if wanted == e.hdr_wanted {
             return;
         }
         e.hdr_wanted = wanted;
@@ -817,7 +808,7 @@ impl Phosphor {
             started_after: p.created >= self.data.games.added(&p.path) && self.data.games.has_exact(&p.path),
             loader_taken: self.engine.loader_other.is_some(),
             old_games: self.data.choices.old_games,
-            text_fix: !self.engine.demo && detect::text_fix_running(),
+            text_fix: detect::text_fix_running(),
         }))
     }
 }

@@ -8,6 +8,7 @@
 //   dialog=ID      press a button of the open question; shot by the script in between
 //   title=TEXT     wait until a window with this title is up
 //   click=X,Y      a click at a place in the window, in pixels
+//   cmd=ID         a command of the Presets menu (9100..) or 2 for Quit; nodialog: no question is open
 //   sleep=MS close size=W,H front
 #include <windows.h>
 #include <cstdio>
@@ -50,7 +51,7 @@ int main(int argc, char **argv) {
             ok = Ask(1000 + n) == 1;
             PostMessageW(Main(), WM_APP + 30, WPARAM(n), 0);
             Sleep(60);
-        } else if (a == "q" || a == "own") {
+        } else if (a == "q" || a == "is" || a == "own") {
             unsigned long long q = n + (a == "own" ? 1ull << 32 : 0);
             size_t c = v.find(':');
             if (c == std::string::npos) printf("%s=%s\n", argv[i], std::to_string(Ask(q)).c_str());
@@ -85,6 +86,10 @@ int main(int argc, char **argv) {
             sscanf(v.c_str(), "%d,%d", &w, &h);
             SetWindowPos(Main(), nullptr, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         } else if (a == "front") SetForegroundWindow(Main());
+        else if (a == "cmd") {   // a menu command, as the menu itself would send it
+            PostMessageW(FindWindowW(L"Phosphor-Rust.Tray", nullptr), WM_COMMAND, WPARAM(n), 0);
+            Sleep(100);
+        } else if (a == "nodialog") ok = !Dialog();
         else if (a == "sleep") Sleep(DWORD(n));
         else if (a == "close") PostMessageW(Main(), WM_CLOSE, 0, 0);
         else ok = false;

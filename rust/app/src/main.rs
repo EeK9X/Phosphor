@@ -312,6 +312,10 @@ impl App for Phosphor {
         match event {
             Event::Command(OPEN) | Event::SecondStart | Event::TrayClick => host.show(),
             Event::Command(QUIT | portable::CMD_EXIT) => host.exit(),
+            Event::Command(id) if filter::PRESET_COMMANDS.contains(&id) && self.panels.is_empty() => {
+                self.preset_command(id);
+                host.repaint();
+            }
             Event::Close => self.close(),
             Event::Escape => {
                 if self.picker.is_some() {
