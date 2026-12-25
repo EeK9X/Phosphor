@@ -24,7 +24,6 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
-trim-paths = "all"
 
 # The modules that load into a game: a panic is caught at the edge and the game goes on.
 [profile.ingame]
