@@ -132,8 +132,9 @@ struct ControlBlock {
     uint32_t hotkeyReload;
     // version 4: OLED pixel shift (phosphor.ini [app] oled_care), the same for every game
     uint32_t oledCare;
-    // version 8: unused since 0.40, 0 since 0.48.
-    uint32_t experimental;
+    // 0.48: the process number of a game the app found anti-cheat in. The filter stops there until the game ends.
+    // (Version 8 to 0.47: another use, in blocks with another name.)
+    uint32_t stayOutOf;
     // version 11: the preset shortcuts (0 = none)
     uint32_t hotkeyPresetPrev;
     uint32_t hotkeyPresetNext;

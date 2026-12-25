@@ -1161,9 +1161,6 @@ void SyncConsoleLook() {
 // list, because a check before the next start wouldn't find it. Its look is kept.
 void LeaveToAntiCheat(GameList& list, const ProcInfo& p) {
     if (!list.Contains(p.path) || !list.AntiCheatOf(p.path).empty()) return;
-    Settings off = SettingsOf(SectionForProc(p));
-    off.enabledAtStart = false;
-    PushTo(WideToUtf8(SectionFor(p.path)), off);   // the layer may be in the game already
     ApplyGames();   // looks again
     if (!list.AntiCheatOf(p.path).empty()) return;
     list.Remove(p.path);
@@ -1185,6 +1182,7 @@ void SetCurrent(const ProcInfo& p) {
     ReadStatus();
     AddCaseVariant();
     if (!p.antiCheat.empty()) {
+        if (g_control) __atomic_store_n(&g_control->stayOutOf, p.pid, __ATOMIC_RELEASE);   // the filter may be in it already
         LeaveToAntiCheat(g_games, p);
         LeaveToAntiCheat(g_players, p);
     }
@@ -6091,6 +6089,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         }
         g_theme = std::clamp(_wtoi(ReadAppValue(L"theme", L"0").c_str()), 0, 2);
         ApplyTheme(nullptr);
+        RepairFromBackup();   // so that "keep my settings" keeps them after a power cut
         Uninstall(nullptr);
         return 0;
     }

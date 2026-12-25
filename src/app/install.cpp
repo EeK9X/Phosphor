@@ -34,7 +34,7 @@ const wchar_t* kAppFiles[] = {L"phosphor_layer.dll", L"phosphor_layer.json", L"p
 // Everything Phosphor writes to its data folder.
 const wchar_t* kDataFiles[] = {L"phosphor.ini",           L"phosphor.ini.tmp",     L"games.txt",
                                L"games.txt.tmp",          L"phosphor.log",         L"vk_loader_settings.json",
-                               L"vk_loader_settings.json.tmp", L"install.ini", L"update.ini",
+                               L"vk_loader_settings.json.tmp", L"install.ini", L"install.ini.tmp", L"update.ini",
                                L"settings.pre-update.ini", L"settings.pre-update.games.txt",
                                L"players.txt", L"players.txt.tmp", L"settings.pre-update.players.txt",
                                L"screen_apps.txt", L"screen_apps.txt.tmp", L"settings.pre-update.screen_apps.txt"};
@@ -107,12 +107,10 @@ InstallInfo ReadInstall(const std::wstring& dataDir) {
 }
 
 bool WriteInstall(const std::wstring& dataDir, bool portable, const std::wstring& backup, bool keepOldCopy = false) {
-    std::ofstream out((dataDir + L"\\install.ini").c_str(), std::ios::binary | std::ios::trunc);
-    out << "# How this Phosphor is set up. Written on first start; uninstall removes it.\r\n";
-    out << "mode=" << (portable ? "portable" : "standard") << "\r\n";
-    out << "backup=" << WideToUtf8(backup) << "\r\n";
-    if (keepOldCopy) out << "keep_old_copy=1\r\n";
-    return (bool)out;
+    return WriteFileUtf8(dataDir + L"\\install.ini",
+                         "# How this Phosphor is set up. Written on first start; uninstall removes it.\r\n"
+                         "mode=" + std::string(portable ? "portable" : "standard") + "\r\nbackup=" + WideToUtf8(backup) + "\r\n" +
+                             (keepOldCopy ? "keep_old_copy=1\r\n" : ""));
 }
 
 bool HasSettings(const std::wstring& dir) { return !dir.empty() && Exists(dir + L"\\phosphor.ini"); }
@@ -520,7 +518,9 @@ void RepairFromBackup() {
     };
     if (!Reachable(backup)) {
         const InstallInfo info = ReadInstall(data);
-        if (lost(data + L"\\phosphor.ini") || lost(data + L"\\games.txt")) WriteInstall(data, info.portable, info.backup, true);
+        bool any = lost(data + L"\\phosphor.ini");
+        for (const wchar_t* name : kKept) any = any || IsBlankFile(data + L"\\" + name);
+        if (any) WriteInstall(data, info.portable, info.backup, true);
         return;
     }
     if (ReadInstall(data).keepOldCopy) return;   // that copy is older than what is here

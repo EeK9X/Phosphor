@@ -132,6 +132,10 @@ std::vector<std::wstring> NearbyEntries(const std::wstring& exePath) {
     std::vector<std::wstring> out;
     std::wstring dir = exePath.substr(0, exePath.find_last_of(L"\\/"));
     for (int level = 0; level < 4 && dir.size() > 3; ++level) {
+        // Folders of many games and programs: what is in them says nothing about this one. Easy Anti-Cheat has a folder
+        // of its own in Program Files (x86).
+        const std::wstring folder = LowerName(BaseName(dir));
+        if (folder == L"common" || folder == L"program files" || folder == L"program files (x86)") break;
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
         if (h != INVALID_HANDLE_VALUE) {

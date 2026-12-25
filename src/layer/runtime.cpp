@@ -240,6 +240,9 @@ void NotifyApp(int event) {
 void PollControl() {
     const phosphor::ControlBlock* c = gState.control;
     if (!c) return;
+#ifdef _WIN32
+    if (gState.active && c->stayOutOf == GetCurrentProcessId()) StayOut("anti-cheat");
+#endif
     const uint32_t gen = __atomic_load_n(&c->generation, __ATOMIC_ACQUIRE);
     if (gen == gState.controlGeneration) return;
     char exe[sizeof(c->exe)];
@@ -518,14 +521,13 @@ void Log(const char* fmt, ...) {
 void EnsureSettings() { EnsureSettingsImpl(); }
 void StayOut(const std::string& why) {
     std::lock_guard<std::mutex> lock(gState.mutex);
-    if (gState.loaded) return;
+    if (!gState.active) return;
     gState.loaded = true;
-    gState.exe = ExeName();
     gState.active = false;
     Log("Filter off: this game uses %s.", why.c_str());
 }
 bool Active() { return gState.active; }
-bool Enabled() { return gState.enabled && !gState.comparing; }
+bool Enabled() { return gState.active && gState.enabled && !gState.comparing; }
 Settings CurrentSettings() { return CurrentSettingsImpl(); }
 HdrSettings CurrentHdr() {
     std::lock_guard<std::mutex> lock(gState.mutex);

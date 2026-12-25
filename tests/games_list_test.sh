@@ -6,6 +6,7 @@
 #   while it runs leaves Phosphor's list, and its look stays.
 # Part 3: a game that is still open from before an update. A game started after the update gets the filter, and the new
 #   Phosphor leaves the old game's control block alone.
+# Part 4: anti-cheat shows up in a game that has the filter already: the filter stops there.
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -96,6 +97,14 @@ settle "grep -q 'Filter o[fn].*Phosphor app\|loaded. Filter on' '$APP/Data/phosp
 cp "$APP/Data/phosphor.log" "$OUT/" 2>/dev/null
 check "a game started after the update has the filter" "grep -q 'dx11game.exe.*loaded. Filter on' '$OUT/phosphor.log' && ! grep -q 'Filter waiting' '$OUT/phosphor.log'"
 check "the game from before the update is left alone" "! grep -q 'old block changed' '$OUT/conker/fakegame.log'"
-wine taskkill /f /im dx11game.exe /im conker.exe >/dev/null 2>&1
+
+# ---- part 4: the filter is in a game when Phosphor finds anti-cheat there
+wine taskkill /f /im conker.exe >/dev/null 2>&1
+quit
+mkdir "$OUT/dx11/BattlEye"
+start
+settle "grep -q 'Filter off: this game uses anti-cheat' '$APP/Data/phosphor.log'"
+check "anti-cheat in a game that has the filter: the filter stops" "grep -q 'dx11game.exe.*Filter off: this game uses anti-cheat' '$APP/Data/phosphor.log'"
+wine taskkill /f /im dx11game.exe >/dev/null 2>&1
 quit
 [ $fail = 0 ] && echo "All good" || exit 1
