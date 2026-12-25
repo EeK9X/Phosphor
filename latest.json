@@ -1,6 +1,6 @@
 {
-  "version": "0.46.0",
-  "notes": "- Pick over the game now has its own button at the top of the CRT filter tab, blue while the game runs. It used to be in the Presets menu.\n",
-  "zip": "Phosphor-0.46.0-portable.zip",
-  "sha256": "d7e14aa3e858c37f1a206ad333745860fea1e37f008fc471f011ca4558993486"
+  "version": "0.47.0",
+  "notes": "- Phosphor now deletes and changes only its own files, also when its folder or the folder of the settings copy holds other files.\n- The settings copy has its own folder, Phosphor Settings, inside the folder you pick. An existing copy moves there by itself.\n- If the drive with your game profiles isn't connected, the settings copy keeps them. Two PCs can share one copy.\n- Pick a folder with an older settings copy on the first start, and Phosphor offers to bring those settings back.\n",
+  "zip": "Phosphor-0.47.0-portable.zip",
+  "sha256": "36da65943cec90b3c67281d1feb407d910cb91f07f11ab150e97b399003f7d40"
 }

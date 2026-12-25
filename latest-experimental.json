@@ -1,7 +1,7 @@
 {
-  "version": "0.46.0",
-  "notes": "- Same as Stable 0.46.0, no new experimental changes.\n- Pick over the game now has its own button at the top of the CRT filter tab, blue while the game runs. It used to be in the Presets menu.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
-  "zip": "Phosphor-0.46.0-experimental-portable.zip",
-  "sha256": "fb7dac2b0e0e3235507da168922e7250bdb31a39339d097da49f435e7cb94b82",
+  "version": "0.47.0",
+  "notes": "- Same as Stable 0.47.0, no new experimental changes.\n- Phosphor now deletes and changes only its own files, also when its folder or the folder of the settings copy holds other files.\n- The settings copy has its own folder, Phosphor Settings, inside the folder you pick. An existing copy moves there by itself.\n- If the drive with your game profiles isn't connected, the settings copy keeps them. Two PCs can share one copy.\n- Pick a folder with an older settings copy on the first start, and Phosphor offers to bring those settings back.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
+  "zip": "Phosphor-0.47.0-experimental-portable.zip",
+  "sha256": "7948f8e0519cdb7553d82182bf1d442d233a0f07c59609b78466435ffc390913",
   "channel": "experimental"
 }
