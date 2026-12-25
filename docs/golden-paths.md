@@ -14,6 +14,10 @@ adds a feature or fixes a bug adds or changes its line.
 - The settings copy keeps its game profiles when their drive isn't connected or another PC shares it. `other_files_test`, unit tests
 - Any broken or out-of-range value in `phosphor.ini` loads as a safe one. Unit tests
 
+- If a power cut leaves the settings files empty, Phosphor takes them from the settings copy, and the copy is never replaced by an empty file. `other_files_test`, unit tests
+- "Don't restore" on the first start keeps the older settings copy, under another name. `firstrun_uninstall_test`
+- Removing a game takes the selected one. Its look stays if another listed game has the same file name. `games_list_test`
+
 ## The filter in a game
 
 - After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`
@@ -23,6 +27,8 @@ adds a feature or fixes a bug adds or changes its line.
 - If a game runs in its own HDR, the filter keeps its brightness and colors; if Phosphor can't tell, it leaves the picture alone and asks. Stable leaves it unfiltered. `hdr_game_test`
 - With 480i (Experimental), the lines take turns 60 times a second and the picture keeps its brightness. Slow games get all lines. `interlace_test`
 - After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`
+- After an update with a game still open, a game started later gets the filter, and Phosphor doesn't touch the open one's older filter. `games_list_test`
+- A listed Vulkan game that has anti-cheat now is left off the Vulkan loader's list, and the layer does nothing in it. `games_list_test`, unit tests
 - After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
 - While Ctrl+F6 is held in a game, it shows without the filter; after letting go, the filter is back and still on. `quit_test`
 - With Stretch to 4:3, a DOS-shaped picture between side bars shows 4:3 at the same height; widescreen and vertical games keep their shape. `auto_shape_test`, unit tests

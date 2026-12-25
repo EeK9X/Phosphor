@@ -68,7 +68,9 @@ void ActFor(const std::string& exe, unsigned long pid);
 
 // Loads this game's settings once. Safe to call repeatedly.
 void EnsureSettings();
-// False in helper processes the filter must stay out of.
+// Instead of EnsureSettings, in a game with anti-cheat (`why`): the filter does nothing in this process.
+void StayOut(const std::string& why);
+// False in helper processes and games the filter must stay out of.
 bool Active();
 // The user's on/off state (settings, Ctrl+F10, the app); false while the compare shortcut is held.
 bool Enabled();

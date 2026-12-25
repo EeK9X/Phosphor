@@ -37,6 +37,7 @@
 #define PHOSPHOR_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
 
+#include "../app/anticheat.h"
 #include "../common/control.h"
 #include "../common/settings.h"
 #include "../common/version.h"
@@ -869,6 +870,13 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateInstance(const VkInstanceCreateInf
         std::lock_guard<std::mutex> lock(gMutex);
         gInstances[Key(*out)] = d;
     }
+#ifdef _WIN32
+    // The app keeps such games off the loader's list; this catches one that got its anti-cheat in an update since.
+    if (const std::wstring found = phosphor::AntiCheatHere(); !found.empty()) {
+        rt::StayOut(std::string(found.begin(), found.end()));   // ASCII names
+        return VK_SUCCESS;
+    }
+#endif
     rt::EnsureSettings();
     return VK_SUCCESS;
 }

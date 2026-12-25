@@ -32,6 +32,8 @@ struct StatusBlock {
     uint32_t hdr;           // Phosphor's HDR output: kHdrOff, kHdrActive, kHdrWaiting (until the swap chain resizes),
                             // kHdrUnsupported (not a Direct3D 11 or 12 game); since 0.44: kHdrGame (the game runs in
                             // its own HDR), kHdrAsk (it may, nothing says so), kHdrNotThisGame (its SDR format can't)
+    // version 5 (0.48)
+    uint32_t control;       // the control block version this module reads (control.h); 0 in older ones
 };
 
 constexpr uint32_t kHdrOff = 0, kHdrActive = 1, kHdrWaiting = 2, kHdrUnsupported = 3, kHdrGame = 4, kHdrAsk = 5, kHdrNotThisGame = 6;

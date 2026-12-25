@@ -1,15 +1,19 @@
 // Backend unit tests for the Windows app's logic, built with MinGW and run under Wine (or on Windows):
 // version compare for updates, the game list (add, find in any case, save and load), text helpers, and
 // which programs are never offered as games.
+#include "../../src/app/anticheat.h"
 #include "../../src/app/detect.h"
 #include "../../src/app/games.h"
 #include "../../src/app/install.h"
 #include "../../src/app/textsize.h"
 #include "../../src/app/update.h"
+#include "../../src/common/control.h"
 #include "../../src/common/uifont.h"
 #include "../../src/common/version.h"
 #include "check.h"
 
+#include <vulkan/vulkan.h>
+#include <vulkan/vk_layer.h>
 #include <windows.h>
 #include <shellapi.h>
 
@@ -371,6 +375,155 @@ TEST("a game profile deleted in Phosphor goes from the settings copy, and nothin
     RemoveDirectoryW((Utf8ToWide(AppFolder()) + L"\\Profiles").c_str());
     _wputenv_s(L"PHOSPHOR_CONFIG", config.c_str());
     WriteAppValue(L"paths", L"profiles", L"");
+}
+
+namespace {
+void Put(const std::wstring& path, const std::string& text) { std::ofstream(path.c_str(), std::ios::binary | std::ios::trunc) << text; }
+std::string Get(const std::wstring& path) {
+    std::string text;
+    ReadFileBytes(path, text);
+    return text;
+}
+
+// The test exe's folder is a portable Phosphor folder with a settings copy while one of these exists.
+struct PortableWithCopy {
+    std::wstring config = _wgetenv(L"PHOSPHOR_CONFIG"), data = Utf8ToWide(AppFolder()) + L"\\Data";
+    std::wstring profiles = Utf8ToWide(AppFolder()) + L"\\Profiles", copy = g_dir + L"\\drive\\Phosphor Settings";
+    PortableWithCopy() {
+        _wputenv_s(L"PHOSPHOR_CONFIG", L"");
+        for (const std::wstring& d : {data, profiles, g_dir + L"\\drive", copy, copy + L"\\Profiles"}) CreateDirectoryW(d.c_str(), nullptr);
+        Put(data + L"\\install.ini", "mode=portable\r\nbackup=" + WideToUtf8(copy) + "\r\n");
+        WriteAppValue(L"paths", L"profiles", L"");   // forgets the profiles folder of the tests before
+        Put(copy + L"\\phosphor.ini", "[default]\r\nglow=0.4\r\n");
+        Put(copy + L"\\games.txt", "1\tC:\\Games\\a.exe\tA\r\n");
+        Put(copy + L"\\Profiles\\a.exe.ini", "[profile]\r\nglow=0.5\r\n");
+    }
+    ~PortableWithCopy() {
+        for (const wchar_t* n : {L"\\install.ini", L"\\phosphor.ini", L"\\games.txt"}) DeleteFileW((data + n).c_str());
+        DeleteFileW((profiles + L"\\a.exe.ini").c_str());
+        RemoveDirectoryW(data.c_str());
+        RemoveDirectoryW(profiles.c_str());
+        _wputenv_s(L"PHOSPHOR_CONFIG", config.c_str());
+        WriteAppValue(L"paths", L"profiles", L"");
+    }
+};
+}  // namespace
+
+TEST("settings files a power cut left blank come back from the settings copy and never replace it") {
+    PortableWithCopy p;
+    Put(p.data + L"\\phosphor.ini", "");
+    Put(p.data + L"\\games.txt", std::string(64, '\0'));
+    Put(p.profiles + L"\\a.exe.ini", std::string(64, '\0'));
+    CHECK(IsBlankFile(p.data + L"\\phosphor.ini"));
+    CHECK(IsBlankFile(p.data + L"\\games.txt"));
+    CHECK(!IsBlankFile(p.data + L"\\install.ini"));
+    CHECK(!IsBlankFile(p.data + L"\\none.ini"));
+    MirrorBackup();
+    CHECK_EQ(Get(p.copy + L"\\phosphor.ini"), std::string("[default]\r\nglow=0.4\r\n"));
+    CHECK(Get(p.copy + L"\\games.txt").find("a.exe") != std::string::npos);
+    RepairFromBackup();
+    CHECK_EQ(Get(p.data + L"\\phosphor.ini"), std::string("[default]\r\nglow=0.4\r\n"));
+    CHECK(Get(p.data + L"\\games.txt").find("a.exe") != std::string::npos);
+    CHECK_EQ(Get(p.profiles + L"\\a.exe.ini"), std::string("[profile]\r\nglow=0.5\r\n"));
+    // Files that are fine stay as they are, also when the copy is older.
+    Put(p.data + L"\\phosphor.ini", "[default]\r\nglow=0.6\r\n");
+    RepairFromBackup();
+    CHECK_EQ(Get(p.data + L"\\phosphor.ini"), std::string("[default]\r\nglow=0.6\r\n"));
+}
+
+TEST("settings lost while the copy's drive isn't connected: the copy is set aside when it is back") {
+    PortableWithCopy p;
+    const std::wstring drive = g_dir + L"\\drive", away = g_dir + L"\\away";
+    Put(p.data + L"\\phosphor.ini", "");
+    CHECK(MoveFileW(drive.c_str(), away.c_str()) != 0);
+    RepairFromBackup();
+    EnsureSettingsFile();   // writes the defaults, the file was blank
+    CHECK(!IsBlankFile(p.data + L"\\phosphor.ini"));
+    MirrorBackup();
+    CHECK(GetFileAttributesW(drive.c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK(MoveFileW(away.c_str(), drive.c_str()) != 0);
+    RepairFromBackup();
+    MirrorBackup();
+    CHECK_EQ(Get(p.copy + L" (old)\\phosphor.ini"), std::string("[default]\r\nglow=0.4\r\n"));
+    CHECK(Get(p.copy + L" (old)\\games.txt").find("a.exe") != std::string::npos);
+    CHECK_EQ(Get(p.copy + L"\\phosphor.ini"), Get(p.data + L"\\phosphor.ini"));
+    MirrorBackup();   // once only
+    CHECK(GetFileAttributesW((p.copy + L" (old 2)").c_str()) == INVALID_FILE_ATTRIBUTES);
+}
+
+TEST("two games with one file name share a profile") {
+    GameList list(L"shared.txt");
+    list.Add(L"C:\\One\\Game.exe", L"One");
+    CHECK(!list.SharesFileName(L"C:\\One\\Game.exe"));
+    list.Add(L"c:\\one\\game.exe", L"One");   // the same game, other letters
+    CHECK(!list.SharesFileName(L"C:\\One\\Game.exe"));
+    list.Add(L"C:\\Two\\game.exe", L"Two");
+    CHECK(list.SharesFileName(L"C:\\One\\Game.exe"));
+    CHECK(list.SharesFileName(L"C:\\Two\\game.exe"));
+}
+
+TEST("the Vulkan loader's list leaves out games with anti-cheat, also when they were listed before") {
+    for (const wchar_t* d : {L"\\plain", L"\\online", L"\\online\\bin"}) CreateDirectoryW((g_dir + d).c_str(), nullptr);
+    const std::wstring plain = g_dir + L"\\plain\\plain.exe", online = g_dir + L"\\online\\bin\\online.exe";
+    GameList list(L"loader.txt"), players(L"loader-players.txt");
+    list.Add(plain, L"Plain");
+    list.Add(online, L"Online");
+    list.Add(L"C:\\cs\\cs2.exe", L"Known by its name");
+    players.Add(g_dir + L"\\online\\bin\\player.exe", L"Player");
+    std::wstring error;
+    auto loaded = [&](const char* exe) { return Get(DataDirW() + L"\\vk_loader_settings.json").find(exe) != std::string::npos; };
+    CHECK(ApplyLoaderSettings(list, L"C:\\x\\phosphor_layer.json", error, &players));
+    CHECK(loaded("plain.exe") && loaded("online.exe") && loaded("player.exe") && !loaded("cs2.exe"));
+    CreateDirectoryW((g_dir + L"\\online\\BattlEye").c_str(), nullptr);   // an update of the game brings anti-cheat
+    CHECK(ApplyLoaderSettings(list, L"C:\\x\\phosphor_layer.json", error, &players));
+    CHECK(loaded("plain.exe") && !loaded("online.exe") && !loaded("player.exe"));
+    CHECK_EQ(list.AntiCheatOf(online), std::wstring(L"BattlEye"));
+    CHECK(list.AntiCheatOf(plain).empty());
+    CHECK(list.Contains(online));
+    UnregisterAll();
+}
+
+namespace {
+void* g_table[1];
+VKAPI_ATTR VkResult VKAPI_CALL FakeCreate(const VkInstanceCreateInfo*, const VkAllocationCallbacks*, VkInstance* out) {
+    *out = (VkInstance)&g_table;
+    return VK_SUCCESS;
+}
+VKAPI_ATTR void VKAPI_CALL FakeDestroy(VkInstance, const VkAllocationCallbacks*) {}
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL FakeNext(VkInstance, const char* name) {
+    const std::string n = name;
+    return n == "vkCreateInstance" ? (PFN_vkVoidFunction)FakeCreate : n == "vkDestroyInstance" ? (PFN_vkVoidFunction)FakeDestroy : nullptr;
+}
+// Loads the built layer as the Vulkan loader does, creates an instance, and returns what the layer logged.
+std::string LayerLog() {
+    const std::wstring log = DataDirW() + L"\\phosphor.log";
+    DeleteFileW(log.c_str());
+    HMODULE m = LoadLibraryW(L"build\\win\\phosphor_layer.dll");
+    if (!m) return "no layer";
+    auto gipa = (PFN_vkGetInstanceProcAddr)(void*)GetProcAddress(m, "vkGetInstanceProcAddr");
+    auto create = (PFN_vkCreateInstance)gipa(nullptr, "vkCreateInstance");
+    VkLayerInstanceLink link{nullptr, FakeNext, nullptr};
+    VkLayerInstanceCreateInfo chain{VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO, nullptr, VK_LAYER_LINK_INFO, {}};
+    chain.u.pLayerInfo = &link;
+    VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, &chain};
+    VkInstance instance{};
+    const VkResult r = create(&ci, nullptr, &instance);
+    ((PFN_vkDestroyInstance)gipa(instance, "vkDestroyInstance"))(instance, nullptr);
+    FreeLibrary(m);
+    return r == VK_SUCCESS ? Get(log) : "create failed";
+}
+}  // namespace
+
+TEST("the Vulkan layer does nothing in a game with anti-cheat") {
+    CHECK(AntiCheatHere().empty());
+    CHECK(LayerLog().find("loaded. Filter on") != std::string::npos);
+    const std::wstring sign = Utf8ToWide(AppFolder()) + L"\\BattlEye";
+    CreateDirectoryW(sign.c_str(), nullptr);
+    CHECK_EQ(AntiCheatHere(), std::wstring(L"BattlEye"));
+    const std::string log = LayerLog();
+    RemoveDirectoryW(sign.c_str());
+    CHECK(log.find("Filter off: this game uses BattlEye.") != std::string::npos);
+    CHECK(log.find("loaded. Filter") == std::string::npos);
 }
 
 int wmain() {
