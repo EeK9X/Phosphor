@@ -73,7 +73,8 @@ bool ReadFileBytes(const std::wstring& path, std::string& out);
 bool WriteFileUtf8(const std::wstring& path, const std::string& text);
 // Empty, or only zeros and line ends: what a power cut can leave of a settings file.
 bool IsBlankFile(const std::wstring& path);
-// Settings file writes. section = lower-case exe name, or "default".
+// Settings file writes. section = lower-case exe name, or "default". WriteSettingsSection leaves the settings copy as it is.
+void WriteSettingsSection(const std::wstring& section, const Settings& s);
 void SaveSettingsSection(const std::wstring& section, const Settings& s);
 void DeleteSettingsSection(const std::wstring& section);
 // A game's profile (exe = lower-case file name): Profiles\<exe>.ini, see settings.h.
@@ -91,7 +92,6 @@ void WriteAppValue(const wchar_t* section, const wchar_t* key, const std::wstrin
 // Start with Windows: HKCU\...\Run\Phosphor = "<Phosphor.exe>" --startup
 bool StartsWithWindows();
 void SetStartWithWindows(bool on);
-bool HasSettingsSection(const std::wstring& section);
 void EnsureSettingsFile();
 
 }  // namespace phosphor

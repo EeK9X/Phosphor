@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cwctype>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <vector>
 
@@ -347,15 +348,30 @@ void EnsureSettingsFile() {
 }
 
 namespace {
+// Only the values that differ from the file: Windows rewrites the whole file for each one.
 void WriteSettings(const std::wstring& ini, const std::wstring& section, const Settings& s) {
-    for (const auto& [key, value] : SettingsValues(s))
-        WritePrivateProfileStringW(section.c_str(), Utf8ToWide(key).c_str(), value.empty() ? nullptr : Utf8ToWide(value).c_str(),
-                                   ini.c_str());
+    std::vector<wchar_t> lines(8192);
+    while (GetPrivateProfileSectionW(section.c_str(), lines.data(), (DWORD)lines.size(), ini.c_str()) == lines.size() - 2)
+        lines.resize(lines.size() * 2);
+    std::map<std::wstring, std::wstring> saved;
+    for (const wchar_t* p = lines.data(); *p; p += wcslen(p) + 1) {
+        const std::wstring line = p;
+        const size_t eq = line.find(L'='), end = line.find_last_not_of(L" \t=", eq);
+        if (eq != std::wstring::npos && end != std::wstring::npos) saved.emplace(Lower(line.substr(0, end + 1)), line.substr(eq + 1));
+    }
+    for (const auto& [key, value] : SettingsValues(s)) {
+        const std::wstring k = Utf8ToWide(key), v = Utf8ToWide(value);
+        const auto old = saved.find(k);
+        if (old == saved.end() ? v.empty() : !v.empty() && old->second == v) continue;
+        WritePrivateProfileStringW(section.c_str(), k.c_str(), v.empty() ? nullptr : v.c_str(), ini.c_str());
+    }
 }
 }  // namespace
 
+void WriteSettingsSection(const std::wstring& section, const Settings& s) { WriteSettings(IniPath(), section, s); }
+
 void SaveSettingsSection(const std::wstring& section, const Settings& s) {
-    WriteSettings(IniPath(), section, s);
+    WriteSettingsSection(section, s);
     MirrorBackup();
 }
 
@@ -458,11 +474,6 @@ void SetStartWithWindows(bool on) {
 void DeleteSettingsSection(const std::wstring& section) {
     WritePrivateProfileStringW(section.c_str(), nullptr, nullptr, IniPath().c_str());
     MirrorBackup();
-}
-
-bool HasSettingsSection(const std::wstring& section) {
-    wchar_t buf[256] = {};
-    return GetPrivateProfileSectionW(section.c_str(), buf, 256, IniPath().c_str()) > 0;
 }
 
 }  // namespace phosphor

@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iterator>
 
+#include "../common/text.h"
 #include "../common/version.h"
 
 namespace phosphor::linux_app {
@@ -159,9 +160,7 @@ bool Editor::HasOwn() const { return !exe_.empty() && linux_store::HasProfile(ex
 void Editor::Save() { saveFailed_ = !(exe_.empty() ? linux_store::SaveDefaults(look_) : linux_store::SaveProfile(exe_, look_)); }
 
 void Editor::Send(const std::string& exe, const Settings& s) {
-    std::string lower = exe;
-    for (char& c : lower) c = (char)std::tolower((unsigned char)c);
-    if (control_) WriteControl(control_, lower, s, keys_, oledCare_);
+    if (control_) WriteControl(control_, Lower(exe), s, keys_, oledCare_);
 }
 
 void Editor::Change(const Settings& s, bool look, bool save) {

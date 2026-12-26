@@ -49,6 +49,7 @@ adds a feature or fixes a bug adds or changes its line.
 
 - After picking PC monitor and then a TV model, or pressing Undo, Game type is what it was before. `pc_monitor_test`
 - After Reset or Discard on a settings page, only that page changes. `page_reset_test`
+- While a slider is dragged, running games get each step and the window shows it at once. Letting go saves it, and so does Windows shutting down. `slider_drag_test`, unit tests
 - Using a preset applies everything in it, even if only the Black level differs from the current look. `presets_test`
 - The Pick over the game button on the CRT filter tab opens the panel over the game; Keep keeps the look, Undo puts the old one back. `preset_picker_test`
 - One Undo brings back every page reset in a row, also after another CRT model was tried. `page_reset_test`

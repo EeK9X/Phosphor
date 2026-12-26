@@ -1,47 +1,19 @@
 #include "library.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <set>
+
+#include "text.h"
 
 namespace phosphor {
 
 namespace {
-
-std::string Trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')) ++a;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) --b;
-    return s.substr(a, b - a);
-}
-
-std::vector<std::string> Lines(const std::string& text) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) at = 3;
-    while (at <= text.size()) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string::npos) nl = text.size();
-        out.push_back(Trim(text.substr(at, nl - at)));
-        at = nl + 1;
-    }
-    return out;
-}
 
 bool Hex64(const std::string& s) {
     if (s.size() != 64) return false;
     for (char c : s)
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
     return true;
-}
-
-// A whole decimal number, 0..2^31.
-bool ParseCount(const std::string& s, long& out) {
-    if (s.empty() || s.size() > 10) return false;
-    for (char c : s)
-        if (c < '0' || c > '9') return false;
-    out = std::strtol(s.c_str(), nullptr, 10);
-    return out >= 0;
 }
 
 }  // namespace

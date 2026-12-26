@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "text.h"
 #include "version.h"
 
 #include <algorithm>
@@ -18,18 +19,6 @@
 namespace phosphor {
 
 namespace {
-
-std::string Trim(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return {};
-    size_t b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
-std::string Lower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-    return s;
-}
 
 bool ParseBool(const std::string& v, bool fallback) {
     std::string l = Lower(v);

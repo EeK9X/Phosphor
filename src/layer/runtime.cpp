@@ -107,7 +107,7 @@ std::string TargetName() {
 #endif
 }
 
-Settings CurrentSettingsImpl() {
+Settings CurrentSettings() {
     std::lock_guard<std::mutex> lock(gState.mutex);
     return gState.settings;
 }
@@ -352,11 +352,11 @@ void NextField() {
     gState.field = gState.fieldClock.Next(since);
     gState.fieldPairs = gState.fieldClock.fields / 2;
     static int logged = 0;
-    if (CurrentSettingsImpl().interlaced && before != (gState.field != 0) && logged++ < 20)
+    if (CurrentSettings().interlaced && before != (gState.field != 0) && logged++ < 20)
         Log("480i: %s.", before ? "the game is too slow, every line in every frame" : "every other line each frame");
 }
 
-int MaskInUse() { return gState.maskOverride >= 0 ? gState.maskOverride.load() : CurrentSettingsImpl().mask; }
+int MaskInUse() { return gState.maskOverride >= 0 ? gState.maskOverride.load() : CurrentSettings().mask; }
 
 // Polled once per present: a few key states, no hooks, no threads.
 void PollHotkeysImpl(uint32_t api) {
@@ -448,7 +448,7 @@ void PollHotkeysImpl(uint32_t api) {
 
 // Called once per present. gpuMs < 0 when no measurement is available (or the filter is off).
 void NoteFrameImpl(bool drawing, double gpuMs) {
-    const int lines = CurrentSettingsImpl().sourceLines;
+    const int lines = CurrentSettings().sourceLines;
     const int mask = MaskInUse();
     std::lock_guard<std::mutex> frameLock(gState.frameMutex);
     if (gpuMs >= 0.0) {
@@ -533,7 +533,6 @@ void StayOut(const std::string& why) {
 }
 bool Active() { return gState.active; }
 bool Enabled() { return gState.active && gState.enabled && !gState.comparing; }
-Settings CurrentSettings() { return CurrentSettingsImpl(); }
 HdrSettings CurrentHdr() {
     std::lock_guard<std::mutex> lock(gState.mutex);
     return {gState.settings.hdrOutput, gState.settings.hdrGame, gState.settings.hdrWhite};
@@ -659,7 +658,7 @@ static bool FindsBars(const Settings& s) { return s.aspect == kShapeAuto || s.as
 
 bool WantProbe() {
     if (!gState.enabled) return false;
-    if (!FindsBars(CurrentSettingsImpl())) return false;
+    if (!FindsBars(CurrentSettings())) return false;
     return (gState.presents.load() & 3u) == 0;
 }
 
@@ -683,7 +682,7 @@ void NoProbe(const char* api) {
 
 
 PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits) {
-    PassParams p = MakeParamsFor(CurrentSettingsImpl(), width, height, encodeSrgb, decodeSrgb, outBits, kExperimentalBuild ? gState.field.load() : 0);
+    PassParams p = MakeParamsFor(CurrentSettings(), width, height, encodeSrgb, decodeSrgb, outBits, kExperimentalBuild ? gState.field.load() : 0);
     // 480i: the composite signal's timing moves on once per pair of fields, or each line would always get the same phase.
     if (p.signal.transpose >> 1) p.signal.frame = (int32_t)gState.fieldPairs;
     return p;

@@ -21,7 +21,6 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <commctrl.h>
-#include <gdiplus.h>
 
 #include <algorithm>
 #include <cmath>
@@ -30,6 +29,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "../common/control.h"
@@ -52,6 +52,7 @@
 #include "inject.h"
 #include "install.h"
 #include "dialog.h"
+#include "draw.h"
 #include "picker.h"
 #include "update.h"
 #include "suggest_builtin.h"
@@ -59,7 +60,6 @@
 #include <memory>
 
 using namespace phosphor;
-namespace gp = Gdiplus;
 
 namespace {
 
@@ -289,7 +289,7 @@ enum WidgetId : int {
     W_VID_SUGGEST = 600, // + suggested player (Videos tab)
 };
 
-enum Kind { kSwitch, kSegmented, kSlider, kButton, kRow, kRemove, kTab, kKeyBox, kStepper, kDropdown, kModelRow, kLink };
+enum Kind { kSwitch, kSegmented, kSlider, kButton, kRow, kRemove, kTab, kKeyBox, kDropdown, kModelRow, kLink };
 
 struct Widget {
     int id;
@@ -512,7 +512,7 @@ std::wstring g_section = L"default";   // settings section being edited: lower-c
 std::wstring g_sectionPath;            // path of the selected game (empty for defaults)
 Settings g_edit;
 bool g_uninstalled = false;            // Phosphor removed itself: quit without writing anything
-bool g_dirty = false;                  // slider moved, settings file not yet written
+bool g_dirty = false;                  // slider moved, CommitEdit still owed (it also writes the settings copy)
 
 std::vector<Widget> g_widgets;
 int g_hover = W_NONE, g_pressed = W_NONE, g_focus = W_FILTER;
@@ -702,7 +702,6 @@ struct ModelUndo {
     Settings before;
 } g_undo;
 std::map<std::wstring, Settings> g_customLook;
-bool g_picking = false;
 
 // g_edit has just changed from prev by one of those. Nothing to undo once every value is back where the row started.
 void KeepUndo(const Settings& prev) {
@@ -728,19 +727,29 @@ void CommitEdit() {
     g_dirty = false;
 }
 
-void PushLive();
-
-// Applies a change: running games see it at once; the file is written now, or when a slider drag ends.
 std::vector<std::pair<std::wstring, std::wstring>> g_summaries;   // game list: section -> "Model · 240p · filter on"
 void ForgetSummaries() { g_summaries.clear(); }
 
-
-void ChangedEdit(bool writeNow) {
-    if (!g_picking) g_undo.on = false;
+// Applies a change: running games see it at once; the file is written now, or when a slider drag ends.
+void ApplyEdit(bool writeNow, bool keepUndo = false) {
+    if (!keepUndo) g_undo.on = false;
     ForgetSummaries();
-    if (IsShared() || writeNow || !g_hasProfile) CommitEdit();
-    else g_dirty = true;
+    g_dirty = !writeNow && (IsShared() || g_hasProfile);
+    if (!g_dirty) CommitEdit();
+    else if (IsShared()) WriteSettingsSection(g_section, g_edit);   // games read changed defaults from the file
     PushLive();
+}
+
+void ChangedEdit() {
+    ApplyEdit(true);
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+// A CRT model, preset or "Reset <page>" changed g_edit from prev. Nothing happens when every value stayed the same.
+void PickedEdit(const Settings& prev) {
+    if (SamePageValues(prev, g_edit)) return;
+    KeepUndo(prev);
+    ApplyEdit(true, true);
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -998,8 +1007,6 @@ void AddCaseVariant() {
     }
 }
 
-HWND MainWindowOf(DWORD pid);
-
 // Vulkan or OpenGL is in use: its driver is loaded, not just the API's DLL linked. Outranks Direct3D 12, which
 // NVIDIA's driver loads to show Vulkan and OpenGL games through a DXGI swap chain.
 bool VulkanInUse(const ProcInfo& p) { return p.vulkan && p.vulkanDriver; }
@@ -1162,7 +1169,6 @@ void FollowGame() {
 
 // 0.38: a multi-system emulator (RetroArch) gets the look of the console it runs: that console's saved look, else the
 // emulator's own. Sent when the console changes (the emulator's window title changes with its core), never per frame.
-Settings SettingsOf(const std::wstring& section);
 void SyncConsoleLook() {
     if (!g_hasCurrent || !ConsoleOf(g_current).perConsole) return;
     const std::wstring sec = SectionForProc(g_current);
@@ -1731,8 +1737,6 @@ struct PresetSuggestion {
     int preset = -1;        // index in Presets(); -1: not downloaded yet ("Get it")
 };
 PresetSuggestion CurrentSuggestion(const CardView& card);
-void TrySuggestion();
-void DismissSuggestion();
 constexpr float kSuggestNotW = 64, kSuggestTryW = 56;   // "Not now" and "Try it" / "Get it" links
 
 void LayoutGames() {
@@ -1796,9 +1800,9 @@ Settings SampleSettings(int m) {
 struct SampleBitmap {
     Settings look;
     int w = 0, h = 0, insetW = 0;
-    int cropX = 0, cropY = 0, cropW = 0, cropH = 0;   // the part of the picture the inset enlarges
     double ppl = 0, cols = 0;
-    std::vector<uint32_t> main, inset;
+    std::vector<uint32_t> main;
+    SampleInset inset;
 };
 // Drawn once per look and size and kept (newest last): painting only copies them. Freed when Phosphor is minimized.
 std::vector<SampleBitmap> g_samples;
@@ -1841,27 +1845,9 @@ const SampleBitmap* SampleFor(int m, int w, int h, int insetW) {
     SampleView view;
     view.width = w; view.height = h; view.pixelsPerLine = ppl; view.gameColumns = cols;
     RenderSample(s, view, b.main);
-    // The inset: the middle of the color bars and gray steps, enlarged 4 times (whole pixels).
-    const int cw = std::max(1, (insetW + 3) / 4), ch = std::max(1, (h + 3) / 4);
-    const int cx = std::clamp((int)(w * 0.30) - cw / 2, 0, std::max(0, w - cw)), cy = std::clamp(h / 2 - ch / 2, 0, std::max(0, h - ch));
-    b.cropX = cx; b.cropY = cy; b.cropW = cw; b.cropH = ch;
-    b.inset.resize((size_t)insetW * h);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < insetW; ++x)
-            b.inset[(size_t)y * insetW + x] = b.main[(size_t)std::min(h - 1, cy + y / 4) * w + std::min(w - 1, cx + x / 4)];
+    b.inset = MakeSampleInset(b.main, w, h, insetW);
     g_samples.push_back(std::move(b));
     return &g_samples.back();
-}
-
-void DrawPixels(HDC dc, int x, int y, int w, int h, const std::vector<uint32_t>& px) {
-    BITMAPINFO bi{};
-    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-    bi.bmiHeader.biWidth = w;
-    bi.bmiHeader.biHeight = -h;   // top-down
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    bi.bmiHeader.biCompression = BI_RGB;
-    SetDIBitsToDevice(dc, x, y, w, h, 0, 0, 0, h, px.data(), &bi, DIB_RGB_COLORS);
 }
 
 void LayoutFilter() {
@@ -2145,32 +2131,8 @@ int HitTest(int x, int y) {
 
 // ---------------------------------------------------------------- drawing
 
-gp::Color Gc(COLORREF c, BYTE a = 255) { return gp::Color(a, GetRValue(c), GetGValue(c), GetBValue(c)); }
-
-void RoundPath(gp::GraphicsPath& path, const RECT& r, float radius) {
-    const float x = (float)r.left, y = (float)r.top, w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
-    const float d = std::min({radius * 2, w, h});
-    path.AddArc(x, y, d, d, 180, 90);
-    path.AddArc(x + w - d, y, d, d, 270, 90);
-    path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-    path.AddArc(x, y + h - d, d, d, 90, 90);
-    path.CloseFigure();
-}
-
 void FillRound(gp::Graphics& g, const RECT& r, float radius, COLORREF fill, COLORREF border = CLR_INVALID) {
-    gp::GraphicsPath path;
-    RoundPath(path, r, radius);
-    gp::SolidBrush brush(Gc(fill));
-    g.FillPath(&brush, &path);
-    if (border != CLR_INVALID) {
-        RECT inner = r;
-        gp::GraphicsPath edge;
-        const float half = 0.5f;
-        RECT e{inner.left, inner.top, inner.right - 1, inner.bottom - 1};
-        RoundPath(edge, e, radius - half);
-        gp::Pen pen(Gc(border), std::max(1.f, g_scale));
-        g.DrawPath(&pen, &edge);
-    }
+    phosphor::FillRound(g, r, radius, fill, border, g_scale);
 }
 
 void FillCircle(gp::Graphics& g, float cx, float cy, float r, COLORREF c) {
@@ -2178,21 +2140,7 @@ void FillCircle(gp::Graphics& g, float cx, float cy, float r, COLORREF c) {
     g.FillEllipse(&brush, cx - r, cy - r, r * 2, r * 2);
 }
 
-void Text(HDC dc, const std::wstring& s, RECT r, HFONT font, COLORREF color, UINT flags) {
-    SelectObject(dc, font);
-    SetTextColor(dc, color);
-    DrawTextW(dc, s.c_str(), (int)s.size(), &r, flags | DT_NOPREFIX);
-}
-
 constexpr UINT kLine = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
-
-void FocusRing(gp::Graphics& g, const RECT& r, float radius) {
-    RECT f{r.left - Px(3), r.top - Px(3), r.right + Px(3), r.bottom + Px(3)};
-    gp::GraphicsPath path;
-    RoundPath(path, f, radius + 3 * g_scale);
-    gp::Pen pen(Gc(col::accent), 2 * g_scale);
-    g.DrawPath(&pen, &path);
-}
 
 bool Hot(int id) { return g_hover == id && g_pressed == W_NONE; }
 
@@ -2304,7 +2252,6 @@ std::wstring HotkeyText(unsigned code) {
     return n.empty() ? std::wstring(L"None") : Utf8ToWide(n);
 }
 
-
 // The path with its middle replaced by "..." when it doesn't fit.
 std::wstring FitPath(HDC dc, const std::wstring& path, int width) {
     SIZE sz;
@@ -2378,11 +2325,7 @@ void PaintKeyHints(HDC dc, gp::Graphics* g, float y) {
     x += Px(player ? 84 : 64);
     for (int i = 0; i < 3; ++i) {
         const std::wstring key = HotkeyText(codes[i]);
-        SIZE ks, ns;
-        SelectObject(dc, g_fontSmall);
-        GetTextExtentPoint32W(dc, key.c_str(), (int)key.size(), &ks);
-        SelectObject(dc, g_fontBody);
-        GetTextExtentPoint32W(dc, names[i], (int)wcslen(names[i]), &ns);
+        const SIZE ks = TextSize(dc, g_fontSmall, key), ns = TextSize(dc, g_fontBody, names[i]);
         RECT cap{x, Px(y + 5), x + ks.cx + Px(14), Px(y + 27)};
         if (g) FillRound(*g, cap, 4 * g_scale, col::surface, col::border);
         else Text(dc, key, cap, g_fontSmall, col::text, kLine | DT_CENTER);
@@ -2449,18 +2392,14 @@ void PaintGamesShapes(gp::Graphics& g, const CardView& card) {
         if (const Widget* w = Find(id)) DrawButtonShape(g, *w, id == W_ADD);
 }
 
-// A right-aligned text link, underlined on hover.
-void RightLink(HDC dc, const Widget& w, const wchar_t* link) {
-    Text(dc, link, w.rc, g_fontBody, col::accent, kLine | DT_RIGHT);
-    if (!Hot(w.id)) return;
-    SelectObject(dc, g_fontBody);
-    SIZE sz;
-    GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
-    const int base = (w.rc.top + w.rc.bottom) / 2 + sz.cy / 2;
-    RECT u{w.rc.right - sz.cx, base, w.rc.right, base + std::max(1, Px(1))};
-    HBRUSH b = CreateSolidBrush(col::accent);
-    FillRect(dc, &u, b);
-    DeleteObject(b);
+// A text link in r, underlined on hover and, with focusLine, while it has the focus.
+void Link(HDC dc, int id, const RECT& r, const wchar_t* link, bool right, bool focusLine = false) {
+    Text(dc, link, r, g_fontBody, col::accent, kLine | (right ? DT_RIGHT : DT_LEFT));
+    if (!Hot(id) && !(focusLine && g_focus == id)) return;
+    const SIZE sz = TextSize(dc, g_fontBody, link);
+    const int base = (r.top + r.bottom) / 2 + sz.cy / 2, w = right ? sz.cx : std::min(sz.cx, r.right - r.left);
+    const int x = right ? r.right - w : r.left;
+    Fill(dc, RECT{x, base, x + w, base + std::max(1, Px(1))}, col::accent);
 }
 
 void PaintGamesText(HDC dc, const CardView& card) {
@@ -2481,7 +2420,7 @@ void PaintGamesText(HDC dc, const CardView& card) {
             const Widget* w = Find(id);
             if (!w) continue;
             const wchar_t* link = id == W_SUGGEST_NOT ? L"Not now" : sug.preset < 0 ? L"Get it" : L"Try it";
-            RightLink(dc, *w, link);
+            Link(dc, id, w->rc, link, true);
         }
     } else {
         Text(dc, card.status, Rc(kMargin + kPad, kCardY + 66, statusRight - kMargin - kPad, 36), g_fontBody, card.statusColor,
@@ -2534,31 +2473,12 @@ void PaintSample(HDC dc, int m) {
     const SampleBitmap* b = SampleFor(m, mainW, h, insetW);
     if (!b) return;
     DrawPixels(dc, x0, y0, mainW, h, b->main);
-    DrawPixels(dc, x1 - insetW, y0, insetW, h, b->inset);
-    HBRUSH frame = CreateSolidBrush(col::border);
+    DrawPixels(dc, x1 - insetW, y0, insetW, h, b->inset.px);
     const int t = std::max(1, Px(1));
-    for (const RECT& r : {RECT{x0, y0, x0 + mainW, y1}, RECT{x1 - insetW, y0, x1, y1}}) {
-        const RECT edges[4] = {{r.left - t, r.top - t, r.right + t, r.top}, {r.left - t, r.bottom, r.right + t, r.bottom + t},
-                               {r.left - t, r.top, r.left, r.bottom}, {r.right, r.top, r.right + t, r.bottom}};
-        for (const RECT& e : edges) FillRect(dc, &e, frame);
-    }
-    DeleteObject(frame);
-    // Where the inset comes from: a light frame with a dark edge around that part of the picture (seen on any color)
-    const RECT crop{x0 + b->cropX, y0 + b->cropY, x0 + b->cropX + b->cropW, y0 + b->cropY + b->cropH};
-    for (int ring = 0; ring < 2; ++ring) {
-        HBRUSH br = CreateSolidBrush(ring ? RGB(20, 22, 26) : RGB(235, 238, 242));
-        const RECT r{crop.left - (ring + 1) * t, crop.top - (ring + 1) * t, crop.right + (ring + 1) * t, crop.bottom + (ring + 1) * t};
-        const RECT edges[4] = {{r.left, r.top, r.right, r.top + t}, {r.left, r.bottom - t, r.right, r.bottom},
-                               {r.left, r.top, r.left + t, r.bottom}, {r.right - t, r.top, r.right, r.bottom}};
-        for (const RECT& e : edges) FillRect(dc, &e, br);
-        DeleteObject(br);
-    }
-    // "4x" on a small dark chip in the inset's corner (the same in both themes: it sits on the picture)
-    RECT chip{x1 - Px(24), y1 - Px(17), x1 - Px(2), y1 - Px(2)};
-    HBRUSH dark = CreateSolidBrush(RGB(20, 22, 26));
-    FillRect(dc, &chip, dark);
-    DeleteObject(dark);
-    Text(dc, L"4\u00d7", chip, g_fontSmall, RGB(220, 224, 230), kLine | DT_CENTER);
+    const RECT inset{x1 - insetW, y0, x1, y1};
+    for (const RECT& r : {RECT{x0, y0, x0 + mainW, y1}, inset}) Frame(dc, RECT{r.left - t, r.top - t, r.right + t, r.bottom + t}, t, col::border);
+    const SampleInset& in = b->inset;
+    DrawInsetMarks(dc, RECT{x0 + in.x, y0 + in.y, x0 + in.x + in.w, y0 + in.y + in.h}, inset, g_fontSmall, g_scale);
 }
 
 void PaintFilterShapes(gp::Graphics& g) {
@@ -2637,20 +2557,9 @@ void PaintFilterText(HDC dc) {
 
     Heading(dc, L"CRT model", kModelX + kPad, kPanelY + 12, kModelW - 2 * kPad - kPresetsLinkW - 4);
     if (const Widget* w = Find(W_PRESETS)) {   // "Presets" link with a chevron, underlined on hover
-        const wchar_t* link = L"Presets";
         RECT r = w->rc;
         r.right -= Px(16);
-        Text(dc, link, r, g_fontBody, col::accent, kLine | DT_RIGHT);
-        if (Hot(w->id) || g_focus == w->id) {
-            SelectObject(dc, g_fontBody);
-            SIZE sz;
-            GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
-            const int base = (r.top + r.bottom) / 2 + sz.cy / 2;
-            RECT u{r.right - sz.cx, base, r.right, base + std::max(1, Px(1))};
-            HBRUSH b = CreateSolidBrush(col::accent);
-            FillRect(dc, &u, b);
-            DeleteObject(b);
-        }
+        Link(dc, w->id, r, L"Presets", true, true);
     }
     // A saved preset in use shows its name on the Custom row and under the list (0.20).
     const int preset = ActivePreset();
@@ -2668,13 +2577,8 @@ void PaintFilterText(HDC dc) {
     Text(dc, shownName, Rc(dx, dy, dw - (Find(W_MODEL_UNDO) ? UndoLinkW() + 8 : 0), 20), g_fontStrong, col::text,
          kLine | DT_END_ELLIPSIS);
     if (m != g_edit.model) {   // pointing at another model: its name, description and sample, but it isn't in use
-        SelectObject(dc, g_fontStrong);
-        SIZE sz;
-        GetTextExtentPoint32W(dc, ModelName(m), (int)wcslen(ModelName(m)), &sz);
         const wchar_t* pill = L"Not selected";
-        SelectObject(dc, g_fontSmall);
-        SIZE ps;
-        GetTextExtentPoint32W(dc, pill, (int)wcslen(pill), &ps);
+        const SIZE sz = TextSize(dc, g_fontStrong, ModelName(m)), ps = TextSize(dc, g_fontSmall, pill);
         RECT tag{Px(dx) + sz.cx + Px(8), Px(dy + 1), Px(dx) + sz.cx + Px(8 + 16) + ps.cx, Px(dy + 19)};
         HPEN pen = CreatePen(PS_SOLID, std::max(1, Px(1)), col::muted);
         HGDIOBJ op = SelectObject(dc, pen), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
@@ -2684,20 +2588,7 @@ void PaintFilterText(HDC dc) {
         DeleteObject(pen);
         Text(dc, pill, tag, g_fontSmall, col::muted, kLine | DT_CENTER);
     }
-    if (const Widget* w = Find(W_MODEL_UNDO)) {   // right-aligned link, underlined on hover
-        const wchar_t* link = L"Undo";
-        Text(dc, link, w->rc, g_fontBody, col::accent, kLine | DT_RIGHT);
-        if (Hot(w->id) || g_focus == w->id) {
-            SelectObject(dc, g_fontBody);
-            SIZE sz;
-            GetTextExtentPoint32W(dc, link, (int)wcslen(link), &sz);
-            const int base = (w->rc.top + w->rc.bottom) / 2 + sz.cy / 2;
-            RECT u{w->rc.right - sz.cx, base, w->rc.right, base + std::max(1, Px(1))};
-            HBRUSH b = CreateSolidBrush(col::accent);
-            FillRect(dc, &u, b);
-            DeleteObject(b);
-        }
-    }
+    if (const Widget* w = Find(W_MODEL_UNDO)) Link(dc, w->id, w->rc, L"Undo", true, true);
     std::wstring desc = m == kModelCustom ? L"Your own values: change any mask, signal or color setting." : ModelDescription(m);
     if (m == kModelCustom && preset >= 0) {
         desc = Utf8ToWide(PresetAt(preset).description);
@@ -2823,7 +2714,7 @@ void PaintOptionsText(HDC dc) {
                  col::text, kLine | DT_CENTER);
         }
     }
-    if (const Widget* w = Find(W_KEY_RESET)) RightLink(dc, *w, L"Reset shortcuts");
+    if (const Widget* w = Find(W_KEY_RESET)) Link(dc, w->id, w->rc, L"Reset shortcuts", true);
 
     Heading(dc, L"Appearance", lx, kLowerY + 12, cw);
     Text(dc, L"Theme", Rc(lx, kLowerY + 40, cw, 20), g_fontBody, col::text, kLine);
@@ -2834,7 +2725,7 @@ void PaintOptionsText(HDC dc) {
         std::swprintf(buf, 16, L"%d%%", kTextSizes[TextSizeShown()]);
         Text(dc, buf, Rc(lx + 72, kLowerY + 108, cw - 72, 20), g_fontStrong, col::text, kLine);
     }
-    if (const Widget* w = Find(W_WIN_RESET)) RightLink(dc, *w, L"Reset window size");
+    if (const Widget* w = Find(W_WIN_RESET)) Link(dc, w->id, w->rc, L"Reset window size", true);
 
     Heading(dc, L"Game profiles", rx, kLowerY + 12, cw);
     SelectObject(dc, g_fontBody);
@@ -2902,10 +2793,7 @@ void PaintVideosText(HDC dc) {
         std::wstring rest = r.detail;
         if (suggested && rest.rfind(L"Suggested", 0) == 0) {
             Text(dc, L"Suggested", tag, g_fontBody, col::accent, kLine);
-            SelectObject(dc, g_fontBody);
-            SIZE sz;
-            GetTextExtentPoint32W(dc, L"Suggested", 9, &sz);
-            tag.left += sz.cx;
+            tag.left += TextSize(dc, g_fontBody, L"Suggested").cx;
             rest = rest.substr(9);
         }
         Text(dc, rest, tag, g_fontBody, col::muted, kLine | DT_END_ELLIPSIS);
@@ -2938,22 +2826,7 @@ void PaintAboutText(HDC dc) {
     Text(dc, L"Version " PHOSPHOR_FULL_VERSION_WSTRING, Rc(lx, 108, cw, 22), g_fontBody, col::text, kLine);
     Text(dc, L"Developed by EeK9X", Rc(lx, 132, cw, 22), g_fontBody, col::text, kLine);
     Text(dc, L"License: GPL-3.0 \u00b7 \u00a9 2026 EeK9X", Rc(lx, 156, cw, 22), g_fontBody, col::text, kLine);
-    auto link = [&](int id, const wchar_t* text) {   // link, underlined on hover
-        const Widget* w = Find(id);
-        if (!w) return;
-        Text(dc, text, w->rc, g_fontBody, col::accent, kLine);
-        if (Hot(w->id)) {
-            SelectObject(dc, g_fontBody);
-            SIZE sz;
-            GetTextExtentPoint32W(dc, text, (int)wcslen(text), &sz);
-            const int base = (w->rc.top + w->rc.bottom) / 2 + sz.cy / 2;
-            RECT u{w->rc.left, base, w->rc.left + std::min<LONG>(sz.cx, w->rc.right - w->rc.left), base + std::max(1, Px(1))};
-            HBRUSH b = CreateSolidBrush(col::accent);
-            FillRect(dc, &u, b);
-            DeleteObject(b);
-        }
-    };
-    link(W_SUPPORT, kSupportText);
+    if (const Widget* w = Find(W_SUPPORT)) Link(dc, w->id, w->rc, kSupportText, false);
     if (const Widget* w = Find(W_LICENSE)) Text(dc, L"View license", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
     Heading(dc, L"Credits", lx, 278, cw);
     Text(dc,
@@ -2982,35 +2855,28 @@ void PaintAboutText(HDC dc) {
 
     Heading(dc, L"Source code", rx, 392, cw);
     Text(dc, L"Free and open source, on GitHub.", Rc(rx, 418, cw, 22), g_fontBody, col::muted, kLine);
-    link(W_SOURCE, kSourceText);
+    if (const Widget* w = Find(W_SOURCE)) Link(dc, w->id, w->rc, kSourceText, false);
 }
 
 // ---------------------------------------------------------------- paint
 
-void Paint(HDC target, const RECT& client) {
-    // The whole page is drawn, then the part in view (g_scrollY) is copied to the window.
-    const int width = client.right, view = client.bottom;
-    ClampScroll();
-    const int height = std::max(view, Px(ContentHeight()));
-    HDC dc = CreateCompatibleDC(target);
-    HBITMAP bmp = CreateCompatibleBitmap(target, width, height);
-    HGDIOBJ oldBmp = SelectObject(dc, bmp);
-    SetBkMode(dc, TRANSPARENT);
+void PaintFocusRing(gp::Graphics& g, bool tabs) {
+    if (!g_keyboardFocus) return;
+    if (const Widget* w = Find(g_focus); w && tabs == (w->kind == kTab)) {
+        const float radius = w->kind == kSwitch ? (w->rc.bottom - w->rc.top) / 2.f : 6 * g_scale;
+        phosphor::FocusRing(g, w->rc, radius, col::accent, g_scale);
+    }
+}
 
-    Layout();
-    const CardView card = BuildCard();
-    const bool banner = !g_foreign.empty() || !g_loaderError.empty();
-    const float footerY = FooterY();
-    const bool footer = g_tab != 3;
-
+// The tabs at the top, on the page's background.
+void PaintStrip(HDC dc, int width, int height) {
     {
         gp::Graphics g(dc);
         g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
         gp::SolidBrush pageBrush(Gc(col::page));
         g.FillRectangle(&pageBrush, 0, 0, width, height);
-
-        // tab strip: accent underline under the open tab, a divider under the strip
+        // accent underline under the open tab, a divider under the strip
         HLine(g, 0, kWidth, kNavH);
         for (int i : VisibleTabs())
             if (const Widget* w = Find(TabWidget(i))) {
@@ -3024,27 +2890,8 @@ void Paint(HDC target, const RECT& client) {
                     FillRound(g, bar, 1.5f * g_scale, col::accent);
                 }
             }
-
-        if (g_tab == 0) PaintGamesShapes(g, card);
-        else if (g_tab == 1) PaintFilterShapes(g);
-        else if (g_tab == 2) PaintOptionsShapes(g);
-        else if (g_tab == kTabVideos) PaintVideosShapes(g);
-        else PaintAboutShapes(g);
-
-        if (banner) {
-            FillRound(g, Rc(kMargin, kFooterBase, kWidth - 2 * kMargin, kBannerH), 8 * g_scale, g_dark ? RGB(58, 50, 30) : RGB(255, 243, 214));
-            FillCircle(g, Px(kMargin + 16 + 4), Px(kFooterBase + kBannerH / 2), 4 * g_scale, col::warn);
-        }
-        if (footer) HLine(g, kMargin, kWidth - kMargin, footerY - 6);
-        if (g_tab <= 1 || g_tab == kTabVideos) PaintKeyHints(dc, &g, footerY + 6);
-        if (g_keyboardFocus && g_focus != W_NONE) {
-            if (const Widget* w = Find(g_focus)) {
-                const float radius = w->kind == kSwitch ? (w->rc.bottom - w->rc.top) / 2.f : 6 * g_scale;
-                FocusRing(g, w->rc, radius);
-            }
-        }
+        PaintFocusRing(g, true);
     }
-
     for (int i : VisibleTabs())
         if (const Widget* w = Find(TabWidget(i)))
             Text(dc, TabName(i), w->rc, g_tab == i ? g_fontStrong : g_fontBody, g_tab == i ? col::text : col::muted, kLine | DT_CENTER);
@@ -3059,6 +2906,33 @@ void Paint(HDC target, const RECT& client) {
             SelectObject(dc, oldB);
             DeleteObject(b);
         }
+}
+
+void PaintPage(HDC dc, int width, int height) {
+    const CardView card = g_tab == 0 ? BuildCard() : CardView{};
+    const bool banner = !g_foreign.empty() || !g_loaderError.empty();
+    const float footerY = FooterY();
+    const bool footer = g_tab != 3;
+
+    PaintStrip(dc, width, height);
+    {
+        gp::Graphics g(dc);
+        g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
+        if (g_tab == 0) PaintGamesShapes(g, card);
+        else if (g_tab == 1) PaintFilterShapes(g);
+        else if (g_tab == 2) PaintOptionsShapes(g);
+        else if (g_tab == kTabVideos) PaintVideosShapes(g);
+        else PaintAboutShapes(g);
+
+        if (banner) {
+            FillRound(g, Rc(kMargin, kFooterBase, kWidth - 2 * kMargin, kBannerH), 8 * g_scale, g_dark ? RGB(58, 50, 30) : RGB(255, 243, 214));
+            FillCircle(g, Px(kMargin + 16 + 4), Px(kFooterBase + kBannerH / 2), 4 * g_scale, col::warn);
+        }
+        if (footer) HLine(g, kMargin, kWidth - kMargin, footerY - 6);
+        if (g_tab <= 1 || g_tab == kTabVideos) PaintKeyHints(dc, &g, footerY + 6);
+        PaintFocusRing(g, false);
+    }
 
     if (g_tab == 0) PaintGamesText(dc, card);
     else if (g_tab == 1) PaintFilterText(dc);
@@ -3072,15 +2946,35 @@ void Paint(HDC target, const RECT& client) {
                                                         : L"Vulkan Configurator is blocking Phosphor. Close it, then restart your game.";
         Text(dc, msg, Rc(kMargin + 32, kFooterBase, kWidth - 2 * kMargin - 48, kBannerH), g_fontBody, col::warn, kLine);
     }
+}
 
-    // The visible part, then what stays in place over it: the scroll thumb and the resize grip.
-    HDC out = CreateCompatibleDC(target);
-    HBITMAP outBmp = CreateCompatibleBitmap(target, width, view);
-    HGDIOBJ oldOut = SelectObject(out, outBmp);
-    BitBlt(out, 0, 0, width, view, dc, 0, g_scrollY, SRCCOPY);
-    if (g_scrollY > 0) BitBlt(out, 0, 0, width, std::min(view, Px(kNavH) + 1), dc, 0, 0, SRCCOPY);   // the tab strip stays
-    {
-        gp::Graphics g(out);
+// Draws the part of the window that changed, in a buffer of that size: a step of a slider redraws one row.
+void Paint(HDC target, const RECT& client, const RECT& dirty) {
+    const int width = client.right, view = client.bottom;
+    ClampScroll();
+    const int height = std::max(view, Px(ContentHeight())), strip = std::min(view, Px(kNavH) + 1);
+    HDC dc = CreateCompatibleDC(target);
+    HBITMAP bmp = CreateCompatibleBitmap(target, dirty.right - dirty.left, dirty.bottom - dirty.top);
+    HGDIOBJ oldBmp = SelectObject(dc, bmp);
+    SetBkMode(dc, TRANSPARENT);
+
+    Layout();
+    if (g_scrollY > 0 && dirty.bottom > strip) {   // the page, scrolled, up to the tab strip, which stays in place
+        SetViewportOrgEx(dc, -dirty.left, -dirty.top - g_scrollY, nullptr);
+        IntersectClipRect(dc, 0, strip + g_scrollY, width, view + g_scrollY);
+        PaintPage(dc, width, height);
+        SelectClipRgn(dc, nullptr);
+    }
+    SetViewportOrgEx(dc, -dirty.left, -dirty.top, nullptr);
+    if (g_scrollY == 0) {
+        PaintPage(dc, width, height);
+    } else if (dirty.top < strip) {
+        IntersectClipRect(dc, 0, 0, width, strip);
+        PaintStrip(dc, width, strip);
+        SelectClipRgn(dc, nullptr);
+    }
+    {   // what stays in place over the page: the scroll thumb and the resize grip
+        gp::Graphics g(dc);
         g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
         RECT track{}, thumb{};
@@ -3094,10 +2988,7 @@ void Paint(HDC target, const RECT& client) {
         }
         DrawGrip(g);
     }
-    BitBlt(target, 0, 0, width, view, out, 0, 0, SRCCOPY);
-    SelectObject(out, oldOut);
-    DeleteObject(outBmp);
-    DeleteDC(out);
+    BitBlt(target, dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top, dc, dirty.left, dirty.top, SRCCOPY);
     SelectObject(dc, oldBmp);
     DeleteObject(bmp);
     DeleteDC(dc);
@@ -3124,9 +3015,16 @@ void SetSliderFromX(int id, int x) {
     float v = s->lo + f * (s->hi - s->lo);
     v = std::round(v / s->step) * s->step;
     if (v != g_edit.*s->field) {
+        // What a slider can change outside its own row. The sample picture waits for the end of the drag.
+        auto around = [] {
+            return std::make_tuple(g_edit.model, ActivePreset(), UndoShown(), RowEnabled(W_CURVETYPE), Pending(g_section) != nullptr);
+        };
+        const auto before = around();
+        const RECT row{w->rc.left - Px(3), w->rc.top - g_scrollY, Px(kSetCtrlX + kSetCtrlW), w->rc.bottom - g_scrollY};
         g_edit.*s->field = v;
         if (IsLookControl(id)) g_edit.model = kModelCustom;
-        ChangedEdit(false);
+        ApplyEdit(false);
+        InvalidateRect(g_hwnd, around() == before ? &row : nullptr, FALSE);
     }
 }
 
@@ -3143,10 +3041,9 @@ void StepSlider(int id, int dir) {
     float v = std::clamp(g_edit.*s->field + dir * s->key, s->lo, s->hi);
     g_edit.*s->field = std::round(v / s->step) * s->step;
     if (IsLookControl(id)) g_edit.model = kModelCustom;
-    ChangedEdit(true);
+    ChangedEdit();
 }
 
-void SetTextSize(int percent);
 void ResetWindowSize();
 
 void SetChannel(bool experimental);
@@ -3192,7 +3089,7 @@ void SetSegment(int id, int index) {
     default: return;
     }
     if (IsLookControl(id)) g_edit.model = kModelCustom;
-    ChangedEdit(true);
+    ChangedEdit();
 }
 
 std::wstring SelectedName();
@@ -3205,34 +3102,34 @@ void SetChoice(int id, int index) {
     if (index == StepperIndex(id)) return;
     if (id == W_LINES) {   // the game's resolution is not part of the model's look either
         ApplyResolution(g_edit, IsVideoSection(), index);
-        ChangedEdit(true);
+        ChangedEdit();
         return;
     }
     if (id == W_COMPOSITE) {   // like the black level, the models leave it as it is
         g_edit.composite = index;
-        ChangedEdit(true);
+        ChangedEdit();
         return;
     }
     if (id == W_HDR) {
         g_edit.hdrOutput = index > 0;
         g_edit.hdrGame = std::max(0, index - 1);
-        ChangedEdit(true);
+        ChangedEdit();
         return;
     }
     if (id == W_SHAPE) {
         g_edit.aspect = index;
-        ChangedEdit(true);
+        ChangedEdit();
         return;
     }
     if (id == W_BEZEL) {   // the bezel is not part of the model's look
         g_edit.bezel = index;
-        ChangedEdit(true);
+        ChangedEdit();
         return;
     }
     if (id == W_CABLE) g_edit.cable = index;
     else SetPhosphors(g_edit, kPhosphorOrder[index]);
     g_edit.model = kModelCustom;
-    ChangedEdit(true);
+    ChangedEdit();
 }
 void StepValue(int id, int dir) { SetChoice(id, StepperIndex(id) + dir); }
 
@@ -3249,12 +3146,7 @@ void PickModel(int m) {
         g_edit.model = kModelCustom;
     } else ApplyModel(g_edit, m);
     PickResolution(g_edit, m);   // Undo puts the old Resolution back with the old model
-    if (SamePageValues(prev, g_edit))
-        return;   // picked the model already in use
-    KeepUndo(prev);
-    g_picking = true;
-    ChangedEdit(true);
-    g_picking = false;
+    PickedEdit(prev);
 }
 
 void UndoModel() {
@@ -3263,7 +3155,7 @@ void UndoModel() {
     g_edit = g_undo.before;
     g_edit.enabledAtStart = enabled;
     g_undo.on = false;
-    ChangedEdit(true);
+    ChangedEdit();
 }
 
 // Dropdowns open a themed popup menu under the control.
@@ -3341,7 +3233,6 @@ void OpenDropdown(int id) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-void SetNotGame(const std::wstring& path, bool notGame);
 void ToggleCurrentGame() {
     if (!g_hasCurrent) return;
     if (g_games.Contains(g_current.path)) {
@@ -3469,7 +3360,6 @@ void RemoveRow(int index) {
 // ---------------------------------------------------------------- video players (Videos tab)
 
 // The players list changed, or a switch: the Vulkan loader list, players' live state, and running players.
-void SyncScreenFilter();
 void ApplyPlayers() {
     if (g_dirty) CommitEdit();
     SyncScreenFilter();
@@ -3537,20 +3427,6 @@ std::wstring MpvConfigDir() {
     return IsDir(dir) ? dir : std::wstring();
 }
 
-bool CopyText(const std::wstring& text) {
-    if (!OpenClipboard(g_hwnd)) return false;
-    EmptyClipboard();
-    bool ok = false;
-    if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t))) {
-        memcpy(GlobalLock(h), text.c_str(), (text.size() + 1) * sizeof(wchar_t));
-        GlobalUnlock(h);
-        ok = SetClipboardData(CF_UNICODETEXT, h) != nullptr;
-        if (!ok) GlobalFree(h);
-    }
-    CloseClipboard();
-    return ok;
-}
-
 bool WriteBytes(const std::wstring& path, const std::string& bytes, bool append) {
     HANDLE f = CreateFileW(path.c_str(), append ? FILE_APPEND_DATA : GENERIC_WRITE, 0, nullptr, append ? OPEN_ALWAYS : CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -3612,7 +3488,7 @@ void ExportForMpv() {
     std::wstring shaderRef = mpvFolder ? L"~~/shaders/" + name : path;
     std::replace(shaderRef.begin(), shaderRef.end(), L'\\', L'/');
     const std::wstring line = L"glsl-shaders-append=\"" + shaderRef + L"\"";
-    CopyText(line);
+    CopyToClipboard(g_hwnd, line);
 
     bool mpvListed = false;   // then the filter draws the look in mpv too
     for (const auto& e : g_players.Distinct())
@@ -3764,12 +3640,7 @@ void UsePreset(const Preset& p) {
     Preset use = p;
     if (IsVideoSection()) use.gameType = -1;   // videos have no Game type (its row is hidden there)
     UsePresetOn(g_edit, use, g_edit.modelShape);
-    if (SamePageValues(prev, g_edit))
-        return;
-    KeepUndo(prev);
-    g_picking = true;
-    ChangedEdit(true);
-    g_picking = false;
+    PickedEdit(prev);
 }
 
 // The sample picture of a preset for dialogs: the CRT model sample at the dialog's scale.
@@ -3869,6 +3740,12 @@ bool StorePreset(const Preset& p, const std::wstring& replace) {
     return ok;
 }
 
+bool HasPresetName(HWND, int, DlgSpec& d) {
+    if (!CleanPresetText(WideToUtf8(d.fields[0].value), kPresetNameMax).empty()) return true;
+    d.error = L"Type a name for the preset.";
+    return false;
+}
+
 std::wstring g_presetAuthor;   // remembered for the next preset ([app] preset_author)
 
 enum { kSaveName = 420, kSaveDesc, kSaveAuthor, kSaveOk };
@@ -3890,13 +3767,7 @@ void SavePresetDialog() {
                 {kSaveAuthor, L"Author", L"Optional", g_presetAuthor, (int)kPresetAuthorMax}};
     d.buttons = {{kSaveOk, L"Save", kDlgPrimary}, {IDCANCEL, L"Cancel"}};
     d.defaultId = kSaveOk;
-    d.onButton = [](HWND, int, DlgSpec& s) {
-        if (CleanPresetText(WideToUtf8(s.fields[0].value), kPresetNameMax).empty()) {
-            s.error = L"Type a name for the preset.";
-            return false;
-        }
-        return true;
-    };
+    d.onButton = HasPresetName;
     if (ShowDialog(g_hwnd, d) != kSaveOk) return;
     Preset p = MakePreset(g_edit, WideToUtf8(d.fields[0].value), WideToUtf8(d.fields[2].value), WideToUtf8(d.fields[1].value),
                           PHOSPHOR_VERSION_STRING);
@@ -4053,13 +3924,7 @@ bool RenamePreset(const PresetEntry& e, std::wstring& newPath) {
     d.fields = {{kSaveName, L"Name", L"", Utf8ToWide(e.p.name), (int)kPresetNameMax}};
     d.buttons = {{kSaveOk, L"Rename", kDlgPrimary}, {IDCANCEL, L"Cancel"}};
     d.defaultId = kSaveOk;
-    d.onButton = [](HWND, int, DlgSpec& s) {
-        if (CleanPresetText(WideToUtf8(s.fields[0].value), kPresetNameMax).empty()) {
-            s.error = L"Type a name for the preset.";
-            return false;
-        }
-        return true;
-    };
+    d.onButton = HasPresetName;
     if (ShowDialog(DialogOwner(), d) != kSaveOk) return false;
     Preset p = e.p;
     p.name = CleanPresetText(WideToUtf8(d.fields[0].value), kPresetNameMax);
@@ -4112,7 +3977,7 @@ bool PresetDetails(std::wstring path) {   // true: the preset was used (close th
         d.defaultId = kPresetUse;
         d.onLink = [&e](HWND, int id, DlgSpec& s) {
             if (id != kPresetCopy) return true;
-            const bool ok = CopyText(PresetClipboardText(e.p));
+            const bool ok = CopyToClipboard(g_hwnd, PresetClipboardText(e.p));
             const std::wstring by = PresetByline(e.p);
             s.note = (by.empty() ? L"" : by + L"\n") +
                      (ok ? std::wstring(L"Copied. Paste it in a message or post to share it. Others add it with Presets, Paste preset from clipboard.")
@@ -4156,7 +4021,6 @@ bool PresetDetails(std::wstring path) {   // true: the preset was used (close th
 // Browse presets (0.37, replaces the paged "Manage presets" list, which ran off a 4K screen at 300%): groups, search,
 // small sample pictures and a large one. Nothing changes until Use; More... opens the preset's own dialog (export, copy,
 // rename, remove or delete).
-std::vector<PresetGroup> PresetGroups();
 void FillBrowse(BrowseHost& h) {
     ReadPresets();
     const auto& list = Presets();
@@ -4242,7 +4106,7 @@ void PickOverGameWindow() {
         const bool enabled = g_edit.enabledAtStart;   // the filter switch is not part of the picks
         g_edit = before;
         g_edit.enabledAtStart = enabled;
-        ChangedEdit(true);
+        ChangedEdit();
     };
     if (SelectedIsRunning()) h.screenOf = g_current.window ? g_current.window : MainWindowOf(g_current.pid);
     // Opens where the look in use is: its preset's group, else its model.
@@ -4283,7 +4147,6 @@ void StepPresetForGame(int dir) {
 // The ids are kept from older versions for the UI tests: Manage (9103) opens Browse presets now, More (9104) opens it
 // at the person's own presets.
 enum { kMenuSave = 9100, kMenuImport, kMenuPaste, kMenuBrowse, kMenuMore, kMenuLibrary, kMenuSuggest = 9107, kMenuFirst = 9200 };
-void GetNewPresets();
 void PresetCommand(int pick);
 constexpr int kMenuPresets = 10;   // the person's own presets shown in the menu; the rest are in Browse presets
 
@@ -4694,14 +4557,14 @@ void ResetSettings() {
     if (IsDefaults()) {
         if (!Confirm(L"Reset default settings?", L"Games with their own settings are not affected.", L"Reset")) return;
         g_edit = FactorySettings();
-        ChangedEdit(true);
+        ChangedEdit();
         return;
     }
     if (IsVideoSection()) {
         if (!Confirm(L"Reset the video look?", L"Video players go back to how Phosphor came. Games are not affected.", L"Reset"))
             return;
         g_edit = VideoFactorySettings();
-        ChangedEdit(true);
+        ChangedEdit();
         return;
     }
     if (g_hasProfile && !Confirm(L"Use default settings for " + SelectedName() + L"?",
@@ -4721,12 +4584,7 @@ void ResetPage() {
     const Settings base = IsDefaults() ? FactorySettings() : IsVideoSection() ? VideoFactorySettings() : LoadSettings("");
     const Settings prev = g_edit;
     ResetPageValues(g_edit, g_page, base);
-    if (SamePageValues(prev, g_edit))
-        return;   // nothing to reset
-    KeepUndo(prev);
-    g_picking = true;   // as a model or preset pick: ChangedEdit keeps Undo
-    ChangedEdit(true);
-    g_picking = false;
+    PickedEdit(prev);
 }
 
 void SaveHotkeys() {
@@ -4795,7 +4653,6 @@ bool CaptureKey(UINT vk) {
 
 void ChangeProfilesFolder();
 void CheckForUpdates();
-void SetTab(int tab);
 void AddTray();
 void RemoveTray();
 
@@ -4896,26 +4753,26 @@ void Activate(int id, int x) {
     else if (id == W_GAME_TOGGLE) ToggleCurrentGame();
     else if (id == W_FILTER) {
         g_edit.enabledAtStart = !ShownFilterOn();
-        ChangedEdit(true);
+        ChangedEdit();
     } else if (id == W_EVEN) {
         g_edit.evenLines = !g_edit.evenLines;
-        ChangedEdit(true);
+        ChangedEdit();
     } else if (id == W_TATE) {
         g_edit.verticalGame = !g_edit.verticalGame;
-        ChangedEdit(true);
+        ChangedEdit();
     } else if (id == W_MASK_SOFT) {
         g_edit.maskSoft = !g_edit.maskSoft;
         g_edit.model = kModelCustom;   // a look value: the CRT models leave it off
-        ChangedEdit(true);
+        ChangedEdit();
     } else if (id == W_HDR && w->kind == kSwitch) {
         g_edit.hdrOutput = !g_edit.hdrOutput;
-        ChangedEdit(true);
+        ChangedEdit();
     } else if (id == W_MODEL_SHAPE) {
         // On: the selected model's curve, misconvergence and bezel come in now. Off: they go (flat, no bezel).
         // A model's values changed by hand (Custom) still bring the tube of the model they came from (0.31).
         g_edit.modelShape = !g_edit.modelShape;
         ApplyModelShape(g_edit, g_edit.modelShape ? ShapeModel(g_edit) : kModelCustom);
-        ChangedEdit(true);
+        ChangedEdit();
     } else if (w->kind == kSegmented) {
         int index = (int)((x - w->rc.left) * w->segments / std::max(1L, w->rc.right - w->rc.left));
         SetSegment(id, std::clamp(index, 0, w->segments - 1));
@@ -4949,8 +4806,6 @@ void ChangeProfilesFolder() {
     PushLive();
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
-
-void HideTip();
 
 void SetTab(int tab) {
     if (g_dirty) CommitEdit();
@@ -5334,9 +5189,7 @@ LRESULT CALLBACK TipProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(hwnd, &ps);
         RECT r;
         GetClientRect(hwnd, &r);
-        HBRUSH fill = CreateSolidBrush(g_dark ? col::hover : col::surface);
-        FillRect(dc, &r, fill);
-        DeleteObject(fill);
+        Fill(dc, r, g_dark ? col::hover : col::surface);
         HPEN edge = CreatePen(PS_SOLID, 1, col::border);
         HGDIOBJ op = SelectObject(dc, edge), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
         RoundRect(dc, r.left, r.top, r.right, r.bottom, Px(12), Px(12));
@@ -5750,7 +5603,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(hwnd, &ps);
         RECT client;
         GetClientRect(hwnd, &client);
-        Paint(dc, client);
+        if (!IsRectEmpty(&ps.rcPaint)) Paint(dc, client, ps.rcPaint);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -5996,6 +5849,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (!g_uninstalled) UnregisterAll();
             g_hdrScreen.clear();
             RestoreWindowsHdr();
+            if (g_dirty && !g_uninstalled) CommitEdit();   // last: a settings copy on a slow drive may not finish in time
         }
         return 0;
     case WM_DESTROY:

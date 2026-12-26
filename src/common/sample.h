@@ -20,6 +20,14 @@ struct SampleView {
 // (mask, scanlines, signal, color, brightness, Game type); the tube curve, misconvergence and bezel are not drawn.
 void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_t>& out);
 
+// The inset beside the sample: the middle of its color bars and gray steps, enlarged 4 times (whole pixels).
+struct SampleInset {
+    int x = 0, y = 0, w = 0, h = 0;   // the enlarged part, in the sample's pixels
+    int width = 0;                    // of the picture below
+    std::vector<uint32_t> px;         // width x the sample's height
+};
+SampleInset MakeSampleInset(const std::vector<uint32_t>& sample, int sampleW, int sampleH, int width);
+
 // The test picture at art pixel (x, y) of a grid cols x rows: gray steps, color bars, a skin tone and a small
 // sprite with one-pixel details. sRGB 0..1.
 void SampleArt(int x, int y, int cols, int rows, float rgb[3]);

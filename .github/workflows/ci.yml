@@ -225,6 +225,11 @@ jobs:
         timeout-minutes: 10
         run: bash tests/page_reset_test.sh
 
+      - name: "UI test: dragging a slider"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/slider_drag_test.sh
+
       - name: "UI test: Soft stripes switch"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10

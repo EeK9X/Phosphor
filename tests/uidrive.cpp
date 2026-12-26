@@ -2,6 +2,10 @@
 //   uidrive.exe <dialog title> button <id>      waits for a Phosphor dialog and presses a button or choice (1 = OK)
 //   uidrive.exe <dialog title> command <id>     the same (kept for older scripts)
 //   uidrive.exe - click <x> <y>                 clicks in Phosphor's main window (client pixels)
+//   uidrive.exe - drag <x> <y> <x2>             presses there and drags to x2 without letting go
+//   uidrive.exe - release <x> <y>               lets go
+//   uidrive.exe - repaint                       draws the whole main window again
+//   uidrive.exe - endsession                    tells the main window that Windows is shutting down
 //   uidrive.exe - origin                        prints where the main window's client area starts on the screen
 //   uidrive.exe <window title> cancel-window   presses Cancel in a system file dialog
 //   uidrive.exe <window title> save-as <path>   types a file name into a system file dialog and presses Save / Open
@@ -21,7 +25,6 @@
 // Exit 0 when done, 2 when the dialog never showed (10 seconds).
 #include <windows.h>
 
-#include <cstdio>
 #include <cstdio>
 #include <cwchar>
 #include <string>
@@ -276,6 +279,29 @@ int wmain(int argc, wchar_t** argv) {
         PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, at);
         PostMessageW(main, WM_LBUTTONUP, 0, at);
         return 0;
+    }
+    if (std::wstring(argv[2]) == L"drag" && argc > 5) {
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        if (!main) return 2;
+        const int from = _wtoi(argv[3]), to = _wtoi(argv[5]);
+        PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(from, _wtoi(argv[4])));
+        for (int i = 1; i <= 10; ++i) {
+            PostMessageW(main, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(from + (to - from) * i / 10, _wtoi(argv[4])));
+            Sleep(50);
+        }
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"release" && argc > 4) {
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        return main && PostMessageW(main, WM_LBUTTONUP, 0, MAKELPARAM(_wtoi(argv[3]), _wtoi(argv[4]))) ? 0 : 2;
+    }
+    if (std::wstring(argv[2]) == L"repaint") {
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        return main && RedrawWindow(main, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW) ? 0 : 2;
+    }
+    if (std::wstring(argv[2]) == L"endsession") {
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        return main && PostMessageW(main, WM_ENDSESSION, TRUE, 0) ? 0 : 2;
     }
     if (std::wstring(argv[2]) == L"expect" && argc > 4) {   // <title> expect <text> <id>: waits for a dialog showing text, presses id (0: none)
         for (int i = 0; i < 150; ++i) {

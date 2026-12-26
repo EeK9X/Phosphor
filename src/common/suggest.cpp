@@ -1,27 +1,14 @@
 #include "suggest.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <set>
 
 #include "library.h"
+#include "text.h"
 
 namespace phosphor {
 
 namespace {
-
-std::string Trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')) ++a;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) --b;
-    return s.substr(a, b - a);
-}
-
-std::string Lower(std::string s) {
-    for (char& c : s)
-        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-    return s;
-}
 
 bool IdOk(const std::string& id) {
     if (id.empty() || id.size() > 32) return false;
@@ -73,14 +60,6 @@ const SuggestRule* FindRule(const std::vector<SuggestRule>& rules, const std::st
     return wild;
 }
 
-bool ParseCount(const std::string& s, long& out) {
-    if (s.empty() || s.size() > 10) return false;
-    for (char c : s)
-        if (c < '0' || c > '9') return false;
-    out = std::strtol(s.c_str(), nullptr, 10);
-    return out >= 0;
-}
-
 }  // namespace
 
 const SuggestConsole* SuggestList::Find(const std::string& id) const {
@@ -104,17 +83,7 @@ SuggestList ParseSuggestList(const std::string& bytes) {
     std::string section;
     bool hasFormat = false, hasVersion = false;
     std::set<std::string> seen[3];
-    std::vector<std::string> lines;
-    {
-        size_t at = bytes.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
-        while (at <= bytes.size()) {
-            size_t nl = bytes.find('\n', at);
-            if (nl == std::string::npos) nl = bytes.size();
-            lines.push_back(Trim(bytes.substr(at, nl - at)));
-            at = nl + 1;
-        }
-    }
-    for (const std::string& line : lines) {
+    for (const std::string& line : Lines(bytes)) {
         if (line.empty() || line[0] == ';' || line[0] == '#') continue;
         if (line[0] == '[') {
             section = line;
