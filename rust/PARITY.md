@@ -41,7 +41,7 @@ Checked on 2026-12-26. "Same" means that both were run with the same input and g
 | Screen copy for browsers and old games | Different | Starts again by itself when it stops, stays off next to the installed version's, and in games with anti-cheat. `screen_test`, on GitHub's Windows too (`rust.yml`) |
 | Options: shortcuts, start with Windows, tray, theme, text size, profiles folder, settings copy, uninstall | Same | `window_test`. Five text sizes, 4K at 300% |
 | Settings of the normal Phosphor | Added | Options, Copy from Phosphor. It only reads them |
-| Updates | Different | One channel. Only the preview's own updates; it never offers or installs the normal version's. The update code is the one all of EeK's Rust apps share, with its own tests |
+| Updates | Different | One channel. Only the preview's own updates; it never offers or installs the normal version's. The update code is the one all of EeK's Rust apps share, with its own tests. With a game open: `window_test update` |
 | First start: Portable or Standard | Different | Portable only: everything is in the Data folder |
 | Stable and Experimental | Different | One build. Every experimental feature has its own switch, off by default |
 | Text sizes, dark, light and Windows' theme | Same | |
