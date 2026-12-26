@@ -1,7 +1,7 @@
 {
-  "version": "0.49.0",
-  "notes": "- Same as Stable 0.49.0, no new experimental changes.\n- When a second game comes up while Pick over the game or a dialog is open, your picks, Undo and Reset stay with the first game. Before, they could overwrite or delete the second game's settings.\n- After you reset two pages in a row, Undo brings both back. Before, only the second one came back.\n- Undo stays after you reset a page, try another CRT model and go back to the first one.\n- Turning the filter off with Ctrl+F10, or changing the mask with Ctrl+F11, is no longer undone by your next change in Phosphor.\n- Fixed two possible crashes in DirectX 12 games: after the graphics card hung for two seconds, and on a resize or exit with HDR on.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
-  "zip": "Phosphor-0.49.0-experimental-portable.zip",
-  "sha256": "dca23cfd7eb6a0c092754ff7b05d6ef64963066a9834c470443f7d78acec179a",
+  "version": "0.50.0",
+  "notes": "- Same as Stable 0.50.0, no new experimental changes.\n- Sliders follow the mouse more smoothly on the default settings, most of all on a 4K screen.\n- The preview picture for each CRT model is ready sooner.\n- If Windows shuts down while you drag a slider, the change is saved.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
+  "zip": "Phosphor-0.50.0-experimental-portable.zip",
+  "sha256": "543074a7b851cc2bd03242704e3f70445b807565a4ac787ab7e4a9119b348ad1",
   "channel": "experimental"
 }

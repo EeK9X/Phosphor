@@ -1,6 +1,6 @@
 {
-  "version": "0.49.0",
-  "notes": "- When a second game comes up while Pick over the game or a dialog is open, your picks, Undo and Reset stay with the first game. Before, they could overwrite or delete the second game's settings.\n- After you reset two pages in a row, Undo brings both back. Before, only the second one came back.\n- Undo stays after you reset a page, try another CRT model and go back to the first one.\n- Turning the filter off with Ctrl+F10, or changing the mask with Ctrl+F11, is no longer undone by your next change in Phosphor.\n- Fixed two possible crashes in DirectX 12 games: after the graphics card hung for two seconds, and on a resize or exit with HDR on.\n",
-  "zip": "Phosphor-0.49.0-portable.zip",
-  "sha256": "949c4b0a87f40ac8ac2fed5fa79a23c45b031cc709572c7fa9f07f23881094d0"
+  "version": "0.50.0",
+  "notes": "- Sliders follow the mouse more smoothly on the default settings, most of all on a 4K screen.\n- The preview picture for each CRT model is ready sooner.\n- If Windows shuts down while you drag a slider, the change is saved.\n",
+  "zip": "Phosphor-0.50.0-portable.zip",
+  "sha256": "6b36d683907ec65e526c5c36ef0b5f6ea037a17a8eb37caba9abd83b17e514b4"
 }
