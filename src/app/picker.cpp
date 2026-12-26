@@ -1355,13 +1355,17 @@ bool PickOverGame(HWND owner, PickerHost& host) {
                  k.height, SWP_NOACTIVATE);
 
     const bool ownerShown = owner && IsWindowVisible(owner);
-    if (ownerShown) ShowWindow(owner, SW_HIDE);
+    if (ownerShown) {
+        ShowWindow(owner, SW_HIDE);
+        EnableWindow(owner, FALSE);   // as for a dialog: a panel is open
+    }
     ShowWindow(hwnd, SW_SHOW);
     SetForegroundWindow(hwnd);
     SetFocus(hwnd);
     const bool ok = ModalLoop(k.done);
     DestroyWindow(hwnd);
     if (ownerShown) {
+        EnableWindow(owner, TRUE);
         ShowWindow(owner, SW_SHOW);
         SetForegroundWindow(owner);
     }

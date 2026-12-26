@@ -5,6 +5,9 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.49.0
+- When a second game comes up while Pick over the game or a dialog is open, your picks, Undo and Reset stay with the first game. Before, they could overwrite or delete the second game's settings.
+
 ## 0.48.0
 - If a power cut empties your settings files, Phosphor brings them back from the settings copy. Before, the empty files could replace the copy.
 - Choosing "Don't restore" on the first start no longer replaces an older settings copy. It stays next to the new one, as Phosphor Settings (old).

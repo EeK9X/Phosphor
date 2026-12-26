@@ -8,6 +8,7 @@
 #     puts the look back, Keep keeps it, CRT models can be picked too, and an arrow key applies only once it rests;
 #   - the in-game preset shortcuts (a stand-in game that behaves like the layer) step to the next and previous preset
 #     and the game gets the look;
+#   - a second game that comes up while the panel or a dialog is open leaves picks, Undo and Reset with the first;
 #   - Options lists the five in-game shortcuts.
 # Screenshots (dark 300%, light 300%, text size 150%) go to the output folder (default build/test/preset-picker).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
@@ -42,6 +43,7 @@ browse() { drive "Browse presets" expect "Groups:" "$@"; }
 picker() { drive "Pick over the game" expect "Showing:" "$@"; }
 S=3
 pick_over() { drive - click $(( 486 * S )) $(( 78 * S )) >/dev/null; }   # the button at the top of the CRT filter tab
+RESET="$(( 602 * S )) $(( 516 * S ))"                     # "Use defaults…", under the settings
 
 start
 drive - click 450 66 >/dev/null                         # CRT filter tab
@@ -159,6 +161,50 @@ DISPLAY=:97 wine taskkill /f /im conker.exe >/dev/null 2>&1
 sleep 6
 ENDED=$(blue 7-ended)
 check "the button is blue while the game runs, plain after it ends ($RUNNING, then $ENDED blue pixels)" "[ $RUNNING -gt 20000 ] && [ $ENDED -eq 0 ]"
+
+# A second game comes up while the panel or a dialog is open for the first: Undo, picks and Reset stay with the first
+# game, and the second one is selected once the panel or dialog closes (0.49).
+quit
+mkdir -p "$OUT/first" "$OUT/app/Profiles"
+cp "$OUT/game/conker.exe" "$OUT/first/first.exe"
+look() { cat "$OUT/app/Profiles/$1.exe.ini" 2>/dev/null | tr -d "\r" | awk -F' *= *' '$1=="crt_model"{print $2}'; }
+run() { (cd "$OUT/$1" && DISPLAY=:97 wine $2.exe --layer >/dev/null 2>&1 &); sleep 6; }
+stop() { DISPLAY=:97 wine taskkill /f /im $1.exe >/dev/null 2>&1; sleep 3; }
+printf '1\tZ:%s\tFirst\r\n1\tZ:%s\tConker\r\n' "$(tr / '\\' <<< "$OUT/first/first.exe")" "$(tr / '\\' <<< "$OUT/game/conker.exe")" > "$OUT/app/Data/games.txt"
+printf '[profile]\r\ncrt_model=1\r\nglow=0.11\r\n' > "$OUT/app/Profiles/first.exe.ini"
+printf '[profile]\r\ncrt_model=5\r\nglow=0.55\r\n' > "$OUT/app/Profiles/conker.exe.ini"
+CONKER=$(md5sum < "$OUT/app/Profiles/conker.exe.ini")
+kept() { [ "$(md5sum < "$OUT/app/Profiles/conker.exe.ini" 2>/dev/null)" = "$CONKER" ]; }
+run first first
+start
+drive - click 450 66 >/dev/null
+pick_over
+picker 493 >/dev/null                                   # CRT models
+picker $(( 700 + 1 )) >/dev/null                        # Sony BVM
+sleep 1
+check "the panel's pick is saved for the first game" "[ '$(look first)' = 2 ]"
+run game conker
+shot 10-second-game
+picker $(( 700 + 2 )) >/dev/null                        # Trinitron TV
+sleep 1
+check "a pick after a second game came up is still for the first" "[ '$(look first)' = 3 ] && kept"
+picker 491 >/dev/null                                   # Undo
+sleep 1
+check "Undo after a second game came up puts the first game's look back" "[ '$(look first)' = 1 ]"
+check "the second game's settings stay as they were" "kept"
+shot 11-second-game-selected
+drive - click $RESET >/dev/null
+drive Phosphor wait > "$OUT/reset-second.txt"
+check "the second game is selected once the panel closes" "grep -q 'Use default settings for Conker' '$OUT/reset-second.txt'"
+drive Phosphor button 2 >/dev/null                      # Cancel
+stop conker
+drive - click $RESET >/dev/null
+drive Phosphor wait > "$OUT/reset-first.txt"
+run game conker
+drive Phosphor button 100 >/dev/null                    # Reset
+sleep 1
+check "Reset deletes the settings of the game it asked about" "grep -q 'Use default settings for First' '$OUT/reset-first.txt' && [ ! -e '$OUT/app/Profiles/first.exe.ini' ] && kept"
+stop conker; stop first
 
 # Options: the five in-game shortcuts.
 drive - click 744 66 >/dev/null                         # Options tab
