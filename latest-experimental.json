@@ -1,7 +1,7 @@
 {
-  "version": "0.47.0",
-  "notes": "- Same as Stable 0.47.0, no new experimental changes.\n- Phosphor now deletes and changes only its own files, also when its folder or the folder of the settings copy holds other files.\n- The settings copy has its own folder, Phosphor Settings, inside the folder you pick. An existing copy moves there by itself.\n- If the drive with your game profiles isn't connected, the settings copy keeps them. Two PCs can share one copy.\n- Pick a folder with an older settings copy on the first start, and Phosphor offers to bring those settings back.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
-  "zip": "Phosphor-0.47.0-experimental-portable.zip",
-  "sha256": "7948f8e0519cdb7553d82182bf1d442d233a0f07c59609b78466435ffc390913",
+  "version": "0.48.0",
+  "notes": "- Same as Stable 0.48.0, no new experimental changes.\n- If a power cut empties your settings files, Phosphor brings them back from the settings copy. Before, the empty files could replace the copy.\n- Choosing \"Don't restore\" on the first start no longer replaces an older settings copy. It stays next to the new one, as Phosphor Settings (old).\n- After an update with a game still open, other games get the filter again, and clicks in the open game no longer switch presets. Restart the open game to use the new filter.\n- Two games with the same file name share a look. Removing one no longer deletes it for the other.\n- Phosphor checks your listed games for anti-cheat at every start and stays out of a Vulkan game that has added it.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
+  "zip": "Phosphor-0.48.0-experimental-portable.zip",
+  "sha256": "ecf08b4013ab6bf972021e320febf6735b9d78e0a9390e801ffe099c433439a2",
   "channel": "experimental"
 }

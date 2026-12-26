@@ -1,6 +1,6 @@
 {
-  "version": "0.47.0",
-  "notes": "- Phosphor now deletes and changes only its own files, also when its folder or the folder of the settings copy holds other files.\n- The settings copy has its own folder, Phosphor Settings, inside the folder you pick. An existing copy moves there by itself.\n- If the drive with your game profiles isn't connected, the settings copy keeps them. Two PCs can share one copy.\n- Pick a folder with an older settings copy on the first start, and Phosphor offers to bring those settings back.\n",
-  "zip": "Phosphor-0.47.0-portable.zip",
-  "sha256": "36da65943cec90b3c67281d1feb407d910cb91f07f11ab150e97b399003f7d40"
+  "version": "0.48.0",
+  "notes": "- If a power cut empties your settings files, Phosphor brings them back from the settings copy. Before, the empty files could replace the copy.\n- Choosing \"Don't restore\" on the first start no longer replaces an older settings copy. It stays next to the new one, as Phosphor Settings (old).\n- After an update with a game still open, other games get the filter again, and clicks in the open game no longer switch presets. Restart the open game to use the new filter.\n- Two games with the same file name share a look. Removing one no longer deletes it for the other.\n- Phosphor checks your listed games for anti-cheat at every start and stays out of a Vulkan game that has added it.\n",
+  "zip": "Phosphor-0.48.0-portable.zip",
+  "sha256": "baeff3cfccf64bf31781769ab2bcccfbbff1920328282b75e8c5aae758dd2efc"
 }
