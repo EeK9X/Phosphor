@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../../../.."
 OUT=$(realpath -m "${1:-build/app-rust}")
 mkdir -p "$OUT/x86"
 rust/build.sh all
-cp build/rust/Phosphor-Rust-*-portable.zip rust/app/tests/windows/app_test.ps1 "$OUT/"
+cp build/rust/Phosphor-Rust-*-portable.zip rust/app/tests/windows/{app_test,speed}.ps1 "$OUT/"
 flags="-O2 -std=c++17 -w -static -s"
 x86_64-w64-mingw32-g++-posix $flags rust/app/tests/ui.cpp -o "$OUT/ui.exe" -luser32
 inc="-Ibuild/gen -Ibuild/gen/inc"

@@ -4,7 +4,7 @@ members = ["core", "oracle", "win", "d3d", "dx", "layer", "screen", "load32", "a
 default-members = ["core", "oracle"]
 
 [workspace.package]
-version = "0.47.0"
+version = "0.48.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false

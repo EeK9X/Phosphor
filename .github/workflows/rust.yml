@@ -74,6 +74,10 @@ jobs:
       - name: "The app from its zip: start, every tab, the filter in three games, quit, uninstall"
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File app\app_test.ps1 app
+      - name: "Speed and memory, next to the released version"
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File app\speed.ps1 app
       - uses: actions/upload-artifact@v4
         if: always()
         with:

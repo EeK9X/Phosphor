@@ -1,6 +1,6 @@
-# What the Rust preview does, next to Phosphor 0.47.0 (C++)
+# What the Rust preview does, next to Phosphor 0.48.0 (C++)
 
-Checked on 2026-12-26, with the changes of 0.48.0 that were ready then. "Same" means that both were run with the same input and gave the same result, or that a test of the C++ version passes on this one too. "Different" is on purpose. All of it ran under Wine; real games, graphics cards and HDR screens are still to be tried.
+Checked on 2026-12-26. "Same" means that both were run with the same input and gave the same result, or that a test of the C++ version passes on this one too. "Different" is on purpose. All of it ran under Wine; real games, graphics cards and HDR screens are still to be tried.
 
 ## The filter in a game
 
