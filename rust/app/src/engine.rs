@@ -32,7 +32,7 @@ use windows::Win32::Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Threading::{INFINITE, RegisterWaitForSingleObject, UnregisterWaitEx, WT_EXECUTEONLYONCE};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_FOREGROUND, FindWindowExW, HWND_MESSAGE, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE,
+    EVENT_SYSTEM_FOREGROUND, FindWindowExW, GetForegroundWindow, HWND_MESSAGE, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE,
 };
 
 use crate::data::VIDEO;
@@ -43,6 +43,9 @@ pub const FOREGROUND: u32 = 1;
 pub const ENDED: u32 = 2;
 pub const MODULE: u32 = 3;
 pub const LIBRARY: u32 = 4;
+pub const LOOK_TIMER: u32 = 2;
+/// Milliseconds until the next look at a program in front that shows no sign of a game yet, the last one first.
+const LOOKS: [u32; 4] = [20_000, 8000, 3000, 1000];
 
 static SENDER: OnceLock<Sender> = OnceLock::new();
 
@@ -126,7 +129,7 @@ pub struct Engine {
     /// Phosphor couldn't tell the Vulkan loader about its layer.
     pub loader_error: Option<String>,
     /// Another program's file for the loader is there.
-    pub loader_other: Option<PathBuf>,
+    pub loader_other: Option<&'static str>,
     /// The installed version is open, so this one does nothing.
     pub waiting: bool,
     screen: Option<Child>,
@@ -143,6 +146,7 @@ pub struct Engine {
     descriptions: std::cell::RefCell<HashMap<String, Option<String>>>,
     hook: HWINEVENTHOOK,
     closing: bool,
+    looks_left: usize,
 }
 
 impl Engine {
@@ -173,6 +177,7 @@ impl Engine {
             descriptions: Default::default(),
             hook: HWINEVENTHOOK::default(),
             closing: false,
+            looks_left: 0,
         }
     }
     pub fn has_screen_copy(&self) -> bool {
@@ -464,6 +469,18 @@ impl Phosphor {
 
     /// Another program's window came to the front.
     pub fn on_foreground(&mut self, window: HWND) {
+        self.engine.looks_left = LOOKS.len();
+        self.look_at(window);
+    }
+
+    /// A game's window can be there before the game loads Direct3D, OpenGL or Vulkan: a few more looks at it.
+    pub fn look_later(&mut self) {
+        self.host.timer(LOOK_TIMER, 0, 0);
+        // SAFETY: no requirements.
+        self.look_at(unsafe { GetForegroundWindow() });
+    }
+
+    fn look_at(&mut self, window: HWND) {
         let pid = detect::process_of(window);
         if pid == 0 || self.engine.current.as_ref().is_some_and(|c| c.program.pid == pid) {
             return;
@@ -484,8 +501,15 @@ impl Phosphor {
         // A game Phosphor is on for stays shown until another one comes up; any other program gives way to the one in
         // front.
         let shown = self.engine.current.as_ref().map_or(0, |c| self.score(&c.program));
-        if game_filter::follow(shown, self.score(&p)) {
+        let score = self.score(&p);
+        if game_filter::follow(shown, score) {
             self.set_current(p);
+        } else if score == 0
+            && !game_filter::is_not_game(&p.path, detect::windows_folder(), &self.data.choices.not_game_names)
+            && let Some(next) = self.engine.looks_left.checked_sub(1)
+        {
+            self.engine.looks_left = next;
+            self.host.timer(LOOK_TIMER, LOOKS[next], LOOKS[next] / 4);
         }
     }
 

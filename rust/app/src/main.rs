@@ -179,9 +179,7 @@ impl Phosphor {
         if let Some(t) = &e.loader_error {
             return Some(t.clone());
         }
-        e.loader_other
-            .is_some()
-            .then(|| "Vulkan Configurator is blocking Phosphor. Close it, then restart your game.".to_string())
+        e.loader_other.map(str::to_string)
     }
 
     /// From the page to the window: how far the page is scrolled.
@@ -219,15 +217,6 @@ impl App for Phosphor {
             return false;
         }
         let key = VIRTUAL_KEY(vk);
-        if ctrl && (key == VK_TAB || key == VK_PRIOR || key == VK_NEXT) {
-            let tabs = self.tabs();
-            let at = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
-            let back = key == VK_PRIOR || (key == VK_TAB && shift);
-            let to = (at + if back { tabs.len() - 1 } else { 1 }) % tabs.len();
-            self.set_tab(tabs[to]);
-            ui.show_focus(TABS + to as u32);
-            return true;
-        }
         if ctrl {
             return false;
         }
@@ -337,6 +326,7 @@ impl App for Phosphor {
                 // The sample picture waited for the slider.
                 host.repaint();
             }
+            Event::Timer(engine::LOOK_TIMER) => self.look_later(),
             Event::Activated => {
                 if !self.takes_files
                     && let Some(w) = host.main_window()

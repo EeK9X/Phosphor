@@ -3,3 +3,5 @@ dist/
 *.spv
 Data/
 .env
+# The shared parts keep their source of resources in a folder of this name.
+!rust/appkit/build/

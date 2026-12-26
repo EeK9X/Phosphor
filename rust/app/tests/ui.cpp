@@ -9,6 +9,7 @@
 //   title=TEXT     wait until a window with this title is up
 //   click=X,Y      a click at a place in the window, in pixels
 //   cmd=ID         a command of the Presets menu (9100..) or 2 for Quit; nodialog: no question is open
+//   activate       the window comes to the front; fore=TITLE another one does
 //   sleep=MS close size=W,H front
 #include <windows.h>
 #include <cstdio>
@@ -17,6 +18,7 @@
 #include <string>
 
 static const wchar_t *kMain = L"Phosphor-Rust.Main";
+constexpr UINT WM_POSTED = WM_APP + 1;   // appkit's
 static HWND g_main;
 static HWND Main() { return g_main = FindWindowW(kMain, nullptr); }
 
@@ -90,6 +92,17 @@ int main(int argc, char **argv) {
             PostMessageW(FindWindowW(L"Phosphor-Rust.Tray", nullptr), WM_COMMAND, WPARAM(n), 0);
             Sleep(100);
         } else if (a == "nodialog") ok = !Dialog();
+        else if (a == "activate") {   // the window comes to the front: the app looks at everything again
+            SendMessageW(Main(), WM_ACTIVATE, WA_INACTIVE, 0);
+            SendMessageW(Main(), WM_ACTIVATE, WA_ACTIVE, 0);
+        } else if (a == "fore") {   // Windows' news that another window came to the front, which Wine doesn't send
+            wchar_t w[200];
+            MultiByteToWideChar(CP_UTF8, 0, v.c_str(), -1, w, 200);
+            HWND g = nullptr;
+            ok = Until([&] { return (g = FindWindowW(nullptr, w)) != nullptr; }, 10000);
+            SetForegroundWindow(g);
+            PostMessageW(FindWindowW(L"Phosphor-Rust.Tray", nullptr), WM_POSTED, WPARAM(g), 1);
+        }
         else if (a == "sleep") Sleep(DWORD(n));
         else if (a == "close") PostMessageW(Main(), WM_CLOSE, 0, 0);
         else ok = false;

@@ -44,7 +44,7 @@ value() { awk -v s="[$1]" -v k="$2" '{ sub(/\r$/, "") } /^\[/ { on = $0 == s } o
 win() { winepath -w "$1" 2>/dev/null | tr -d '\r'; }
 has() { case " $PARTS " in *" $1 "*) return 0 ;; esac; return 1; }
 registry() { wine reg query 'HKCU\Software' /s 2>/dev/null | grep -ci phosphor; }
-game() { cp "$BIN/dx11game.exe" "$OUT/game/"; (cd "$OUT/game" && exec wine dx11game.exe --frames 1000000 "$@" >/dev/null 2>&1) & }
+game() { cp "$BIN/dx11game.exe" "$OUT/game/"; (cd "$OUT/game" && exec wine dx11game.exe --frames 1000000 "$@" >/dev/null 2>&1) & ui "fore=DX11 Test Game"; }
 
 dpi 96
 if has start; then
@@ -99,12 +99,12 @@ fi
 
 if has settings; then
     echo "== Settings"
-    ready '[app]\r\n; mine\r\nmine=1\r\n[other]\r\nx=1\r\n'
+    ready '[default]\r\ncrt_model=1\r\n[app]\r\n; mine\r\nmine=1\r\n[other]\r\nx=1\r\n'
     start
     ui press=11 press=54 sleep=500 own=3:5
     check "a CRT model is saved by itself" "[ \"\$(value default crt_model)\" = 5 ]"
     ui press=44 sleep=500
-    check "Undo brings the first one back" "[ \"\$(value default crt_model)\" != 5 ] && ui own=3:1"
+    check "Undo brings the first one back" "[ \"\$(value default crt_model)\" = 1 ] && ui own=3:1"
     ui press=42 sleep=500
     check "the filter switch" "[ \"\$(value default enabled_at_start)\" = 0 ]"
     # Every slider and choice: focus it, one step, saved.
@@ -140,9 +140,9 @@ if has settings; then
     check "Start with Windows" "wine reg query 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' 2>/dev/null | grep -q 'Phosphor-Rust.*autostart'"
     ui press=404 press=403 sleep=300
     check "and off again" "! wine reg query 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' 2>/dev/null | grep -q Phosphor-Rust"
+    quit
     printf '[app]\r\n[default]\r\ncrt_model=3\r\ngamma=nan\r\nblur=99\r\nmask_type=-7\r\n' > "$INI"
-    sleep 1.5
-    ui press=11 sleep=300 >/dev/null
+    start; ui press=11 sleep=300 >/dev/null
     check "broken values load as safe ones" "ui is=9:0 own=3:3"
     quit
 fi
@@ -187,6 +187,15 @@ if has game; then
     game; ui own=5:1 press=22 sleep=300; ui nodialog || ui dialog=1
     check "Not a game" "ui own=5:0 && [ \"\$(value app not_games)\" = dx11game.exe ]"
     ui press=12 press=405 sleep=200 own=1:1; shot not-games; ui key=27 own=1:0
+    stop
+fi
+
+if has game; then
+    ready; mkdir -p "$OUT/crashed"; echo '{"name": "VK_LAYER_PHOSPHOR_rust_crt"}' > "$OUT/crashed/vk_loader_settings.json"
+    K='HKCU\Software\Khronos\Vulkan\LoaderSettings'
+    wine reg add "$K" /v "$(win "$OUT/crashed/vk_loader_settings.json")" /t REG_DWORD /d 0 /f >/dev/null 2>&1
+    start
+    check "what a crashed copy in another folder left for Vulkan is cleared away" "ui own=9:0 && ! wine reg query '$K' 2>/dev/null | grep -q crashed"
     stop
 fi
 

@@ -5,13 +5,15 @@ use std::path::{Path, PathBuf};
 
 use appkit::fsx;
 use appkit::sys::{self, Wide};
-use phosphor_core::games::{LOADER_FILE, LOADER_KEY, loader_settings};
+use phosphor_core::games::{LAYER, LOADER_FILE, LOADER_KEY, loader_settings};
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, RegCloseKey, RegCreateKeyExW,
     RegDeleteKeyW, RegEnumValueW, RegOpenKeyExW, RegSetValueExW,
 };
 use windows::core::PWSTR;
+
+use crate::data::same_path;
 
 fn file(data: &Path) -> PathBuf {
     data.join(LOADER_FILE)
@@ -59,12 +61,25 @@ pub fn remove(data: &Path) {
 }
 
 /// Another program's file of this kind (Vulkan Configurator, or the installed Phosphor). The loader takes one.
-pub fn other(data: &Path) -> Option<PathBuf> {
+/// One that a copy of this app in another folder left when it crashed is taken off the list: only one copy runs at a time.
+/// What to do about it, in a line.
+pub fn other(data: &Path) -> Option<&'static str> {
     let ours = file(data);
-    names().into_iter().map(PathBuf::from).find(|f| {
-        f.file_name().is_some_and(|n| n.eq_ignore_ascii_case(LOADER_FILE))
-            && !f.as_os_str().eq_ignore_ascii_case(ours.as_os_str())
-            && f.exists()
+    names().iter().find_map(|name| {
+        let f = Path::new(name);
+        if !f.file_name().is_some_and(|n| n.eq_ignore_ascii_case(LOADER_FILE)) || same_path(f, &ours) || !f.exists() {
+            return None;
+        }
+        let text = fsx::read_limited(f, 1 << 20).unwrap_or_default();
+        let text = String::from_utf8_lossy(&text);
+        if text.contains(LAYER) {
+            sys::reg_delete(LOADER_KEY, name);
+            None
+        } else if text.contains("VK_LAYER_PHOSPHOR_crt") {
+            Some("Your normal Phosphor left a Vulkan setting behind. Open it and quit it, then restart your game.")
+        } else {
+            Some("Vulkan Configurator is blocking Phosphor. Close it, then restart your game.")
+        }
     })
 }
 
