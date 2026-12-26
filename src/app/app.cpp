@@ -693,7 +693,7 @@ void DropPending(const std::wstring& section) {
                     g_pending.end());
 }
 
-// Undo after picking a CRT model (0.18): what the settings were before the first of one or more model picks in a row.
+// Undo after a CRT model, a preset or "Reset <page>" (0.18): what the settings were before the first of them in a row.
 // Any other change, or picking other settings, ends it. Custom values are kept per settings for the session, so
 // picking Custom again after trying a model brings them back.
 struct ModelUndo {
@@ -703,6 +703,12 @@ struct ModelUndo {
 } g_undo;
 std::map<std::wstring, Settings> g_customLook;
 bool g_picking = false;
+
+// g_edit has just changed from prev by one of those. Nothing to undo once every value is back where the row started.
+void KeepUndo(const Settings& prev) {
+    if (!g_undo.on || g_undo.section != g_section) g_undo = {true, g_section, prev};
+    g_undo.on = !SamePageValues(g_undo.before, g_edit);
+}
 
 void LoadEdit() {
     g_undo.on = false;
@@ -738,7 +744,12 @@ void ChangedEdit(bool writeNow) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
+// The game that came up is selected from the main loop, never while a menu, dialog or panel waits for an answer: what
+// is picked there is for the settings that were selected when it opened.
+bool g_followGame = false;
+
 void Select(const std::wstring& section, const std::wstring& path) {
+    g_followGame = false;
     if (g_dirty) CommitEdit();
     g_section = section;
     g_sectionPath = path;
@@ -965,6 +976,7 @@ VOID CALLBACK OnProcessExit(PVOID ctx, BOOLEAN) {
 std::wstring g_consoleSent;   // the section whose look the current program shows
 
 void ClearCurrent() {
+    g_followGame = false;
     if (g_wait) UnregisterWait(g_wait), g_wait = nullptr;
     if (g_procHandle) CloseHandle(g_procHandle), g_procHandle = nullptr;
     CloseStatus();
@@ -1138,6 +1150,16 @@ void OnDxLoaded(DWORD pid, DWORD error) {
     }
 }
 
+void FollowGameSoon() {
+    g_followGame = true;
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);   // wakes the main loop
+}
+void FollowGame() {
+    if (!g_followGame || !g_hasCurrent) return;
+    Select(SectionForProc(g_current), g_current.path);
+    if (ConsoleOf(g_current).perConsole) PushLive();   // a pick for another console may have been sent since
+}
+
 // 0.38: a multi-system emulator (RetroArch) gets the look of the console it runs: that console's saved look, else the
 // emulator's own. Sent when the console changes (the emulator's window title changes with its core), never per frame.
 Settings SettingsOf(const std::wstring& section);
@@ -1153,7 +1175,7 @@ void SyncConsoleLook() {
     if (g_games.Contains(g_current.path) && (own(sec) || own(g_consoleSent))) PushTo(WideToUtf8(program), SettingsOf(sec));
     g_consoleSent = sec;
     // The CRT filter tab follows when it shows this emulator.
-    if (g_section != sec && SectionProgram(WideToUtf8(g_section)) == WideToUtf8(program)) Select(sec, g_current.path);
+    if (g_section != sec && SectionProgram(WideToUtf8(g_section)) == WideToUtf8(program)) FollowGameSoon();
 }
 
 // A listed game runs with anti-cheat that wasn't there when the Vulkan loader's list was made. Where the files around the
@@ -1190,7 +1212,7 @@ void SetCurrent(const ProcInfo& p) {
     SyncScreenFilter();
     if (!same) {
         // Edit the game that just came up, if Phosphor is on for it; otherwise keep the current selection.
-        if (g_games.Contains(p.path)) Select(SectionForProc(p), p.path);
+        if (g_games.Contains(p.path)) FollowGameSoon();
     }
     SyncConsoleLook();
     InvalidateRect(g_hwnd, nullptr, FALSE);
@@ -3229,11 +3251,7 @@ void PickModel(int m) {
     PickResolution(g_edit, m);   // Undo puts the old Resolution back with the old model
     if (SamePageValues(prev, g_edit))
         return;   // picked the model already in use
-    if (!g_undo.on || g_undo.section != g_section) {
-        g_undo.on = true;
-        g_undo.section = g_section;
-        g_undo.before = prev;
-    } else if (SameSettings(g_undo.before, g_edit, true)) g_undo.on = false;   // back where the picks started
+    KeepUndo(prev);
     g_picking = true;
     ChangedEdit(true);
     g_picking = false;
@@ -3748,11 +3766,7 @@ void UsePreset(const Preset& p) {
     UsePresetOn(g_edit, use, g_edit.modelShape);
     if (SamePageValues(prev, g_edit))
         return;
-    if (!g_undo.on || g_undo.section != g_section) {
-        g_undo.on = true;
-        g_undo.section = g_section;
-        g_undo.before = prev;
-    }
+    KeepUndo(prev);
     g_picking = true;
     ChangedEdit(true);
     g_picking = false;
@@ -4252,7 +4266,10 @@ void PickOverGameWindow() {
 void StepPresetForGame(int dir) {
     if (!g_hasCurrent) return;
     const std::wstring section = SectionFor(g_current.path);
-    if (g_section != section) Select(section, g_current.path);
+    if (g_section != section) {
+        if (!IsWindowEnabled(g_hwnd)) return;   // a dialog or panel is open for other settings
+        Select(section, g_current.path);
+    }
     ReadPresets();
     std::vector<int> order;
     for (const PresetGroup& g : PresetGroups()) order.insert(order.end(), g.items.begin(), g.items.end());
@@ -4706,9 +4723,7 @@ void ResetPage() {
     ResetPageValues(g_edit, g_page, base);
     if (SamePageValues(prev, g_edit))
         return;   // nothing to reset
-    g_undo.on = true;
-    g_undo.section = g_section;
-    g_undo.before = prev;
+    KeepUndo(prev);
     g_picking = true;   // as a model or preset pick: ChangedEdit keeps Undo
     ChangedEdit(true);
     g_picking = false;
@@ -6212,6 +6227,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     g_fgHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnForeground, 0, 0,
                                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     Rescan();
+    FollowGame();
     ScanPlayers();
     RefreshSuggestions();
     SyncScreenFilter();   // 0.22: only while the screen copy is on
@@ -6234,6 +6250,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     while (GetMessageW(&m, nullptr, 0, 0)) {
         TranslateMessage(&m);
         DispatchMessageW(&m);
+        FollowGame();
     }
     gp::GdiplusShutdown(g_gdiplusToken);
     // The Vulkan loader setting lives only while the app is open.

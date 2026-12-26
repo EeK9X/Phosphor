@@ -356,6 +356,8 @@ void NextField() {
         Log("480i: %s.", before ? "the game is too slow, every line in every frame" : "every other line each frame");
 }
 
+int MaskInUse() { return gState.maskOverride >= 0 ? gState.maskOverride.load() : CurrentSettingsImpl().mask; }
+
 // Polled once per present: a few key states, no hooks, no threads.
 void PollHotkeysImpl(uint32_t api) {
     gState.presents++;
@@ -373,6 +375,7 @@ void PollHotkeysImpl(uint32_t api) {
             gState.offForQuit = true;   // opening the app switches it on
             Log("Filter waiting: Phosphor isn't running. It switches on when Phosphor opens.");
         }
+        phosphor::WriteSwitches(gState.status, gState.enabled, MaskInUse());
         NotifyApp(phosphor::kEventStarted);
     } else if (gState.status && gState.status->api != api) {
         gState.status->api = api;   // the game moved to another API (an emulator switching renderers)
@@ -408,8 +411,7 @@ void PollHotkeysImpl(uint32_t api) {
         Log("Filter %s (shortcut %s).", gState.enabled ? "on" : "off", phosphor::HotkeyName(hk.toggle).c_str());
     }
     if (cycle) {
-        int current = gState.maskOverride >= 0 ? gState.maskOverride.load() : CurrentSettingsImpl().mask;
-        int next = (current + 1) % 4;
+        int next = (MaskInUse() + 1) % 4;
         gState.maskOverride = next;
         const char* names[] = {"off", "aperture grille", "slot mask", "shadow mask"};
         Log("Mask: %s (shortcut).", names[next]);
@@ -426,7 +428,11 @@ void PollHotkeysImpl(uint32_t api) {
         Log("Settings reloaded and filter restarted (shortcut). Source %d lines, mask %d.", fresh.sourceLines, fresh.mask);
     }
 #ifdef _WIN32
-    if (toggle || cycle || reload) NotifyApp(phosphor::kEventHotkey);
+    if (toggle || cycle || reload) {
+        // The app reads the state as soon as it is told: the state goes first, not with the frame.
+        phosphor::WriteSwitches(gState.status, gState.enabled, MaskInUse());
+        NotifyApp(phosphor::kEventHotkey);
+    }
     // The app picks the preset and sends its look back like any change (works in exclusive fullscreen, where the
     // app's windows can't show over the game).
     if (prev || next) {
@@ -442,9 +448,8 @@ void PollHotkeysImpl(uint32_t api) {
 
 // Called once per present. gpuMs < 0 when no measurement is available (or the filter is off).
 void NoteFrameImpl(bool drawing, double gpuMs) {
-    const Settings now_ = CurrentSettingsImpl();
-    const int lines = now_.sourceLines;
-    const int mask = gState.maskOverride >= 0 ? gState.maskOverride.load() : now_.mask;
+    const int lines = CurrentSettingsImpl().sourceLines;
+    const int mask = MaskInUse();
     std::lock_guard<std::mutex> frameLock(gState.frameMutex);
     if (gpuMs >= 0.0) {
         gState.gpuMsSum += gpuMs;

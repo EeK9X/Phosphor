@@ -52,5 +52,7 @@ void CloseStatusBlock(StatusBlock* s);
 #endif
 void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uint64_t frames, bool filterOn, int mask,
                  uint32_t output, uint32_t hdr = kHdrOff);
+// Only what the shortcuts change, before the app is told to look.
+void WriteSwitches(StatusBlock* s, bool filterOn, int mask);
 
 }  // namespace phosphor

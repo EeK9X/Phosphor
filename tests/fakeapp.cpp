@@ -4,13 +4,17 @@
 // --hold-ctrl-f6 holds the compare shortcut from s seconds on, for 8 seconds.
 // --ctrl-f10 presses the filter's on/off shortcut after s seconds (the game must have the focus); --switch-on sends the
 // game's settings with the filter on, as the app's switch does.
+// Each time a game says it started or a shortcut was pressed, prints the filter state its status block has at that
+// moment, as the app reads it: "started filter=1", "shortcut filter=0".
 #include <windows.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
 
 #include "../src/common/control.h"
+#include "../src/layer/status.h"
 
 static void HoldCtrl(BYTE key, DWORD ms) {
     keybd_event(VK_CONTROL, 0, 0, 0);
@@ -31,6 +35,18 @@ static void SwitchOn(phosphor::ControlBlock* c, const wchar_t* exe) {
     c->oledCare = 0;
     __atomic_fetch_add(&c->sequence, 1, __ATOMIC_ACQ_REL);
     __atomic_fetch_add(&c->generation, 1, __ATOMIC_ACQ_REL);
+}
+
+static void PrintState(DWORD pid, const char* what) {
+    wchar_t name[64];
+    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
+    HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
+    if (const auto* s = h ? (const phosphor::StatusBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, sizeof(phosphor::StatusBlock)) : nullptr) {
+        std::printf("%s filter=%u\n", what, s->filterOn);
+        std::fflush(stdout);
+        UnmapViewOfFile(s);
+    }
+    if (h) CloseHandle(h);
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -60,14 +76,18 @@ int wmain(int argc, wchar_t** argv) {
     const DWORD start = GetTickCount(), end = start + seconds * 1000;
     MSG m;
     while (GetTickCount() < end) {
-        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+            if (m.message == phosphor::kMsgGameEvent && m.lParam == phosphor::kEventStarted) PrintState((DWORD)m.wParam, "started");
+            if (m.message == phosphor::kMsgGameEvent && m.lParam == phosphor::kEventHotkey) PrintState((DWORD)m.wParam, "shortcut");
+            DispatchMessageW(&m);
+        }
         if (keyAt && GetTickCount() - start >= keyAt * 1000) {
             keyAt = 0;
             HoldCtrl(VK_F10, 1500);   // the game looks once per frame, and a frame can take a while on a busy runner
         }
         if (holdAt && GetTickCount() - start >= holdAt * 1000) holdAt = 0, HoldCtrl(VK_F6, 8000);
         if (onAt && GetTickCount() - start >= onAt * 1000) onAt = 0, SwitchOn(c, onExe);
-        Sleep(20);
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);   // at once when a game says something
     }
     if (crash) TerminateProcess(GetCurrentProcess(), 3);   // the window goes, guiWindow stays set
     __atomic_store_n(&c->guiWindow, 0, __ATOMIC_RELEASE);  // what Phosphor.exe does in WM_DESTROY

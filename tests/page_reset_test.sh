@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 0.31 (EeK's testing): every settings page has its own "Reset <page>" link, and a game without its own settings always
 # shows Discard next to "Save for this game". On a 4K screen at 300%, with the default settings: Game type set to
-# Pixel art and Mask to Dot, then "Reset Picture" puts only Game type back; Undo brings it back again.
+# Pixel art and Mask to Dot, then "Reset Picture" puts only Game type back; Undo brings it back again, also after a second page or another CRT model.
 # Screenshots go to the output folder (default build/test/page-reset).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
 set -uo pipefail
@@ -42,6 +42,25 @@ check "Reset Picture puts Game type back to 3D" "[ \"$(ini decimate_x)\" = 0 ]"
 check "Reset Picture leaves the Screen page alone" "[ \"$(ini mask_type)\" = 3 ]"
 drive - click 700 1067                     # Undo, on the CRT model card
 check "Undo brings the Picture page back (Pixel art)" "[ \"$(ini decimate_x)\" = 1 ]"
+# Two pages reset in a row: one Undo brings both back (0.49). Before it, the second reset dropped the first one's Undo.
+drive - click 2010 1431                    # Reset Picture
+drive - click 1166 408                     # Screen page
+drive - click 2010 1431                    # Reset Screen
+check "two pages reset" "[ \"$(ini decimate_x)\" = 0 ] && [ \"$(ini mask_type)\" != 3 ]"
+drive - click 700 1067                     # Undo
+check "one Undo brings both pages back" "[ \"$(ini decimate_x)\" = 1 ] && [ \"$(ini mask_type)\" = 3 ]"
+# A page reset, then another CRT model and back: the look is as before, the page isn't, so Undo stays (0.49).
+drive - click 246 480                      # Sony PVM
+drive - click 972 408                      # Picture page
+drive - click 1852 729                     # Game type: Pixel art (a change by hand ends the Undo before it)
+drive - click 1426 729                     # Game type: 3D
+drive - click 1852 729                     # Game type: Pixel art
+drive - click 2010 1431                    # Reset Picture
+drive - click 246 696                      # Home TV
+drive - click 246 480                      # Sony PVM again
+check "another model and back keeps the reset page" "[ \"$(ini crt_model)\" = 1 ] && [ \"$(ini decimate_x)\" = 0 ]"
+drive - click 700 1067                     # Undo
+check "Undo still brings the reset page back" "[ \"$(ini crt_model)\" = 1 ] && [ \"$(ini decimate_x)\" = 1 ]"
 DISPLAY=:93 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

@@ -105,7 +105,8 @@ void DropLocked(Chain& c) {
     c.count = 0;
 }
 
-void Forget(const void* swap) {
+void Forget(IDXGISwapChain* swap) {
+    WaitForPasses(swap);
     AcquireSRWLockExclusive(&gLock);
     for (Chain& c : gChains) {
         if (c.swap != swap) continue;
@@ -509,6 +510,7 @@ bool MakeStandIns(IDXGISwapChain* swap, DXGI_FORMAT typed, const Output& out) {
 
 // Drops the stand-ins before a resize. False if the game still holds one (the resize must fail, as DXGI's would).
 bool DropStandIns(IDXGISwapChain* swap) {
+    WaitForPasses(swap);
     AcquireSRWLockExclusive(&gLock);
     Chain* c = FindLocked(swap);
     bool ok = true;
