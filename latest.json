@@ -1,6 +1,6 @@
 {
-  "version": "0.48.0-rust.2",
-  "notes": "Fixes for the first preview:\n\n- Windows HDR goes off again after the game when Phosphor turned it on.\n- Undo brings back every page you reset, not only the last one.\n- Copy from Phosphor and settings copies find your profiles in more cases.\n- Unzipped into the normal Phosphor's folder by mistake, the preview stops and leaves its settings alone.\n\nNot yet tried on a PC with a real graphics card.",
-  "zip": "Phosphor-Rust-0.48.0-rust.2-portable.zip",
-  "sha256": "d2c469823a9165267d93ac85e458cf1bfd5576c7e01f9169dd84768586dbf7e1"
+  "version": "0.48.0-rust.3",
+  "notes": "Fixes for the last preview:\n\n- \"Get it\" on a suggested preset uses it in your game once it is downloaded.\n- After \"Pick over the game\" the window comes back as it was, also maximized or on a screen with another scale.\n- Dragging a scroll bar no longer closes the app when the page gets shorter.\n- Several smaller fixes for running games.\n\nNot yet tried on a PC with a real graphics card.",
+  "zip": "Phosphor-Rust-0.48.0-rust.3-portable.zip",
+  "sha256": "899bc05d7f5c149ed5f19dbb7a3f0897140f85d82dddca82a1a67eb26b73858d"
 }
