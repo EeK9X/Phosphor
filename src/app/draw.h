@@ -75,9 +75,11 @@ inline void Fill(HDC dc, const RECT& r, COLORREF c) {
 
 // A frame t pixels thick, inside r.
 inline void Frame(HDC dc, const RECT& r, int t, COLORREF c) {
+    HBRUSH b = CreateSolidBrush(c);
     for (const RECT& edge : {RECT{r.left, r.top, r.right, r.top + t}, RECT{r.left, r.bottom - t, r.right, r.bottom},
                              RECT{r.left, r.top, r.left + t, r.bottom}, RECT{r.right - t, r.top, r.right, r.bottom}})
-        Fill(dc, edge, c);
+        FillRect(dc, &edge, b);
+    DeleteObject(b);
 }
 
 // w x h pixels, top row first, 0x00RRGGBB.

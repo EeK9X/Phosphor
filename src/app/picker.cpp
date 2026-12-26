@@ -59,7 +59,6 @@ void MakeUi(Ui& ui, UINT dpi) {
     ui.smallH = LineHeight(ui.small);
 }
 
-
 // A rounded rectangle (its own GDI+ pass, so GDI text can be drawn between shapes).
 void Round(HDC dc, const Ui& ui, const RECT& r, float radiusDip, COLORREF fill, COLORREF border = CLR_INVALID) {
     gp::Graphics g(dc);
@@ -87,11 +86,9 @@ int TextHeight(HFONT f, const std::wstring& s, int width) {
 }
 int TextWidth(HFONT f, const std::wstring& s) {
     HDC dc = CreateCompatibleDC(nullptr);
-    SelectObject(dc, f);
-    SIZE sz{};
-    GetTextExtentPoint32W(dc, s.c_str(), (int)s.size(), &sz);
+    const int w = TextSize(dc, f, s).cx;
     DeleteDC(dc);
-    return sz.cx;
+    return w;
 }
 
 struct Picture {
@@ -116,20 +113,19 @@ void RenderInto(const PickRender& render, int entry, const RECT& r, Picture& p) 
 struct Sample {
     Picture main;
     SampleInset inset;
-    int insetW = 0;
     int entry = -2;
     bool model = false;
 };
 void RenderSampleInto(const PickRender& render, int entry, const RECT& r, int gap, Sample& out) {
-    out.insetW = std::max(1, (int)(r.bottom - r.top) * 64 / 76);
+    const int insetW = std::max(1, (int)(r.bottom - r.top) * 64 / 76);
     out.entry = entry;
-    RenderInto(render, entry, RECT{r.left, r.top, r.right - out.insetW - gap, r.bottom}, out.main);
-    if (!out.main.px.empty()) out.inset = MakeSampleInset(out.main.px, out.main.w, out.main.h, out.insetW);
+    RenderInto(render, entry, RECT{r.left, r.top, r.right - insetW - gap, r.bottom}, out.main);
+    if (!out.main.px.empty()) out.inset = MakeSampleInset(out.main.px, out.main.w, out.main.h, insetW);
 }
 void DrawSample(HDC dc, const Ui& ui, const RECT& r, const Sample& smp, HFONT chipFont) {
     if (smp.main.px.empty()) return;
     const SampleInset& in = smp.inset;
-    const RECT main{r.left, r.top, r.left + smp.main.w, r.bottom}, inset{r.right - smp.insetW, r.top, r.right, r.bottom};
+    const RECT main{r.left, r.top, r.left + smp.main.w, r.bottom}, inset{r.right - in.width, r.top, r.right, r.bottom};
     Blit(dc, main, smp.main.px);
     Blit(dc, inset, in.px);
     DrawInsetMarks(dc, RECT{main.left + in.x, main.top + in.y, main.left + in.x + in.w, main.top + in.y + in.h}, inset, chipFont, ui.s);
@@ -486,7 +482,7 @@ void PaintBrowse(Browse& b, HDC target) {
     const int e = Entry(b);
     if (e >= 0) {
         if (b.big.entry != e || b.big.main.h != b.pic.bottom - b.pic.top || b.big.main.px.empty() ||
-            b.big.main.w + b.big.inset.w + P(ui, 6) != b.pic.right - b.pic.left)
+            b.big.main.w + b.big.inset.width + P(ui, 6) != b.pic.right - b.pic.left)
             RenderSampleInto(b.host->render, e, b.pic, P(ui, 6), b.big);
         DrawSample(dc, ui, b.pic, b.big, ui.small);
         const PickEntry& p = b.host->entries[e];
@@ -957,9 +953,7 @@ void PaintPicker(Picker& k, HDC target) {
     HGDIOBJ oldFont = SelectObject(dc, ui.body);
     SetBkMode(dc, TRANSPARENT);
     Fill(dc, c, pal.surface);
-    HBRUSH edge = CreateSolidBrush(pal.divider);
-    FrameRect(dc, &c, edge);
-    DeleteObject(edge);
+    Frame(dc, c, 1, pal.divider);
 
     Text(dc, L"Pick over the game", k.title, ui.strong, pal.text, kLine);
     Text(dc, L"On: " + k.host->target, k.target, ui.small, pal.muted, kLine);

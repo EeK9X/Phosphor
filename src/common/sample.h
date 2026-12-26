@@ -23,6 +23,7 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
 // The inset beside the sample: the middle of its color bars and gray steps, enlarged 4 times (whole pixels).
 struct SampleInset {
     int x = 0, y = 0, w = 0, h = 0;   // the enlarged part, in the sample's pixels
+    int width = 0;                    // of the picture below
     std::vector<uint32_t> px;         // width x the sample's height
 };
 SampleInset MakeSampleInset(const std::vector<uint32_t>& sample, int sampleW, int sampleH, int width);

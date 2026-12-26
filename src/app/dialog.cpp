@@ -541,17 +541,8 @@ void Paint(State& st, HDC target) {
 
     if (!st.imagePx.empty()) {
         const RECT& r = st.imageRc;
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-        bi.bmiHeader.biWidth = st.imagePxW;
-        bi.bmiHeader.biHeight = -st.imagePxH;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        SetDIBitsToDevice(dc, r.left, r.top, st.imagePxW, st.imagePxH, 0, 0, 0, st.imagePxH, st.imagePx.data(), &bi,
-                          DIB_RGB_COLORS);
-        HBRUSH br = CreateSolidBrush(g_pal.border);
-        FrameRect(dc, &r, br);
-        DeleteObject(br);
+        DrawPixels(dc, r.left, r.top, st.imagePxW, st.imagePxH, st.imagePx);
+        Frame(dc, r, 1, g_pal.border);
     }
 
     // Text (GDI, ClearType).
@@ -591,9 +582,7 @@ void Paint(State& st, HDC target) {
         Text(dc, d.links[i].label, st.linkRc[i], st.small, g_pal.accent, DT_SINGLELINE | DT_TOP);
         if (hot) {
             RECT u{st.linkRc[i].left, st.linkRc[i].bottom - std::max(1, Px(st, 1)), st.linkRc[i].right, st.linkRc[i].bottom};
-            HBRUSH br = CreateSolidBrush(g_pal.accent);
-            FillRect(dc, &u, br);
-            DeleteObject(br);
+            Fill(dc, u, g_pal.accent);
         }
     }
     for (size_t i = 0; i < st.buttonRc.size(); ++i) {

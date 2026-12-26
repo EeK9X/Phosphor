@@ -512,7 +512,7 @@ std::wstring g_section = L"default";   // settings section being edited: lower-c
 std::wstring g_sectionPath;            // path of the selected game (empty for defaults)
 Settings g_edit;
 bool g_uninstalled = false;            // Phosphor removed itself: quit without writing anything
-bool g_dirty = false;                  // slider moved, settings file not yet written
+bool g_dirty = false;                  // slider moved, CommitEdit still owed (it also writes the settings copy)
 
 std::vector<Widget> g_widgets;
 int g_hover = W_NONE, g_pressed = W_NONE, g_focus = W_FILTER;
@@ -727,11 +727,10 @@ void CommitEdit() {
     g_dirty = false;
 }
 
-
-// Applies a change: running games see it at once; the file is written now, or when a slider drag ends.
 std::vector<std::pair<std::wstring, std::wstring>> g_summaries;   // game list: section -> "Model · 240p · filter on"
 void ForgetSummaries() { g_summaries.clear(); }
 
+// Applies a change: running games see it at once; the file is written now, or when a slider drag ends.
 void ApplyEdit(bool writeNow, bool keepUndo = false) {
     if (!keepUndo) g_undo.on = false;
     ForgetSummaries();
@@ -1007,7 +1006,6 @@ void AddCaseVariant() {
         ApplyGames();
     }
 }
-
 
 // Vulkan or OpenGL is in use: its driver is loaded, not just the API's DLL linked. Outranks Direct3D 12, which
 // NVIDIA's driver loads to show Vulkan and OpenGL games through a DXGI swap chain.
@@ -2254,7 +2252,6 @@ std::wstring HotkeyText(unsigned code) {
     return n.empty() ? std::wstring(L"None") : Utf8ToWide(n);
 }
 
-
 // The path with its middle replaced by "..." when it doesn't fit.
 std::wstring FitPath(HDC dc, const std::wstring& path, int width) {
     SIZE sz;
@@ -2328,11 +2325,7 @@ void PaintKeyHints(HDC dc, gp::Graphics* g, float y) {
     x += Px(player ? 84 : 64);
     for (int i = 0; i < 3; ++i) {
         const std::wstring key = HotkeyText(codes[i]);
-        SIZE ks, ns;
-        SelectObject(dc, g_fontSmall);
-        GetTextExtentPoint32W(dc, key.c_str(), (int)key.size(), &ks);
-        SelectObject(dc, g_fontBody);
-        GetTextExtentPoint32W(dc, names[i], (int)wcslen(names[i]), &ns);
+        const SIZE ks = TextSize(dc, g_fontSmall, key), ns = TextSize(dc, g_fontBody, names[i]);
         RECT cap{x, Px(y + 5), x + ks.cx + Px(14), Px(y + 27)};
         if (g) FillRound(*g, cap, 4 * g_scale, col::surface, col::border);
         else Text(dc, key, cap, g_fontSmall, col::text, kLine | DT_CENTER);
@@ -2408,7 +2401,6 @@ void Link(HDC dc, int id, const RECT& r, const wchar_t* link, bool right, bool f
     const int x = right ? r.right - w : r.left;
     Fill(dc, RECT{x, base, x + w, base + std::max(1, Px(1))}, col::accent);
 }
-void RightLink(HDC dc, const Widget& w, const wchar_t* link) { Link(dc, w.id, w.rc, link, true); }
 
 void PaintGamesText(HDC dc, const CardView& card) {
     const float textX = card.dot != CLR_INVALID ? kMargin + kPad + 18 : kMargin + kPad;
@@ -2428,7 +2420,7 @@ void PaintGamesText(HDC dc, const CardView& card) {
             const Widget* w = Find(id);
             if (!w) continue;
             const wchar_t* link = id == W_SUGGEST_NOT ? L"Not now" : sug.preset < 0 ? L"Get it" : L"Try it";
-            RightLink(dc, *w, link);
+            Link(dc, id, w->rc, link, true);
         }
     } else {
         Text(dc, card.status, Rc(kMargin + kPad, kCardY + 66, statusRight - kMargin - kPad, 36), g_fontBody, card.statusColor,
@@ -2722,7 +2714,7 @@ void PaintOptionsText(HDC dc) {
                  col::text, kLine | DT_CENTER);
         }
     }
-    if (const Widget* w = Find(W_KEY_RESET)) RightLink(dc, *w, L"Reset shortcuts");
+    if (const Widget* w = Find(W_KEY_RESET)) Link(dc, w->id, w->rc, L"Reset shortcuts", true);
 
     Heading(dc, L"Appearance", lx, kLowerY + 12, cw);
     Text(dc, L"Theme", Rc(lx, kLowerY + 40, cw, 20), g_fontBody, col::text, kLine);
@@ -2733,7 +2725,7 @@ void PaintOptionsText(HDC dc) {
         std::swprintf(buf, 16, L"%d%%", kTextSizes[TextSizeShown()]);
         Text(dc, buf, Rc(lx + 72, kLowerY + 108, cw - 72, 20), g_fontStrong, col::text, kLine);
     }
-    if (const Widget* w = Find(W_WIN_RESET)) RightLink(dc, *w, L"Reset window size");
+    if (const Widget* w = Find(W_WIN_RESET)) Link(dc, w->id, w->rc, L"Reset window size", true);
 
     Heading(dc, L"Game profiles", rx, kLowerY + 12, cw);
     SelectObject(dc, g_fontBody);
@@ -2868,20 +2860,23 @@ void PaintAboutText(HDC dc) {
 
 // ---------------------------------------------------------------- paint
 
-void PaintPage(HDC dc, int width, int height) {
-    const CardView card = g_tab == 0 ? BuildCard() : CardView{};
-    const bool banner = !g_foreign.empty() || !g_loaderError.empty();
-    const float footerY = FooterY();
-    const bool footer = g_tab != 3;
+void PaintFocusRing(gp::Graphics& g, bool tabs) {
+    if (!g_keyboardFocus) return;
+    if (const Widget* w = Find(g_focus); w && tabs == (w->kind == kTab)) {
+        const float radius = w->kind == kSwitch ? (w->rc.bottom - w->rc.top) / 2.f : 6 * g_scale;
+        phosphor::FocusRing(g, w->rc, radius, col::accent, g_scale);
+    }
+}
 
+// The tabs at the top, on the page's background.
+void PaintStrip(HDC dc, int width, int height) {
     {
         gp::Graphics g(dc);
         g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
         gp::SolidBrush pageBrush(Gc(col::page));
         g.FillRectangle(&pageBrush, 0, 0, width, height);
-
-        // tab strip: accent underline under the open tab, a divider under the strip
+        // accent underline under the open tab, a divider under the strip
         HLine(g, 0, kWidth, kNavH);
         for (int i : VisibleTabs())
             if (const Widget* w = Find(TabWidget(i))) {
@@ -2895,27 +2890,8 @@ void PaintPage(HDC dc, int width, int height) {
                     FillRound(g, bar, 1.5f * g_scale, col::accent);
                 }
             }
-
-        if (g_tab == 0) PaintGamesShapes(g, card);
-        else if (g_tab == 1) PaintFilterShapes(g);
-        else if (g_tab == 2) PaintOptionsShapes(g);
-        else if (g_tab == kTabVideos) PaintVideosShapes(g);
-        else PaintAboutShapes(g);
-
-        if (banner) {
-            FillRound(g, Rc(kMargin, kFooterBase, kWidth - 2 * kMargin, kBannerH), 8 * g_scale, g_dark ? RGB(58, 50, 30) : RGB(255, 243, 214));
-            FillCircle(g, Px(kMargin + 16 + 4), Px(kFooterBase + kBannerH / 2), 4 * g_scale, col::warn);
-        }
-        if (footer) HLine(g, kMargin, kWidth - kMargin, footerY - 6);
-        if (g_tab <= 1 || g_tab == kTabVideos) PaintKeyHints(dc, &g, footerY + 6);
-        if (g_keyboardFocus && g_focus != W_NONE) {
-            if (const Widget* w = Find(g_focus)) {
-                const float radius = w->kind == kSwitch ? (w->rc.bottom - w->rc.top) / 2.f : 6 * g_scale;
-                phosphor::FocusRing(g, w->rc, radius, col::accent, g_scale);
-            }
-        }
+        PaintFocusRing(g, true);
     }
-
     for (int i : VisibleTabs())
         if (const Widget* w = Find(TabWidget(i)))
             Text(dc, TabName(i), w->rc, g_tab == i ? g_fontStrong : g_fontBody, g_tab == i ? col::text : col::muted, kLine | DT_CENTER);
@@ -2930,6 +2906,33 @@ void PaintPage(HDC dc, int width, int height) {
             SelectObject(dc, oldB);
             DeleteObject(b);
         }
+}
+
+void PaintPage(HDC dc, int width, int height) {
+    const CardView card = g_tab == 0 ? BuildCard() : CardView{};
+    const bool banner = !g_foreign.empty() || !g_loaderError.empty();
+    const float footerY = FooterY();
+    const bool footer = g_tab != 3;
+
+    PaintStrip(dc, width, height);
+    {
+        gp::Graphics g(dc);
+        g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
+        if (g_tab == 0) PaintGamesShapes(g, card);
+        else if (g_tab == 1) PaintFilterShapes(g);
+        else if (g_tab == 2) PaintOptionsShapes(g);
+        else if (g_tab == kTabVideos) PaintVideosShapes(g);
+        else PaintAboutShapes(g);
+
+        if (banner) {
+            FillRound(g, Rc(kMargin, kFooterBase, kWidth - 2 * kMargin, kBannerH), 8 * g_scale, g_dark ? RGB(58, 50, 30) : RGB(255, 243, 214));
+            FillCircle(g, Px(kMargin + 16 + 4), Px(kFooterBase + kBannerH / 2), 4 * g_scale, col::warn);
+        }
+        if (footer) HLine(g, kMargin, kWidth - kMargin, footerY - 6);
+        if (g_tab <= 1 || g_tab == kTabVideos) PaintKeyHints(dc, &g, footerY + 6);
+        PaintFocusRing(g, false);
+    }
 
     if (g_tab == 0) PaintGamesText(dc, card);
     else if (g_tab == 1) PaintFilterText(dc);
@@ -2956,16 +2959,20 @@ void Paint(HDC target, const RECT& client, const RECT& dirty) {
     SetBkMode(dc, TRANSPARENT);
 
     Layout();
-    if (g_scrollY > 0) {   // the page, scrolled, up to the tab strip, which stays in place
+    if (g_scrollY > 0 && dirty.bottom > strip) {   // the page, scrolled, up to the tab strip, which stays in place
         SetViewportOrgEx(dc, -dirty.left, -dirty.top - g_scrollY, nullptr);
         IntersectClipRect(dc, 0, strip + g_scrollY, width, view + g_scrollY);
         PaintPage(dc, width, height);
         SelectClipRgn(dc, nullptr);
     }
     SetViewportOrgEx(dc, -dirty.left, -dirty.top, nullptr);
-    if (g_scrollY > 0) IntersectClipRect(dc, 0, 0, width, strip);
-    if (g_scrollY == 0 || dirty.top < strip) PaintPage(dc, width, height);
-    SelectClipRgn(dc, nullptr);
+    if (g_scrollY == 0) {
+        PaintPage(dc, width, height);
+    } else if (dirty.top < strip) {
+        IntersectClipRect(dc, 0, 0, width, strip);
+        PaintStrip(dc, width, strip);
+        SelectClipRgn(dc, nullptr);
+    }
     {   // what stays in place over the page: the scroll thumb and the resize grip
         gp::Graphics g(dc);
         g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
@@ -4800,7 +4807,6 @@ void ChangeProfilesFolder() {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-
 void SetTab(int tab) {
     if (g_dirty) CommitEdit();
     g_tab = tab;
@@ -5183,9 +5189,7 @@ LRESULT CALLBACK TipProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(hwnd, &ps);
         RECT r;
         GetClientRect(hwnd, &r);
-        HBRUSH fill = CreateSolidBrush(g_dark ? col::hover : col::surface);
-        FillRect(dc, &r, fill);
-        DeleteObject(fill);
+        Fill(dc, r, g_dark ? col::hover : col::surface);
         HPEN edge = CreatePen(PS_SOLID, 1, col::border);
         HGDIOBJ op = SelectObject(dc, edge), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
         RoundRect(dc, r.left, r.top, r.right, r.bottom, Px(12), Px(12));
@@ -5840,12 +5844,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // Windows is signing out or shutting down: the process ends as soon as this returns, so the message loop's
         // clean-up never runs. Unregister here, or Vulkan games would load the filter after the next start.
         if (wp) {
-            if (g_dirty && !g_uninstalled) CommitEdit();
             g_quitting = true;
             SetControlWindow(nullptr);
             if (!g_uninstalled) UnregisterAll();
             g_hdrScreen.clear();
             RestoreWindowsHdr();
+            if (g_dirty && !g_uninstalled) CommitEdit();   // last: a settings copy on a slow drive may not finish in time
         }
         return 0;
     case WM_DESTROY:

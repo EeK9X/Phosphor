@@ -347,6 +347,7 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
 
 SampleInset MakeSampleInset(const std::vector<uint32_t>& sample, int sampleW, int sampleH, int width) {
     SampleInset in;
+    in.width = width;
     in.w = std::max(1, (width + 3) / 4);
     in.h = std::max(1, (sampleH + 3) / 4);
     in.x = std::clamp((int)(sampleW * 0.30) - in.w / 2, 0, std::max(0, sampleW - in.w));
