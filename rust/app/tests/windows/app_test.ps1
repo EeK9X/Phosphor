@@ -28,6 +28,10 @@ $files = (Get-ChildItem $app).Name
 New-Item -ItemType Directory $data | Out-Null
 "[app]`r`nvideos=1`r`n" | Set-Content "$data\phosphor.ini" -Encoding ascii -NoNewline
 
+# Files with the names of Windows' own, as could lie in a Downloads folder. Loading one of them would stop the start.
+$planted = "version.dll", "winhttp.dll", "dwmapi.dll", "dxgi.dll", "d3d11.dll"
+foreach ($name in $planted) { "not a program" | Set-Content "$app\$name" }
+
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process "$app\Phosphor-Rust.exe" -WorkingDirectory $app -PassThru
 Check "the window opens" (Ui wait)
@@ -72,6 +76,8 @@ foreach ($game in @(@("dx11game.exe", "Direct3D 11 swap chain"), @("dx12game.exe
     Check "${name}: its end is seen" (Ui own=5:0)
 }
 
+Check "no planted file was used" (-not (Get-Process Phosphor-Rust | ForEach-Object { $_.Modules } | Where-Object { $_.ModuleName -in $planted -and $_.FileName -like "$app*" }))
+foreach ($name in $planted) { Remove-Item "$app\$name" }
 "mine" | Set-Content "$app\holiday.txt"
 Check "uninstall" (Ui press=13 press=434 dialog=101 dialog=2 gone)
 Start-Sleep 8

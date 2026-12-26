@@ -8,10 +8,11 @@ changes none of its files. While the normal Phosphor is open, the preview's filt
 START
 Unzip the folder anywhere and open Phosphor-Rust.exe. Everything it saves goes into the Data folder beside it.
 Windows may warn about an unknown app, because it isn't code-signed yet: "More info", then "Run anyway".
+With Smart App Control on, Windows blocks it and has no exception for single programs.
 
 NETWORK
-It asks GitHub once a day whether there is a newer preview (About tab, "Check at startup" turns that off), and
-fetches presets when you choose "Get new presets". It sends nothing else.
+It asks GitHub once a day whether there is a newer preview ("Check for updates once a day" on the About tab turns
+that off), and fetches presets when you choose "Get new presets". It sends nothing else.
 
 ONLINE GAMES
 Don't use it in games with anti-cheat. It leaves games alone where it finds one, but it can't know them all.

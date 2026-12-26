@@ -55,7 +55,7 @@ Checked on 2026-12-26. "Same" means that both were run with the same input and g
 | `phosphor.ini` | Same names and values | Comments in it survive a save. Values that are no numbers or out of range load as safe ones. Sections of single games in this file, from 0.6 and older, are ignored |
 | Game profiles, presets, `games.txt`, `players.txt`, `screen_apps.txt` | Same formats | They are inside `Data` |
 | `phosphor.log` | Same lines | Starts anew at 1 MB; the old one is kept as `phosphor.old.log` |
-| Settings copy | Same content | In a folder of its own, `Phosphor-Rust Settings`. Empty files are brought back from it |
+| Settings copy | Same content | In a folder of its own, `Phosphor-Rust Settings`. Empty files are brought back from it. Turned on in a folder that holds an older copy, Phosphor keeps that one as "Phosphor Settings (old)"; the preview keeps the files that differ as "name (previous)" |
 | Profiles folder | Different | A folder `Phosphor Profiles` inside the one you pick |
 | Uninstall | Same | Deletes only Phosphor's own files. A profiles folder you picked stays: `window_test remove` |
 | What Flatline reads about a game | Left out | Flatline reads the installed version's only |

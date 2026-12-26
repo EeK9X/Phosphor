@@ -3,6 +3,7 @@
 # games, presets, the preset library, videos, mpv, another copy's settings, the profiles folder, the settings copy, uninstall.
 # Files and answers of the window decide; pictures go to the output folder for a look by eye.
 #   ../../test.sh window_test [part ...]     parts: start look settings game presets library videos import folders remove
+#   NEXT=<zip of a newer version> ../../test.sh window_test update     an update while a game has the filter
 # Build first: ../../build.sh && ../../build.sh tests
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
@@ -44,7 +45,9 @@ value() { awk -v s="[$1]" -v k="$2" '{ sub(/\r$/, "") } /^\[/ { on = $0 == s } o
 win() { winepath -w "$1" 2>/dev/null | tr -d '\r'; }
 has() { case " $PARTS " in *" $1 "*) return 0 ;; esac; return 1; }
 registry() { wine reg query 'HKCU\Software' /s 2>/dev/null | grep -ci phosphor; }
-game() { cp "$BIN/dx11game.exe" "$OUT/game/"; (cd "$OUT/game" && exec wine dx11game.exe --frames 1000000 "$@" >/dev/null 2>&1) & ui "fore=DX11 Test Game"; }
+# The wait: Wine makes the thread that loads the filter in a signal handler of the game's main thread, and stops for good
+# when that one is allocating memory at that moment, as a program does while it starts. Windows doesn't work that way.
+game() { cp "$BIN/dx11game.exe" "$OUT/game/"; (cd "$OUT/game" && exec wine dx11game.exe --frames 1000000 "$@" >/dev/null 2>&1) & ui "fore=DX11 Test Game" sleep=1500; }
 
 dpi 96
 if has start; then
@@ -211,6 +214,48 @@ if has game; then
     wine reg add "$K" /v "$(win "$OUT/crashed/vk_loader_settings.json")" /t REG_DWORD /d 0 /f >/dev/null 2>&1
     start
     check "what a crashed copy in another folder left for Vulkan is cleared away" "ui own=9:0 && ! wine reg query '$K' 2>/dev/null | grep -q crashed"
+    stop
+fi
+
+if has update; then
+    echo "== Update with a game open"
+    ready
+    SITE=$OUT/site NAME=$(basename "$NEXT") NEW=$(basename "$NEXT" -portable.zip)
+    NEW=${NEW#Phosphor-Rust-}
+    mkdir -p "$SITE/api" "$SITE/raw"
+    cp "$NEXT" "$SITE/raw/"
+    offer() { printf '{"version": "%s", "notes": "Test", "zip": "%s", "sha256": "%s"}' "$NEW" "$NAME" "$1" | tee "$SITE/raw/latest.json" > "$SITE/api/latest.json"; }
+    python3 -m http.server 8197 --bind 127.0.0.1 --directory "$SITE" >/dev/null 2>&1 &
+    WEB=$!
+    export APPKIT_TEST_UPDATE_SERVER=http://127.0.0.1:8197
+    echo mine > "$APP/my notes.txt"
+    start
+    game; ui own=5:1 press=20 own=11:1 press=11 press=54 sleep=600
+    BEFORE=$(md5sum "$INI" "$D/games.txt")
+    offer "$(printf '0%.0s' $(seq 64))"
+    ui press=13 press=500 sleep=1500 press=500 sleep=3000; shot update-damaged
+    check "a download with another checksum changes nothing" "unzip -p '$BIN'/Phosphor-Rust-*-portable.zip Phosphor-Rust.exe | cmp - '$APP/Phosphor-Rust.exe'"
+    offer "$(sha256sum "$NEXT" | cut -d' ' -f1)"
+    ui press=500 sleep=1500; shot update-offered
+    ui press=500 gone
+    ui wait sleep=2000
+    for f in $(unzip -Z1 "$NEXT"); do unzip -p "$NEXT" "$f" | cmp -s - "$APP/$f" || echo "    $f is not the new one"; done > "$OUT/t"
+    check "every file is the new version's" "[ ! -s '$OUT/t' ]"
+    cat "$OUT/t"
+    check "the new version runs" "ui own=5:1"
+    check "settings, games and own files are kept" "[ \"\$(md5sum '$INI' '$D/games.txt')\" = '$BEFORE' ] && [ -f '$APP/my notes.txt' ]"
+    check "the game still runs" "ui 'fore=DX11 Test Game'"
+    ui press=10 sleep=500; shot update-game
+    ui own=11
+    wine taskkill /f /im dx11game.exe >/dev/null 2>&1
+    ui own=5:0
+    game
+    check "the game started again gets the new filter" "ui own=11:1 && tail -30 '$D/phosphor.log' | grep -q 'Phosphor $NEW loaded'"
+    quit; start; sleep 1
+    check "nothing is left of the update" "[ -z \"\$(find '$APP' -path '*old[0-9]*')\" ]"
+    find "$APP" -newer "$SITE/raw/latest.json" -type f | sed "s|$APP/|    |"
+    unset APPKIT_TEST_UPDATE_SERVER
+    kill $WEB
     stop
 fi
 

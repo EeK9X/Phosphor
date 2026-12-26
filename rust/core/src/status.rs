@@ -3,8 +3,12 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*, fence};
 
+use crate::control;
+
 const MAGIC: u32 = u32::from_le_bytes(*b"PHOS");
-const VERSION: u32 = 4;
+/// 4 is the layout's. A game with a filter from before a change to the settings' block counts as one that says nothing,
+/// so the app asks to restart it.
+const VERSION: u32 = 4 + ((control::VERSION - 1) << 16);
 
 pub fn name(pid: u32) -> String {
     format!("Local\\PhosphorRustStatus-{pid}")

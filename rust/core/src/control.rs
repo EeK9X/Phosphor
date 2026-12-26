@@ -18,7 +18,7 @@ pub const CONTROL_NAME: &str = "Local\\PhosphorRustControl-1";
 pub const SCREEN_CLASS: &str = "PhosphorRustScreenCopy";
 const MAGIC: u32 = u32::from_le_bytes(*b"PRCT");
 /// Goes up, here and in the name, with any change to [`ControlBlock`], the settings' fields or the events.
-const VERSION: u32 = 1;
+pub(crate) const VERSION: u32 = 1;
 const _: () = {
     let name = CONTROL_NAME.as_bytes();
     assert!(name[name.len() - 1] == b'0' + VERSION as u8 && name[name.len() - 2] == b'-');

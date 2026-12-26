@@ -13,13 +13,19 @@ mkdir -p "$OUT/x86"
 
 # No path of the building computer in the files.
 FLAGS="\"-Ctarget-feature=+crt-static\""
-for p in "$(realpath ..)=phosphor" "${CARGO_HOME:-$HOME/.cargo}=cargo" "$(rustc --print sysroot)=rust" "$HOME=home"; do
+for p in "$(realpath ..)=phosphor" "${CARGO_HOME:-$HOME/.cargo}=packages" "$(rustc --print sysroot)=rust" "$HOME=home"; do
     FLAGS="\"--remap-path-prefix=$p\",$FLAGS"
 done
 build() {   # build <target> <profile> <packages...>
     local target=$1 profile=$2
     shift 2
     cargo build -q --locked --profile "$profile" --target "$target" --config "target.$target.rustflags=[$FLAGS]" "${@/#/-p}"
+}
+
+# Copies a program and makes it load the DLLs it needs from Windows' System folder only, not one that lies next to it.
+program() {
+    cp "$1" "$2/"
+    python3 -I appkit/check-exe.py --protect "$2/$(basename "$1")"
 }
 
 # Every file: Windows' own DLLs only, no path of this computer, and thread-locals that work wherever Windows loads it.
@@ -32,7 +38,7 @@ check() {
         # -c instead of -q: with -q strings dies of the closed pipe and pipefail hides the find.
         [ "$(strings -a "$f" | grep -cF -e "$HOME" -e "$(realpath ..)" || true)" = 0 ] || { echo "$f names folders of this computer" >&2; exit 1; }
     done
-    python3 -I check-relocations.py "$@"
+    python3 -I appkit/check-exe.py "$@"
 }
 
 games() {
@@ -41,7 +47,8 @@ games() {
     build i686-pc-windows-gnu release phosphor-load32
     build x86_64-pc-windows-gnu release phosphor-screen
     local x64=target/x86_64-pc-windows-gnu x86=target/i686-pc-windows-gnu
-    cp "$x64/ingame/phosphor_rust_dx.dll" "$x64/ingame/phosphor_rust_layer.dll" "$x64/release/phosphor_rust_screen.exe" "$OUT/"
+    cp "$x64/ingame/phosphor_rust_dx.dll" "$x64/ingame/phosphor_rust_layer.dll" "$OUT/"
+    program "$x64/release/phosphor_rust_screen.exe" "$OUT"
     cp "$x86/ingame/phosphor_rust_dx.dll" "$OUT/x86/phosphor_rust_dx32.dll"
     cp "$x86/release/phosphor_rust_load32.exe" "$OUT/"
     cp layer/phosphor_rust_layer.json "$OUT/"
@@ -50,7 +57,7 @@ games() {
 
 app() {
     build x86_64-pc-windows-gnu release phosphor-app
-    cp target/x86_64-pc-windows-gnu/release/Phosphor-Rust.exe "$OUT/"
+    program target/x86_64-pc-windows-gnu/release/Phosphor-Rust.exe "$OUT"
     check "$OUT/Phosphor-Rust.exe"
 }
 

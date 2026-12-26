@@ -11,7 +11,7 @@ shift
 export WINEPREFIX=${WINEPREFIX:-/tmp/phosphor-prefix}
 exec 9>"/tmp/$(basename "$WINEPREFIX").lock"   # one test at a time in a prefix
 flock 9
-run() { env -i ONLY="${ONLY:-}" PATH=/usr/bin:/bin HOME="$HOME" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all XDG_RUNTIME_DIR=/tmp/xdg "$@"; }
+run() { env -i ONLY="${ONLY:-}" NEXT="${NEXT:-}" PATH=/usr/bin:/bin HOME="$HOME" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all XDG_RUNTIME_DIR=/tmp/xdg "$@"; }
 mkdir -p /tmp/xdg && chmod 700 /tmp/xdg
 [ -d "$WINEPREFIX/drive_c" ] || run xvfb-run -a wineboot -i >/dev/null 2>&1
 script=$tree/tests/$name.sh
