@@ -37,6 +37,8 @@ pub struct Game {
     enabled: AtomicBool,
     /// The compare shortcut is held.
     comparing: AtomicBool,
+    /// Anti-cheat came up in the game: the filter stays off.
+    out: AtomicBool,
     /// The mask picked with the shortcut, -1: the settings' own.
     mask: AtomicI32,
     oled_care: AtomicBool,
@@ -141,6 +143,7 @@ pub fn game() -> &'static Game {
             shortcut_process: AtomicU32::new(0),
             enabled: AtomicBool::new(enabled),
             comparing: AtomicBool::new(false),
+            out: AtomicBool::new(false),
             mask: AtomicI32::new(-1),
             oled_care: AtomicBool::new(ini::value(&ini, "app", "oled_care") != "0"),
             output: AtomicU32::new(Output::None as u32),
@@ -194,7 +197,7 @@ fn held(shortcut: Hotkey) -> bool {
 impl Game {
     /// The person's on/off state; off while the compare shortcut is held.
     pub fn enabled(&self) -> bool {
-        self.enabled.load(Relaxed) && !self.comparing.load(Relaxed)
+        self.enabled.load(Relaxed) && !self.comparing.load(Relaxed) && !self.out.load(Relaxed)
     }
     pub fn settings(&self) -> Settings {
         lock(&self.look).settings
@@ -338,6 +341,10 @@ impl Game {
     /// again restores it. `full` also notices an app that ended without saying so.
     fn check_app(&self, turn: &mut Turn, full: bool) {
         let Some(control) = &turn.control else { return };
+        let out = control.stay_out.load(Relaxed);
+        if out != 0 && out == self.pid() && !self.out.swap(true, Relaxed) {
+            log!("Filter off: anti-cheat started in this game.");
+        }
         let w = control.window.load(Acquire);
         if full && w != 0 && w != turn.dead_window && !is_window(w) {
             turn.dead_window = w;

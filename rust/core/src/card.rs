@@ -64,6 +64,7 @@ const LEGACY: &str = "Phosphor can't filter DirectX 8 or older games directly. S
                       README.txt shows how.";
 const VULKAN_32: &str = "Phosphor can't filter this game in Vulkan mode. If the game's settings offer DirectX or OpenGL, \
                          switch to that and restart the game.";
+const OLD_FILTER: &str = "This game still has the filter from before the update. Restart the game to use the new one.";
 const RESTART: &str = "Restart the game to load the filter.";
 
 /// An old game the screen copy may filter: Phosphor is on for it and never goes into it.
@@ -167,6 +168,10 @@ fn waiting(f: &Facts) -> (Tone, String) {
         let text = "Some Phosphor files are missing. Unzip everything from the download into one folder, then start Phosphor \
                     again.";
         return (Tone::Bad, text.into());
+    }
+    // A module that is in the game and says nothing this version understands.
+    if p.module && f.module == Module::NotTried {
+        return (Tone::Warn, OLD_FILTER.into());
     }
     let text = if copies(p, true, f.old_games) {
         "The filter starts when the game is in front and fills the screen.".into()
@@ -287,6 +292,7 @@ mod tests {
         assert_eq!(c.detail, "g.exe   ·   DirectX 11");
         check(plain.clone(), |f| f.listed = false, Tone::Plain, "below to start the filter", true);
         check(plain.clone(), |f| f.module = Module::Failed(5), Tone::Bad, "as administrator.", true);
+        check(game(|p| p.module = true), |f| f.module = Module::NotTried, Tone::Warn, "before the update", true);
         check(plain.clone(), |f| f.files_missing = true, Tone::Bad, "Unzip everything", true);
         check(game(|p| p.anti_cheat = Some("BattlEye")), |f| f.listed = false, Tone::Bad, "BattlEye found", false);
         check(game(|p| p.anti_cheat = Some("BattlEye")), |_| (), Tone::Bad, "BattlEye found", true);

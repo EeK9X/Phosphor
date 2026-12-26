@@ -25,7 +25,7 @@ use phosphor_core::settings::Settings;
 use phosphor_core::status::{self, Api, Hdr, Status, StatusBlock};
 use phosphor_core::suggest::{self, Console, SuggestList};
 use phosphor_core::text::{file_name, lower};
-use phosphor_win::places::anti_cheat;
+use phosphor_win::places::{anti_cheat, is_remote};
 use phosphor_win::shared::Shared;
 use phosphor_win::{handle, inject};
 use windows::Win32::Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE};
@@ -126,6 +126,8 @@ pub struct Engine {
     player_processes: Vec<(u32, u64)>,
     /// Players seen running that aren't on the list.
     pub seen_players: Vec<String>,
+    /// Listed games and players with anti-cheat next to them.
+    pub guarded: Vec<String>,
     /// Phosphor couldn't tell the Vulkan loader about its layer.
     pub loader_error: Option<String>,
     /// Another program's file for the loader is there.
@@ -164,6 +166,7 @@ impl Engine {
             modules: Vec::new(),
             player_processes: Vec::new(),
             seen_players: Vec::new(),
+            guarded: Vec::new(),
             loader_error: None,
             loader_other: None,
             waiting: false,
@@ -339,9 +342,12 @@ impl Phosphor {
         } else {
             // Players that use Vulkan (mpv can) get the layer like games do.
             let players = data.players.paths().filter(|_| data.choices.players_on());
-            // Nothing is loaded into a program with anti-cheat, also when it got it after it was added.
-            let programs = data.games.paths().chain(players).filter(|p| anti_cheat(Path::new(p)).is_none());
-            if let Err(e) = loader::apply(&data.home.data, &self.engine.files.manifest, programs) {
+            // Nothing is loaded into a program with anti-cheat, also when it got it after it was added. One on another
+            // computer isn't looked at here: the layer does that itself.
+            let guarded = |p: &str| !is_remote(Path::new(p)) && anti_cheat(Path::new(p)).is_some();
+            let (guarded, programs): (Vec<&str>, Vec<&str>) = data.games.paths().chain(players).partition(|p| guarded(p));
+            self.engine.guarded = guarded.into_iter().map(String::from).collect();
+            if let Err(e) = loader::apply(&data.home.data, &self.engine.files.manifest, programs.into_iter()) {
                 self.engine.loader_error =
                     Some(format!("Vulkan games won't get the filter: Windows didn't save the setting for them ({e})."));
             }
@@ -395,7 +401,30 @@ impl Phosphor {
         self.sync_screen();
     }
 
+    /// A listed game runs with anti-cheat that wasn't there when the Vulkan loader got its list. Where the files around
+    /// it show it, the list leaves it out from now on. Where only the running game does, it leaves Phosphor's list too,
+    /// because a look at its files before the next start wouldn't find it. Its settings stay.
+    fn leave_to_anti_cheat(&mut self, p: &Program) {
+        if p.anti_cheat.is_none() {
+            return;
+        }
+        if let Some(c) = &self.engine.control {
+            c.stay_out.store(p.pid, std::sync::atomic::Ordering::Release); // the filter may be in it already
+        }
+        let guarded = |app: &Self| app.engine.guarded.iter().any(|g| g.eq_ignore_ascii_case(&p.path));
+        if guarded(self) || !(self.data.games.has(&p.path) || self.data.players.has(&p.path)) {
+            return;
+        }
+        self.apply_games(); // looks again
+        if !guarded(self) {
+            self.data.games.remove(&p.path);
+            self.data.players.remove(&p.path);
+            self.apply_games();
+        }
+    }
+
     fn set_current(&mut self, p: Program) {
+        self.leave_to_anti_cheat(&p);
         let same = self.engine.current.as_ref().is_some_and(|c| (c.program.pid, c.program.created) == (p.pid, p.created));
         let path = p.path.clone();
         match &mut self.engine.current {
@@ -675,6 +704,7 @@ impl Phosphor {
         list.push((p.pid, p.created));
     }
     fn load_in_player(&mut self, p: &Program) {
+        self.leave_to_anti_cheat(p);
         self.remember_player(p);
         if !Self::has_status(p.pid) {
             self.start_module(p);

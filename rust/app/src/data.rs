@@ -98,9 +98,41 @@ pub struct Data {
     pub frozen: bool,
 }
 
+/// Nothing in it, or only zeros: what a power cut can leave.
+fn is_blank(file: &Path) -> io::Result<bool> {
+    Ok(fs::read(file)?.iter().all(|b| b.is_ascii_whitespace() || *b == 0))
+}
+
+/// Brings back lists that are gone or empty, and empty profiles, from the settings copy, before anything reads or copies
+/// them. `phosphor.ini` itself is the shared code's to bring back.
+fn mend(data: &Path, copy: &Path) {
+    let good = |file: &Path| is_blank(file).is_ok_and(|blank| !blank);
+    let bring = |name: &Path| {
+        let from = copy.join(name);
+        if good(&from) && let Ok(bytes) = fs::read(&from) {
+            _ = fsx::write_replace(&data.join(name), &bytes);
+        }
+    };
+    for list in [List::Games, List::Players, List::ScreenApps] {
+        let name = Path::new(list.file());
+        if !data.join(name).exists() || is_blank(&data.join(name)).unwrap_or(false) {
+            bring(name);
+        }
+    }
+    for entry in fs::read_dir(data.join("Profiles")).into_iter().flatten().flatten() {
+        let ini = entry.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("ini"));
+        if ini && is_blank(&entry.path()).unwrap_or(false) {
+            bring(&Path::new("Profiles").join(entry.file_name()));
+        }
+    }
+}
+
 impl Data {
     pub fn new(home: Home, store: Store, settings: Option<String>) -> Data {
         let folders = Folders::in_data(&home.data);
+        if let Some(copy) = &home.copy {
+            mend(&home.data, copy);
+        }
         let list = |l: List| {
             let bytes = fsx::read_limited(&folders.data.join(l.file()), 4 << 20).unwrap_or_default();
             GameList::parse(l, &bytes)
@@ -181,7 +213,7 @@ impl Data {
         self.choose(key, if on { "1" } else { "0" });
     }
     pub fn save_keys(&mut self, keys: Hotkeys) {
-        let names = keys.all().map(|k| k.name());
+        let names = keys.all().map(|k| k.file_name());
         let values: Vec<_> = Hotkeys::KEYS.iter().zip(&names).map(|(k, n)| (*k, Some(n.as_str()))).collect();
         self.write("hotkeys", &values);
     }
@@ -332,5 +364,30 @@ mod tests {
     fn only_phosphors_own_file_is_valid() {
         assert!(valid(DEFAULT_FILE) && valid("[app]\nvideos=1") && valid("; x\n[Default]\n"));
         assert!(!valid("") && !valid("hello") && !valid("[boot loader]\ntimeout=30"));
+    }
+
+    #[test]
+    fn empty_files_come_back_from_the_copy() {
+        let root = std::env::temp_dir().join(format!("phosphor-mend-{}", std::process::id()));
+        let (data, copy) = (root.join("Data"), root.join("Copy"));
+        for d in [&data, &copy] {
+            fs::create_dir_all(d.join("Profiles")).unwrap();
+        }
+        let write = |dir: &Path, name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
+        let read = |dir: &Path, name: &str| fs::read_to_string(dir.join(name)).unwrap();
+        write(&copy, "games.txt", "1\tC:\\a.exe\tA\n");
+        write(&copy, "players.txt", "older");
+        write(&copy, "Profiles/a.exe.ini", "[profile]\nglow=0.1\n");
+        write(&copy, "Profiles/removed.exe.ini", "[profile]\n");
+        write(&data, "games.txt", "\0\0\0\0");
+        write(&data, "players.txt", "newer");
+        write(&data, "Profiles/a.exe.ini", "");
+        mend(&data, &copy);
+        assert_eq!(read(&data, "games.txt"), read(&copy, "games.txt"));
+        assert_eq!(read(&data, "players.txt"), "newer");
+        assert_eq!(read(&data, "Profiles/a.exe.ini"), read(&copy, "Profiles/a.exe.ini"));
+        // A profile that is gone was deleted on purpose.
+        assert!(!data.join("Profiles/removed.exe.ini").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }

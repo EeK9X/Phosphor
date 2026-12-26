@@ -86,7 +86,6 @@ ID3DBlob* Compile(const char* source, const char* target) {
 }
 
 const char kVertex[] = "float4 main(float2 p : POSITION) : SV_Position { return float4(p, 0, 1); }";
-const char kGeometry[] = "[maxvertexcount(1)] void main(point float4 p[1] : SV_Position, inout PointStream<float4> s) { s.Append(p[0]); }";
 const char kPixel[] = "cbuffer C : register(b0) { float4 c; }; Texture2D t : register(t0); SamplerState s : register(s0);"
                       "RWTexture2D<uint> u : register(u1);"
                       "float4 main(float4 p : SV_Position) : SV_Target { u[uint2(p.xy)] = 1; return t.Sample(s, p.xy) * c; }";
@@ -108,9 +107,12 @@ struct Own {
     ID3D11Predicate* predicate = nullptr;
 
     void Make() {
-        ID3DBlob *vs = Compile(kVertex, "vs_5_0"), *gs = Compile(kGeometry, "gs_5_0"), *ps = Compile(kPixel, "ps_5_0");
+        ID3DBlob *vs = Compile(kVertex, "vs_5_0"), *ps = Compile(kPixel, "ps_5_0");
         Check("vs", g_device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vertex));
-        Check("gs", g_device->CreateGeometryShader(gs->GetBufferPointer(), gs->GetBufferSize(), nullptr, &geometry));
+        // Made from the vertex shader, which Direct3D 11 allows for stream output: Wine's compiler has no geometry shaders.
+        D3D11_SO_DECLARATION_ENTRY out{0, "SV_Position", 0, 0, 4, 0};
+        Check("gs", g_device->CreateGeometryShaderWithStreamOutput(vs->GetBufferPointer(), vs->GetBufferSize(), &out, 1, nullptr, 0,
+                                                                  0, nullptr, &geometry));
         Check("ps", g_device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &pixel));
         D3D11_INPUT_ELEMENT_DESC e{"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0};
         Check("layout", g_device->CreateInputLayout(&e, 1, vs->GetBufferPointer(), vs->GetBufferSize(), &layout));

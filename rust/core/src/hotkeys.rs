@@ -84,6 +84,11 @@ impl Hotkey {
         out
     }
 
+    /// For the settings file, where a semicolon starts a comment.
+    pub fn file_name(self) -> String {
+        self.name().replace(';', "Key186")
+    }
+
     /// `None` when it isn't a shortcut Phosphor knows.
     pub fn parse(text: &str) -> Option<Hotkey> {
         let mut mods = 0;
@@ -180,5 +185,19 @@ impl Hotkeys {
             h.compare = Hotkey::default();
         }
         h
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_shortcut_survives_the_settings_file() {
+        for (key, _) in KEYS {
+            let k = Hotkey::ctrl(key);
+            let text = ini::set("", "hotkeys", &[("toggle", Some(k.file_name().as_str()))]);
+            assert_eq!(Hotkeys::from_ini(&text).toggle, k, "{text}");
+        }
     }
 }

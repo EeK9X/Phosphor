@@ -188,6 +188,21 @@ if has game; then
     check "Not a game" "ui own=5:0 && [ \"\$(value app not_games)\" = dx11game.exe ]"
     ui press=12 press=405 sleep=200 own=1:1; shot not-games; ui key=27 own=1:0
     stop
+
+    ready
+    start
+    game; ui own=5:1 press=20 own=11:1
+    mkdir -p "$OUT/game/EasyAntiCheat"
+    ui press=12 "fore=DX11 Test Game" sleep=500
+    check "anti-cheat that comes later: the filter goes off at once" "grep -q 'Filter off: anti-cheat' '$D/phosphor.log'"
+    ui press=10; shot game-anticheat
+    stop
+    start
+    rm "$D/phosphor.log"
+    game; ui own=5:1 sleep=1500
+    check "and stays out from then on" "[ ! -f '$D/phosphor.log' ] && grep -q dx11game.exe '$D/games.txt'"
+    rm -r "$OUT/game/EasyAntiCheat"
+    stop
 fi
 
 if has game; then

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Once};
 use phosphor_core::VERSION;
 use phosphor_core::status::{Api, Output};
 use phosphor_win::game::game;
-use phosphor_win::places::{anti_cheat, exe_path};
+use phosphor_win::places::anti_cheat_here;
 use phosphor_win::{guard, log};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::core::w;
@@ -84,7 +84,7 @@ fn stands_aside() -> bool {
     }
     static LOOKED: Once = Once::new();
     LOOKED.call_once(|| {
-        if let Some(what) = anti_cheat(&exe_path()) {
+        if let Some(what) = anti_cheat_here() {
             ASIDE.store(true, Relaxed);
             log!("Phosphor {VERSION}: this game has anti-cheat ({what}), so the filter stays out.");
         }

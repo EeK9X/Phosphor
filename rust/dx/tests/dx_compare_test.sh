@@ -17,7 +17,7 @@ cp "$NEW/phosphor_rust_dx.dll" "$NEW/x86/phosphor_rust_dx32.dll" "$OUT/new/"
 cp build/win/dx11game.exe "$OUT/compare11.exe"
 cp build/win/dx12game.exe "$OUT/compare12.exe"
 for arch in x86_64 i686; do
-    $arch-w64-mingw32-g++-posix -O2 -std=c++17 -Wall rust/dx/tests/twogame.cpp -o "$OUT/twogame-$arch.exe" -static -s \
+    $arch-w64-mingw32-g++-posix -O2 -msse2 -mfpmath=sse -std=c++17 -Wall rust/dx/tests/twogame.cpp -o "$OUT/twogame-$arch.exe" -static -s \
         -ld3d11 -ldxgi -ldxguid -ld3dcompiler_47 || exit 1
 done
 look() {  # $1 name, then lines for its [default] section
@@ -62,8 +62,9 @@ shot() {
         mv "$OUT/phosphor.log" "$OUT/$which-$name.log" 2>/dev/null
     done
 }
-# The largest difference between two pictures, in levels of 255.
-apart() { convert "$OUT/$1.png" "$OUT/$2.png" -compose difference -composite -format '%[fx:round(maxima*255)]' info: 2>/dev/null || echo 999; }
+# The largest difference between two pictures, in levels of 255. CROP: only this part.
+CROP=1280x720+0+0
+apart() { convert "$OUT/$1.png" "$OUT/$2.png" -crop $CROP +repage -compose difference -composite -format '%[fx:round(maxima*255)]' info: 2>/dev/null || echo 999; }
 # The log lines about the picture, without the module's name and the costs.
 lines() { grep -v 'loaded\|Filter cost\|Restart' "$OUT/$1.log" | sort -u; }
 same() {  # $1 name: the same picture, it is not empty, and the same lines in the log
@@ -94,7 +95,10 @@ unset PHOSPHOR_TEST_D3D10_FIRST
 picture d3d12-rgba default "$R" compare12.exe --load-at 2
 picture d3d12-bgra default "$R" compare12.exe --load-early --format bgra
 picture d3d12-rgb10 default "$R" compare12.exe --load-early --format rgb10
+# Wine leaves some of the larger picture from before next to the smaller one.
+CROP=1008x720+0+0
 picture d3d12-resized default "$R" compare12.exe --load-early --resize-at 30
+CROP=1280x720+0+0
 picture d3d12-tube tube "$R" compare12.exe --load-early
 picture d3d12-composite composite "$R" compare12.exe --load-early
 # HDR: a game's own, and the output for a normal game, with the filter on and off.

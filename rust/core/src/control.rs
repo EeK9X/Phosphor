@@ -73,6 +73,8 @@ pub struct ControlBlock {
     settings: [AtomicU32; FIELD_COUNT],
     hotkeys: [AtomicU32; 6],
     oled_care: AtomicU32,
+    /// A game where anti-cheat came up after the filter: it stays off there until the game ends.
+    pub stay_out: AtomicU32,
 }
 
 /// One change as a game reads it.
@@ -136,6 +138,7 @@ impl Default for ControlBlock {
             settings: array::from_fn(zero),
             hotkeys: array::from_fn(zero),
             oled_care: AtomicU32::new(0),
+            stay_out: AtomicU32::new(0),
         }
     }
 }

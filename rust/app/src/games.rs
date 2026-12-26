@@ -61,6 +61,9 @@ impl Phosphor {
         if row.path.is_empty() {
             return "For games without their own settings".into();
         }
+        if self.engine.guarded.iter().any(|g| g.eq_ignore_ascii_case(&row.path)) {
+            return "Anti-cheat found, filter off".into();
+        }
         let section = section_for(&row.path);
         if let Some(s) = self.editor.summaries.get(&section) {
             return s.clone();
