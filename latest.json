@@ -1,6 +1,6 @@
 {
-  "version": "0.48.0-rust.1",
-  "notes": "First preview of Phosphor written in Rust.\n\nIt does what Phosphor 0.48.0 does. Options has \"Copy from Phosphor\" to bring your games and looks over.\n\nNot yet tried on a PC with a real graphics card.",
-  "zip": "Phosphor-Rust-0.48.0-rust.1-portable.zip",
-  "sha256": "b5d5eeaa6332e6e5ff1801d5bb5ba4595983169ade9394bae9972f1ff71e3e1f"
+  "version": "0.48.0-rust.2",
+  "notes": "Fixes for the first preview:\n\n- Windows HDR goes off again after the game when Phosphor turned it on.\n- Undo brings back every page you reset, not only the last one.\n- Copy from Phosphor and settings copies find your profiles in more cases.\n- Unzipped into the normal Phosphor's folder by mistake, the preview stops and leaves its settings alone.\n\nNot yet tried on a PC with a real graphics card.",
+  "zip": "Phosphor-Rust-0.48.0-rust.2-portable.zip",
+  "sha256": "d2c469823a9165267d93ac85e458cf1bfd5576c7e01f9169dd84768586dbf7e1"
 }
