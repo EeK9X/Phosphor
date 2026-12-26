@@ -6,7 +6,7 @@ What Phosphor protects, from whom, and what it doesn't try to. Update this page 
 
 - **Your files.** Phosphor can share a folder with other files and keep its settings copy in a folder you picked. It copies and deletes only its own files (`src/app/install.cpp`).
 - **Windows.** Outside its folder, Phosphor writes only the Vulkan loader setting while the app is open, and what you turn on yourself, such as the settings copy or Start with Windows. Uninstall puts these back.
-- **Your game accounts.** Phosphor refuses games with known anti-cheat and loads only into games you turned it on for.
+- **Your game accounts.** Phosphor refuses games with known anti-cheat and loads only into games you turned it on for. Listed games are checked again at every start, since the Vulkan loader starts the filter by itself.
 
 ## Where input comes in
 

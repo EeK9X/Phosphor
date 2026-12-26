@@ -165,6 +165,11 @@ jobs:
         timeout-minutes: 5
         run: bash tests/other_files_test.sh
 
+      - name: "UI test: removing games, anti-cheat, a game open through an update"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 5
+        run: bash tests/games_list_test.sh
+
       - name: "UI test: text size and window size at 300%"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10

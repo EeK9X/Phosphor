@@ -112,7 +112,7 @@ build_windows() {
     delay_libs
     $RC -I src/layer src/layer/layer.rc -O coff -o "$out/layer.res"
     $RC -I src/app src/app/app.rc -O coff -o "$out/app.res"
-    $CXX $CXXFLAGS -shared $LAYER_SRC "$out/layer.res" -o "$out/phosphor_layer.dll" $LDFLAGS -lole32 -lshell32 -luuid
+    $CXX $CXXFLAGS -shared $LAYER_SRC src/app/anticheat.cpp "$out/layer.res" -o "$out/phosphor_layer.dll" $LDFLAGS -lole32 -lshell32 -luuid
     # Phosphor.exe, and the same program for the tests, which can also ask a local server for updates and use a stand-in
     # for Windows HDR (never packed)
     local objs="" f o jobs="" test=$out/test
@@ -207,7 +207,7 @@ build_experimental() {
     CXXFLAGS="$CXXFLAGS -DPHOSPHOR_EXPERIMENTAL"
     dx_module x86_64 "$out/exp" phosphor_dx.dll
     dx_module i686 "$out/exp/x86" phosphor_dx32.dll
-    x86_64-w64-mingw32-g++-posix $CXXFLAGS -shared $LAYER_SRC "$out/layer.res" -o "$out/exp/phosphor_layer.dll" \
+    x86_64-w64-mingw32-g++-posix $CXXFLAGS -shared $LAYER_SRC src/app/anticheat.cpp "$out/layer.res" -o "$out/exp/phosphor_layer.dll" \
         -static -static-libgcc -static-libstdc++ -s -lole32 -lshell32 -luuid
     CXXFLAGS="$saved"
     package experimental "$out/exp/Phosphor.exe"

@@ -5,6 +5,13 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.48.0
+- If a power cut empties your settings files, Phosphor brings them back from the settings copy. Before, the empty files could replace the copy.
+- Choosing "Don't restore" on the first start no longer replaces an older settings copy. It stays next to the new one, as Phosphor Settings (old).
+- After an update with a game still open, other games get the filter again, and clicks in the open game no longer switch presets. Restart the open game to use the new filter.
+- Two games with the same file name share a look. Removing one no longer deletes it for the other.
+- Phosphor checks your listed games for anti-cheat at every start and stays out of a Vulkan game that has added it.
+
 ## 0.47.0
 - Phosphor now deletes and changes only its own files, also when its folder or the folder of the settings copy holds other files.
 - The settings copy has its own folder, Phosphor Settings, inside the folder you pick. An existing copy moves there by itself.

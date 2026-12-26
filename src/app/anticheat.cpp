@@ -1,6 +1,11 @@
 // Anti-cheat detection, shared with Flatline (same list). Phosphor refuses games that show any sign of anti-cheat.
 #include "anticheat.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#include <tlhelp32.h>
+#endif
+
 #include <array>
 #include <cwctype>
 #include <string_view>
@@ -121,5 +126,45 @@ std::wstring DetectAntiCheat(const std::wstring& exeName,
     }
     return {};
 }
+
+#ifdef _WIN32
+std::vector<std::wstring> NearbyEntries(const std::wstring& exePath) {
+    std::vector<std::wstring> out;
+    std::wstring dir = exePath.substr(0, exePath.find_last_of(L"\\/"));
+    for (int level = 0; level < 4 && dir.size() > 3; ++level) {
+        // Folders of many games and programs: what is in them says nothing about this one. Easy Anti-Cheat has a folder
+        // of its own in Program Files (x86).
+        const std::wstring folder = LowerName(BaseName(dir));
+        if (folder == L"common" || folder == L"program files" || folder == L"program files (x86)") break;
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+        if (h != INVALID_HANDLE_VALUE) {
+            int count = 0;
+            do {
+                if (wcscmp(fd.cFileName, L".") && wcscmp(fd.cFileName, L"..")) out.emplace_back(fd.cFileName);
+            } while (++count < 4000 && FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+        size_t slash = dir.find_last_of(L"\\/");
+        if (slash == std::wstring::npos) break;
+        dir = dir.substr(0, slash);
+    }
+    return out;
+}
+
+std::wstring AntiCheatHere() {
+    std::vector<wchar_t> path(32768);
+    const DWORD n = GetModuleFileNameW(nullptr, path.data(), (DWORD)path.size());
+    const std::wstring exe(path.data(), n);
+    std::vector<std::wstring> modules;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
+    if (snap != INVALID_HANDLE_VALUE) {
+        MODULEENTRY32W me{sizeof(me)};
+        for (BOOL ok = Module32FirstW(snap, &me); ok; ok = Module32NextW(snap, &me)) modules.emplace_back(me.szModule);
+        CloseHandle(snap);
+    }
+    return DetectAntiCheat(exe, modules, NearbyEntries(exe));
+}
+#endif
 
 } // namespace phosphor

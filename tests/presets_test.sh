@@ -164,6 +164,7 @@ expect "Rename preset" 0 >/dev/null
 drive Phosphor field 0 "Slot renamed" >/dev/null
 drive Phosphor button 423 >/dev/null
 waitfile "$P/Slot renamed.phosphor"
+gonefile "$P/Slot test.phosphor"                         # removed right after the new one is written
 check "Rename writes the new file and removes the old one" "[ -f '$P/Slot renamed.phosphor' ] && [ ! -f '$P/Slot test.phosphor' ] && [ \"\$(key '$P/Slot renamed.phosphor' name)\" = 'Slot renamed' ]"
 expect "Copy as text" 2 >/dev/null               # back to the list
 OUTTXT=$(browse 2)                                      # Close

@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "../common/control.h"
 #include "../common/version.h"
 
 #ifdef _WIN32
@@ -15,7 +16,8 @@ namespace phosphor {
 
 void InitStatus(StatusBlock* s, uint32_t api) {
     s->magic = 0x534F4850;
-    s->version = 4;
+    s->version = 5;
+    s->control = kControlVersion;
     s->api = api;
 #ifdef _WIN32
     s->pid = (uint32_t)GetCurrentProcessId();

@@ -14,4 +14,11 @@ namespace phosphor {
 std::wstring DetectAntiCheat(const std::wstring& exeName, const std::vector<std::wstring>& loadedModules,
                              const std::vector<std::wstring>& nearbyEntries);
 
+#ifdef _WIN32
+// File and folder names next to the game's exe and up to three folders above it, below Program Files and Steam's "common".
+std::vector<std::wstring> NearbyEntries(const std::wstring& exePath);
+// The same check for the program this code runs in (the Vulkan layer, in a game).
+std::wstring AntiCheatHere();
+#endif
+
 }  // namespace phosphor

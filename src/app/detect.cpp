@@ -196,24 +196,4 @@ std::vector<ProcInfo> ListWindowProcesses() {
     return out;
 }
 
-std::vector<std::wstring> NearbyEntries(const std::wstring& exePath) {
-    std::vector<std::wstring> out;
-    std::wstring dir = exePath.substr(0, exePath.find_last_of(L"\\/"));
-    for (int level = 0; level < 4 && dir.size() > 3; ++level) {
-        WIN32_FIND_DATAW fd;
-        HANDLE h = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
-        if (h != INVALID_HANDLE_VALUE) {
-            int count = 0;
-            do {
-                if (wcscmp(fd.cFileName, L".") && wcscmp(fd.cFileName, L"..")) out.emplace_back(fd.cFileName);
-            } while (++count < 4000 && FindNextFileW(h, &fd));
-            FindClose(h);
-        }
-        size_t slash = dir.find_last_of(L"\\/");
-        if (slash == std::wstring::npos) break;
-        dir = dir.substr(0, slash);
-    }
-    return out;
-}
-
 }  // namespace phosphor
