@@ -1,0 +1,6 @@
+{
+  "version": "0.48.0-rust.1",
+  "notes": "First preview of Phosphor written in Rust.\n\nIt does what Phosphor 0.48.0 does. Options has \"Copy from Phosphor\" to bring your games and looks over.\n\nNot yet tried on a PC with a real graphics card.",
+  "zip": "Phosphor-Rust-0.48.0-rust.1-portable.zip",
+  "sha256": "b5d5eeaa6332e6e5ff1801d5bb5ba4595983169ade9394bae9972f1ff71e3e1f"
+}
