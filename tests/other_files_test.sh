@@ -60,6 +60,20 @@ check "keep my settings: the copy stays" "[ -f '$OWN/phosphor.ini' ] && [ -f '$O
 check "keep my settings: nothing else of Phosphor's is left" "[ ! -e '$APP/Phosphor.exe' ] && [ ! -e '$APP/Data/install.ini' ] && [ ! -e '$APP/Data/update/new' ] && [ ! -e '$APP/Profiles/mygame.exe.ini' ]"
 quit
 
+# A power cut can leave the settings files empty, or full of zeros.
+printf '1\tC:\\Games\\listed.exe\tListed\r\n' > "$OUT/games.txt"
+fresh ""
+mkdir -p "$OWN"
+mv "$COPY/phosphor.ini" "$COPY/Profiles/saved.exe.ini" "$OWN/"
+printf '[default]\r\nglow=0.7\r\n' > "$OWN/phosphor.ini"
+: > "$APP/Data/phosphor.ini"
+head -c 64 /dev/zero > "$APP/Data/games.txt"
+cp "$OUT/games.txt" "$OWN/games.txt"
+start
+check "blank settings files: the copy is kept" "grep -q 'glow=0.7' '$OWN/phosphor.ini' && grep -q 'listed.exe' '$OWN/games.txt'"
+check "blank settings files: Phosphor takes them from the copy" "grep -q 'glow=0.7' '$APP/Data/phosphor.ini' && grep -q 'listed.exe' '$APP/Data/games.txt'"
+quit
+
 fresh "[paths]\r\nprofiles=Q:\\\\\\\\Unplugged"
 start
 check "profiles drive not connected: the profiles in the copy stay" "[ -f '$OWN/Profiles/saved.exe.ini' ]"

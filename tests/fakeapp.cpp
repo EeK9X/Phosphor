@@ -45,7 +45,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (wcscmp(argv[a], L"--switch-on") == 0 && a + 2 < argc) onAt = _wtoi(argv[++a]), onExe = argv[++a];
     }
     HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(phosphor::ControlBlock),
-                                    L"Local\\PhosphorControl");
+                                    phosphor::ControlName().c_str());
     if (!map) return 1;
     const bool existed = GetLastError() == ERROR_ALREADY_EXISTS;
     auto* c = (phosphor::ControlBlock*)MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, sizeof(phosphor::ControlBlock));

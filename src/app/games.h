@@ -19,6 +19,7 @@ struct GameEntry {
     std::wstring path;     // exactly as the game's process reports it (the loader compares case-sensitively)
     uint64_t added = 0;    // FILETIME when it was added
     std::wstring name;     // what the app shows: the game's window title, or its file description
+    std::wstring antiCheat;   // found next to the game (CheckAntiCheat), not saved
 };
 
 class GameList {
@@ -37,6 +38,9 @@ public:
     std::wstring NameOf(const std::wstring& path) const;   // any case; empty if unknown
     void SetName(const std::wstring& path, const std::wstring& name);
     void Remove(const std::wstring& path);                 // every case variant
+    bool SharesFileName(const std::wstring& path) const;   // another listed game has it too, so they share a profile
+    void CheckAntiCheat();                                 // looks around each game's exe again
+    std::wstring AntiCheatOf(const std::wstring& path) const;   // what that found, or empty
     bool Empty() const { return entries_.empty(); }
 
 private:
@@ -53,8 +57,8 @@ std::wstring DataDirW();
 
 // Writes the loader settings file and registers it, or removes both when the list is empty.
 // extra: more exe paths that get the layer (video players, 0.16), or null.
-bool ApplyLoaderSettings(const GameList& games, const std::wstring& manifestPath, std::wstring& error,
-                         const GameList* extra = nullptr);
+// Checks each game for anti-cheat first and leaves those with it out.
+bool ApplyLoaderSettings(GameList& games, const std::wstring& manifestPath, std::wstring& error, GameList* extra = nullptr);
 // Another program's loader settings file (Vulkan Configurator) that the loader may use instead of Phosphor's.
 std::wstring ForeignLoaderSettings();
 // Removes Phosphor 0.1's implicit-layer registration (it loaded through an environment variable).
@@ -64,6 +68,11 @@ void UnregisterAll();
 // Removes the loader settings registration and file kept in one data folder (an older standard-mode folder).
 void UnregisterLoaderSettingsIn(const std::wstring& dataDir);
 
+// A whole small file. Written so that a power cut leaves the old file or the new one, never an empty one.
+bool ReadFileBytes(const std::wstring& path, std::string& out);
+bool WriteFileUtf8(const std::wstring& path, const std::string& text);
+// Empty, or only zeros and line ends: what a power cut can leave of a settings file.
+bool IsBlankFile(const std::wstring& path);
 // Settings file writes. section = lower-case exe name, or "default".
 void SaveSettingsSection(const std::wstring& section, const Settings& s);
 void DeleteSettingsSection(const std::wstring& section);

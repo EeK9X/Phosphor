@@ -138,7 +138,27 @@ drive Phosphor button 1 >/dev/null; sleep 6
 check "restore: the settings came back without the other computer" "grep -q '^theme=1' '$OUT/app/Data/phosphor.ini' && ! grep -q 'phosphor-test' '$OUT/app/Data/phosphor.ini'"
 check "restore: the game's profile is in Phosphor's own folder" "[ -f '$OUT/app/Profiles/mygame.exe.ini' ]"
 quit
-rm -rf "$ROAMING/Phosphor Settings"
+
+# --- "Don't restore", then a copy in the same place: the old copy is kept beside the new one
+fresh
+rm -rf "$ROAMING/Phosphor Settings (old)"
+mkdir -p "$ROAMING/Phosphor Settings/Profiles"
+printf '[app]\r\ntheme=1\r\n' > "$ROAMING/Phosphor Settings/phosphor.ini"
+printf '1\tC:\\Games\\mygame.exe\tMy game\r\n' > "$ROAMING/Phosphor Settings/games.txt"
+printf '[profile]\r\nglow=0.5\r\n' > "$ROAMING/Phosphor Settings/Profiles/mygame.exe.ini"
+(cd "$OUT/app" && wine Phosphor.exe >/dev/null 2>&1 &)
+drive Phosphor wait >/dev/null
+drive Phosphor button 402 >/dev/null; sleep 2         # Don't restore
+drive Phosphor button 101 >/dev/null; sleep 2         # Portable
+drive Phosphor wait > "$OUT/keep-old.txt"
+shot 10-older-copy-kept 3840x2160+0+0
+check "don't restore: says the older copy is kept" "grep -q 'is kept as Phosphor Settings (old)' '$OUT/keep-old.txt'"
+drive Phosphor button 301 >/dev/null; sleep 8         # Copy to my Windows account
+OLD="$ROAMING/Phosphor Settings (old)"
+check "don't restore: the old settings, game list and profile are kept" "grep -q '^theme=1' '$OLD/phosphor.ini' && grep -q 'mygame.exe' '$OLD/games.txt' && [ -f '$OLD/Profiles/mygame.exe.ini' ]"
+check "don't restore: Phosphor starts fresh, with a copy of its own" "[ -f '$ROAMING/Phosphor Settings/games.txt' ] && ! grep -q 'mygame.exe' '$ROAMING/Phosphor Settings/games.txt' '$OUT/app/Data/games.txt'"
+quit
+rm -rf "$ROAMING/Phosphor Settings" "$OLD"
 
 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 96 /f >/dev/null 2>&1
 kill $XPID 2>/dev/null

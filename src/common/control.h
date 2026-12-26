@@ -1,7 +1,8 @@
 #pragma once
 // Control block: how the Phosphor app talks to the layer inside running games.
 //
-// Windows: a named shared-memory block "Local\PhosphorControl" created by Phosphor.exe.
+// Windows: a named shared-memory block (ControlName) created by Phosphor.exe. The name holds the layout version: a game
+// that runs through an update keeps the old block alive, and the new app and new games must not end up in it.
 // The app writes a game's settings here whenever they change (sliders apply while they move), then bumps
 // `generation`. The layer reads `generation` once per present (one memory read) and copies the settings
 // when it changes, so there is no file access in the game's present path.
@@ -19,6 +20,7 @@ namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
 constexpr uint32_t kControlVersion = 14;
+inline std::wstring ControlName() { return L"Local\\PhosphorControl-" + std::to_wstring(kControlVersion); }
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 // App -> phosphor_screen.exe's window: wParam = the old game to filter through the screen copy, 0 for none (0.43).
 constexpr unsigned kMsgScreenGame = 0x8000 + 0x51;
@@ -130,9 +132,9 @@ struct ControlBlock {
     uint32_t hotkeyReload;
     // version 4: OLED pixel shift (phosphor.ini [app] oled_care), the same for every game
     uint32_t oledCare;
-    // version 8: always 1 since 0.40. Older modules run real composite only while it is 1 (it said the Experimental
-    // build of the app was open); newer ones ignore it.
-    uint32_t experimental;
+    // 0.48: the process number of a game the app found anti-cheat in. The filter stops there until the game ends.
+    // (Version 8 to 0.47: another use, in blocks with another name.)
+    uint32_t stayOutOf;
     // version 11: the preset shortcuts (0 = none)
     uint32_t hotkeyPresetPrev;
     uint32_t hotkeyPresetNext;

@@ -52,9 +52,6 @@ bool IsIgnoredProcess(const std::wstring& exePath);
 // The person's "Not a game" list, phosphor.ini [app] not_games ("a.exe, b.exe").
 void SetNotGameList(const std::wstring& list);
 
-// File and folder names next to an exe and up to three folders above it (for anti-cheat signs).
-std::vector<std::wstring> NearbyEntries(const std::wstring& exePath);
-
 // OLEDTextFix, an OLED text-fringing fix that redraws a copy of the whole screen over it. Its color shift softens
 // the CRT mask and scanlines when it draws over a windowed game (it pauses for fullscreen ones).
 bool IsScreenTextFix(const std::wstring& exeName);

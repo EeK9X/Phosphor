@@ -34,7 +34,7 @@ const wchar_t* kAppFiles[] = {L"phosphor_layer.dll", L"phosphor_layer.json", L"p
 // Everything Phosphor writes to its data folder.
 const wchar_t* kDataFiles[] = {L"phosphor.ini",           L"phosphor.ini.tmp",     L"games.txt",
                                L"games.txt.tmp",          L"phosphor.log",         L"vk_loader_settings.json",
-                               L"vk_loader_settings.json.tmp", L"install.ini", L"update.ini",
+                               L"vk_loader_settings.json.tmp", L"install.ini", L"install.ini.tmp", L"update.ini",
                                L"settings.pre-update.ini", L"settings.pre-update.games.txt",
                                L"players.txt", L"players.txt.tmp", L"settings.pre-update.players.txt",
                                L"screen_apps.txt", L"screen_apps.txt.tmp", L"settings.pre-update.screen_apps.txt"};
@@ -88,6 +88,7 @@ struct InstallInfo {
     bool found = false;
     bool portable = true;
     std::wstring backup;
+    bool keepOldCopy = false;
 };
 
 InstallInfo ReadInstall(const std::wstring& dataDir) {
@@ -100,16 +101,16 @@ InstallInfo ReadInstall(const std::wstring& dataDir) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) line.pop_back();
         if (line.rfind("mode=", 0) == 0) info.portable = line.substr(5) != "standard";
         else if (line.rfind("backup=", 0) == 0) info.backup = Utf8ToWide(line.substr(7));
+        else if (line == "keep_old_copy=1") info.keepOldCopy = true;
     }
     return info;
 }
 
-bool WriteInstall(const std::wstring& dataDir, bool portable, const std::wstring& backup) {
-    std::ofstream out((dataDir + L"\\install.ini").c_str(), std::ios::binary | std::ios::trunc);
-    out << "# How this Phosphor is set up. Written on first start; uninstall removes it.\r\n";
-    out << "mode=" << (portable ? "portable" : "standard") << "\r\n";
-    out << "backup=" << WideToUtf8(backup) << "\r\n";
-    return (bool)out;
+bool WriteInstall(const std::wstring& dataDir, bool portable, const std::wstring& backup, bool keepOldCopy = false) {
+    return WriteFileUtf8(dataDir + L"\\install.ini",
+                         "# How this Phosphor is set up. Written on first start; uninstall removes it.\r\n"
+                         "mode=" + std::string(portable ? "portable" : "standard") + "\r\nbackup=" + WideToUtf8(backup) + "\r\n" +
+                             (keepOldCopy ? "keep_old_copy=1\r\n" : ""));
 }
 
 bool HasSettings(const std::wstring& dir) { return !dir.empty() && Exists(dir + L"\\phosphor.ini"); }
@@ -133,23 +134,28 @@ std::wstring FindBackup() {
 // Leaves a profiles folder on another computer out of settings that were just brought back. Returns that folder.
 std::wstring DropRemoteProfiles(const std::wstring& ini) {
     std::string text, dropped;
-    {
-        std::ifstream in(ini.c_str(), std::ios::binary);
-        text.assign(std::istreambuf_iterator<char>(in), {});
-    }
+    ReadFileBytes(ini, text);
     const std::string kept = WithoutRemoteProfiles(text, dropped);
     if (dropped.empty()) return {};
-    std::ofstream(ini.c_str(), std::ios::binary | std::ios::trunc) << kept;
+    WriteFileUtf8(ini, kept);
     return Utf8ToWide(dropped);
 }
 
+// Copies one file. A power cut leaves the old file or the new one, and an unchanged file isn't written again.
+bool CopyOver(const std::wstring& from, const std::wstring& to) {
+    std::string text, there;
+    if (!ReadFileBytes(from, text)) return false;
+    return (ReadFileBytes(to, there) && there == text) || WriteFileUtf8(to, text);
+}
+
+// A blank file is damaged: it never replaces a copy.
 bool CopyKept(const std::wstring& from, const std::wstring& to) {
     if (SamePath(from, to)) return true;
     if (!IsDir(to) && SHCreateDirectoryExW(nullptr, to.c_str(), nullptr) != ERROR_SUCCESS && !IsDir(to)) return false;
     bool ok = true;
     for (const wchar_t* name : kKept) {
         const std::wstring src = from + L"\\" + name, dst = to + L"\\" + name;
-        if (Exists(src)) ok = CopyFileW(src.c_str(), dst.c_str(), FALSE) && ok;
+        if (Exists(src) && !IsBlankFile(src)) ok = CopyOver(src, dst) && ok;
     }
     return ok;
 }
@@ -195,7 +201,7 @@ bool CopyOwn(const std::wstring& from, const std::wstring& to, Kind kind, bool r
     for (const auto& n : names) {
         const std::wstring dst = to + L"\\" + n;
         if (!replace && Exists(dst)) continue;   // never overwrite profiles already in a folder the person picked
-        ok = CopyFileW((from + L"\\" + n).c_str(), dst.c_str(), FALSE) && ok;
+        ok = CopyOver(from + L"\\" + n, dst) && ok;
     }
     return ok;
 }
@@ -227,6 +233,30 @@ void DeleteKept(const std::wstring& dir) {
     RemoveDirectoryW(dir.c_str());
 }
 
+// False while the copy's drive isn't connected. A copy whose folder was deleted counts as reachable: it is made again.
+bool Reachable(const std::wstring& backup) { return IsDir(backup) || IsDir(backup.substr(0, backup.find_last_of(L'\\') + 1)); }
+
+// Moves a settings copy the person didn't want back to "Phosphor Settings (old)" beside it, so a new copy can take its
+// place. False when that failed: the old copy is still where it was.
+bool SetAside(const std::wstring& dir) {
+    std::wstring to = dir + L" (old)";
+    for (int n = 2; Exists(to); ++n) to = dir + L" (old " + std::to_wstring(n) + L")";
+    if (!CopyBackup(dir, to)) {
+        DeleteKept(to);
+        return false;
+    }
+    DeleteKept(dir);
+    return true;
+}
+
+// Says that settings just brought back kept their game profiles on another computer (DropRemoteProfiles).
+void TellRemoteProfiles(const std::wstring& remote) {
+    if (!remote.empty())
+        ShowMessage(nullptr, DlgIcon::Info, L"Your profiles are now on this PC",
+                    L"The settings you brought back kept game profiles on another computer. To use that folder "
+                    L"again, choose it in Options.", remote);
+}
+
 // Up to 0.46 the settings copy sat loose in the folder the person picked: it moves into a folder of its own there. Where
 // that can't be done now (a drive that isn't connected), the next start tries again.
 std::wstring MovedBackup(const std::wstring& data, const InstallInfo& info) {
@@ -241,7 +271,7 @@ std::wstring MovedBackup(const std::wstring& data, const InstallInfo& info) {
                                         CopyOwn(saved + L"\\Presets", to + L"\\Presets", Kind::Preset, false)
                                   : CopyBackup(saved, to)))
         return to;
-    if (WriteInstall(data, info.portable, to) && move) DeleteKept(saved);
+    if (WriteInstall(data, info.portable, to, info.keepOldCopy) && move) DeleteKept(saved);
     return to;
 }
 
@@ -326,6 +356,7 @@ bool AskCopyPlace(std::wstring& restoring, std::wstring& place) {
             {302, L"Copy to a folder…", L"Such as a synced or backed-up folder."},
         };
         if (!restoring.empty()) d.note = L"Your saved settings come back either way.";
+        else if (HasSettings(RoamingBackup())) d.note = L"An older copy in your Windows account is kept as Phosphor Settings (old).";
         d.buttons = {{IDCANCEL, L"Back"}};
         d.defaultId = restoring.empty() ? 300 : 301;
         const int pressed = ShowDialog(nullptr, d);
@@ -342,7 +373,7 @@ bool AskCopyPlace(std::wstring& restoring, std::wstring& place) {
             q.heading = L"Bring back the settings in that folder?";
             q.text = L"An earlier Phosphor left a copy of its settings there.";
             q.choices = {{310, L"Bring them back", L"Your settings, game profiles and presets.", true},
-                         {311, L"Start fresh", L"The new settings replace the ones in the copy."}};
+                         {311, L"Start fresh", L"The old copy is kept as Phosphor Settings (old)."}};
             q.buttons = {{IDCANCEL, L"Back"}};
             q.defaultId = 310;
             const int answer = ShowDialog(nullptr, q);
@@ -403,16 +434,27 @@ bool FirstRunSetup() {
                         dir);
             continue;
         }
+        // A copy that isn't coming back stays, under another name.
+        if (HasSettings(backup) && !SamePath(backup, fr.restore) && !SetAside(backup)) {
+            RemoveDirectoryW(dir.c_str());
+            ShowMessage(nullptr, DlgIcon::Warning, L"Couldn't keep the older copy",
+                        L"Phosphor can't write to that folder. The copy there is unchanged. Choose another folder, or No copy.",
+                        backup);
+            continue;
+        }
+        if (!fr.restore.empty() && !CopyKept(fr.restore, dir)) {
+            if (portable) for (const wchar_t* name : kKept) DeleteFileW((dir + L"\\" + name).c_str());
+            RemoveDirectoryW(dir.c_str());
+            ShowMessage(nullptr, DlgIcon::Warning, L"Couldn't bring your settings back",
+                        L"Phosphor can't read them right now. They are unchanged. Try again, or choose Don't restore.", fr.restore);
+            continue;
+        }
         if (portable && oldSettings) MoveOldSettingsInto(dir, fr.restore.empty());
         if (!fr.restore.empty()) {
-            CopyKept(fr.restore, dir);
             const std::wstring remote = DropRemoteProfiles(dir + L"\\phosphor.ini");
             CopyOwn(fr.restore + L"\\Profiles", Utf8ToWide(DefaultProfilesDir()), Kind::Profile);
             CopyOwn(fr.restore + L"\\Presets", Utf8ToWide(PresetsDir()), Kind::Preset);
-            if (!remote.empty())
-                ShowMessage(nullptr, DlgIcon::Info, L"Your profiles are now on this PC",
-                            L"The settings you brought back kept game profiles on another computer. To use that folder "
-                            L"again, choose it in Options.", remote);
+            TellRemoteProfiles(remote);
         }
         WriteInstall(dir, portable, backup);
         MirrorBackup();
@@ -455,9 +497,38 @@ std::wstring BackupDir() {
 void MirrorBackup() {
     const std::wstring backup = BackupDir();
     if (backup.empty()) return;
+    if (const InstallInfo info = ReadInstall(DataDirW()); info.keepOldCopy) {
+        if (!Reachable(backup) || (HasSettings(backup) && !SetAside(backup))) return;
+        WriteInstall(DataDirW(), info.portable, info.backup);
+    }
     CopyKept(DataDirW(), backup);
     CopyOwn(ProfilesDirW(), backup + L"\\Profiles", Kind::Profile);
     CopyOwn(Utf8ToWide(PresetsDir()), backup + L"\\Presets", Kind::Preset);
+}
+
+void RepairFromBackup() {
+    const std::wstring data = DataDirW(), backup = BackupDir();
+    if (backup.empty()) return;
+    auto lost = [](const std::wstring& file) { return !Exists(file) || IsBlankFile(file); };
+    auto repair = [&](const std::wstring& file, const std::wstring& copy) {
+        return lost(file) && !lost(copy) && CopyOver(copy, file);
+    };
+    if (!Reachable(backup)) {
+        const InstallInfo info = ReadInstall(data);
+        bool any = lost(data + L"\\phosphor.ini");
+        for (const wchar_t* name : kKept) any = any || IsBlankFile(data + L"\\" + name);
+        if (any) WriteInstall(data, info.portable, info.backup, true);
+        return;
+    }
+    if (ReadInstall(data).keepOldCopy) return;   // that copy is older than what is here
+    std::wstring remote;
+    for (const wchar_t* name : kKept)
+        if (repair(data + L"\\" + name, backup + L"\\" + name) && name == kKept[0]) remote = DropRemoteProfiles(data + L"\\" + name);
+    const std::wstring profiles = ProfilesDirW();
+    if (!remote.empty()) CopyOwn(backup + L"\\Profiles", profiles, Kind::Profile, false);
+    for (const auto& n : OwnFiles(backup + L"\\Profiles", Kind::Profile))
+        if (Exists(profiles + L"\\" + n)) repair(profiles + L"\\" + n, backup + L"\\Profiles\\" + n);
+    TellRemoteProfiles(remote);
 }
 
 // The copy only gets files deleted that were deleted in Phosphor. Comparing the folders instead would empty it when the

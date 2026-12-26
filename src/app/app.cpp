@@ -636,7 +636,7 @@ void MakeFonts() {
 
 void OpenControl() {
     g_controlMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(ControlBlock),
-                                      L"Local\\PhosphorControl");
+                                      ControlName().c_str());
     if (!g_controlMap) return;
     const bool existed = GetLastError() == ERROR_ALREADY_EXISTS;
     g_control = (ControlBlock*)MapViewOfFile(g_controlMap, FILE_MAP_WRITE, 0, 0, sizeof(ControlBlock));
@@ -646,7 +646,6 @@ void OpenControl() {
         g_control->version = kControlVersion;
         __atomic_store_n(&g_control->magic, kControlMagic, __ATOMIC_RELEASE);
     }
-    g_control->experimental = 1;   // modules from before 0.40, still in games that run through an update, ask for it
 }
 
 void SetControlWindow(HWND w) {
@@ -869,11 +868,15 @@ void ReadStatus() {
                 g_lastStatus.output = g_lastStatus.enabled ? 1 : 0;
             }
             if (g_lastStatus.version < 4) g_lastStatus.hdr = kHdrOff;
+            if (g_lastStatus.version < 5) g_lastStatus.control = 0;
             g_statusValid = true;
             return;
         }
     }
 }
+
+// The game shown still runs the filter of an older Phosphor, from before an update, which this one can't reach.
+bool OldFilterInGame() { return g_statusValid && g_lastStatus.control != kControlVersion; }
 
 // ---- Windows HDR (0.31; windows_hdr.h): on while a filtered game with HDR output on runs.
 std::wstring g_hdrScreen;     // the current game's screen (MonitorDeviceName) if Phosphor turned HDR on for it
@@ -1153,6 +1156,17 @@ void SyncConsoleLook() {
     if (g_section != sec && SectionProgram(WideToUtf8(g_section)) == WideToUtf8(program)) Select(sec, g_current.path);
 }
 
+// A listed game runs with anti-cheat that wasn't there when the Vulkan loader's list was made. Where the files around the
+// game show it, the list leaves the game out from now on. Where only the running game does, the game leaves Phosphor's
+// list, because a check before the next start wouldn't find it. Its look is kept.
+void LeaveToAntiCheat(GameList& list, const ProcInfo& p) {
+    if (!list.Contains(p.path) || !list.AntiCheatOf(p.path).empty()) return;
+    ApplyGames();   // looks again
+    if (!list.AntiCheatOf(p.path).empty()) return;
+    list.Remove(p.path);
+    ApplyGames();
+}
+
 void SetCurrent(const ProcInfo& p) {
     const bool same = g_hasCurrent && g_current.pid == p.pid;
     if (!same) {
@@ -1167,6 +1181,11 @@ void SetCurrent(const ProcInfo& p) {
     OpenStatus(p.pid);
     ReadStatus();
     AddCaseVariant();
+    if (!p.antiCheat.empty()) {
+        if (g_control) __atomic_store_n(&g_control->stayOutOf, p.pid, __ATOMIC_RELEASE);   // the filter may be in it already
+        LeaveToAntiCheat(g_games, p);
+        LeaveToAntiCheat(g_players, p);
+    }
     MaybeLoadDx(p);
     SyncScreenFilter();
     if (!same) {
@@ -1386,6 +1405,10 @@ CardView BuildCard() {
             v.dot = col::warn;
             v.status = L"Removed. The filter stays until the game closes.";
             v.statusColor = col::warn;
+        } else if (OldFilterInGame()) {
+            v.dot = col::warn;
+            v.status = L"This game still has the filter from before the update. Restart the game to use the new one.";
+            v.statusColor = col::warn;
         } else if (st.output == 2) {
             v.dot = col::warn;
             // The Experimental build filters HDR games (DirectX 11 and 12) once HDR is on in Phosphor.
@@ -1500,7 +1523,7 @@ CardView BuildCard() {
 // ---------------------------------------------------------------- settings shown (live values when the game runs)
 
 bool SelectedIsLive() {
-    return g_hasCurrent && g_statusValid && g_section == SectionForProc(g_current) && g_games.Contains(g_current.path);
+    return g_hasCurrent && g_statusValid && !OldFilterInGame() && g_section == SectionForProc(g_current) && g_games.Contains(g_current.path);
 }
 
 bool ShownFilterOn() { return SelectedIsLive() ? g_lastStatus.filterOn != 0 : g_edit.enabledAtStart; }
@@ -1653,6 +1676,8 @@ void AddLabel(float x, float y, float w, float h, int id) { g_labels.push_back({
 int SelectedRow() {
     if (IsDefaults()) return 0;
     const auto rows = Rows();
+    for (int i = 1; i < (int)rows.size(); ++i)   // games can share a file name
+        if (_wcsicmp(rows[i].path.c_str(), g_sectionPath.c_str()) == 0) return i;
     for (int i = 1; i < (int)rows.size(); ++i)
         if (Utf8ToWide(SectionProgram(WideToUtf8(g_section))) == SectionFor(rows[i].path)) return i;
     return -1;
@@ -2349,6 +2374,7 @@ void PaintKeyHints(HDC dc, gp::Graphics* g, float y) {
 
 std::wstring RowSummary(const std::vector<GameRow>& rows, int index) {
     if (index == 0) return L"For games without their own settings";
+    if (!g_games.AntiCheatOf(rows[index].path).empty()) return L"Anti-cheat found, filter off";
     const std::wstring sec = SectionFor(rows[index].path);
     for (const auto& [k, v] : g_summaries)
         if (k == sec) return v;
@@ -2456,9 +2482,9 @@ void PaintGamesText(HDC dc, const CardView& card) {
         RECT sum{w.rc.left + Px(312), w.rc.top, w.rc.left + Px(536), w.rc.bottom};
         Text(dc, RowSummary(rows, index), sum, g_fontBody, col::muted, kLine);
         if (running) {
-            const bool restart = !g_statusValid && VulkanLayerPath(g_current);
+            const bool restart = OldFilterInGame() || (!g_statusValid && VulkanLayerPath(g_current));
             RECT st{w.rc.left + Px(540), w.rc.top, w.rc.right - Px(36), w.rc.bottom};
-            Text(dc, restart ? L"Restart" : L"Running", st, g_fontBody, g_statusValid ? col::ok : restart ? col::warn : col::muted,
+            Text(dc, restart ? L"Restart" : L"Running", st, g_fontBody, restart ? col::warn : g_statusValid ? col::ok : col::muted,
                  kLine | DT_RIGHT);
         }
     }
@@ -3398,16 +3424,22 @@ void RemoveRow(int index) {
     const auto rows = Rows();
     if (index <= 0 || index >= (int)rows.size()) return;
     const std::wstring path = rows[index].path;
-    if (!Confirm(L"Remove " + rows[index].name + L"?", L"Phosphor stops loading in this game and deletes its settings.",
+    const bool shared = g_games.SharesFileName(path);   // the other game with this file name uses the same settings
+    if (!Confirm(L"Remove " + rows[index].name + L"?",
+                 shared ? L"Phosphor stops loading in this game. Its settings stay, because another game on your list has "
+                          L"the same file name and uses them too."
+                        : L"Phosphor stops loading in this game and deletes its settings.",
                  L"Remove"))
         return;
     g_games.Remove(path);
-    DeleteProfile(SectionFor(path));
-    DeleteConsoleProfiles(SectionFor(path));   // 0.38: RetroArch's console looks go with it
-    DropPending(SectionFor(path));
-    if (SectionProgram(WideToUtf8(g_section)) == WideToUtf8(SectionFor(path))) {
-        g_section = SectionFor(path);
-        LoadEdit();
+    if (!shared) {
+        DeleteProfile(SectionFor(path));
+        DeleteConsoleProfiles(SectionFor(path));   // 0.38: RetroArch's console looks go with it
+        DropPending(SectionFor(path));
+        if (SectionProgram(WideToUtf8(g_section)) == WideToUtf8(SectionFor(path))) {
+            g_section = SectionFor(path);
+            LoadEdit();
+        }
     }
     ApplyGames();
     if (g_section == SectionFor(path) && !(g_hasCurrent && _wcsicmp(g_current.path.c_str(), path.c_str()) == 0))
@@ -6020,7 +6052,8 @@ void ShowScreenshotDemo(int tab) {
     g_hasCurrent = true;
     g_lastStatus = StatusBlock{};
     g_lastStatus.magic = 0x534F4850;
-    g_lastStatus.version = 4;
+    g_lastStatus.version = 5;
+    g_lastStatus.control = kControlVersion;
     g_lastStatus.enabled = g_lastStatus.filterOn = g_lastStatus.output = 1;
     g_lastStatus.mask = 1;
     g_lastStatus.gpuMs = 0.18f;
@@ -6056,6 +6089,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         }
         g_theme = std::clamp(_wtoi(ReadAppValue(L"theme", L"0").c_str()), 0, 2);
         ApplyTheme(nullptr);
+        RepairFromBackup();   // so that "keep my settings" keeps them after a power cut
         Uninstall(nullptr);
         return 0;
     }
@@ -6103,6 +6137,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     if (demo) CreateDirectoryW((dir + L"\\Data").c_str(), nullptr);   // portable, no first-run questions
     if (!FirstRunSetup()) return 0;
     CleanUpAfterUpdate();   // files an earlier update left: *.old, Data\update
+    RepairFromBackup();
     EnsureSettingsFile();
     MigrateOldSections();
     g_hotkeys = LoadHotkeys();

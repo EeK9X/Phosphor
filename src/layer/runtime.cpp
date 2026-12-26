@@ -166,7 +166,7 @@ void EnsureSettingsImpl() {
 // Opens the app's control block if the app is running. frameMutex held.
 void TryOpenControl() {
     if (gState.control) return;
-    HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\PhosphorControl");
+    HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, phosphor::ControlName().c_str());
     if (!h) return;
     auto* c = (const phosphor::ControlBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, sizeof(phosphor::ControlBlock));
     // The handle stays open for the game's lifetime: a view alone keeps the memory but not the name, so without it
@@ -240,6 +240,9 @@ void NotifyApp(int event) {
 void PollControl() {
     const phosphor::ControlBlock* c = gState.control;
     if (!c) return;
+#ifdef _WIN32
+    if (gState.active && c->stayOutOf == GetCurrentProcessId()) StayOut("anti-cheat");
+#endif
     const uint32_t gen = __atomic_load_n(&c->generation, __ATOMIC_ACQUIRE);
     if (gen == gState.controlGeneration) return;
     char exe[sizeof(c->exe)];
@@ -516,8 +519,15 @@ void Log(const char* fmt, ...) {
 }
 
 void EnsureSettings() { EnsureSettingsImpl(); }
+void StayOut(const std::string& why) {
+    std::lock_guard<std::mutex> lock(gState.mutex);
+    if (!gState.active) return;
+    gState.loaded = true;
+    gState.active = false;
+    Log("Filter off: this game uses %s.", why.c_str());
+}
 bool Active() { return gState.active; }
-bool Enabled() { return gState.enabled && !gState.comparing; }
+bool Enabled() { return gState.active && gState.enabled && !gState.comparing; }
 Settings CurrentSettings() { return CurrentSettingsImpl(); }
 HdrSettings CurrentHdr() {
     std::lock_guard<std::mutex> lock(gState.mutex);

@@ -7,6 +7,8 @@
 //                           and F6 swaps to core B (unloads one, loads the other, retitles), as loading other content does
 //   fakegame.exe --layer --hdr   says its HDR output is waiting while Phosphor's HDR switch is on, so Phosphor turns
 //                           Windows HDR on (0.44)
+//   fakegame.exe --layer --before-update   a game still open from before an update, with 0.44's filter in it: keeps that
+//                           version's control block alive and logs "old block changed" if the app writes to it
 // With --layer it appends every settings change it receives to fakegame.log next to itself.
 
 #include <windows.h>
@@ -26,6 +28,7 @@ bool g_hdrOn = true;    // the HDR switch in the settings Phosphor sent last
 phosphor::StatusBlock* g_status = nullptr;
 phosphor::ControlBlock* g_control = nullptr;
 uint32_t g_generation = 0;
+phosphor::ControlBlock* g_oldBlock = nullptr;   // --before-update
 uint64_t g_frames = 0;
 bool g_on = true;
 int g_mask = 1;
@@ -59,7 +62,7 @@ void Log(const char* text) {
 
 void Notify(int event) {
     if (!g_control) {
-        HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\PhosphorControl");
+        HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, phosphor::ControlName().c_str());
         if (h) {
             g_control = (phosphor::ControlBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, sizeof(phosphor::ControlBlock));
             // The handle stays open, as in the real module (runtime.cpp's TryOpenControl): a Phosphor opened again after a
@@ -73,6 +76,10 @@ void Notify(int event) {
 
 void Frame() {
     ++g_frames;
+    if (g_oldBlock && (g_oldBlock->guiWindow || g_oldBlock->generation)) {
+        Log("old block changed");
+        g_oldBlock = nullptr;
+    }
     if (g_control && g_control->generation != g_generation) {
         g_generation = g_control->generation;
         char buf[512];
@@ -94,7 +101,7 @@ void Frame() {
 LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_TIMER) {
         if (w == 1) Frame();
-        if (w == 2) Notify(phosphor::kEventTick);
+        if (w == 2 && !g_oldBlock) Notify(phosphor::kEventTick);
         return 0;
     }
     if (m == WM_KEYDOWN && w == VK_F6) {   // other content: RetroArch swaps its core
@@ -146,7 +153,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmd, int) {
     LoadCore(w, 0);
     if (g_layer) {
         g_status = phosphor::OpenStatusBlock(phosphor::kApiVulkan, GetCurrentProcessId());
-        Notify(phosphor::kEventStarted);
+        if (wcsstr(cmd, L"--before-update")) {
+            HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(phosphor::ControlBlock), L"Local\\PhosphorControl");
+            g_oldBlock = (phosphor::ControlBlock*)MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, sizeof(phosphor::ControlBlock));
+            g_oldBlock->magic = phosphor::kControlMagic;
+            g_oldBlock->version = 13;
+            g_status->version = 4;
+            g_status->control = 0;
+            g_on = false;   // Phosphor closed for the update
+        } else {
+            Notify(phosphor::kEventStarted);
+        }
         SetTimer(w, 1, 16, nullptr);     // frames
         SetTimer(w, 2, 1000, nullptr);   // once-a-second tick, like the layer
         Log("started with layer");

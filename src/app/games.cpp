@@ -1,4 +1,5 @@
 #include "games.h"
+#include "anticheat.h"
 #include "install.h"
 
 #include <windows.h>
@@ -43,12 +44,22 @@ std::string JsonString(const std::wstring& w) {
     return out + "\"";
 }
 
+}  // namespace
+
+bool ReadFileBytes(const std::wstring& path, std::string& out) {
+    std::ifstream in(path.c_str(), std::ios::binary);
+    if (!in) return false;
+    out.assign(std::istreambuf_iterator<char>(in), {});
+    return !in.bad();
+}
+
 bool WriteFileUtf8(const std::wstring& path, const std::string& text) {
     const std::wstring tmp = path + L".tmp";
     HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return false;
     DWORD written = 0;
-    BOOL ok = WriteFile(f, text.data(), (DWORD)text.size(), &written, nullptr) && written == text.size();
+    BOOL ok = WriteFile(f, text.data(), (DWORD)text.size(), &written, nullptr) && written == text.size() &&
+              FlushFileBuffers(f);
     CloseHandle(f);
     if (!ok) {
         DeleteFileW(tmp.c_str());
@@ -57,7 +68,10 @@ bool WriteFileUtf8(const std::wstring& path, const std::string& text) {
     return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
 
-}  // namespace
+bool IsBlankFile(const std::wstring& path) {
+    std::string text;
+    return ReadFileBytes(path, text) && text.find_first_not_of(std::string("\0 \t\r\n", 5)) == std::string::npos;
+}
 
 std::wstring Lower(std::wstring s) {
     for (auto& c : s) c = (wchar_t)std::towlower(c);
@@ -187,10 +201,30 @@ void GameList::Remove(const std::wstring& path) {
                    entries_.end());
 }
 
+bool GameList::SharesFileName(const std::wstring& path) const {
+    const std::wstring name = FileName(path);
+    return std::any_of(entries_.begin(), entries_.end(), [&](const GameEntry& e) {
+        return _wcsicmp(FileName(e.path).c_str(), name.c_str()) == 0 && _wcsicmp(e.path.c_str(), path.c_str()) != 0;
+    });
+}
+
+void GameList::CheckAntiCheat() {
+    for (auto& e : entries_) {
+        // A game on another computer isn't checked here: asking one that is off can take half a minute. The layer checks.
+        const bool remote = e.path.compare(0, 2, L"\\\\") == 0 || GetDriveTypeW(e.path.substr(0, 3).c_str()) == DRIVE_REMOTE;
+        e.antiCheat = DetectAntiCheat(e.path, {}, remote ? std::vector<std::wstring>{} : NearbyEntries(e.path));
+    }
+}
+
+std::wstring GameList::AntiCheatOf(const std::wstring& path) const {
+    for (const auto& e : entries_)
+        if (_wcsicmp(e.path.c_str(), path.c_str()) == 0) return e.antiCheat;
+    return {};
+}
+
 // ---------------------------------------------------------------- Vulkan loader settings
 
-bool ApplyLoaderSettings(const GameList& games, const std::wstring& manifestPath, std::wstring& error,
-                         const GameList* extra) {
+bool ApplyLoaderSettings(GameList& games, const std::wstring& manifestPath, std::wstring& error, GameList* extra) {
     const std::wstring file = LoaderSettingsFile();
     HKEY key;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, kLoaderSettingsKey, 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &key,
@@ -198,10 +232,15 @@ bool ApplyLoaderSettings(const GameList& games, const std::wstring& manifestPath
         error = L"Could not open the Vulkan loader settings key in the registry.";
         return false;
     }
-    auto paths = games.AllPaths();
-    if (extra)
+    std::vector<std::wstring> paths;
+    games.CheckAntiCheat();
+    for (const auto& p : games.AllPaths())
+        if (games.AntiCheatOf(p).empty()) paths.push_back(p);
+    if (extra) {
+        extra->CheckAntiCheat();
         for (const auto& p : extra->AllPaths())
-            if (!games.ContainsExact(p)) paths.push_back(p);
+            if (!games.ContainsExact(p) && extra->AntiCheatOf(p).empty()) paths.push_back(p);
+    }
     if (paths.empty()) {
         RegDeleteValueW(key, file.c_str());
         RegCloseKey(key);
@@ -303,7 +342,7 @@ void UnregisterAll() {
 void EnsureSettingsFile() {
     CreateDirectoryW(DataDirW().c_str(), nullptr);
     const std::wstring path = IniPath();
-    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return;
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES && !IsBlankFile(path)) return;
     WriteFileUtf8(path, DefaultSettingsText());
 }
 
