@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "look.h"
 
@@ -23,10 +24,50 @@ float MaxC(V3 c) { return std::max(std::max(c.r, c.g), c.b); }
 float SrgbToLinear(float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
 float LinearToSrgb(float c) { return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f; }
 
+// LinearToSrgb as a byte, the same values from a table. MinGW's pow and exp take 60 to 100 ns, and the sample needs
+// hundreds of thousands of each: they were three quarters of its time.
+class SrgbBytes {
+public:
+    SrgbBytes() {
+        for (int i = 0; i <= kSize; ++i) near_[i] = (uint8_t)Exact((float)i / kSize);
+        for (int v = 1; v < 256; ++v) {   // the lowest light that gives v
+            float lo = 0.0f, hi = 1.0f;
+            while (std::nextafter(lo, 1.0f) < hi) {
+                const float mid = lo + (hi - lo) * 0.5f;
+                (Exact(mid) >= v ? hi : lo) = mid;
+            }
+            from_[v] = hi;
+        }
+        from_[256] = 2.0f;   // never reached
+    }
+    uint32_t operator()(float c) const {
+        c = std::clamp(c, 0.0f, 1.0f);
+        int v = near_[(int)(c * kSize)];
+        while (c >= from_[v + 1]) ++v;
+        return (uint32_t)v;
+    }
+
+private:
+    static constexpr int kSize = 4096;
+    static long Exact(float c) { return std::lround(LinearToSrgb(c) * 255.0f); }
+    uint8_t near_[kSize + 1];
+    float from_[257] = {};
+};
+
+float ExpNegative(float x) {   // e^x for x <= 0, to float precision
+    if (x < -80.0f) return 0.0f;
+    const int n = (int)(x * 1.44269504f - 0.5f);
+    const float r = x - (float)n * 0.693147181f;
+    const uint32_t bits = (uint32_t)(127 + n) << 23;
+    float power;
+    std::memcpy(&power, &bits, sizeof(power));
+    return power * (1.0f + r * (1.0f + r * (0.5f + r * (1.0f / 6 + r * (1.0f / 24 + r * (1.0f / 120 + r * (1.0f / 720)))))));
+}
+
 float Erf(float x) {   // Abramowitz & Stegun 7.1.26, as in crt.frag
     const float s = x < 0 ? -1.0f : 1.0f, a = std::fabs(x), t = 1.0f / (1.0f + 0.3275911f * a);
     const float y = 1.0f - (((((1.061405429f * t - 1.453152027f) * t) + 1.421413741f) * t - 0.284496736f) * t + 0.254829592f) * t *
-                               std::exp(-a * a);
+                               ExpNegative(-a * a);
     return s * y;
 }
 float Smoothstep(float e0, float e1, float x) {
@@ -244,6 +285,7 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
         return t[i] + (t[i + 1] - t[i]) * (x - (float)i);
     };
 
+    static const SrgbBytes enc;
     for (int py = 0; py < H; ++py) {
         const float p_y = ((float)py + 0.5f) / (float)H, ys = p_y * srcH;
         const int li = (int)std::floor(ys);
@@ -298,10 +340,22 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
                 const float n = (top - 0.7f) / 0.3f, t = std::clamp((peak - 0.7f) / (top - 0.7f), 0.0f, 1.0f);
                 col = col * ((0.7f + 0.3f * (1.0f - std::pow(1.0f - t, n))) / peak);
             }
-            auto enc = [](float c) { return (uint32_t)std::lround(LinearToSrgb(std::clamp(c, 0.0f, 1.0f)) * 255.0f); };
             out[(size_t)py * W + px] = enc(col.r) << 16 | enc(col.g) << 8 | enc(col.b);
         }
     }
+}
+
+SampleInset MakeSampleInset(const std::vector<uint32_t>& sample, int sampleW, int sampleH, int width) {
+    SampleInset in;
+    in.w = std::max(1, (width + 3) / 4);
+    in.h = std::max(1, (sampleH + 3) / 4);
+    in.x = std::clamp((int)(sampleW * 0.30) - in.w / 2, 0, std::max(0, sampleW - in.w));
+    in.y = std::clamp(sampleH / 2 - in.h / 2, 0, std::max(0, sampleH - in.h));
+    in.px.resize((size_t)width * sampleH);
+    for (int y = 0; y < sampleH; ++y)
+        for (int x = 0; x < width; ++x)
+            in.px[(size_t)y * width + x] = sample[(size_t)std::min(sampleH - 1, in.y + y / 4) * sampleW + std::min(sampleW - 1, in.x + x / 4)];
+    return in;
 }
 
 }  // namespace phosphor

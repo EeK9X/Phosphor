@@ -11,20 +11,11 @@
 #include <sstream>
 
 #include "../common/preset.h"
+#include "../common/text.h"
 #include "game_info.h"
 
 namespace phosphor::linux_store {
 namespace {
-
-std::string Lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
-
-std::string Trim(const std::string& s) {
-    const size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
-    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
-}
 
 std::string Read(const std::string& path) {
     std::ifstream in(path, std::ios::binary);

@@ -5,6 +5,11 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.50.0
+- Sliders follow the mouse more smoothly on the default settings, most of all on a 4K screen.
+- The preview picture for each CRT model is ready sooner.
+- If Windows shuts down while you drag a slider, the change is saved.
+
 ## 0.49.0
 - When a second game comes up while Pick over the game or a dialog is open, your picks, Undo and Reset stay with the first game. Before, they could overwrite or delete the second game's settings.
 - After you reset two pages in a row, Undo brings both back. Before, only the second one came back.

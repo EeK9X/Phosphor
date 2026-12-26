@@ -1,19 +1,17 @@
 #include "dialog.h"
 
 #include <dwmapi.h>
-#include <gdiplus.h>
 #include <windowsx.h>
 
 #include <algorithm>
 #include <cmath>
 
 #include "../common/uifont.h"
+#include "draw.h"
 
 namespace phosphor {
 
 namespace {
-
-namespace gp = Gdiplus;
 
 const wchar_t* kDialogClass = L"PhosphorDialog";
 const wchar_t* kCaption = L"Phosphor";
@@ -82,13 +80,6 @@ struct State {
 
 int Px(const State& st, float v) { return (int)std::lround(v * st.s); }
 
-COLORREF Mix(COLORREF a, COLORREF b, float t) {
-    auto m = [&](int x, int y) { return (BYTE)std::lround(x + (y - x) * t); };
-    return RGB(m(GetRValue(a), GetRValue(b)), m(GetGValue(a), GetGValue(b)), m(GetBValue(a), GetBValue(b)));
-}
-
-gp::Color Gc(COLORREF c) { return gp::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
-
 // px: the size at 100%, in pixels (Windows 11 type ramp).
 HFONT Font(const State& st, int px, int weight) { return MakeUiFont((int)std::lround(px * st.dpi / 96.f), weight); }
 
@@ -116,13 +107,6 @@ int Measure(HDC dc, HFONT f, const std::wstring& s, int width) {
     return r.bottom;
 }
 
-int TextWidth(HDC dc, HFONT f, const std::wstring& s) {
-    SelectObject(dc, f);
-    SIZE sz{};
-    GetTextExtentPoint32W(dc, s.c_str(), (int)s.size(), &sz);
-    return sz.cx;
-}
-
 std::vector<std::wstring> Paragraphs(const std::wstring& text) {
     std::vector<std::wstring> out;
     size_t start = 0;
@@ -145,7 +129,7 @@ void Layout(State& st) {
     int y = Px(st, kTop);
     st.bodyLineH = Measure(dc, st.body, L"Ag", 1000);
     st.strongLineH = Measure(dc, st.strong, L"Ag", 1000);
-    st.pillW = TextWidth(dc, st.smallStrong, L"Recommended") + Px(st, 14);
+    st.pillW = (int)TextSize(dc, st.smallStrong, L"Recommended").cx + Px(st, 14);
 
     // Heading, with the icon to its left.
     int hx = x0;
@@ -229,7 +213,7 @@ void Layout(State& st) {
             st.choiceRc.push_back({x0, y, x0 + cw, y + h});
             st.choiceTitle.push_back({x0 + pad, top, x0 + pad + inner, top + th});
             st.choiceDetail.push_back({x0 + pad, top + th + Px(st, 4), x0 + pad + inner, top + th + Px(st, 4) + dh});
-            st.choiceTitleW.push_back(std::min(inner, TextWidth(dc, st.strong, c.title)));
+            st.choiceTitleW.push_back(std::min(inner, (int)TextSize(dc, st.strong, c.title).cx));
             y += h;
         }
     }
@@ -247,7 +231,7 @@ void Layout(State& st) {
         const int h = Measure(dc, st.small, L"Ag", 1000);
         int x = left;
         for (const auto& l : d.links) {
-            const int w = TextWidth(dc, st.small, l.label);
+            const int w = (int)TextSize(dc, st.small, l.label).cx;
             if (x > left && x + w > x0 + cw) x = left, y += h + Px(st, 8);
             st.linkRc.push_back({x, y, x + w, y + h});
             x += w + Px(st, 24);
@@ -270,7 +254,7 @@ void Layout(State& st) {
         std::vector<int> ws;
         int total = 0;
         for (const auto& b : d.buttons) {
-            ws.push_back(std::max(Px(st, kButtonMinW), TextWidth(dc, st.body, b.label) + Px(st, 36)));
+            ws.push_back(std::max(Px(st, kButtonMinW), (int)TextSize(dc, st.body, b.label).cx + Px(st, 36)));
             total += ws.back();
         }
         total += gap * (int)std::max<size_t>(0, d.buttons.size() - 1);
@@ -439,62 +423,10 @@ std::wstring AllText(const DlgSpec& d) {
 
 void CopyText(State& st) {
     SyncFields(st);
-    const std::wstring s = AllText(*st.spec);
-    if (!OpenClipboard(st.hwnd)) return;
-    EmptyClipboard();
-    if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (s.size() + 1) * sizeof(wchar_t))) {
-        if (void* p = GlobalLock(h)) {
-            memcpy(p, s.c_str(), (s.size() + 1) * sizeof(wchar_t));
-            GlobalUnlock(h);
-            if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h);
-        } else {
-            GlobalFree(h);
-        }
-    }
-    CloseClipboard();
+    CopyToClipboard(st.hwnd, AllText(*st.spec));
 }
 
 // ---------------------------------------------------------------- painting
-
-void RoundPath(gp::GraphicsPath& path, const RECT& r, float radius) {
-    const float x = (float)r.left, y = (float)r.top, w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
-    const float dd = std::min({radius * 2, w, h});
-    path.AddArc(x, y, dd, dd, 180, 90);
-    path.AddArc(x + w - dd, y, dd, dd, 270, 90);
-    path.AddArc(x + w - dd, y + h - dd, dd, dd, 0, 90);
-    path.AddArc(x, y + h - dd, dd, dd, 90, 90);
-    path.CloseFigure();
-}
-
-void FillRound(const State& st, gp::Graphics& g, const RECT& r, float radius, COLORREF fill, COLORREF border = CLR_INVALID) {
-    gp::GraphicsPath path;
-    RoundPath(path, r, radius);
-    gp::SolidBrush brush(Gc(fill));
-    g.FillPath(&brush, &path);
-    if (border != CLR_INVALID) {
-        RECT e{r.left, r.top, r.right - 1, r.bottom - 1};
-        gp::GraphicsPath edge;
-        RoundPath(edge, e, radius - 0.5f);
-        gp::Pen pen(Gc(border), std::max(1.f, st.s));
-        g.DrawPath(&pen, &edge);
-    }
-}
-
-void FocusRing(const State& st, gp::Graphics& g, const RECT& r, float radius) {
-    if (!st.keyboard) return;
-    const int o = Px(st, 3);
-    RECT f{r.left - o, r.top - o, r.right + o, r.bottom + o};
-    gp::GraphicsPath path;
-    RoundPath(path, f, radius + 3 * st.s);
-    gp::Pen pen(Gc(g_pal.accent), 2 * st.s);
-    g.DrawPath(&pen, &path);
-}
-
-void Text(HDC dc, const std::wstring& s, RECT r, HFONT f, COLORREF c, UINT flags) {
-    SelectObject(dc, f);
-    SetTextColor(dc, c);
-    DrawTextW(dc, s.c_str(), (int)s.size(), &r, flags | DT_NOPREFIX);
-}
 
 void Paint(State& st, HDC target) {
     const DlgSpec& d = *st.spec;
@@ -554,16 +486,16 @@ void Paint(State& st, HDC target) {
 
         for (size_t i = 0; i < st.fieldRc.size(); ++i) {
             const bool focused = st.focus == Hit{kField, (int)i};
-            FillRound(st, g, st.fieldRc[i], 6 * st.s, g_pal.page, focused ? g_pal.accent : g_pal.border);
+            FillRound(g, st.fieldRc[i], 6 * st.s, g_pal.page, focused ? g_pal.accent : g_pal.border, st.s);
         }
 
         for (size_t i = 0; i < st.choiceRc.size(); ++i) {
             const Hit h{kChoice, (int)i};
             const bool hot = st.hot == h, down = st.pressed == h && hot;
             const bool danger = d.choices[i].danger;
-            FillRound(st, g, st.choiceRc[i], 8 * st.s, down ? g_pal.page : hot ? g_pal.hover : g_pal.surface,
-                      danger ? g_pal.bad : hot ? g_pal.text : g_pal.border);
-            if (st.focus == h) FocusRing(st, g, st.choiceRc[i], 8 * st.s);
+            FillRound(g, st.choiceRc[i], 8 * st.s, down ? g_pal.page : hot ? g_pal.hover : g_pal.surface,
+                      danger ? g_pal.bad : hot ? g_pal.text : g_pal.border, st.s);
+            if (st.focus == h && st.keyboard) FocusRing(g, st.choiceRc[i], 8 * st.s, g_pal.accent, st.s);
             // chevron
             const RECT& r = st.choiceRc[i];
             const float cx = r.right - 18 * st.s, cy = (r.top + r.bottom) / 2.f, a = 4 * st.s;
@@ -579,7 +511,7 @@ void Paint(State& st, HDC target) {
                 const int ph = Px(st, 20);
                 RECT pill{x, t.top + (th - ph) / 2, x + tw, t.top + (th - ph) / 2 + ph};
                 if (pill.right <= t.right + Px(st, 28))
-                    FillRound(st, g, pill, ph / 2.f, Mix(g_pal.surface, g_pal.accent, g_pal.dark ? 0.10f : 0.12f));
+                    FillRound(g, pill, ph / 2.f, Mix(g_pal.surface, g_pal.accent, g_pal.dark ? 0.10f : 0.12f), CLR_INVALID, st.s);
             }
         }
 
@@ -596,14 +528,14 @@ void Paint(State& st, HDC target) {
                 border = g_pal.bad;
             }
             if (down && b.style != kDlgPrimary) fill = g_pal.page;
-            FillRound(st, g, st.buttonRc[i], 6 * st.s, fill, border);
-            if (st.focus == h) FocusRing(st, g, st.buttonRc[i], 6 * st.s);
+            FillRound(g, st.buttonRc[i], 6 * st.s, fill, border, st.s);
+            if (st.focus == h && st.keyboard) FocusRing(g, st.buttonRc[i], 6 * st.s, g_pal.accent, st.s);
         }
         for (size_t i = 0; i < st.linkRc.size(); ++i)
             if (st.focus == Hit{kLink, (int)i}) {
                 RECT r = st.linkRc[i];
                 InflateRect(&r, Px(st, 2), 0);
-                FocusRing(st, g, r, 3 * st.s);
+                FocusRing(g, r, 3 * st.s, g_pal.accent, st.s);
             }
     }
 
@@ -676,15 +608,6 @@ void Paint(State& st, HDC target) {
     SelectObject(dc, oldBmp);
     DeleteObject(bmp);
     DeleteDC(dc);
-}
-
-void ApplyFrame(HWND hwnd) {
-    BOOL dark = g_pal.dark;
-    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-    COLORREF caption = g_pal.surface;
-    DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
-    COLORREF border = g_pal.divider;
-    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof(border));
 }
 
 void MoveFocus(State& st, int delta) {
@@ -862,6 +785,38 @@ void Register() {
 void SetDialogPalette(const DialogPalette& p) { g_pal = p; }
 const DialogPalette& DialogColors() { return g_pal; }
 
+void ApplyFrame(HWND hwnd) {
+    BOOL dark = g_pal.dark;
+    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+    COLORREF caption = g_pal.surface;
+    DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
+    COLORREF border = g_pal.divider;
+    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof(border));
+}
+
+void CenterOver(HWND hwnd, const RECT& around, const RECT& work, int w, int h) {
+    int x = (around.left + around.right) / 2 - w / 2, y = (around.top + around.bottom) / 2 - h / 2;
+    x = std::max<int>(work.left, std::min<int>(x, work.right - w));
+    y = std::max<int>(work.top, std::min<int>(y, work.bottom - h));
+    SetWindowPos(hwnd, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+bool CopyToClipboard(HWND owner, const std::wstring& text) {
+    if (!OpenClipboard(owner)) return false;
+    EmptyClipboard();
+    bool ok = false;
+    if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t))) {
+        if (void* p = GlobalLock(h)) {
+            memcpy(p, text.c_str(), (text.size() + 1) * sizeof(wchar_t));
+            GlobalUnlock(h);
+            ok = SetClipboardData(CF_UNICODETEXT, h) != nullptr;
+        }
+        if (!ok) GlobalFree(h);
+    }
+    CloseClipboard();
+    return ok;
+}
+
 int ShowDialog(HWND owner, DlgSpec& spec) {
     Register();
     if (spec.buttons.empty()) spec.buttons.push_back({IDOK, L"OK", kDlgPrimary});
@@ -922,10 +877,7 @@ int ShowDialog(HWND owner, DlgSpec& spec) {
     const int w = frame.right - frame.left, h = frame.bottom - frame.top;
     RECT around = work;
     if (ownerShown) GetWindowRect(owner, &around);
-    int x = (around.left + around.right) / 2 - w / 2, y = (around.top + around.bottom) / 2 - h / 2;
-    x = std::max<int>(work.left, std::min<int>(x, work.right - w));
-    y = std::max<int>(work.top, std::min<int>(y, work.bottom - h));
-    SetWindowPos(hwnd, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    CenterOver(hwnd, around, work, w, h);
 
     const bool ownerWasEnabled = ownerShown && IsWindowEnabled(owner);
     if (ownerWasEnabled) EnableWindow(owner, FALSE);

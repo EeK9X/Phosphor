@@ -1,7 +1,6 @@
 #include "picker.h"
 
 #include <dwmapi.h>
-#include <gdiplus.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -9,13 +8,13 @@
 #include <map>
 
 #include "../common/uifont.h"
+#include "../common/sample.h"
 #include "dialog.h"
+#include "draw.h"
 
 namespace phosphor {
 
 namespace {
-
-namespace gp = Gdiplus;
 
 // ---------------------------------------------------------------- drawing shared by both windows
 
@@ -60,67 +59,24 @@ void MakeUi(Ui& ui, UINT dpi) {
     ui.smallH = LineHeight(ui.small);
 }
 
-COLORREF Mix(COLORREF a, COLORREF b, float t) {
-    auto m = [&](int x, int y) { return (BYTE)std::lround(x + (y - x) * t); };
-    return RGB(m(GetRValue(a), GetRValue(b)), m(GetGValue(a), GetGValue(b)), m(GetBValue(a), GetBValue(b)));
-}
-gp::Color Gc(COLORREF c) { return gp::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
-
-void RoundPath(gp::GraphicsPath& path, const RECT& r, float radius) {
-    const float x = (float)r.left, y = (float)r.top, w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
-    const float d = std::max(1.f, std::min({radius * 2, w, h}));
-    path.AddArc(x, y, d, d, 180, 90);
-    path.AddArc(x + w - d, y, d, d, 270, 90);
-    path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-    path.AddArc(x, y + h - d, d, d, 90, 90);
-    path.CloseFigure();
-}
 
 // A rounded rectangle (its own GDI+ pass, so GDI text can be drawn between shapes).
 void Round(HDC dc, const Ui& ui, const RECT& r, float radiusDip, COLORREF fill, COLORREF border = CLR_INVALID) {
     gp::Graphics g(dc);
     g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
-    gp::GraphicsPath path;
-    RoundPath(path, r, radiusDip * ui.s);
-    if (fill != CLR_INVALID) {
-        gp::SolidBrush b(Gc(fill));
-        g.FillPath(&b, &path);
-    }
-    if (border != CLR_INVALID) {
-        RECT e{r.left, r.top, r.right - 1, r.bottom - 1};
-        gp::GraphicsPath edge;
-        RoundPath(edge, e, radiusDip * ui.s - 0.5f);
-        gp::Pen pen(Gc(border), std::max(1.f, ui.s));
-        g.DrawPath(&pen, &edge);
-    }
+    FillRound(g, r, radiusDip * ui.s, fill, border, ui.s);
 }
 
-void FocusRing(HDC dc, const Ui& ui, RECT r, float radiusDip) {
-    const int o = P(ui, 3);
-    InflateRect(&r, o, o);
+void FocusRing(HDC dc, const Ui& ui, const RECT& r, float radiusDip) {
     gp::Graphics g(dc);
     g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
-    gp::GraphicsPath path;
-    RoundPath(path, r, (radiusDip + 3) * ui.s);
-    gp::Pen pen(Gc(Pal().accent), 2 * ui.s);
-    g.DrawPath(&pen, &path);
-}
-
-void Fill(HDC dc, const RECT& r, COLORREF c) {
-    HBRUSH b = CreateSolidBrush(c);
-    FillRect(dc, &r, b);
-    DeleteObject(b);
+    phosphor::FocusRing(g, r, radiusDip * ui.s, Pal().accent, ui.s);
 }
 
 constexpr UINT kLine = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
 constexpr UINT kWrap = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
 
-void Text(HDC dc, const std::wstring& s, RECT r, HFONT f, COLORREF c, UINT flags) {
-    SelectObject(dc, f);
-    SetTextColor(dc, c);
-    DrawTextW(dc, s.c_str(), (int)s.size(), &r, flags | DT_NOPREFIX);
-}
 int TextHeight(HFONT f, const std::wstring& s, int width) {
     HDC dc = CreateCompatibleDC(nullptr);
     SelectObject(dc, f);
@@ -142,18 +98,10 @@ struct Picture {
     std::vector<unsigned> px;
     int w = 0, h = 0;
 };
-void Blit(HDC dc, const RECT& r, const Picture& p) {
-    if (p.px.empty()) return;
-    BITMAPINFO bi{};
-    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-    bi.bmiHeader.biWidth = p.w;
-    bi.bmiHeader.biHeight = -p.h;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    SetDIBitsToDevice(dc, r.left, r.top, p.w, p.h, 0, 0, 0, p.h, p.px.data(), &bi, DIB_RGB_COLORS);
-    HBRUSH br = CreateSolidBrush(Pal().border);
-    FrameRect(dc, &r, br);
-    DeleteObject(br);
+void Blit(HDC dc, const RECT& r, const std::vector<unsigned>& px) {
+    if (px.empty()) return;
+    DrawPixels(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, px);
+    Frame(dc, r, 1, Pal().border);
 }
 void RenderInto(const PickRender& render, int entry, const RECT& r, Picture& p) {
     p.w = r.right - r.left;
@@ -163,52 +111,28 @@ void RenderInto(const PickRender& render, int entry, const RECT& r, Picture& p) 
     if (p.px.size() != (size_t)p.w * p.h) p.px.clear();
 }
 
-// A large sample picture like the CRT model card's: the picture and, at its right, the middle of the color bars
-// enlarged 4 times, so the mask and the lines show (0.37).
+// A large sample picture like the CRT model card's: the picture and its inset at the right, so the mask and the lines
+// show (0.37).
 struct Sample {
-    Picture main, inset;
+    Picture main;
+    SampleInset inset;
+    int insetW = 0;
     int entry = -2;
     bool model = false;
-    RECT crop{};   // in main's pixels
 };
 void RenderSampleInto(const PickRender& render, int entry, const RECT& r, int gap, Sample& out) {
-    const int h = r.bottom - r.top, insetW = std::max(1, h * 64 / 76);
-    RECT main{r.left, r.top, r.right - insetW - gap, r.bottom};
-    RenderInto(render, entry, main, out.main);
-    out.inset = Picture{};
+    out.insetW = std::max(1, (int)(r.bottom - r.top) * 64 / 76);
     out.entry = entry;
-    if (out.main.px.empty()) return;
-    const int w = out.main.w;
-    const int cw = std::max(1, (insetW + 3) / 4), ch = std::max(1, (h + 3) / 4);
-    const int cx = std::clamp((int)(w * 0.30) - cw / 2, 0, std::max(0, w - cw)), cy = std::clamp(h / 2 - ch / 2, 0, std::max(0, h - ch));
-    out.crop = {cx, cy, cx + cw, cy + ch};
-    out.inset.w = insetW;
-    out.inset.h = h;
-    out.inset.px.resize((size_t)insetW * h);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < insetW; ++x)
-            out.inset.px[(size_t)y * insetW + x] = out.main.px[(size_t)std::min(h - 1, cy + y / 4) * w + std::min(w - 1, cx + x / 4)];
+    RenderInto(render, entry, RECT{r.left, r.top, r.right - out.insetW - gap, r.bottom}, out.main);
+    if (!out.main.px.empty()) out.inset = MakeSampleInset(out.main.px, out.main.w, out.main.h, out.insetW);
 }
 void DrawSample(HDC dc, const Ui& ui, const RECT& r, const Sample& smp, HFONT chipFont) {
     if (smp.main.px.empty()) return;
-    RECT main{r.left, r.top, r.left + smp.main.w, r.bottom};
-    RECT inset{r.right - smp.inset.w, r.top, r.right, r.bottom};
-    Blit(dc, main, smp.main);
-    Blit(dc, inset, smp.inset);
-    // Where the inset comes from: a light frame with a dark edge (seen on any color).
-    const int t = std::max(1, P(ui, 1));
-    for (int ring = 0; ring < 2; ++ring) {
-        HBRUSH br = CreateSolidBrush(ring ? RGB(20, 22, 26) : RGB(235, 238, 242));
-        const RECT f{main.left + smp.crop.left - (ring + 1) * t, main.top + smp.crop.top - (ring + 1) * t,
-                     main.left + smp.crop.right + (ring + 1) * t, main.top + smp.crop.bottom + (ring + 1) * t};
-        const RECT edges[4] = {{f.left, f.top, f.right, f.top + t}, {f.left, f.bottom - t, f.right, f.bottom},
-                               {f.left, f.top, f.left + t, f.bottom}, {f.right - t, f.top, f.right, f.bottom}};
-        for (const RECT& e : edges) FillRect(dc, &e, br);
-        DeleteObject(br);
-    }
-    RECT chip{r.right - P(ui, 24), r.bottom - P(ui, 17), r.right - P(ui, 2), r.bottom - P(ui, 2)};
-    Fill(dc, chip, RGB(20, 22, 26));
-    Text(dc, L"4×", chip, chipFont, RGB(220, 224, 230), kLine | DT_CENTER);
+    const SampleInset& in = smp.inset;
+    const RECT main{r.left, r.top, r.left + smp.main.w, r.bottom}, inset{r.right - smp.insetW, r.top, r.right, r.bottom};
+    Blit(dc, main, smp.main.px);
+    Blit(dc, inset, in.px);
+    DrawInsetMarks(dc, RECT{main.left + in.x, main.top + in.y, main.left + in.x + in.w, main.top + in.y + in.h}, inset, chipFont, ui.s);
 }
 
 // A button like the dialogs': primary is filled with the accent.
@@ -233,33 +157,6 @@ void DrawButton(HDC dc, const Ui& ui, const Btn& b, bool hot, bool down, bool fo
 }
 int ButtonWidth(const Ui& ui, const std::wstring& label) {
     return std::max(P(ui, 96), TextWidth(ui.body, label) + P(ui, 36));
-}
-
-void ApplyFrame(HWND hwnd, bool round) {
-    BOOL dark = Pal().dark;
-    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-    COLORREF caption = Pal().surface;
-    DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
-    COLORREF border = Pal().divider;
-    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof(border));
-    if (round) {
-        int pref = 2;   // DWMWCP_ROUND (Windows 11)
-        DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &pref, sizeof(pref));
-    }
-}
-
-void PutOnClipboard(HWND hwnd, const std::wstring& text) {
-    if (!OpenClipboard(hwnd)) return;
-    EmptyClipboard();
-    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-    if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
-        if (void* p = GlobalLock(h)) {
-            memcpy(p, text.c_str(), bytes);
-            GlobalUnlock(h);
-            if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h);
-        } else GlobalFree(h);
-    }
-    CloseClipboard();
 }
 
 std::wstring Lower(std::wstring s) {
@@ -568,7 +465,7 @@ void PaintBrowse(Browse& b, HDC target) {
         tr.bottom = tr.top + th;
         Picture& pic = b.thumbs[e];
         if (pic.w != tw || pic.h != th || pic.px.empty()) RenderInto(b.host->render, e, tr, pic);
-        Blit(dc, tr, pic);
+        Blit(dc, tr, pic.px);
         const int tx = tr.right + P(ui, 12);
         RECT t1{tx, in.top + P(ui, 8), in.right - P(ui, 8), in.top + P(ui, 8) + ui.strongH};
         RECT t2{tx, t1.bottom + P(ui, 2), in.right - P(ui, 8), t1.bottom + P(ui, 2) + ui.smallH};
@@ -812,7 +709,7 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(b->edit, WM_CHAR, wp, lp);
         }
         return 0;
-    case WM_COPY: PutOnClipboard(hwnd, AllText(*b)); return 0;
+    case WM_COPY: CopyToClipboard(hwnd, AllText(*b)); return 0;
     case WM_CTLCOLOREDIT: {
         HDC edc = (HDC)wp;
         SetTextColor(edc, Pal().text);
@@ -1231,7 +1128,7 @@ LRESULT CALLBACK PickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (PickerKey(*k, wp)) return 0;
         break;
     case WM_GETDLGCODE: return DLGC_WANTALLKEYS;
-    case WM_COPY: PutOnClipboard(hwnd, AllText(*k)); return 0;
+    case WM_COPY: CopyToClipboard(hwnd, AllText(*k)); return 0;
     case WM_COMMAND: {
         const int id = LOWORD(wp);
         if (id == kPickKeep) PressPicker(*k, kPHitKeep);
@@ -1282,7 +1179,7 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
         return -1;
     }
     MakeUi(b.ui, GetDpiForWindow(hwnd));
-    ApplyFrame(hwnd, false);
+    ApplyFrame(hwnd);
     b.edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd,
                              (HMENU)(INT_PTR)5000, GetModuleHandleW(nullptr), nullptr);
     SendMessageW(b.edit, WM_SETFONT, (WPARAM)b.ui.body, FALSE);
@@ -1297,10 +1194,7 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
     const int h = std::min<int>(frame.bottom - frame.top, work.bottom - work.top);
     RECT around = work;
     if (ownerShown) GetWindowRect(owner, &around);
-    int x = (around.left + around.right) / 2 - w / 2, y = (around.top + around.bottom) / 2 - h / 2;
-    x = std::max<int>(work.left, std::min<int>(x, work.right - w));
-    y = std::max<int>(work.top, std::min<int>(y, work.bottom - h));
-    SetWindowPos(hwnd, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    CenterOver(hwnd, around, work, w, h);
     Layout(b);
     EnsureVisible(b);
 
@@ -1346,7 +1240,9 @@ bool PickOverGame(HWND owner, PickerHost& host) {
         return false;
     }
     MakeUi(k.ui, GetDpiForWindow(hwnd));
-    ApplyFrame(hwnd, true);
+    ApplyFrame(hwnd);
+    const int round = 2;   // DWMWCP_ROUND (Windows 11)
+    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
     LayoutPicker(k, work.bottom - work.top - 2 * P(k.ui, 24));
     SelectApplied(k);
     // TV style: the bottom left corner of the game's screen.

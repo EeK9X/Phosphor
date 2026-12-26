@@ -95,6 +95,42 @@ TEST("HDR output: switched off for a game, it stays off when the default setting
     DeleteSettingsSection(L"hdrgame.exe");
 }
 
+TEST("saving settings writes only what changed and leaves the rest of the file alone") {
+    const std::wstring ini = g_dir + L"\\phosphor.ini";
+    auto put = [&](const wchar_t* key, const wchar_t* value) { WritePrivateProfileStringW(L"saved.exe", key, value, ini.c_str()); };
+    auto get = [&](const wchar_t* key) {
+        wchar_t v[32] = {};
+        GetPrivateProfileStringW(L"saved.exe", key, L"none", v, 32, ini.c_str());
+        return std::wstring(v);
+    };
+    Settings s;
+    s.glow = 0.4f;
+    SaveSettingsSection(L"saved.exe", s);
+    const std::wstring glow = get(L"glow"), mask = get(L"mask_type");
+    put(L"own_note", L"keep me");
+    put(L"mask", L"2");   // a key from an old version
+    put(L"mask_type", L"0 ; typed by hand");
+    put(L"GLOW", L"0.1");   // names count in any case
+    SaveSettingsSection(L"saved.exe", s);
+    CHECK(get(L"glow") == glow);
+    CHECK(get(L"mask_type") == mask);
+    CHECK(get(L"mask") == L"none");
+    CHECK(get(L"own_note") == L"keep me");
+
+    // The same settings again: the file isn't written at all.
+    const FILETIME old{0, 0x01D00000};
+    FILETIME now{};
+    HANDLE f = CreateFileW(ini.c_str(), FILE_WRITE_ATTRIBUTES, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(SetFileTime(f, nullptr, nullptr, &old));
+    CloseHandle(f);
+    SaveSettingsSection(L"saved.exe", s);
+    f = CreateFileW(ini.c_str(), FILE_READ_ATTRIBUTES, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(GetFileTime(f, nullptr, nullptr, &now));
+    CloseHandle(f);
+    CHECK(CompareFileTime(&old, &now) == 0);
+    DeleteSettingsSection(L"saved.exe");
+}
+
 TEST("versions compare by number, not by text") {
     CHECK_EQ(CompareVersions(L"0.10.0", L"0.9.4"), 1);
     CHECK_EQ(CompareVersions(L"0.9.4", L"0.10.0"), -1);

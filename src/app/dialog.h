@@ -85,4 +85,9 @@ int ShowDialog(HWND owner, DlgSpec& spec);
 void ShowMessage(HWND owner, DlgIcon icon, const std::wstring& heading, const std::wstring& text,
                  const std::wstring& note = {});
 
+// Shared with the preset windows (picker.cpp) and the main window.
+void ApplyFrame(HWND hwnd);   // title bar and border in the dialogs' colors
+void CenterOver(HWND hwnd, const RECT& around, const RECT& work, int w, int h);   // kept inside work
+bool CopyToClipboard(HWND owner, const std::wstring& text);
+
 }  // namespace phosphor

@@ -10,6 +10,7 @@
 #include <iterator>
 
 #include "../app/anticheat.h"
+#include "../common/text.h"
 
 namespace phosphor::linux_game {
 namespace {
@@ -19,11 +20,6 @@ namespace {
 const char* const kValveAntiCheatApps[] = {
     "10", "20", "30", "40", "50", "60", "70", "80", "240", "300", "320", "360", "440", "500", "550", "570", "730",
     "4000", "17500", "17520", "222880", "224260", "1422450"};
-
-std::string Lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
 
 bool IsWindowsExe(const std::string& path) {
     return path.size() > 4 && Lower(path.substr(path.size() - 4)) == ".exe";

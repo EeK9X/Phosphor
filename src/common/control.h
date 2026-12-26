@@ -26,7 +26,7 @@ constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = g
 constexpr unsigned kMsgScreenGame = 0x8000 + 0x51;
 
 // kEventPresetPrev / kEventPresetNext (0.37): the in-game preset shortcuts; the app applies the preset.
-enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventSwapchain = 4, kEventPresetPrev = 5, kEventPresetNext = 6 };
+enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventPresetPrev = 5, kEventPresetNext = 6 };
 
 struct LiveSettings {             // fixed-size copy of phosphor::Settings
     uint32_t enabled;

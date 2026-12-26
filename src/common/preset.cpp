@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "text.h"
+
 namespace phosphor {
 
 namespace {
@@ -89,19 +91,6 @@ std::string ValueText(const Settings& s, const LookKey& k) {
         case kBool: return s.*(k.b) ? "1" : "0";
     }
     return {};
-}
-
-std::string Trim(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t");
-    if (a == std::string::npos) return {};
-    size_t b = s.find_last_not_of(" \t");
-    return s.substr(a, b - a + 1);
-}
-
-std::string Lower(std::string s) {
-    for (char& c : s)
-        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-    return s;
 }
 
 // ---------------------------------------------------------------- UTF-8

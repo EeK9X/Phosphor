@@ -74,7 +74,6 @@ void StayOut(const std::string& why);
 bool Active();
 // The user's on/off state (settings, Ctrl+F10, the app); false while the compare shortcut is held.
 bool Enabled();
-Settings CurrentSettings();
 // The game's HDR settings, without copying all of them (asked once per present).
 struct HdrSettings {
     bool on = false;         // the "HDR" switch
