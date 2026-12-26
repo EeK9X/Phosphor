@@ -1,5 +1,23 @@
 # Changes
 
+## 0.4.13
+
+- Dragging a scroll bar while the page becomes shorter than the view ended the app. Now the page stands at its top.
+- A drop-down list that became shorter while it was open could answer a line that is gone, and a `List` a selected row that is gone.
+- When another program asks the app to end (`taskkill` without `/f`), it ends, with `Event::Exit`. It went on without its tray icon, and a new start did nothing.
+- Signing out or shutting down with a question or file picker open: it is answered with Cancel, so `Event::Exit` reaches the app.
+- A maximized window fills screens wider than `largest`.
+- The smallest window size is never more than the screen.
+- A drag ends when a question opens during it.
+- A new text size while the window is minimized, maximized or full screen: it gets its size when it is back to normal.
+- Changing the text of the tray icon no longer loads the icon again each time.
+
+## 0.4.12
+
+- `Capture::start` takes one thing more, first: whether the app can use the keys (`|_| true` for all). Refused ones come as `Caught::Unknown` and the capture goes on, so a held Ctrl still counts for the next key. An app that started a new capture after a key it refuses drops that and gives its check here.
+- Ctrl, Alt, Shift or Win held since before the capture started goes with the next key.
+- Letting go of a modifier after a key that isn't supported no longer counts as choosing that modifier.
+
 ## 0.4.11
 
 - After "Start fresh" and a place for the copy where older settings are, the app doesn't ask about those again. It starts with defaults, and the older ones are kept as "settings (previous)" at the first save. The same at the next start when nothing was saved.

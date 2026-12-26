@@ -32,7 +32,7 @@ use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface};
 
 use crate::hook::{self, Hook, Inside};
-use crate::{attached, d3d12, lock, others, screen};
+use crate::{attached, d3d12, lock, others, present, screen};
 
 const HDR_FORMAT: DXGI_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT;
 const NORMAL_SPACE: DXGI_COLOR_SPACE_TYPE = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
@@ -139,6 +139,7 @@ fn stand_in_format(object: *mut c_void) -> Option<DXGI_FORMAT> {
 }
 
 fn forget(swap: usize) {
+    present::settle(swap);
     let mut records = records_mut();
     let found = records.iter().position(|r| r.swap == swap).map(|i| records.swap_remove(i));
     ANY.store(!records.is_empty(), Release);
@@ -383,6 +384,7 @@ fn drop_stand_ins(swap: &IDXGISwapChain) -> bool {
 /// A resize of the game's. Converts the swap chain, keeps it converted, or puts the game's own format back.
 fn resize(swap: &IDXGISwapChain, call: &Resize) -> HRESULT {
     let was = game_format(swap);
+    present::settle(swap.as_raw() as usize);
     if was.is_some() && !drop_stand_ins(swap) {
         return DXGI_ERROR_INVALID_CALL;
     }

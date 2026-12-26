@@ -225,6 +225,30 @@ if has game; then
     stop
 fi
 
+if has game; then
+    ready '[app]\r\n[default]\r\ncrt_model=1\r\n'
+    cp "$BIN/dx11game.exe" "$OUT/game/second.exe"
+    second() { (cd "$OUT/game" && exec wine second.exe --api d3d10 --frames 1000000 >/dev/null 2>&1) & ui "fore=DX10 Test Game" sleep=1500; }
+    start
+    second; ui own=5:1 press=10 press=20 own=11:1 press=11 press=54 sleep=300 press=48 sleep=300 own=6:0
+    SECOND=$(md5sum "$D/Profiles/second.exe.ini")
+    wine taskkill /f /im second.exe >/dev/null 2>&1; ui own=5:0
+    game; ui own=5:1 press=10 press=20 own=11:1 press=11 press=53 sleep=300 press=48 sleep=300 own=6:0
+    OWN=$(ui own=3)
+    ui max maxed=1 press=41 own=7:1 maxed=0 sleep=600 key=40 sleep=300
+    PICKED=$(ui own=3) PID=$(ui own=10)
+    second
+    wine taskkill /f /im dx11game.exe >/dev/null 2>&1
+    check "two games: the second one runs on" "[ \"\$(ui own=10)\" != '$PID' ] && ui own=5:1"
+    check "two games, Pick over the game: the look picked" "[ '$PICKED' != '$OWN' ] && [ \"\$(ui own=3)\" = '$PICKED' ]"
+    ui press=752 sleep=500 press=753 own=7:0
+    check "two games, Undo: the first game" "[ \"\$(ui own=3)\" = '$OWN' ]"
+    check "two games, Undo: the second game" "[ \"\$(md5sum '$D/Profiles/second.exe.ini')\" = '$SECOND' ]"
+    check "a maximized window comes back maximized" "ui maxed=1"
+    wine taskkill /f /im second.exe >/dev/null 2>&1
+    stop
+fi
+
 if has hdr; then
     echo "== Windows HDR (a file stands in for the screen)"
     SCREEN=$OUT/screen.txt SRC=$ROOT/build/rust-src
@@ -357,6 +381,14 @@ if has library; then
     index 1 grille.phosphor
     ui cmd=9105 sleep=1500; shot library-older; ui dialog=2
     check "an older library is refused" "[ -f '$L/slot.phosphor' ]"
+    quit; ready; start
+    one console-snes-rgb-pvm.phosphor "Console: SNES" mask_type=2; index 3 console-snes-rgb-pvm.phosphor
+    cp "$BIN/dx11game.exe" "$OUT/game/snes9x.exe"
+    (cd "$OUT/game" && exec wine snes9x.exe --frames 1000000 >/dev/null 2>&1) &
+    ui "fore=DX11 Test Game" sleep=1500 press=10 press=20 own=11:1 sleep=300; shot library-suggestion
+    ui press=23 sleep=2000 dialog=10 sleep=1000; shot library-got
+    check "Get it on a suggested preset adds it, then tries it in the game" "[ -f '$L/console-snes-rgb-pvm.phosphor' ] && ui nodialog own=0:2 own=6:1"
+    wine taskkill /f /im snes9x.exe >/dev/null 2>&1
     kill $WEB; unset PHOSPHOR_TEST_LIBRARY_SERVER
     quit
 fi

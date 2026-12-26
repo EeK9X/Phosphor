@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "appkit"
-version = "0.4.11"
+version = "0.4.13"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "phosphor-app"
-version = "0.48.0-rust.2"
+version = "0.48.0-rust.3"
 dependencies = [
  "appkit",
  "phosphor-core",

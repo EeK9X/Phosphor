@@ -35,13 +35,14 @@ const OFF: u32 = 201;
 const BOX: u32 = 202;
 const SHOW: u32 = 1;
 const HIDE: u32 = 2;
-const EXIT: u32 = 3;
+const SMALLER: u32 = 3;
 const ASK: u32 = 4;
 const MENU: u32 = 5;
 const TYPE: u32 = 6;
 const GREEN: u32 = 7;
 const STANDARD: u32 = 8;
 const PANEL: u32 = 9;
+const SHORT: u32 = 20;
 const AREA: u32 = 300;
 const SLIDER: u32 = 301;
 const LIST: u32 = 400;
@@ -59,6 +60,7 @@ struct Page {
     drags: isize,
     value: f32,
     picked: usize,
+    short: bool,
 }
 
 impl App for Page {
@@ -73,7 +75,7 @@ impl App for Page {
             ui.enabled(false, |ui| ui.button(OFF, rect(140.0, v.y + 20.0, 100.0, 32.0), "Off", Kind::Normal));
             ui.tip("Why it is off");
             ui.text_box(BOX, rect(260.0, v.y + 20.0, 200.0, 32.0), &mut self.typed, TextBox::default());
-            2000.0
+            if self.short { 300.0 } else { 2000.0 }
         });
         if self.panel {
             ui.panel(2, 400.0, 200.0, |ui, r| {
@@ -86,7 +88,7 @@ impl App for Page {
                 if let Some(v) = ui.slider(SLIDER, s, (0.0, 100.0), 1.0, self.value, "") {
                     self.value = v;
                 }
-                let items: Vec<String> = (0..40).map(|i| i.to_string()).collect();
+                let items: Vec<String> = (0..if self.short { 5 } else { 40 }).map(|i| i.to_string()).collect();
                 let items: Vec<&str> = items.iter().map(String::as_str).collect();
                 if let Some(i) = ui.dropdown(LIST, rect(r.x + 20.0, r.y + 100.0, 200.0, 32.0), &items, self.picked) {
                     self.picked = i;
@@ -103,7 +105,11 @@ impl App for Page {
         match e {
             Event::Command(SHOW) => host.show(),
             Event::Command(HIDE) | Event::Close => host.hide(),
-            Event::Command(EXIT) => host.exit(),
+            Event::Command(SMALLER) => {
+                theme::set(Mode::Dark, 85);
+                host.apply_look();
+            }
+            Event::Command(SHORT) => self.short = !self.short,
             Event::Command(TYPE) => host.focus(BOX),
             Event::Command(PANEL) => {
                 (self.panel, self.drags, self.value, self.picked) = (!self.panel, 0, 50.0, 30);
@@ -206,6 +212,9 @@ fn steps() {
     send(h, WM_TEST_PRESS, 9999);
     // SAFETY: as above.
     assert!(unsafe { IsZoomed(h) }.as_bool());
+    // SAFETY: reads a number.
+    let screen = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    assert!(place_of(h).2 >= screen, "maximized: {} of {screen}", place_of(h).2);
     assert!(q(query::VIEW_H) >= MIN_H as isize - 1, "maximized: view {}", q(query::VIEW_H));
     command(HIDE);
     command(SHOW);
@@ -369,6 +378,12 @@ fn steps() {
     }
     click(40.0, top + 4.0 + 16.0);
     assert_eq!(own(8), 14, "8 at the top, then three turns of two lines");
+    // The list becomes shorter while it is open: a line that is gone can't be chosen.
+    click(40.0, 110.0);
+    command(SHORT);
+    click(40.0, top + 4.0 + 16.0 + 32.0 * 6.0);
+    assert_eq!(own(8), 14);
+    command(SHORT);
     command(PANEL);
 
     // Timers don't pile up while a question is open.
@@ -378,6 +393,57 @@ fn steps() {
     post(d, WM_COMMAND, OK as usize, 0);
     wait(300);
     assert!(own(3) <= 2, "{} timers at once", own(3));
+
+    // The scroll bar follows the mouse. The page can become shorter than the view meanwhile.
+    let bar = |msg: u32, y: f32| {
+        let (x, y) = (((own(1) as f32 - 5.0) * s) as isize, (y * s) as isize);
+        // SAFETY: a message without pointers.
+        unsafe { SendMessageW(h, msg, None, Some(LPARAM(y << 16 | x))) };
+        send(h, WM_TEST_PRESS, 9999); // draws
+    };
+    bar(WM_MOUSEMOVE, 50.0);
+    bar(WM_LBUTTONDOWN, 50.0);
+    bar(WM_MOUSEMOVE, 150.0);
+    let at = q(query::SCROLL);
+    assert!(at > 0);
+    command(SHORT);
+    send(h, WM_TEST_PRESS, 9999); // draws
+    bar(WM_MOUSEMOVE, 160.0);
+    bar(WM_MOUSEMOVE, 170.0);
+    assert_eq!(q(query::SCROLL), 0);
+    command(SHORT);
+    send(h, WM_TEST_PRESS, 9999); // draws
+    // A question that opens during the drag ends it. The end of the Windows session answers the question.
+    bar(WM_MOUSEMOVE, 150.0);
+    assert_eq!(q(query::SCROLL), at);
+    post(tray, WM_COMMAND, ASK as usize, 0);
+    find("TDialog");
+    wait(300);
+    assert_eq!(send(tray, WM_QUERYENDSESSION, 0), 1);
+    // Wine takes two seconds to take a window off the screen.
+    // SAFETY: the class name is a constant.
+    let gone = || unsafe { FindWindowW(windows::core::w!("TDialog"), None) }.is_err();
+    assert!((0..50).any(|_| {
+        wait(100);
+        gone()
+    }));
+    bar(WM_MOUSEMOVE, 250.0);
+    assert_eq!(q(query::SCROLL), at);
+
+    // A new text size while the window is minimized: its size comes when the window is back.
+    // SAFETY: a window of this program.
+    unsafe { _ = ShowWindow(h, SW_MINIMIZE) };
+    command(SMALLER);
+    // SAFETY: as above.
+    assert!(unsafe { IsIconic(h) }.as_bool());
+    // SAFETY: as above.
+    unsafe { _ = ShowWindow(h, SW_RESTORE) };
+    wait(300);
+    let back = place_of(h);
+    assert_ne!((back.2, back.3), (home.2, home.3));
+    command(HIDE);
+    command(SHOW);
+    assert_eq!((back.2, back.3), (place_of(h).2, place_of(h).3));
 }
 
 #[test]
@@ -392,11 +458,11 @@ fn a_window_from_start_to_end() {
     });
     let user = std::thread::spawn(|| {
         let done = std::panic::catch_unwind(steps);
-        send(find("appkit-window-test.Tray"), WM_COMMAND, EXIT as usize);
+        // Another program asks the app to end, as taskkill does.
+        send(find("appkit-window-test.Tray"), WM_CLOSE, 0);
         done
     });
-    let options =
-        Options { design: DESIGN, min_h: MIN_H, maximize: true, largest: f32::INFINITY, ..Options::default() };
+    let options = Options { design: DESIGN, min_h: MIN_H, maximize: true, largest: 1.0, ..Options::default() };
     window::run(&INFO, options, |_| Page::default());
     assert!(user.join().unwrap().is_ok());
 }

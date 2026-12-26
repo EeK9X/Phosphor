@@ -168,7 +168,7 @@ pub enum Caught {
     Keys(Chord),
     /// Esc alone.
     Canceled,
-    /// A key without a name here.
+    /// A key without a name here, or keys the app refuses. The capture goes on: the next key counts.
     Unknown,
 }
 
@@ -179,8 +179,10 @@ struct Reader {
     /// Keys that went down while reading. Only their releases are ours: the release of the Enter that started the
     /// capture still reaches the window.
     down: Vec<VIRTUAL_KEY>,
-    /// Held before the start: their repeats are not a choice.
+    /// Held before the start: their repeats are not a choice, but a modifier among them goes with the next key.
     held: Vec<VIRTUAL_KEY>,
+    /// A key pressed with these modifiers was refused: letting go of them is not a choice either.
+    refused: bool,
 }
 
 fn modifier(vk: VIRTUAL_KEY) -> Option<VIRTUAL_KEY> {
@@ -194,8 +196,9 @@ fn modifier(vk: VIRTUAL_KEY) -> Option<VIRTUAL_KEY> {
 }
 
 impl Reader {
-    /// Returns whether the key is hidden from other programs, and a result.
-    fn key(&mut self, vk: VIRTUAL_KEY, down: bool) -> (bool, Option<Caught>) {
+    /// Returns whether the key is hidden from other programs, and a result. `accept`: whether the app takes these keys.
+    fn key(&mut self, vk: VIRTUAL_KEY, down: bool, accept: &dyn Fn(&Chord) -> bool) -> (bool, Option<Caught>) {
+        let check = |c: Chord| if accept(&c) { Caught::Keys(c) } else { Caught::Unknown };
         if let Some(i) = self.held.iter().position(|&k| k == vk) {
             if !down {
                 self.held.remove(i);
@@ -207,8 +210,14 @@ impl Reader {
                 return (false, None);
             };
             self.down.remove(i);
-            let only_mods = modifier(vk).is_some() && !self.mods.is_empty();
-            return (true, only_mods.then(|| Caught::Keys(self.chord(None))));
+            let Some(m) = modifier(vk) else { return (true, None) };
+            let caught = (!self.refused).then(|| check(self.chord(None)));
+            // The app may go on after a refused choice: what is up now no longer counts.
+            if !self.down.iter().any(|&k| modifier(k) == Some(m)) {
+                self.mods.retain(|&k| k != m);
+            }
+            self.refused = (self.refused || caught == Some(Caught::Unknown)) && !self.mods.is_empty();
+            return (true, caught);
         }
         if !self.down.contains(&vk) {
             self.down.push(vk);
@@ -220,16 +229,18 @@ impl Reader {
             return (true, None);
         }
         let caught = match vk {
-            VK_ESCAPE if self.mods.is_empty() => Caught::Canceled,
-            _ if name(vk).is_some() => Caught::Keys(self.chord(Some(vk))),
+            VK_ESCAPE if self.chord(None).0.is_empty() => Caught::Canceled,
+            _ if name(vk).is_some() => check(self.chord(Some(vk))),
             _ => Caught::Unknown,
         };
+        self.refused |= caught == Caught::Unknown && !self.mods.is_empty();
         (true, Some(caught))
     }
 
     fn chord(&self, main: Option<VIRTUAL_KEY>) -> Chord {
         let order = [VK_LWIN, VK_CONTROL, VK_MENU, VK_SHIFT];
-        Chord(order.into_iter().filter(|k| self.mods.contains(k)).chain(main).collect())
+        let held = |m| self.mods.contains(&m) || self.held.iter().any(|&k| modifier(k) == Some(m));
+        Chord(order.into_iter().filter(|&m| held(m)).chain(main).collect())
     }
 }
 
@@ -237,6 +248,7 @@ struct Running {
     hook: HHOOK,
     reader: Reader,
     finished: bool,
+    accept: Box<dyn Fn(&Chord) -> bool>,
     tell: Box<dyn Fn(Caught)>,
 }
 
@@ -251,15 +263,20 @@ thread_local! {
 pub struct Capture(());
 
 impl Capture {
-    /// `tell` is called on this thread, during the key press; post a message from it.
-    pub fn start(tell: impl Fn(Caught) + 'static) -> Option<Capture> {
+    /// `accept`: whether the app can use these keys. Refused ones come as [`Caught::Unknown`] and the capture goes on,
+    /// with the modifiers still held. Don't start a new one instead. `tell` gets the result. Both are called on this
+    /// thread, during the key press: post a message from `tell`.
+    pub fn start(accept: impl Fn(&Chord) -> bool + 'static, tell: impl Fn(Caught) + 'static) -> Option<Capture> {
         RUNNING.with(|r| r.take().map(|old| unhook(&old)));
         // SAFETY: the hook function lives as long as the program, and the hook is removed in drop.
         let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), Some(instance()), 0) }.ok()?;
+        // The hook gets left and right modifiers, never these: they would count as held for ever.
+        let either = |k: &VIRTUAL_KEY| [VK_SHIFT, VK_CONTROL, VK_MENU].contains(k);
         // SAFETY: reads which keys are down.
-        let held = (8..255).map(VIRTUAL_KEY).filter(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0).collect();
+        let is_down = |k: &VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) } < 0;
+        let held = (8..255).map(VIRTUAL_KEY).filter(|k| !either(k) && is_down(k)).collect();
         let reader = Reader { held, ..Default::default() };
-        let running = Running { hook, reader, finished: false, tell: Box::new(tell) };
+        let running = Running { hook, reader, finished: false, accept: Box::new(accept), tell: Box::new(tell) };
         RUNNING.with(|r| *r.borrow_mut() = Some(running));
         Some(Capture(()))
     }
@@ -290,7 +307,7 @@ extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if k.flags.contains(LLKHF_INJECTED) {
                 return None;
             }
-            let (mut hide, mut caught) = r.reader.key(VIRTUAL_KEY(k.vkCode as u16), down);
+            let (mut hide, mut caught) = r.reader.key(VIRTUAL_KEY(k.vkCode as u16), down, &*r.accept);
             if r.finished {
                 // Only the rest of the caught keys is hidden now.
                 caught = None;
@@ -344,7 +361,7 @@ mod tests {
         let mut r = Reader::default();
         let (mut hidden, mut out) = (Vec::new(), Vec::new());
         for &(k, down) in events {
-            let (h, c) = r.key(k, down);
+            let (h, c) = r.key(k, down, &|_| true);
             hidden.push(h);
             out.extend(c);
         }
@@ -363,8 +380,38 @@ mod tests {
         assert_eq!(read(&[(VK_SLEEP, true)]).1, [Caught::Unknown]);
         // Enter started it and is still down: its repeats don't count, its release goes through.
         let mut r = Reader { held: vec![VK_RETURN], ..Default::default() };
-        assert_eq!(r.key(VK_RETURN, true), (true, None));
-        assert_eq!(r.key(VK_RETURN, false), (false, None));
-        assert!(r.key(VK_RETURN, true).1.is_some());
+        assert_eq!(r.key(VK_RETURN, true, &|_| true), (true, None));
+        assert_eq!(r.key(VK_RETURN, false, &|_| true), (false, None));
+        assert!(r.key(VK_RETURN, true, &|_| true).1.is_some());
+    }
+
+    #[test]
+    fn a_refused_key_doesnt_forget_held_modifiers() {
+        let k = VIRTUAL_KEY(b'K' as u16);
+        let chord = |s: &str| Some(Caught::Keys(Chord::parse(s).unwrap()));
+        let no_caps = |c: &Chord| !c.0.contains(&VK_CAPITAL) && c.0 != [VK_SHIFT];
+        let mut r = Reader::default();
+        r.key(VK_LCONTROL, true, &no_caps);
+        for refused in [VK_CAPITAL, VK_SLEEP] {
+            assert_eq!(r.key(refused, true, &no_caps), (true, Some(Caught::Unknown)));
+            assert_eq!(r.key(refused, false, &no_caps), (true, None));
+        }
+        assert_eq!(r.key(k, true, &no_caps).1, chord("Ctrl+K"));
+        r.key(k, false, &no_caps);
+        // Let go after a refused key: not a choice, and Ctrl doesn't stay for the next key.
+        r.key(VK_CAPITAL, true, &no_caps);
+        assert_eq!(r.key(VK_LCONTROL, false, &no_caps), (true, None));
+        assert_eq!(r.key(k, true, &no_caps).1, chord("K"));
+        // A modifier the app refuses alone, and one it takes.
+        r.key(VK_LSHIFT, true, &no_caps);
+        assert_eq!(r.key(VK_LSHIFT, false, &no_caps).1, Some(Caught::Unknown));
+        r.key(VK_RCONTROL, true, &no_caps);
+        assert_eq!(r.key(VK_RCONTROL, false, &no_caps).1, chord("Ctrl"));
+        // Held since before the start.
+        let mut r = Reader { held: vec![VK_LCONTROL], ..Default::default() };
+        assert_eq!(r.key(VK_LCONTROL, true, &no_caps), (true, None));
+        assert_eq!(r.key(k, true, &no_caps).1, chord("Ctrl+K"));
+        assert_eq!(r.key(VK_LCONTROL, false, &no_caps), (false, None));
+        assert_eq!(r.key(k, true, &no_caps).1, chord("K"));
     }
 }

@@ -26,6 +26,6 @@ pub mod suggest;
 pub mod text;
 
 /// The version of the C++ app this was made from, then the preview's own number.
-pub const VERSION: &str = "0.48.0-rust.2";
+pub const VERSION: &str = "0.48.0-rust.3";
 /// Presets compare this with their `min_version`.
 pub const BASE_VERSION: &str = "0.48.0";

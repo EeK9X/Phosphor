@@ -151,6 +151,15 @@ impl StatusBlock {
         self.sequence.fetch_add(1, Release);
     }
 
+    /// Only what the shortcuts change.
+    pub fn write_switches(&self, filter_on: bool, mask: i32) {
+        self.sequence.fetch_add(1, AcqRel);
+        fence(Release);
+        self.filter_on.store(filter_on.into(), Relaxed);
+        self.mask.store(mask.cast_unsigned(), Relaxed);
+        self.sequence.fetch_add(1, Release);
+    }
+
     pub fn read(&self) -> Option<Status> {
         if self.magic.load(Acquire) != MAGIC {
             return None;
@@ -207,5 +216,7 @@ mod tests {
         block.write(&s);
         assert_eq!(block.read(), Some(s));
         assert_eq!(block.api(), Some(Api::D3D11));
+        block.write_switches(false, 1);
+        assert_eq!(block.read(), Some(Status { filter_on: false, mask: 1, ..s }));
     }
 }

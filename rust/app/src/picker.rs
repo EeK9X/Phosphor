@@ -8,7 +8,8 @@ use phosphor_core::preset::split_name;
 use phosphor_core::settings::Settings;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsZoomed, SW_RESTORE, SWP_NOACTIVATE, SetWindowPos, ShowWindow,
+    GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsZoomed, SW_MAXIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowPos, ShowWindow,
 };
 
 use crate::Phosphor;
@@ -25,8 +26,9 @@ const HEIGHT: f32 = 268.0;
 
 pub struct Picker {
     before: Settings,
-    /// Where the window was.
+    /// Where the window was, and whether it was maximized.
     place: RECT,
+    maximized: bool,
     /// 0: the CRT models, then the groups of presets.
     group: usize,
 }
@@ -39,20 +41,22 @@ impl Phosphor {
         let active = self.active_preset();
         let groups = self.preset_groups();
         let group = active.and_then(|a| groups.iter().position(|g| g.items.contains(&a))).map_or(0, |i| i + 1);
-        let mut place = RECT::default();
-        // SAFETY: our own window and structure.
-        unsafe {
-            if IsZoomed(window).as_bool() {
-                _ = ShowWindow(window, SW_RESTORE);
-            }
-            _ = GetWindowRect(window, &mut place);
+        // SAFETY: our own window.
+        let maximized = unsafe { IsZoomed(window) }.as_bool();
+        if maximized {
+            // SAFETY: as above.
+            _ = unsafe { ShowWindow(window, SW_RESTORE) };
         }
-        self.picker = Some(Picker { before: self.editor.now, place, group });
+        self.picker = Some(Picker { before: self.editor.now, place: window_rect(window), maximized, group });
         let game = self.engine.current.as_ref().filter(|_| self.selected_runs()).map(|c| c.program.window).filter(|w| *w != 0);
         let game = game.map(|w| HWND(std::ptr::without_provenance_mut(w)));
         let area = appkit::sys::work_area(game.or(Some(window)));
-        let width = (place.right - place.left).min(area.right - area.left);
-        let title = place.bottom - place.top - client_height(window);
+        // Goes there first: on a screen with another scale Windows changes its size.
+        // SAFETY: moves our own window.
+        unsafe { _ = SetWindowPos(window, None, area.left + 16, area.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+        let r = window_rect(window);
+        let width = (r.right - r.left).min(area.right - area.left);
+        let title = r.bottom - r.top - client_height(window);
         let height = title + (HEIGHT * width as f32 / self.host_width()).round() as i32;
         let (x, y) = (area.left + 16, area.bottom - height - 16);
         // SAFETY: moves our own window.
@@ -68,10 +72,10 @@ impl Phosphor {
 
     pub fn close_picker(&mut self) {
         let (Some(p), Some(window)) = (self.picker.take(), self.host.main_window()) else { return };
-        let r = p.place;
-        // SAFETY: as above.
-        unsafe {
-            _ = SetWindowPos(window, Some(HWND_NOTOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
+        put_back(window, &p.place);
+        if p.maximized {
+            // SAFETY: our own window.
+            _ = unsafe { ShowWindow(window, SW_MAXIMIZE) };
         }
         self.host.repaint();
     }
@@ -158,9 +162,66 @@ impl Phosphor {
     }
 }
 
+fn window_rect(window: HWND) -> RECT {
+    let mut r = RECT::default();
+    // SAFETY: our own window and structure.
+    unsafe { _ = GetWindowRect(window, &mut r) };
+    r
+}
+
+/// Twice: when it comes from a screen with another scale, Windows changes its size on the way.
+fn put_back(window: HWND, r: &RECT) {
+    for _ in 0..2 {
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        // SAFETY: moves our own window.
+        unsafe { _ = SetWindowPos(window, Some(HWND_NOTOPMOST), r.left, r.top, w, h, SWP_NOACTIVATE) };
+    }
+}
+
 fn client_height(window: HWND) -> i32 {
     let mut r = RECT::default();
     // SAFETY: our own window and structure.
     unsafe { _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(window, &mut r) };
     r.bottom
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    use windows::core::w;
+
+    /// Stands in for two screens: past x = 1000 everything is twice as large.
+    unsafe extern "system" fn two_scales(window: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        // SAFETY: Windows passes a WINDOWPOS with this message, and the window is our own.
+        unsafe {
+            if msg == WM_WINDOWPOSCHANGED {
+                let p = *(lp.0 as *const WINDOWPOS);
+                let large = isize::from(p.x >= 1000);
+                if SetWindowLongPtrW(window, GWLP_USERDATA, large) != large {
+                    let (w, h) = if large == 1 { (p.cx * 2, p.cy * 2) } else { (p.cx / 2, p.cy / 2) };
+                    _ = SetWindowPos(window, None, p.x, p.y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            }
+            DefWindowProcW(window, msg, wp, lp)
+        }
+    }
+
+    #[test]
+    fn the_window_comes_back_at_its_size_from_a_screen_with_another_scale() {
+        // SAFETY: a window of this test, with a procedure and texts that outlive it.
+        unsafe {
+            let name = w!("PhosphorTwoScales");
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(two_scales), lpszClassName: name, ..Default::default() });
+            let window = CreateWindowExW(WINDOW_EX_STYLE(0), name, None, WS_POPUP, 10, 10, 400, 300, None, None, None, None);
+            let window = window.unwrap();
+            let place = window_rect(window);
+            _ = SetWindowPos(window, None, 1200, 10, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            assert_eq!(window_rect(window).right, 2000);
+            put_back(window, &place);
+            assert_eq!(window_rect(window), place);
+            _ = DestroyWindow(window);
+        }
+    }
 }

@@ -334,18 +334,19 @@ impl Phosphor {
         // Closed in the meantime: the answer isn't wanted any more.
         let Some(Panel::Checking(check)) = self.panels.last() else { return };
         let Some(answer) = check.answer() else { return };
+        let then = std::mem::take(&mut self.try_after);
         self.close_panel();
         match answer {
             Err(why) => self.say("Couldn't get new presets", &format!("{why}\n\nNothing was changed.")),
-            Ok(found) => self.offer(&found),
+            Ok(found) => self.offer(&found, then),
         }
-        let then = std::mem::take(&mut self.try_after);
         if then {
             self.try_suggestion(false);
         }
     }
 
-    fn offer(&mut self, found: &Found) {
+    /// `then`: the one suggested for a game is tried next, which says enough.
+    fn offer(&mut self, found: &Found, then: bool) {
         const ADD: i32 = 10;
         let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
         let have = |n: usize| if n == 1 { "has" } else { "have" };
@@ -410,7 +411,7 @@ impl Phosphor {
         self.engine.forget_suggestions();
         self.presets_changed();
         let ok = self.told("Couldn't save the presets", r.map(|_| ()));
-        if ok && !chosen.is_empty() && !self.try_after {
+        if ok && !chosen.is_empty() && !then {
             let heading = if chosen.len() == 1 { "Preset added" } else { "Presets added" };
             self.say(heading, "Open Presets on the CRT filter tab: downloaded presets are under “Downloaded”.");
         }

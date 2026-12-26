@@ -14,12 +14,13 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::FileSystem::*;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PCWSTR, w};
+use windows::core::{BOOL, PCWSTR, w};
 
 use crate::AppInfo;
 use crate::canvas::{Canvas, Gdi};
@@ -77,7 +78,8 @@ pub struct Options {
     pub fluid: bool,
     pub resizable: bool,
     pub maximize: bool,
-    /// How many times its design size the window may be wide when the page grows with it.
+    /// How many times its design size the window may be wide when the page grows with it. A window that can be maximized
+    /// may always be as wide as its screen.
     pub largest: f32,
     /// Extra messages to pass on as [`Event::Message`], for example `WM_HOTKEY`. Not ones that carry a pointer.
     pub forward: &'static [u32],
@@ -232,8 +234,8 @@ pub struct Host {
     watched: RefCell<PathBuf>,
     brush: Cell<(u32, HBRUSH)>,
     test_value: Cell<isize>,
-    /// Where the window was before it covered the screen, and the text size then.
-    full: Cell<Option<(WINDOWPLACEMENT, u32)>>,
+    /// Where the window was before it covered the screen.
+    full: Cell<Option<WINDOWPLACEMENT>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -332,16 +334,13 @@ impl Host {
             if on {
                 let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
                 _ = GetWindowPlacement(h, &mut p);
-                self.full.set(Some((p, theme::text_size())));
+                self.full.set(Some(p));
                 self.set_style(h, WS_POPUP | WS_CLIPCHILDREN);
                 self.cover_screen(h);
-            } else if let Some((p, size)) = self.full.take() {
+            } else if let Some(p) = self.full.take() {
                 self.set_style(h, self.style());
                 _ = SetWindowPlacement(h, &p);
                 _ = SetWindowPos(h, None, 0, 0, 0, 0, flags | SWP_NOMOVE | SWP_NOSIZE);
-                if size != theme::text_size() {
-                    self.place(h, false);
-                }
             }
         }
         self.repaint();
@@ -411,13 +410,15 @@ impl Host {
 
     /// Puts the app's icon in the tray. `tip`: text while the pointer rests on it.
     pub fn tray_icon(&self, tip: &str) {
+        // One picture for all texts: each load is a new one that stays.
+        let old = self.icon.borrow().map(|n| n.hIcon);
         let mut n = NOTIFYICONDATAW {
             cbSize: size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: self.tray.get(),
             uID: 1,
             uFlags: NIF_ICON | NIF_TIP | NIF_MESSAGE,
             uCallbackMessage: WM_TRAY,
-            hIcon: small_icon(),
+            hIcon: old.unwrap_or_else(small_icon),
             ..Default::default()
         };
         copy_wide(&mut n.szTip, tip);
@@ -453,9 +454,31 @@ impl Host {
     }
 
     fn remove_icon(&self) {
-        if let Some(n) = self.icon.borrow_mut().take() {
+        let icon = self.icon.take();
+        if let Some(n) = icon {
             // SAFETY: a filled-in structure of our own.
             unsafe { _ = Shell_NotifyIconW(NIM_DELETE, &n) };
+        }
+    }
+
+    /// Closes the other windows and menus this thread has open.
+    fn cancel_questions(&self) {
+        extern "system" fn close(h: HWND, main: LPARAM) -> BOOL {
+            // SAFETY: reads the state of a window of this thread.
+            let question = unsafe {
+                h.0 as isize != main.0
+                    && IsWindowVisible(h).as_bool()
+                    && GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0
+            };
+            if question {
+                sys::post(h, WM_CLOSE, 0, 0);
+            }
+            BOOL(1)
+        }
+        // SAFETY: the function above runs only during the call.
+        unsafe {
+            _ = EndMenu();
+            _ = EnumThreadWindows(GetCurrentThreadId(), Some(close), LPARAM(self.main.get().0 as isize));
         }
     }
 
@@ -570,14 +593,28 @@ impl Host {
         unsafe { _ = SetWindowPos(h, None, x, y, w, t, SWP_NOZORDER | SWP_NOACTIVATE) };
     }
 
+    /// The text size changed since the window got its size.
+    fn is_new_size(&self) -> bool {
+        self.sized_for.get() != theme::text_size()
+    }
+    fn is_normal(&self, h: HWND) -> bool {
+        // SAFETY: reads the state of our own window.
+        !unsafe { IsZoomed(h).as_bool() || IsIconic(h).as_bool() } && !self.is_full_screen()
+    }
+
     fn limits(&self, h: HWND, m: &mut MINMAXINFO) {
         let dpi = dpi_of(h);
         let s = dpi as f32 / 96.0;
         let small = (theme::text_size() as f32 / 100.0).min(0.8);
         let lo = self.outer(self.opts.design.0 * s * small, self.opts.min_h * s * small.max(0.8), dpi);
-        m.ptMinTrackSize = POINT { x: lo.0, y: lo.1 };
+        let area = work_area(Some(h));
+        let (aw, ah) = (area.right - area.left, area.bottom - area.top);
+        m.ptMinTrackSize = POINT { x: lo.0.min(aw), y: lo.1.min(ah) };
         if !self.opts.fluid && self.opts.largest.is_finite() {
-            m.ptMaxTrackSize.x = self.outer(self.opts.design.0 * s * self.opts.largest, 0.0, dpi).0;
+            let largest = self.outer(self.opts.design.0 * s * self.opts.largest, 0.0, dpi).0;
+            // Windows holds a maximized window to this too, and that one fills the screen.
+            let screen = if self.opts.maximize { aw + self.outer(0.0, 0.0, dpi).0 } else { 0 };
+            m.ptMaxTrackSize.x = largest.max(screen);
         }
     }
 
@@ -958,10 +995,10 @@ impl<A: App> Shell<A> {
         theme::apply_to_menus();
         let Some(h) = host.main_window() else { return };
         theme::apply_to_frame(h);
-        // A new text size opens at its default size; a theme change keeps the size. A maximized window stays.
-        // SAFETY: reads the state of our own window.
-        let full = unsafe { IsZoomed(h).as_bool() } || host.is_full_screen();
-        if host.sized_for.replace(theme::text_size()) != theme::text_size() && !full {
+        // A new text size opens at its default size; a theme change keeps the size. A maximized or minimized window
+        // stays, and gets the new size when it is back to normal (WM_SIZE).
+        if host.is_new_size() && host.is_normal(h) {
+            host.sized_for.set(theme::text_size());
             host.place(h, false);
         }
         theme::redraw_frame(h);
@@ -1064,6 +1101,17 @@ impl<A: App> Shell<A> {
                     return Some(0);
                 }
             }
+            // As when another program asks it to end. Without this window the app would go on where nobody reaches it.
+            WM_CLOSE => {
+                self.host.exit();
+                return Some(0);
+            }
+            // An open question or file picker keeps the app busy: answered with Cancel, so WM_ENDSESSION, which comes
+            // next, reaches the app.
+            WM_QUERYENDSESSION => {
+                self.host.cancel_questions();
+                return Some(1);
+            }
             WM_ENDSESSION if wp.0 != 0 => {
                 // Windows may end the program as soon as this returns.
                 self.host.events.borrow_mut().clear();
@@ -1095,7 +1143,12 @@ impl<A: App> Shell<A> {
                 }
             }
             WM_ERASEBKGND => return Some(1),
-            WM_SIZE => host.repaint(),
+            WM_SIZE => {
+                if host.is_new_size() && host.is_normal(h) {
+                    host.apply_look();
+                }
+                host.repaint();
+            }
             WM_GETMINMAXINFO => {
                 // SAFETY: Windows passes a MINMAXINFO that may be changed.
                 host.limits(h, unsafe { &mut *(lp.0 as *mut MINMAXINFO) });
@@ -1128,6 +1181,11 @@ impl<A: App> Shell<A> {
             }
             WM_MOUSEMOVE => {
                 let (x, y) = at();
+                // A question that opened during a drag took the mouse while the app was busy.
+                // SAFETY: only compares a handle.
+                if unsafe { GetCapture() } != h {
+                    self.with(|_, ui| ui.released());
+                }
                 self.act(|ui| ui.pointer(x, y));
                 self.show_cursor();
                 let mut t = TRACKMOUSEEVENT {

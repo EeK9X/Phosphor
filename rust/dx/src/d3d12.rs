@@ -7,6 +7,7 @@ use std::mem::ManuallyDrop;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use phosphor_core::params::{Params, SIGNAL_H, SIGNAL_W};
 use phosphor_core::shaders::{CRT_HLSL50, SIGNAL_HLSL50};
@@ -528,19 +529,26 @@ impl Pass {
     }
 
     /// Our last frame has long run when this is called; at most 2 seconds.
-    fn wait_idle(&self) {
+    pub fn wait_idle(&self) {
         if let Some(fence) = &self.fence {
             self.wait_for(fence, self.submitted);
         }
     }
 
     fn wait_for(&self, fence: &ID3D12Fence, value: u64) -> bool {
+        let until = Instant::now() + Duration::from_secs(2);
         // SAFETY: the event is ours and stays open.
         unsafe {
-            fence.GetCompletedValue() >= value
-                || fence.SetEventOnCompletion(value, handle(&self.event)).is_ok()
-                    && WaitForSingleObject(handle(&self.event), 2000) == WAIT_OBJECT_0
+            while fence.GetCompletedValue() < value {
+                let left = until.saturating_duration_since(Instant::now()).as_millis() as u32;
+                if fence.SetEventOnCompletion(value, handle(&self.event)).is_err()
+                    || WaitForSingleObject(handle(&self.event), left) != WAIT_OBJECT_0
+                {
+                    return false;
+                }
+            }
         }
+        true
     }
 
     /// Whether there is a queue to draw on. For a swap chain made before Phosphor came it shows up with the game's next
@@ -799,4 +807,38 @@ pub fn device_of(queue: &ID3D12CommandQueue) -> Option<ID3D12Device> {
 pub fn back_buffer(swap: &IDXGISwapChain) -> Option<u32> {
     // SAFETY: gives a number.
     Some(unsafe { swap.cast::<IDXGISwapChain3>().ok()?.GetCurrentBackBufferIndex() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+    use windows::Win32::System::Threading::SetEvent;
+
+    #[test]
+    fn waiting_for_the_card() {
+        type Create = unsafe extern "system" fn(*mut c_void, i32, *const windows::core::GUID, *mut *mut c_void) -> HRESULT;
+        // SAFETY: Direct3D 12's own functions, with their types; everything outlives its calls.
+        unsafe {
+            let dll = windows::Win32::System::LibraryLoader::LoadLibraryW(w!("d3d12.dll")).unwrap();
+            let create = GetProcAddress(dll, s!("D3D12CreateDevice")).unwrap();
+            let create = std::mem::transmute::<unsafe extern "system" fn() -> isize, Create>(create);
+            let mut device = None::<ID3D12Device>;
+            let level = D3D_FEATURE_LEVEL_11_0.0;
+            create(std::ptr::null_mut(), level, &ID3D12Device::IID, (&raw mut device).cast()).ok().unwrap();
+            let device = device.unwrap();
+            let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+            let pass = Pass::new(device, None).unwrap();
+            SetEvent(handle(&pass.event)).unwrap();
+            let later = fence.clone();
+            let card = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                later.Signal(1).unwrap();
+            });
+            assert!(pass.wait_for(&fence, 1));
+            assert_eq!(fence.GetCompletedValue(), 1);
+            card.join().unwrap();
+            assert!(!pass.wait_for(&fence, 2)); // never comes: given up after 2 seconds
+        }
+    }
 }

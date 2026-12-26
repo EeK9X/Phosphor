@@ -447,13 +447,17 @@ impl Phosphor {
         }
         self.load_module();
         self.sync_screen();
-        // A question or panel about another game's settings stays about that one.
-        if !same && self.panels.is_empty() && self.data.games.has(&path) {
+        if !same && self.may_change_game() && self.data.games.has(&path) {
             let section = self.engine.current.as_ref().map(|c| self.section_of(&c.program)).unwrap_or_default();
             self.select(&section, &path);
         }
         self.sync_console();
         self.host.repaint();
+    }
+
+    /// Open panels and "Pick over the game" stay about the game they were opened for.
+    fn may_change_game(&self) -> bool {
+        self.panels.is_empty() && self.picker.is_none()
     }
 
     fn read_status(&mut self) {
@@ -572,8 +576,9 @@ impl Phosphor {
         match event {
             GameEvent::PresetPrev | GameEvent::PresetNext => {
                 let (section, path) = (self.section_of(&c.program), c.program.path.clone());
-                if self.panels.is_empty() {
-                    if self.editor.section != section {
+                let shown = self.editor.section == section;
+                if self.may_change_game() || (shown && self.panels.is_empty()) {
+                    if !shown {
                         self.select(&section, &path);
                     }
                     self.step_preset(event == GameEvent::PresetNext);
@@ -631,7 +636,7 @@ impl Phosphor {
             self.push(&Target::Game { exe: program.clone(), own: self.has_own(&section) }, &self.settings_of(&section));
         }
         self.engine.console.clone_from(&section);
-        if self.panels.is_empty()
+        if self.may_change_game()
             && self.editor.section != section && crate::editor::program_of(&self.editor.section) == program {
             self.select(&section, &path);
         }

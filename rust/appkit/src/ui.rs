@@ -749,7 +749,7 @@ impl Ui {
             Input::Click | Input::Drag => lo + (self.ptr.0 - track.x) / track.w * (hi - lo),
             _ => return None,
         };
-        let to = (((to - lo) / step).round() * step + lo).clamp(lo, hi);
+        let to = (((to - lo) / step).round() * step + lo).min(hi).max(lo);
         (to != value).then_some(to)
     }
 
@@ -786,6 +786,8 @@ impl Ui {
         }
         let last = items.len().checked_sub(1)?;
         let to = match hit? {
+            // The list can have become shorter while it was open.
+            Input::Pick(i) if i > last => return None,
             Input::Pick(i) => i,
             Input::Key(VK_UP | VK_LEFT) => sel.saturating_sub(1),
             Input::Key(VK_DOWN | VK_RIGHT) => (sel + 1).min(last),
@@ -875,7 +877,8 @@ impl Ui {
             return None;
         }
         let page = ((r.h / l.row_h) as usize).max(1);
-        let at = l.selected.unwrap_or(0);
+        let selected = l.selected.filter(|&i| i < l.count);
+        let at = selected.unwrap_or(0);
         let to = match hit {
             Input::Click if l.checks && self.ptr.0 < r.x + 32.0 => {
                 return over.map(ListEvent::Toggle);
@@ -883,9 +886,9 @@ impl Ui {
             Input::Click => return over.map(ListEvent::Select),
             Input::DoubleClick => return over.map(ListEvent::Open),
             Input::RightClick => return over.map(ListEvent::Menu),
-            Input::Key(VK_SPACE) => return l.selected.map(ListEvent::Toggle),
-            Input::Key(VK_RETURN) => return l.selected.map(ListEvent::Open),
-            Input::Key(_) if l.selected.is_none() => 0,
+            Input::Key(VK_SPACE) => return selected.map(ListEvent::Toggle),
+            Input::Key(VK_RETURN) => return selected.map(ListEvent::Open),
+            Input::Key(_) if selected.is_none() => 0,
             Input::Key(VK_UP) => at.saturating_sub(1),
             Input::Key(VK_DOWN) => at + 1,
             Input::Key(VK_PRIOR) => at.saturating_sub(page),
@@ -1203,7 +1206,7 @@ impl Ui {
                 let (view, content) = (a.view, a.content);
                 let bar = self.bar(id, view, content);
                 let room = (view.h - 8.0 - bar.h).max(1.0);
-                self.scroll_to(id, (y - grab - view.y - 4.0) / room * (content - view.h));
+                self.scroll_to(id, (y - grab - view.y - 4.0) / room * (content - view.h).max(0.0));
             }
             return Todo::REPAINT;
         }
@@ -1502,7 +1505,8 @@ impl Ui {
     fn bar(&self, id: Id, view: Rect, content: f32) -> Rect {
         let track = view.h - 8.0;
         let h = (track * view.h / content).max(28.0).min(track);
-        let at = self.scroll_pos(id).clamp(0.0, content - view.h) / (content - view.h).max(1.0);
+        // While it is dragged the page can become shorter than the view.
+        let at = self.scroll_pos(id).min(content - view.h).max(0.0) / (content - view.h).max(1.0);
         rect(view.right() - 9.0, view.y + 4.0 + (track - h) * at, 6.0, h)
     }
     fn bar_zone(&self, view: Rect) -> Rect {

@@ -276,7 +276,7 @@ impl Game {
                 turn.off_for_quit = true;
                 log!("Filter waiting: Phosphor isn't running. It switches on when Phosphor opens.");
             }
-            turn.tell_app(GameEvent::Started, pid);
+            self.tell_switches(&turn, GameEvent::Started);
         } else if let Some(s) = &turn.status
             && s.api() != Some(api)
         {
@@ -292,11 +292,8 @@ impl Game {
 
     /// Once per present, after drawing. `gpu_ms`: what the filter cost, when known.
     pub fn after_frame(&self, drawing: bool, gpu_ms: Option<f64>) {
-        let (lines, own_mask) = {
-            let s = &lock(&self.look).settings;
-            (s.source_lines, s.mask)
-        };
-        let mask = Some(self.mask.load(Relaxed)).filter(|m| *m >= 0).unwrap_or(own_mask);
+        let lines = lock(&self.look).settings.source_lines;
+        let mask = self.mask_now();
         let mut turn = lock(&self.turn);
         let turn = &mut *turn;
         if let Some(ms) = gpu_ms.filter(|ms| ms.is_finite() && *ms >= 0.0) {
@@ -414,6 +411,18 @@ impl Game {
         }
     }
 
+    /// The mask in use: the shortcut's, else the settings'.
+    fn mask_now(&self) -> i32 {
+        Some(self.mask.load(Relaxed)).filter(|m| *m >= 0).unwrap_or_else(|| lock(&self.look).settings.mask)
+    }
+    /// Tells the app, with the switches as they are now.
+    fn tell_switches(&self, turn: &Turn, event: GameEvent) {
+        if let Some(block) = &turn.status {
+            block.write_switches(self.enabled.load(Relaxed), self.mask_now());
+        }
+        turn.tell_app(event, self.pid());
+    }
+
     fn has_focus(&self) -> bool {
         let mut pid = 0;
         // SAFETY: `pid` outlives the call; a window that is gone leaves it 0.
@@ -441,8 +450,7 @@ impl Game {
             log!("Filter {} (shortcut {}).", on_off(on), keys.toggle.name());
         }
         if mask {
-            let now = Some(self.mask.load(Relaxed)).filter(|m| *m >= 0).unwrap_or_else(|| self.settings().mask);
-            let to = (now + 1).rem_euclid(4);
+            let to = (self.mask_now() + 1).rem_euclid(4);
             self.mask.store(to, Relaxed);
             log!("Mask: {} (shortcut).", MASKS[to as usize]);
         }
@@ -458,7 +466,7 @@ impl Game {
             log!("Settings reloaded and filter restarted (shortcut). Source {} lines, mask {}.", fresh.source_lines, fresh.mask);
         }
         if toggle || mask || reload {
-            turn.tell_app(GameEvent::Hotkey, self.pid());
+            self.tell_switches(turn, GameEvent::Hotkey);
         }
         // The app picks the preset and sends its look like any change, which also works in exclusive full screen.
         if prev || next {

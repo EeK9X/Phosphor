@@ -10,7 +10,7 @@
 //   click=X,Y      a click at a place in the window, in pixels
 //   cmd=ID         a command of the Presets menu (9100..) or 2 for Quit; nodialog: no question is open
 //   activate       the window comes to the front; fore=TITLE another one does
-//   sleep=MS close size=W,H front
+//   sleep=MS close size=W,H front max maxed=0|1
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
@@ -108,6 +108,8 @@ int main(int argc, char **argv) {
             SetForegroundWindow(g);
             PostMessageW(FindWindowW(L"Phosphor-Rust.Tray", nullptr), WM_POSTED, WPARAM(g), 1);
         }
+        else if (a == "max") PostMessageW(Main(), WM_SYSCOMMAND, SC_MAXIMIZE, 0);
+        else if (a == "maxed") ok = Until([&] { return IsZoomed(Main()) == n; }, 3000);
         else if (a == "sleep") Sleep(DWORD(n));
         else if (a == "close") PostMessageW(Main(), WM_CLOSE, 0, 0);
         else ok = false;

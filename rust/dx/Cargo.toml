@@ -9,7 +9,6 @@ publish.workspace = true
 [lib]
 name = "phosphor_rust_dx"
 crate-type = ["cdylib"]
-test = false
 doctest = false
 
 [dependencies]

@@ -162,6 +162,16 @@ fn chain(swap: &IDXGISwapChain, queue: Option<&ID3D12CommandQueue>, fresh: bool)
     Some(chain)
 }
 
+/// Waits until the graphics card is done with what Phosphor drew on this Direct3D 12 swap chain.
+pub fn settle(swap: usize) {
+    let chain = lock(&CHAINS).get(&swap).cloned();
+    if let Some(state) = chain.as_ref().and_then(|c| c.state.as_ref())
+        && let Pass::D3D12(pass) = &lock(state).pass
+    {
+        pass.wait_idle();
+    }
+}
+
 /// The game set its swap chain's color space. The next present takes it from there.
 pub fn color_space(swap: &IDXGISwapChain, space: DXGI_COLOR_SPACE_TYPE) {
     if let Some(chain) = chain(swap, None, false) {
