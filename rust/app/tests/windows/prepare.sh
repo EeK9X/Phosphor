@@ -19,3 +19,4 @@ for arch in x86_64 i686; do
     $arch-w64-mingw32-g++-posix $flags $inc build/app-rust-src/tests/dx11game.cpp -o "$to/dx11game.exe" -ld3d11 -ld3d10 -ldxgi -ldxguid
 done
 x86_64-w64-mingw32-g++-posix $flags $inc build/app-rust-src/tests/dx12game.cpp -o "$OUT/dx12game.exe" -ld3d12 -ldxgi -ldxguid
+x86_64-w64-mingw32-g++-posix $flags -municode rust/app/tests/windows/speed.cpp -o "$OUT/speed.exe" -lpsapi

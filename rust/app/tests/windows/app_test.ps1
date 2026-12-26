@@ -73,7 +73,7 @@ foreach ($game in @(@("dx11game.exe", "Direct3D 11 swap chain"), @("dx12game.exe
 }
 
 "mine" | Set-Content "$app\holiday.txt"
-Check "uninstall" (Ui press=12 press=434 dialog=101 dialog=2 gone)
+Check "uninstall" (Ui press=13 press=434 dialog=101 dialog=2 gone)
 Start-Sleep 8
 $left = (Get-ChildItem $app -Recurse -File).FullName
 Check "only someone else's file is left ($left)" ("$left" -eq "$app\holiday.txt")

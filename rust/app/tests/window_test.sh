@@ -339,10 +339,10 @@ if has folders; then
     check "a new copy of the app restores it" "[ \"\$(value default crt_model)\" = \"\$(value default crt_model \"\$C/phosphor.ini\")\" ] && [ -f '$D/Profiles/halo.exe.ini' ]"
     quit
     # From another computer: its network folder isn't asked for.
-    printf '\r\n[paths]\r\nprofiles=\\\\other-pc\\looks\r\n' >> "$C/phosphor.ini"
+    sed -i 's/^profiles *=.*/profiles=\\\\\\\\other-pc\\\\looks\r/' "$C/phosphor.ini"; SET=$(grep -c other-pc "$C/phosphor.ini")
     fresh; run
     ui dialog=100 dialog=2 wait sleep=500; ui nodialog || ui dialog=2
-    check "a profiles folder on another computer is left out" "[ -z \"\$(value paths profiles)\" ] && [ -f '$D/Profiles/halo.exe.ini' ]"
+    check "a profiles folder on another computer is left out" "[ $SET = 1 ] && [ -z \"\$(value paths profiles)\" ] && [ -f '$D/Profiles/halo.exe.ini' ]"
     quit; unset APPKIT_TEST_PICK
 fi
 
