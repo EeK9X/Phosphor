@@ -3,7 +3,7 @@ name: Rust preview
 on:
   push:
     branches: [rust]
-    paths: ['rust/screen/**', 'rust/d3d/**', 'rust/win/**', 'rust/core/**', 'rust/Cargo.*', 'rust/rust-toolchain.toml', '.github/workflows/rust.yml']
+    paths: ['rust/screen/**', 'rust/d3d/**', 'rust/win/**', 'rust/core/**', 'rust/app/**', 'rust/dx/**', 'rust/layer/**', 'rust/load32/**', 'rust/appkit/**', 'rust/build.sh', 'rust/Cargo.*', 'rust/rust-toolchain.toml', '.github/workflows/rust.yml']
 permissions:
   contents: read
 concurrency:
@@ -18,7 +18,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 glslang-tools spirv-cross ffmpeg >/dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix g++-mingw-w64-i686-posix binutils-mingw-w64-x86-64 binutils-mingw-w64-i686 glslang-tools zip spirv-cross ffmpeg >/dev/null
       - name: Build
         run: |
           bash rust/screen/tests/windows/prepare.sh
@@ -27,6 +27,13 @@ jobs:
         with:
           name: screen-copy-test
           path: build/screen-rust/
+          retention-days: 7
+      - name: Build the app
+        run: bash rust/app/tests/windows/prepare.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-test
+          path: build/app-rust/
           retention-days: 7
   screen-copy-windows:
     needs: build
@@ -53,5 +60,24 @@ jobs:
         with:
           name: screen-copy-windows-screenshots
           path: screen/*.png
+          if-no-files-found: warn
+          retention-days: 7
+  app-windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-test
+          path: app
+      - name: "The app from its zip: start, every tab, the filter in three games, quit, uninstall"
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File app\app_test.ps1 app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-windows-screenshots
+          path: app/*.png
           if-no-files-found: warn
           retention-days: 7

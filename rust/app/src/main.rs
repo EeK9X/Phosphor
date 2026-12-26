@@ -183,6 +183,12 @@ impl Phosphor {
         if let Some(t) = &e.loader_error {
             return Some(t.clone());
         }
+        if e.missing {
+            return Some(
+                "Some Phosphor files are missing. Unzip everything from the download into one folder, then start Phosphor again."
+                    .into(),
+            );
+        }
         e.loader_other.map(str::to_string)
     }
 
@@ -402,7 +408,7 @@ fn main() {
         }
         return;
     }
-    let hooks = Hooks { valid: data::valid, look: data::look, revert: |_| Ok(()) };
+    let hooks = Hooks { valid: data::valid, look: data::look, revert: data::gather_for_uninstall };
     let Some(started) = portable::start(&INFO, hooks) else {
         return;
     };
@@ -429,6 +435,15 @@ fn main() {
             scroll_to_selected: false,
             takes_files: false,
         };
+        if started.restored.is_some()
+            && let Some(folder) = app.data.came_back()
+        {
+            let text = format!(
+                "The settings you brought back kept game profiles on another computer. To use that folder again, choose it in \
+                 Options.\n{folder}"
+            );
+            app.say("Your profiles are now on this PC", &text);
+        }
         app.load_edit();
         host.tray_icon(INFO.name);
         app.start_engine();

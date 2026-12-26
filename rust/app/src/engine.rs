@@ -120,6 +120,8 @@ pub struct Engine {
     control: Option<Shared<ControlBlock>>,
     pub current: Option<Current>,
     files: Files,
+    /// One of Phosphor's files wasn't there at the start.
+    pub missing: bool,
     /// The module in each program it was sent to, by process number and start time.
     modules: Vec<(u32, u64, Module)>,
     /// Video players' processes: news from their filter isn't about a game.
@@ -155,6 +157,7 @@ impl Engine {
     pub fn new(folder: &std::path::Path) -> Engine {
         let there = |name: &str| Some(folder.join(name)).filter(|f| f.is_file());
         Engine {
+            missing: crate::INFO.shipped.iter().any(|(name, text)| text.is_empty() && there(name).is_none()),
             control: None,
             current: None,
             files: Files {

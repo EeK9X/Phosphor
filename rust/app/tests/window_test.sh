@@ -193,7 +193,7 @@ if has game; then
     start
     game; ui own=5:1 press=20 own=11:1
     mkdir -p "$OUT/game/EasyAntiCheat"
-    ui press=12 "fore=DX11 Test Game" sleep=500
+    ui activate sleep=500
     check "anti-cheat that comes later: the filter goes off at once" "grep -q 'Filter off: anti-cheat' '$D/phosphor.log'"
     ui press=10; shot game-anticheat
     stop
@@ -318,7 +318,7 @@ fi
 if has folders; then
     echo "== Profiles folder and settings copy"
     ready
-    mkdir -p "$D/Profiles"; printf '[game]\r\ncrt_model=3\r\n' > "$D/Profiles/halo.exe.ini"
+    mkdir -p "$D/Profiles"; printf '[profile]\r\ncrt_model=3\r\n' > "$D/Profiles/halo.exe.ini"
     P=$OUT/mine; mkdir -p "$P"; echo keep > "$P/notes.ini"; echo keep > "$P/halo.exe.ini"
     export APPKIT_TEST_PICK; APPKIT_TEST_PICK=$(win "$P")
     start
@@ -329,13 +329,20 @@ if has folders; then
     ui dialog=101 sleep=800
     C="$P/Phosphor-Rust Settings"
     check "a settings copy is made" "[ -f \"\$C/phosphor.ini\" ]"
+    check "with the profiles from their own folder, and nothing else from there" "[ \"\$(ls \"\$C/Profiles\")\" = halo.exe.ini ]"
     ui press=11 press=52 sleep=800
     check "and follows changes" "cmp -s \"\$C/phosphor.ini\" '$INI'"
     quit
     # A new download finds the copy when its folder is picked.
     fresh; APPKIT_TEST_PICK=$(win "$C"); run
     ui dialog=100 wait sleep=500; ui nodialog || ui dialog=2
-    check "a new copy of the app restores it" "[ \"\$(value default crt_model)\" = \"\$(value default crt_model \"\$C/phosphor.ini\")\" ]"
+    check "a new copy of the app restores it" "[ \"\$(value default crt_model)\" = \"\$(value default crt_model \"\$C/phosphor.ini\")\" ] && [ -f '$D/Profiles/halo.exe.ini' ]"
+    quit
+    # From another computer: its network folder isn't asked for.
+    printf '\r\n[paths]\r\nprofiles=\\\\other-pc\\looks\r\n' >> "$C/phosphor.ini"
+    fresh; run
+    ui dialog=100 dialog=2 wait sleep=500; ui nodialog || ui dialog=2
+    check "a profiles folder on another computer is left out" "[ -z \"\$(value paths profiles)\" ] && [ -f '$D/Profiles/halo.exe.ini' ]"
     quit; unset APPKIT_TEST_PICK
 fi
 
@@ -343,13 +350,15 @@ if has remove; then
     echo "== Uninstall"
     BEFORE=$(registry)
     for how in cancel keep delete; do
-        ready; echo mine > "$APP/holiday.jpg"; mkdir -p "$APP/Notes" "$D/Profiles"; echo mine > "$APP/Notes/a.txt"; echo '[game]' > "$D/Profiles/x.exe.ini"
+        ready; echo mine > "$APP/holiday.jpg"; mkdir -p "$APP/Notes" "$D/Profiles"; echo mine > "$APP/Notes/a.txt"; echo '[profile]' > "$D/Profiles/x.exe.ini"
+        E=$OUT/elsewhere; mkdir -p "$E"; echo '[profile]' > "$E/y.exe.ini"; printf '[paths]\r\nprofiles=%s\r\n' "$(win "$E")" >> "$INI"
         export APPKIT_TEST_PICK; APPKIT_TEST_PICK=$(win "$OUT"); rm -rf "$OUT/Phosphor-Rust Settings"
         start; ui press=12 press=54 >/dev/null; ui press=12 press=434 sleep=400; shot "uninstall-$how"
         case $how in
             cancel) ui dialog=2 sleep=500; check "Cancel removes nothing" "[ -f '$APP/Phosphor-Rust.exe' ] && [ -f '$INI' ] && ui is=9:0"; quit ;;
             keep) ui dialog=100 dialog=2 gone; sleep 4
-                check "Keep: the settings are in the folder picked, the app is gone" "find '$OUT/Phosphor-Rust Settings' -name phosphor.ini | grep -q . && [ ! -e '$APP/Phosphor-Rust.exe' ]" ;;
+                check "Keep: the settings are in the folder picked, the app is gone" "find '$OUT/Phosphor-Rust Settings' -name phosphor.ini | grep -q . && [ ! -e '$APP/Phosphor-Rust.exe' ]"
+                check "with profiles from a folder of the person's own, which stays" "[ -f '$OUT/Phosphor-Rust Settings/Profiles/y.exe.ini' ] && [ -f '$E/y.exe.ini' ]" ;;
             delete) ui dialog=101 dialog=2 gone; sleep 4
                 check "Delete: only other people's files are left" "[ \"\$(cd '$APP' && find . -type f | sort | tr '\\n' ' ')\" = './Notes/a.txt ./holiday.jpg ' ]"
                 find "$APP" | sed 's/^/    /' ;;

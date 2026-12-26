@@ -11,7 +11,7 @@ use phosphor_core::game_filter;
 use phosphor_core::games::{GameList, List};
 use phosphor_core::hotkeys::Hotkeys;
 use phosphor_core::ini;
-use phosphor_core::profiles::{self, Folders};
+use phosphor_core::profiles::{self, Folders, without_remote_profiles};
 use phosphor_core::settings::{DEFAULT_FILE, Settings};
 use phosphor_core::suggest;
 
@@ -127,6 +127,40 @@ fn mend(data: &Path, copy: &Path) {
     }
 }
 
+/// A profile Phosphor wrote, not another program's file with the same ending.
+fn is_profile(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("ini"))
+        && fsx::read_limited(file, 1 << 20).is_ok_and(|b| {
+            let text = fsx::decode_text(&b);
+            text.starts_with("; Phosphor profile for ")
+                || text.lines().any(|l| ini::section_name(l.trim_start_matches('\u{feff}')).is_some_and(|s| s == "profile"))
+        })
+}
+
+/// Profiles in a folder the person picked, copied to a `Profiles` folder that goes with the settings.
+fn gather_profiles(from: &Path, to: &Path) -> io::Result<()> {
+    for f in fs::read_dir(from).into_iter().flatten().flatten().filter(|f| is_profile(&f.path())) {
+        let (to_file, text) = (to.join(f.file_name()), fs::read(f.path())?);
+        if fs::read(&to_file).ok().as_ref() != Some(&text) {
+            fs::create_dir_all(to)?;
+            fsx::write_replace(&to_file, &text)?;
+        }
+    }
+    Ok(())
+}
+
+/// Before the app is removed: profiles in a folder of the person's own go along when the settings are kept. That folder
+/// itself is theirs and stays.
+pub fn gather_for_uninstall(home: &Home) -> Result<(), String> {
+    let folders = Folders::in_data(&home.data);
+    let from = folders.profiles(&folders.read_settings());
+    if same_path(&from, &folders.default_profiles) {
+        return Ok(());
+    }
+    gather_profiles(&from, &folders.default_profiles)
+        .map_err(|e| format!("Phosphor couldn't read your game profiles in {}: {}", from.display(), reason(&e)))
+}
+
 impl Data {
     pub fn new(home: Home, store: Store, settings: Option<String>) -> Data {
         let folders = Folders::in_data(&home.data);
@@ -198,8 +232,28 @@ impl Data {
     pub fn copy_moved(&mut self) {
         self.refresh();
         let to = self.home.copy.clone();
-        let r = self.store.set_copy(to);
+        let r = self.store.set_copy(to).and_then(|()| self.copy_outside_profiles());
         self.note(r, "the copy of its settings");
+    }
+    /// Profiles in a folder the person picked go into the settings copy too.
+    fn copy_outside_profiles(&self) -> io::Result<()> {
+        let from = self.profiles_folder();
+        match &self.home.copy {
+            Some(copy) if !same_path(&from, &self.folders.default_profiles) => gather_profiles(&from, &copy.join("Profiles")),
+            _ => Ok(()),
+        }
+    }
+    /// Settings came back from a folder on the first start. A profiles folder that isn't on a drive of this PC, or isn't
+    /// there, is left out: the profiles came along and are in Phosphor's own folder now. Gives a folder on another
+    /// computer, to tell the person.
+    pub fn came_back(&mut self) -> Option<String> {
+        let (text, remote) = without_remote_profiles(&self.text);
+        if remote.is_some() {
+            self.save(text);
+        } else if !self.profiles_folder().is_dir() {
+            self.write("paths", &[("profiles", None)]);
+        }
+        remote
     }
     /// The whole file, from another copy.
     pub fn replace(&mut self, text: String) {
@@ -283,13 +337,25 @@ impl Data {
     pub fn copied(&self, file: &Path) {
         if let Some(name) = file.strip_prefix(&self.folders.data).ok().and_then(Path::to_str) {
             self.home.extra_changed(name);
+        } else if let Some(to) = self.outside_copy(file) {
+            _ = fs::create_dir_all(to.with_file_name(""));
+            _ = fs::read(file).and_then(|text| fsx::write_replace(&to, &text));
         }
+    }
+    /// Where the settings copy has a profile from a folder the person picked.
+    fn outside_copy(&self, file: &Path) -> Option<PathBuf> {
+        Some(self.home.copy.as_ref()?.join("Profiles").join(file.file_name()?))
     }
     /// Deletes a file of ours, in the settings copy too.
     pub fn delete(&self, file: &Path) -> io::Result<()> {
         match file.strip_prefix(&self.folders.data).ok().and_then(Path::to_str) {
             Some(name) => self.home.delete_extra(name),
-            None => fsx::delete_file(file),
+            None => {
+                if let Some(copy) = self.outside_copy(file) {
+                    fsx::delete_file(&copy)?;
+                }
+                fsx::delete_file(file)
+            }
         }
     }
     pub fn delete_profile(&mut self, section: &str) {
@@ -324,7 +390,7 @@ impl Data {
         let own = same_path(to, &self.folders.default_profiles);
         let to = to.to_string_lossy();
         self.write("paths", &[("profiles", (!own).then_some(&*to))]);
-        Ok(())
+        self.copy_outside_profiles()
     }
 }
 
