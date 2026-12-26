@@ -2,6 +2,9 @@
 
 use crate::text::{lower, trim};
 
+/// Values that may hold ; or #: folders, lists of names, and the screens HDR is on for. No comment ends their lines.
+const WHOLE: [&str; 5] = ["profiles", "not_games", "suggest_off", "preset_author", "exp.hdr_restore"];
+
 /// Every entry of one section (its name in lower case), keys in lower case. A section may appear more than once.
 pub fn entries<'a>(text: &'a str, section: &'a str) -> impl Iterator<Item = (String, &'a str)> {
     let mut inside = false;
@@ -20,8 +23,7 @@ pub fn entries<'a>(text: &'a str, section: &'a str) -> impl Iterator<Item = (Str
         }
         let key = lower(trim(key));
         let mut value = trim(value);
-        // A folder may hold ; or #
-        if key != "profiles"
+        if !WHOLE.contains(&key.as_str())
             && let Some(at) = value.find([';', '#'])
         {
             value = trim(&value[..at]);
@@ -66,7 +68,7 @@ pub fn set(text: &str, section: &str, values: &[(&str, Option<&str>)]) -> String
             let key = lower(trim(key));
             if let Some(i) = values.iter().position(|(k, _)| *k == key) {
                 if let (Some(new), false) = (values[i].1, done[i]) {
-                    let comment = if key == "profiles" { None } else { old.find([';', '#']).map(|at| &old[at..]) };
+                    let comment = if WHOLE.contains(&key.as_str()) { None } else { old.find([';', '#']).map(|at| &old[at..]) };
                     let head = raw.split_once('=').map_or("", |(h, _)| h);
                     let space = if old.starts_with(' ') { " " } else { "" };
                     out.push(match comment {
@@ -99,4 +101,20 @@ pub fn set(text: &str, section: &str, values: &[(&str, Option<&str>)]) -> String
         text.push_str(newline);
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_and_folders_are_read_and_written_whole() {
+        let text = "[app]\nnot_games=a.exe; b.exe\nexp.hdr_restore=\\\\?\\DISPLAY#X#1\nvideos=1 ; why\n";
+        assert_eq!(value(text, "app", "not_games"), "a.exe; b.exe");
+        assert_eq!(value(text, "app", "exp.hdr_restore"), "\\\\?\\DISPLAY#X#1");
+        assert_eq!(value(text, "app", "videos"), "1");
+        let text = set(text, "app", &[("not_games", Some("c.exe")), ("videos", Some("0"))]);
+        assert_eq!(value(&text, "app", "not_games"), "c.exe");
+        assert!(text.contains("not_games=c.exe\n") && text.contains("; why"), "{text}");
+    }
 }

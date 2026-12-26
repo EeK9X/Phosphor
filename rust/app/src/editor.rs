@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use appkit::ui::Kind;
 use phosphor_core::control::Target;
-use phosphor_core::edit::{Memory, copy_look, model_resolution, reset_page, same_page_values, same_settings, set_phosphors};
+use phosphor_core::edit::{Memory, copy_look, model_resolution, reset_page, same_page_values, set_phosphors};
 use phosphor_core::look::Model;
 use phosphor_core::preset::Preset;
 use phosphor_core::settings::{Page, Settings};
@@ -230,8 +230,7 @@ impl Phosphor {
         match e.undo.take() {
             // Back where the picks started: nothing left to undo.
             Some((section, first)) if section == e.section => {
-                e.undo =
-                    (!same_settings(&first, &new, true) || first.source_lines != new.source_lines).then_some((section, first));
+                e.undo = (!same_page_values(&first, &new)).then_some((section, first));
             }
             _ => e.undo = Some((e.section.clone(), before)),
         }

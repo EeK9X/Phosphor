@@ -261,8 +261,7 @@ impl Phosphor {
         }
         ui.tip("Keep profiles in a folder of your choice. Your profiles are copied there.");
         if ui.button(COPY, b(0.0, 1.0), "Settings copy…", Kind::Normal) {
-            self.data.home.ask_copy(self.host.main_window());
-            self.data.copy_moved();
+            self.data.change_copy(self.host.main_window());
         }
         ui.tip("Keep a copy of your settings, lists, profiles and presets outside this folder, or stop keeping one.");
         if ui.button(IMPORT, b(1.0, 1.0), "Copy from Phosphor…", Kind::Normal) {
@@ -402,7 +401,8 @@ impl data::Data {
         self.save_lists();
 
         let near = |name: &str| [folder.join(name), folder.parent().unwrap_or(folder).join(name)].into_iter().find(|d| d.is_dir());
-        let from = if theirs.is_empty() { near("Profiles") } else { Some(PathBuf::from(theirs)) };
+        // A settings copy has the profiles inside, wherever the folder it names is.
+        let from = Some(PathBuf::from(theirs)).filter(|d| d.is_absolute() && d.is_dir()).or_else(|| near("Profiles"));
         let to = self.profiles_folder();
         count[1] = from.map_or(Ok(0), |f| self.copy_new(&f, &to, ".ini"))?;
         if let Some(from) = near("Presets") {

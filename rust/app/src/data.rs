@@ -5,7 +5,7 @@ use std::{fs, io};
 
 use appkit::fsx;
 use appkit::portable::Home;
-use appkit::settings::{Loaded, Store};
+use appkit::settings::{Loaded, Store, set_aside};
 use appkit::theme::{Mode, text_stop};
 use phosphor_core::game_filter;
 use phosphor_core::games::{GameList, List};
@@ -14,6 +14,7 @@ use phosphor_core::ini;
 use phosphor_core::profiles::{self, Folders, without_remote_profiles};
 use phosphor_core::settings::{DEFAULT_FILE, Settings};
 use phosphor_core::suggest;
+use windows::Win32::Foundation::HWND;
 
 /// Sections of the settings file that aren't a game's.
 pub const DEFAULTS: &str = "default";
@@ -92,6 +93,8 @@ pub struct Data {
     pub keys: Hotkeys,
     pub text: String,
     store: Store,
+    /// Lists that couldn't be read at the start, because another program held them: read again before they are written.
+    unread: Vec<List>,
     /// The last save failed: what the banner says until one works.
     pub trouble: Option<String>,
     /// The app is being removed: nothing is written any more.
@@ -105,25 +108,33 @@ fn is_blank(file: &Path) -> io::Result<bool> {
 
 /// Brings back lists that are gone or empty, and empty profiles, from the settings copy, before anything reads or copies
 /// them. `phosphor.ini` itself is the shared code's to bring back.
-fn mend(data: &Path, copy: &Path) {
+fn mend(data: &Path, profiles: &Path, copy: &Path) {
     let good = |file: &Path| is_blank(file).is_ok_and(|blank| !blank);
-    let bring = |name: &Path| {
-        let from = copy.join(name);
+    let bring = |from: PathBuf, to: &Path| {
         if good(&from) && let Ok(bytes) = fs::read(&from) {
-            _ = fsx::write_replace(&data.join(name), &bytes);
+            _ = fsx::write_replace(to, &bytes);
         }
     };
     for list in [List::Games, List::Players, List::ScreenApps] {
-        let name = Path::new(list.file());
-        if !data.join(name).exists() || is_blank(&data.join(name)).unwrap_or(false) {
-            bring(name);
+        let file = data.join(list.file());
+        if !file.exists() || is_blank(&file).unwrap_or(false) {
+            bring(copy.join(list.file()), &file);
         }
     }
-    for entry in fs::read_dir(data.join("Profiles")).into_iter().flatten().flatten() {
+    for entry in fs::read_dir(profiles).into_iter().flatten().flatten() {
         let ini = entry.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("ini"));
         if ini && is_blank(&entry.path()).unwrap_or(false) {
-            bring(&Path::new("Profiles").join(entry.file_name()));
+            bring(copy.join("Profiles").join(entry.file_name()), &entry.path());
         }
+    }
+}
+
+/// None: it is there, but Windows can't open it.
+fn read_list(data: &Path, l: List) -> Option<GameList> {
+    match fsx::read_limited(&data.join(l.file()), 4 << 20) {
+        Ok(bytes) => Some(GameList::parse(l, &bytes)),
+        Err(fsx::ReadError::Missing) => Some(GameList::new(l)),
+        Err(_) => None,
     }
 }
 
@@ -164,12 +175,20 @@ pub fn gather_for_uninstall(home: &Home) -> Result<(), String> {
 impl Data {
     pub fn new(home: Home, store: Store, settings: Option<String>) -> Data {
         let folders = Folders::in_data(&home.data);
-        if let Some(copy) = &home.copy {
-            mend(&home.data, copy);
+        let profiles = folders.profiles(settings.as_deref().unwrap_or_default());
+        if let Some(copy) = home.copy.clone().filter(|c| c.is_dir()) {
+            mend(&home.data, &profiles, &copy);
+            if !same_path(&profiles, &folders.default_profiles) {
+                // Changes the copy missed, for example because its drive wasn't there. That folder may be a slow one.
+                std::thread::spawn(move || gather_profiles(&profiles, &copy.join("Profiles")));
+            }
         }
-        let list = |l: List| {
-            let bytes = fsx::read_limited(&folders.data.join(l.file()), 4 << 20).unwrap_or_default();
-            GameList::parse(l, &bytes)
+        let mut unread = Vec::new();
+        let mut list = |l: List| {
+            read_list(&folders.data, l).unwrap_or_else(|| {
+                unread.push(l);
+                GameList::new(l)
+            })
         };
         let mut data = Data {
             games: list(List::Games),
@@ -180,10 +199,12 @@ impl Data {
             choices: Choices::read(""),
             keys: Hotkeys::default(),
             text: String::new(),
+            unread: Vec::new(),
             trouble: None,
             frozen: false,
             folders,
         };
+        data.unread = unread;
         match settings {
             Some(t) => data.adopt(t),
             None => {
@@ -228,11 +249,11 @@ impl Data {
             self.save(text);
         }
     }
-    /// The folder for the settings copy may have changed.
-    pub fn copy_moved(&mut self) {
+    /// Asks where to keep the settings copy.
+    pub fn change_copy(&mut self, owner: Option<HWND>) {
         self.refresh();
-        let to = self.home.copy.clone();
-        let r = self.store.set_copy(to).and_then(|()| self.copy_outside_profiles());
+        self.home.change_copy(owner, &mut self.store);
+        let r = self.copy_outside_profiles();
         self.note(r, "the copy of its settings");
     }
     /// Profiles in a folder the person picked go into the settings copy too.
@@ -275,7 +296,28 @@ impl Data {
     // ---- lists ----
 
     pub fn save_lists(&mut self) {
+        for l in std::mem::take(&mut self.unread) {
+            let Some(mut old) = read_list(&self.folders.data, l) else {
+                self.unread.push(l);
+                continue;
+            };
+            let list = match l {
+                List::Games => &mut self.games,
+                List::Players => &mut self.players,
+                List::ScreenApps => &mut self.screen_apps,
+            };
+            for e in list.distinct() {
+                if !old.has(&e.path) {
+                    old.add(&e.path, &e.name, e.added);
+                }
+            }
+            *list = old;
+        }
         for list in [&self.games, &self.players, &self.screen_apps] {
+            if self.unread.contains(&list.list) {
+                self.trouble = Some(format!("Phosphor can't open {}. Another program may be using it.", list.list.file()));
+                return;
+            }
             let name = list.list.file();
             let file = self.folders.data.join(name);
             let text = list.text();
@@ -374,20 +416,26 @@ impl Data {
         }
     }
     /// Copies the profiles to a folder the person picked, then uses it. The old ones stay where they are, and a
-    /// profile that is there already stays as it is.
+    /// profile that is there already stays as it is. In Phosphor's own folder those are from before the profiles moved
+    /// out, so there the ones in use win.
     pub fn move_profiles(&mut self, to: &Path) -> io::Result<()> {
         let from = self.profiles_folder();
+        let own = same_path(to, &self.folders.default_profiles);
         fs::create_dir_all(to)?;
         let probe = to.join(".phosphor-test.tmp");
         fsx::write_replace(&probe, b"")?;
         fsx::delete_file(&probe)?;
         for f in fs::read_dir(&from).into_iter().flatten().flatten() {
             let target = to.join(f.file_name());
-            if f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("ini")) && !target.exists() {
-                fsx::write_replace(&target, &fs::read(f.path())?)?;
+            if !f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("ini")) || (target.exists() && !own) {
+                continue;
+            }
+            let text = fs::read(f.path())?;
+            if fs::read(&target).ok().as_ref() != Some(&text) {
+                set_aside(&target, "previous")?;
+                fsx::write_replace(&target, &text)?;
             }
         }
-        let own = same_path(to, &self.folders.default_profiles);
         let to = to.to_string_lossy();
         self.write("paths", &[("profiles", (!own).then_some(&*to))]);
         self.copy_outside_profiles()
@@ -433,6 +481,17 @@ mod tests {
     }
 
     #[test]
+    fn a_list_that_cannot_be_read_is_not_an_empty_one() {
+        let dir = std::env::temp_dir().join(format!("phosphor-lists-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert!(read_list(&dir, List::Games).unwrap().is_empty());
+        // Stands in for a file another program holds: Windows can't open a folder as a file either.
+        fs::create_dir_all(dir.join("games.txt")).unwrap();
+        assert!(read_list(&dir, List::Games).is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn empty_files_come_back_from_the_copy() {
         let root = std::env::temp_dir().join(format!("phosphor-mend-{}", std::process::id()));
         let (data, copy) = (root.join("Data"), root.join("Copy"));
@@ -448,7 +507,7 @@ mod tests {
         write(&data, "games.txt", "\0\0\0\0");
         write(&data, "players.txt", "newer");
         write(&data, "Profiles/a.exe.ini", "");
-        mend(&data, &copy);
+        mend(&data, &data.join("Profiles"), &copy);
         assert_eq!(read(&data, "games.txt"), read(&copy, "games.txt"));
         assert_eq!(read(&data, "players.txt"), "newer");
         assert_eq!(read(&data, "Profiles/a.exe.ini"), read(&copy, "Profiles/a.exe.ini"));

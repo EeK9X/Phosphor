@@ -14,7 +14,7 @@ Checked on 2026-12-26. "Same" means that both were run with the same input and g
 | Black bars | Different | Looked for once per window size, so a game with two windows gets both right. Also found in 16-bit and 10-bit pictures |
 | 480i (experimental) | Same | `interlace_test` |
 | HDR output, HDR games (experimental) | Same | `hdr_output_test`, `hdr_game_test`, `dx_compare_test` |
-| Windows HDR on and off with a game, also after a crash | Same | Its code is tested with a stand-in screen |
+| Windows HDR on and off with a game, also after a crash | Same | `window_test hdr`, with a stand-in for the screen |
 | Shortcuts in the game, hold to compare | Same | |
 | A shortcut with the semicolon key | Different | Kept over a restart |
 | Filter that can't start | Different | Tries again, with longer and longer waits |
@@ -56,7 +56,7 @@ Checked on 2026-12-26. "Same" means that both were run with the same input and g
 | Game profiles, presets, `games.txt`, `players.txt`, `screen_apps.txt` | Same formats | They are inside `Data` |
 | `phosphor.log` | Same lines | Starts anew at 1 MB; the old one is kept as `phosphor.old.log` |
 | Settings copy | Same content | In a folder of its own, `Phosphor-Rust Settings`. Empty files are brought back from it. Turned on in a folder that holds an older copy, Phosphor keeps that one as "Phosphor Settings (old)"; the preview keeps the files that differ as "name (previous)" |
-| Profiles folder | Different | A folder `Phosphor Profiles` inside the one you pick |
+| Profiles folder | Different | A folder `Phosphor Profiles` inside the one you pick. Back in Phosphor's own folder, older profiles there stay as "name (previous)" |
 | Uninstall | Same | Deletes only Phosphor's own files. A profiles folder you picked stays: `window_test remove` |
 | What Flatline reads about a game | Left out | Flatline reads the installed version's only |
 

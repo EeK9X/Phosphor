@@ -1,10 +1,11 @@
 # Where the Rust version stands
 
-A preview, 0.48.0-rust.1. It does what Phosphor 0.48.0 does except for the lines marked otherwise in [PARITY.md](PARITY.md). It has run under Wine and on GitHub's Windows machines, not yet on a PC with a real graphics card.
+A preview, 0.48.0-rust.2. It does what Phosphor 0.48.0 does except for the lines marked otherwise in [PARITY.md](PARITY.md). It has run under Wine and on GitHub's Windows machines, not yet on a PC with a real graphics card.
 
 **How it is tested**
 - `cargo test -p phosphor-core -p phosphor-oracle`: the logic, and the same inputs through the C++ code.
-- `./build.sh && ./build.sh tests`, then `./test.sh window_test`: the window with test games, all pages, uninstall. With `NEXT=<zip of a newer version>` and `update`: an update while a game has the filter.
+- `cargo test --target x86_64-pc-windows-gnu -p phosphor-app` with `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine`: the app's own settings and lists. Run it too before every preview.
+- `./build.sh && ./build.sh tests`, then `./test.sh window_test`: the window with test games, all pages, Windows HDR, uninstall. With `NEXT=<zip of a newer version>` and `update`: an update while a game has the filter.
 - `./test.sh dx_compare_test` and `./test.sh layer_test`: pictures of the filter next to the C++ version's, and Vulkan.
 - `.github/workflows/rust.yml`: the app and the screen copy on GitHub's Windows, on every push that changes them.
 

@@ -27,6 +27,8 @@ Expand-Archive (Get-Item "$Dir\Phosphor-Rust-*-portable.zip").FullName $app
 $files = (Get-ChildItem $app).Name
 New-Item -ItemType Directory $data | Out-Null
 "[app]`r`nvideos=1`r`n" | Set-Content "$data\phosphor.ini" -Encoding ascii -NoNewline
+# The preview's own mark: settings without it are another program's.
+"Settings and data of Phosphor-Rust. Uninstall in the app removes them.`r`n" | Set-Content "$data\about this folder.txt" -Encoding ascii -NoNewline
 
 # Files with the names of Windows' own, as could lie in a Downloads folder. Loading one of them would stop the start.
 $planted = "version.dll", "winhttp.dll", "dwmapi.dll", "dxgi.dll", "d3d11.dll"

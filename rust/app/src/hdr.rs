@@ -211,6 +211,10 @@ pub fn restore(note: Vec<String>, keep: &str) -> Vec<String> {
 /// do that itself. When Windows refuses (a screen that is off or being switched), it tries for 10 seconds; after that
 /// the next start of Phosphor does.
 pub fn guard(pid: u32, mutex: &str, settings: &Path) {
+    // The preview writes this file first of all: without it these are another program's settings.
+    if !settings.with_file_name("about this folder.txt").is_file() {
+        return;
+    }
     if let Some(app) = crate::detect::open_to_wait(pid) {
         // SAFETY: an open handle.
         unsafe { windows::Win32::System::Threading::WaitForSingleObject(phosphor_win::handle(&app), u32::MAX) };
@@ -233,5 +237,21 @@ pub fn guard(pid: u32, mutex: &str, settings: &Path) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_note_keeps_whole_screen_names() {
+        // Windows' names of screens have # in them, which starts a comment in other values.
+        let screens = [r"\\?\DISPLAY#DEL41A8#5&2c03&0&UID4352#{e6f07b5f}", r"\\.\DISPLAY2"].map(str::to_string);
+        let text = ini::set("[app]\nvideos=1 ; mine\n", "app", &[(NOTE, Some(&screens.join("|")))]);
+        assert_eq!(parse_note(ini::value(&text, "app", NOTE)), screens);
+        let text = ini::set(&text, "app", &[(NOTE, Some(&screens[1]))]);
+        assert_eq!(parse_note(ini::value(&text, "app", NOTE)), screens[1..]);
+        assert_eq!(ini::value(&text, "app", "videos"), "1");
     }
 }

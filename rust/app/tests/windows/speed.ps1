@@ -16,6 +16,7 @@ foreach ($d in $new, $old) {
     New-Item -ItemType Directory "$d\Data" -Force | Out-Null
     $ini | Set-Content "$d\Data\phosphor.ini" -Encoding ascii -NoNewline
 }
+"Settings and data of Phosphor-Rust. Uninstall in the app removes them.`r`n" | Set-Content "$new\Data\about this folder.txt" -Encoding ascii -NoNewline
 "mode=portable`r`nbackup=`r`n" | Set-Content "$old\Data\install.ini" -Encoding ascii -NoNewline
 foreach ($round in 1, 2) {
     Write-Host -NoNewline "$($latest.version): "; & "$Dir\speed.exe" "$old\Phosphor.exe" PhosphorMainWindow 11

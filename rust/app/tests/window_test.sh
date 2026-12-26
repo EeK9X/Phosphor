@@ -2,7 +2,7 @@
 # The preview's window under Wine, step by step, with test games: first start, every tab at every text size, settings,
 # games, presets, the preset library, videos, mpv, another copy's settings, the profiles folder, the settings copy, uninstall.
 # Files and answers of the window decide; pictures go to the output folder for a look by eye.
-#   ../../test.sh window_test [part ...]     parts: start look settings game presets library videos import folders remove
+#   ../../test.sh window_test [part ...]     parts: start look settings game hdr presets library videos import folders remove
 #   NEXT=<zip of a newer version> ../../test.sh window_test update     an update while a game has the filter
 # Build first: ../../build.sh && ../../build.sh tests
 set -uo pipefail
@@ -10,7 +10,7 @@ cd "$(dirname "$0")/../../.."
 ROOT=$PWD
 BIN=$ROOT/build/rust
 OUT=$ROOT/build/test/rust-window
-PARTS=${*:-start look settings game presets library videos import folders remove}
+PARTS=${*:-start look settings game hdr presets library videos import folders remove}
 export WINEDEBUG=-all APPKIT_TEST_NO_AUTO_CHECK=1
 # Under Wine Direct3D games are OpenGL programs too: only the Direct3D filter is wanted here.
 export DISPLAY=:97 PHOSPHOR_TEST_NO_GL=1
@@ -34,7 +34,9 @@ sleep 1
 dpi() { wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$1" /f >/dev/null 2>&1; }
 APP=$OUT/app D=$OUT/app/Data INI=$OUT/app/Data/phosphor.ini
 fresh() { stop; rm -rf "$APP"; mkdir -p "$APP"; unzip -q "$BIN"/Phosphor-Rust-*-portable.zip -d "$APP"; }
-ready() { fresh; mkdir -p "$D"; printf '%b' "${1:-[app]\\r\\n}" > "$INI"; }   # no first-run question
+# The preview's own mark: settings without it are another program's.
+note_owner() { printf 'Settings and data of Phosphor-Rust. Uninstall in the app removes them.\r\n' > "$D/about this folder.txt"; }
+ready() { fresh; mkdir -p "$D"; printf '%b' "${1:-[app]\\r\\n}" > "$INI"; note_owner; }   # no first-run question
 run() { (cd "$APP" && exec wine Phosphor-Rust.exe "$@" >/dev/null 2>&1) & }
 ui() { timeout 90 wine "$OUT/ui.exe" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
 start() { run "$@"; ui wait sleep=300; }
@@ -124,6 +126,12 @@ if has settings; then
     check "other lines of the file stay" "grep -q '^; mine' '$INI' && [ \"\$(value other x)\" = 1 ] && [ \"\$(value app mine)\" = 1 ]"
     ui press=74 press=46 sleep=500
     check "Reset page changes only that page" "[ \"\$(value default screen_curve)\" = 0.00 ] && [ \"\$(value default gamma)\" != 2.40 ]"
+    quit; ready '[default]\r\ncrt_model=1\r\npicture_shape=1\r\nbezel_size=1.20\r\n'; start
+    ui press=11 press=70 press=46 press=75 press=46 sleep=500
+    check "two pages are reset" "[ \"\$(value default picture_shape) \$(value default bezel_size)\" = '0 1.00' ]"
+    ui press=44 sleep=500
+    check "Undo brings back both" "[ \"\$(value default picture_shape) \$(value default bezel_size)\" = '1 1.20' ]"
+    quit; ready '[default]\r\ncrt_model=1\r\n[app]\r\n; mine\r\nmine=1\r\n[other]\r\nx=1\r\n'; start; ui press=11
     ui press=13 sleep=1 >/dev/null
     for t in "402 oled_care" "406 videos" "407 exp.old_games"; do
         set -- $t
@@ -214,6 +222,46 @@ if has game; then
     wine reg add "$K" /v "$(win "$OUT/crashed/vk_loader_settings.json")" /t REG_DWORD /d 0 /f >/dev/null 2>&1
     start
     check "what a crashed copy in another folder left for Vulkan is cleared away" "ui own=9:0 && ! wine reg query '$K' 2>/dev/null | grep -q crashed"
+    stop
+fi
+
+if has hdr; then
+    echo "== Windows HDR (a file stands in for the screen)"
+    SCREEN=$OUT/screen.txt SRC=$ROOT/build/rust-src
+    export PHOSPHOR_TEST_WINDOWS_HDR; PHOSPHOR_TEST_WINDOWS_HDR=$(win "$OUT")\\screen.txt
+    sed -f rust/names.sed src/layer/status.cpp > "$OUT/status.cpp"
+    x86_64-w64-mingw32-g++-posix -O2 -std=c++17 -w -municode -mwindows -Isrc/layer "$SRC/tests/fakegame.cpp" "$OUT/status.cpp" -o "$OUT/game/conker.exe" -static || exit 1
+    screen() { tr -d '\r\n' < "$SCREEN" 2>/dev/null; }
+    becomes() { for _ in $(seq 60); do [ "$(screen)" = "$1" ] && return 0; sleep 0.25; done; return 1; }
+    note() { value app exp.hdr_restore; }
+    pids() { wine tasklist 2>/dev/null | tr -d '\r' | grep -i '^phosphor-rust.exe' | tr -s ' ,"' ' ' | cut -d' ' -f2 | sort -n; }
+    hdr_game() { (cd "$OUT/game" && exec wine conker.exe --layer --hdr >/dev/null 2>&1) & sleep 2; }
+    end_game() { wine taskkill /f /im conker.exe >/dev/null 2>&1; }
+    again() {
+        end_game; ready "[default]\r\nhdr_output=1\r\n[app]\r\nclose_to_tray=0\r\n${2:-}"
+        printf '%s\n' "$1" > "$SCREEN"; rm -f "$SCREEN.refuse"
+    }
+    TEST='\\?\DISPLAY#TEST#1' GONE='\\?\DISPLAY#GONE#2'
+    again off; hdr_game; start
+    check "a game with HDR on: Windows HDR goes on, the screen is noted, a guard runs" "becomes on && [ \"\$(note)\" = '$TEST' ] && [ \$(pids | wc -l) = 2 ]"
+    end_game
+    check "the game closes: HDR goes off, the note goes, the guard ends" "becomes off && [ -z \"\$(note)\" ] && [ \$(pids | wc -l) = 1 ]"
+    again off; hdr_game; start; becomes on; sleep 1
+    wine taskkill /f /pid "$(pids | head -1)" >/dev/null 2>&1   # the app started first, the guard after it
+    check "ended by force while the game runs: HDR goes off" "becomes off && [ -z \"\$(note)\" ] && [ \$(pids | wc -l) = 0 ]"
+    again off; hdr_game; start; becomes on; quit
+    check "Quit while the game runs: HDR goes off" "becomes off && [ -z \"\$(note)\" ] && [ \$(pids | wc -l) = 0 ]"
+    again on "exp.hdr_restore=$(echo "$TEST" | sed 's/\\/\\\\/g')\r\n"; start
+    check "a note from an earlier crash is undone at the next start" "becomes off && [ -z \"\$(note)\" ]"
+    again off "exp.hdr_restore=$(echo "$GONE" | sed 's/\\/\\\\/g')\r\n"; hdr_game; start; becomes on; sleep 1
+    check "a screen that is away stays noted next to the game's" "[ \"\$(note)\" = '$GONE|$TEST' ]"
+    end_game
+    check "the game's screen goes off, the other one stays noted" "becomes off && [ \"\$(note)\" = '$GONE' ]"
+    again on; hdr_game; start; sleep 5
+    check "HDR the person turned on isn't noted" "[ -z \"\$(note)\" ] && [ \$(pids | wc -l) = 1 ]"
+    end_game; sleep 3
+    check "and stays on when the game closes" "[ \"\$(screen)\" = on ]"
+    unset PHOSPHOR_TEST_WINDOWS_HDR
     stop
 fi
 
@@ -357,7 +405,20 @@ if has import; then
     check "games, profiles and presets too" "[ \$(grep -c halo.exe '$D/games.txt') = 2 ] && [ -f '$D/Profiles/halo.exe.ini' ] && [ -f '$D/Presets/Old one.phosphor' ]"
     check "nothing there changed, not even a date" "[ \"\$(sums)\" = \"\$BEFORE\" ]"
     check "the new theme shows at once" "ui is=4:0"
+    quit
+    # A settings copy whose profiles folder is on a drive that isn't there.
+    printf '[default]\r\ncrt_model=5\r\n[paths]\r\nprofiles=Q:\\\\looks\r\n' > "$OUT/copy.ini"
+    N="$OUT/Phosphor Settings"; rm -rf "$N"; mkdir -p "$N/Profiles"; mv "$OUT/copy.ini" "$N/phosphor.ini"
+    printf '[profile]\r\ncrt_model=3\r\n' > "$N/Profiles/doom.exe.ini"
+    ready; APPKIT_TEST_PICK=$(win "$N"); start
+    ui press=12 press=433 sleep=500 dialog=1 sleep=1000 dialog=1
+    check "a settings copy brings its profiles, also when it names a folder that is away" "grep -q '^profiles=Q:' '$N/phosphor.ini' && [ -f '$D/Profiles/doom.exe.ini' ] && [ -z \"\$(value paths profiles)\" ]"
     quit; unset APPKIT_TEST_PICK
+    # Unzipped into the normal version's folder.
+    ready; rm "$D/about this folder.txt"; echo x > "$D/games.txt"
+    BEFORE=$(find "$D" -type f -exec sha256sum {} + | sort)
+    run; ui dialog=2 sleep=1500; ui dialog=2 >/dev/null
+    check "in the normal version's folder it stops and leaves Data alone" "! wine tasklist 2>/dev/null | grep -q Phosphor-Rust.exe && [ \"\$(find '$D' -type f -exec sha256sum {} + | sort)\" = '$BEFORE' ]"
 fi
 
 if has folders; then
@@ -370,11 +431,16 @@ if has folders; then
     ui press=12 press=431 sleep=500
     check "profiles go into a folder of their own" "[ -f '$P/Phosphor Profiles/halo.exe.ini' ] && [ \"\$(cat '$P/halo.exe.ini' '$P/notes.ini' | sort -u)\" = keep ]"
     check "and the choice is kept" "value paths profiles | grep -q 'Phosphor Profiles'"
+    # Back to its own folder, where the older ones still are: the ones in use win.
+    sed -i 's/crt_model=3/crt_model=4/' "$P/Phosphor Profiles/halo.exe.ini"
+    quit; APPKIT_TEST_PICK=$(win "$D/Profiles"); start; ui press=12 press=431 sleep=500
+    check "back in its own folder the profiles in use are kept, and the older ones beside them" "grep -q crt_model=4 '$D/Profiles/halo.exe.ini' && grep -q crt_model=3 '$D/Profiles/halo.exe (previous).ini' && [ -z \"\$(value paths profiles)\" ]"
+    quit; APPKIT_TEST_PICK=$(win "$P"); start; ui press=12 press=431 sleep=500
     ui press=432 sleep=300; shot copy-question
     ui dialog=101 sleep=800
     C="$P/Phosphor-Rust Settings"
     check "a settings copy is made" "[ -f \"\$C/phosphor.ini\" ]"
-    check "with the profiles from their own folder, and nothing else from there" "[ \"\$(ls \"\$C/Profiles\")\" = halo.exe.ini ]"
+    check "with the profiles from their own folder, and nothing else from there" "[ \"\$(ls \"\$C/Profiles\")\" = \"\$(printf 'halo.exe (previous).ini\nhalo.exe.ini')\" ]"
     ui press=11 press=52 sleep=800
     check "and follows changes" "cmp -s \"\$C/phosphor.ini\" '$INI'"
     quit

@@ -336,7 +336,8 @@ fn whole_settings_files_broken_ones_too() {
         let mut keys = [0; 6];
         unsafe { o_hotkeys(keys.as_mut_ptr()) };
         assert_eq!(Hotkeys::from_ini(&ini).all().map(|k| k.0), keys);
-        for (section, key) in [("app", "videos"), ("app", "suggest_off"), ("paths", "profiles"), ("video", "glow")] {
+        // Not suggest_off: the C++ app reads its lists of names whole, with Windows' own function (core's test covers it).
+        for (section, key) in [("app", "videos"), ("app", "video_players"), ("paths", "profiles"), ("video", "glow")] {
             assert_eq!(
                 ini::value(&ini, section, key),
                 text(|o, c| unsafe { o_ini_value(Str::new(section), Str::new(key), o, c) })
