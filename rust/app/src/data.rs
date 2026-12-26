@@ -162,6 +162,13 @@ impl Data {
             self.save(text);
         }
     }
+    /// The folder for the settings copy may have changed.
+    pub fn copy_moved(&mut self) {
+        self.refresh();
+        let to = self.home.copy.clone();
+        let r = self.store.set_copy(to);
+        self.note(r, "the copy of its settings");
+    }
     /// The whole file, from another copy.
     pub fn replace(&mut self, text: String) {
         self.save(text);

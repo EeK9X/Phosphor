@@ -50,7 +50,7 @@ int main(int argc, char **argv) {
         else if (a == "gone") ok = Until([] { return !FindWindowW(L"Phosphor-Rust.Tray", nullptr); }, 10000);
         else if (a == "press") {
             // Posted, so a question it opens doesn't hold this program.
-            ok = Ask(1000 + n) == 1;
+            ok = Until([&] { return Ask(1000 + n) == 1; }, 4000);
             PostMessageW(Main(), WM_APP + 30, WPARAM(n), 0);
             Sleep(60);
         } else if (a == "q" || a == "is" || a == "own") {
@@ -67,8 +67,13 @@ int main(int argc, char **argv) {
             PostMessageW(Main(), WM_KEYUP, WPARAM(n), 0xC0000001);
             Sleep(40);
         } else if (a == "dialog") {
+            // Not the one this program answered before: its answer may still be on the way.
+            static HWND last;
             HWND d = nullptr;
-            ok = Until([&] { return (d = Dialog()) != nullptr; }, 5000);
+            const DWORD t = GetTickCount();
+            ok = Until([&] { return (d = Dialog()) != nullptr && d != last; }, 10000);
+            last = d;
+            if (getenv("UI_TIMES")) printf("dialog after %lu ms\n", GetTickCount() - t);
             if (ok) PostMessageW(d, WM_COMMAND, WPARAM(n), 0);
             Sleep(150);
         } else if (a == "title") {

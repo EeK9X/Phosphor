@@ -12,7 +12,7 @@ OUT=$ROOT/build/test/rust-window
 PARTS=${*:-start look settings game presets library videos import folders remove}
 export WINEDEBUG=-all APPKIT_TEST_NO_AUTO_CHECK=1
 # Under Wine Direct3D games are OpenGL programs too: only the Direct3D filter is wanted here.
-export DISPLAY=:97
+export DISPLAY=:97 PHOSPHOR_TEST_NO_GL=1
 rm -rf "$OUT"
 mkdir -p "$OUT/game"
 fail=0
@@ -211,14 +211,14 @@ if has presets; then
     ui press=44 sleep=300 cmd=9200 sleep=500
     check "chosen from the menu" "[ \"\$(value default glow)\" = 0.33 ]"
     ui cmd=9100 own=1:1 sleep=100; shot preset-save
-    ui press=601 own=1:0 sleep=300
+    ui press=601 dialog=11 sleep=300 own=1:0
     check "saved as a new preset" "[ \$(ls '$D/Presets/' | grep -c phosphor) = 2 ]"
     ui cmd=9103 own=1:1 sleep=200; shot preset-browse
     ui key=27 own=1:0
     printf '[preset]\nformat=1\nname=Bad\n[look]\nmask_type=999\nzz' > "$OUT/look.phosphor"
     head -c 3000000 /dev/urandom >> "$OUT/look.phosphor"
     ui cmd=9101 sleep=500; shot preset-damaged
-    ui dialog=1
+    ui dialog=2
     check "a damaged preset is refused" "ui own=1:0 && [ \$(ls '$D/Presets/' | grep -c phosphor) = 2 ]"
     unset APPKIT_TEST_PICK
     quit
@@ -240,14 +240,14 @@ if has library; then
     check "nothing is asked before the person asks" "! grep -q GET '$OUT/web.log'"
     L=$D/Presets/Downloaded
     ui press=11 cmd=9105 sleep=1500; shot library-new
-    ui dialog=1 sleep=800; shot library-added; ui nodialog || ui dialog=1
+    ui dialog=10 sleep=800; shot library-added; ui nodialog || ui dialog=2
     check "new presets are added, one for a later version isn't" "[ -f '$L/grille.phosphor' ] && [ -f '$L/slot.phosphor' ] && [ ! -f '$L/future.phosphor' ]"
     check "the person's own is untouched" "cmp -s '$OUT/own.phosphor' '$D/Presets/Test grille.phosphor'"
     one slot.phosphor "Test slot" mask_type=3; index 2 grille.phosphor slot.phosphor; echo x >> "$W/api/presets/slot.phosphor"
-    ui cmd=9105 sleep=1500 dialog=1 sleep=800; shot library-bad; ui nodialog || ui dialog=1
+    ui cmd=9105 sleep=1500 dialog=10 sleep=800; shot library-bad; ui nodialog || ui dialog=2
     check "a wrong checksum changes nothing" "grep -q mask_type=2 '$L/slot.phosphor'"
     index 1 grille.phosphor
-    ui cmd=9105 sleep=1500; shot library-older; ui dialog=1
+    ui cmd=9105 sleep=1500; shot library-older; ui dialog=2
     check "an older library is refused" "[ -f '$L/slot.phosphor' ]"
     kill $WEB; unset PHOSPHOR_TEST_LIBRARY_SERVER
     quit
@@ -263,7 +263,8 @@ if has videos; then
     ui press=11 press=303 sleep=500
     check "a player is added" "grep -q 'mpv.exe' '$D/players.txt'"
     (cd "$OUT/players/mpv" && exec wine mpv.exe --frames 1000000 >/dev/null 2>&1) &
-    check "it gets the filter, and isn't shown as a game" "sleep 4; grep -q 'mpv.exe. Direct3D 11 swap chain' '$D/phosphor.log' && ui own=5:0"
+    ui "fore=DX11 Test Game" >/dev/null
+    check "it gets the filter, and isn't shown as a game" "grep -q 'mpv.exe. Direct3D 11 swap chain' '$D/phosphor.log' && ui own=5:0"
     shot videos
     ui press=300 sleep=300; check "Filter video players off is kept" "[ \"\$(value app video_players)\" = 0 ]"
     ui press=300 press=302 sleep=300 own=0:2; shot video-look
@@ -310,15 +311,15 @@ if has folders; then
     check "profiles go into a folder of their own" "[ -f '$P/Phosphor Profiles/halo.exe.ini' ] && [ \"\$(cat '$P/halo.exe.ini' '$P/notes.ini' | sort -u)\" = keep ]"
     check "and the choice is kept" "value paths profiles | grep -q 'Phosphor Profiles'"
     ui press=432 sleep=300; shot copy-question
-    ui dialog=101 sleep=800; ui nodialog || ui dialog=1
+    ui dialog=101 sleep=800
     C="$P/Phosphor-Rust Settings"
     check "a settings copy is made" "[ -f \"\$C/phosphor.ini\" ]"
     ui press=11 press=52 sleep=800
     check "and follows changes" "cmp -s \"\$C/phosphor.ini\" '$INI'"
     quit
     # A new download finds the copy when its folder is picked.
-    fresh; run; APPKIT_TEST_PICK=$(win "$C"); stop; run
-    ui dialog=100 sleep=1500; ui nodialog || ui dialog=1
+    fresh; APPKIT_TEST_PICK=$(win "$C"); run
+    ui dialog=100 wait sleep=500; ui nodialog || ui dialog=2
     check "a new copy of the app restores it" "[ \"\$(value default crt_model)\" = \"\$(value default crt_model \"\$C/phosphor.ini\")\" ]"
     quit; unset APPKIT_TEST_PICK
 fi
@@ -332,9 +333,9 @@ if has remove; then
         start; ui press=12 press=54 >/dev/null; ui press=12 press=434 sleep=400; shot "uninstall-$how"
         case $how in
             cancel) ui dialog=2 sleep=500; check "Cancel removes nothing" "[ -f '$APP/Phosphor-Rust.exe' ] && [ -f '$INI' ] && ui is=9:0"; quit ;;
-            keep) ui dialog=100 sleep=500; ui nodialog || ui dialog=1; ui gone; sleep 4
+            keep) ui dialog=100 dialog=2 gone; sleep 4
                 check "Keep: the settings are in the folder picked, the app is gone" "find '$OUT/Phosphor-Rust Settings' -name phosphor.ini | grep -q . && [ ! -e '$APP/Phosphor-Rust.exe' ]" ;;
-            delete) ui dialog=101 sleep=500; ui nodialog || ui dialog=1; ui gone; sleep 4
+            delete) ui dialog=101 dialog=2 gone; sleep 4
                 check "Delete: only other people's files are left" "[ \"\$(cd '$APP' && find . -type f | sort | tr '\\n' ' ')\" = './Notes/a.txt ./holiday.jpg ' ]"
                 find "$APP" | sed 's/^/    /' ;;
         esac

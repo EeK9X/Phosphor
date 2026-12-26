@@ -65,7 +65,8 @@ package() {
         "$OUT"/phosphor_rust_{screen,load32}.exe "$dir/"
     sed 's/$/\r/' ../LICENSE.txt > "$dir/LICENSE.txt"
     sed 's/$/\r/' app/README.txt > "$dir/README.txt"
-    { printf "MinHook and the Hacker Disassembler Engine\n\n"; cat ../third_party/minhook/LICENSE.txt; printf "\n\n"; cat appkit/THIRD-PARTY.txt; } | tr -d "\r" | sed 's/$/\r/' > "$dir/THIRD-PARTY.txt"
+    { cat appkit/THIRD-PARTY.txt; printf "\n\nMinHook and the Hacker Disassembler Engine\n\n"; tr -d "\357\273\277" < ../third_party/minhook/LICENSE.txt; } |
+        tr -d "\r" | sed 's/$/\r/' > "$dir/THIRD-PARTY.txt"
     find "$dir" -exec touch -d "$(git log -1 --format=%cI)" {} +
     (cd "$dir" && zip -q -X -9 "$OUT/Phosphor-Rust-$version-portable.zip" *)
     echo "$OUT/Phosphor-Rust-$version-portable.zip"

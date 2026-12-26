@@ -262,6 +262,7 @@ impl Phosphor {
         ui.tip("Keep profiles in a folder of your choice. Your profiles are copied there.");
         if ui.button(COPY, b(0.0, 1.0), "Settings copy…", Kind::Normal) {
             self.data.home.ask_copy(self.host.main_window());
+            self.data.copy_moved();
         }
         ui.tip("Keep a copy of your settings, lists, profiles and presets outside this folder, or stop keeping one.");
         if ui.button(IMPORT, b(1.0, 1.0), "Copy from Phosphor…", Kind::Normal) {
