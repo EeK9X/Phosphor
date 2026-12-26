@@ -7,6 +7,10 @@ right under its heading.
 
 ## 0.49.0
 - When a second game comes up while Pick over the game or a dialog is open, your picks, Undo and Reset stay with the first game. Before, they could overwrite or delete the second game's settings.
+- After you reset two pages in a row, Undo brings both back. Before, only the second one came back.
+- Undo stays after you reset a page, try another CRT model and go back to the first one.
+- Turning the filter off with Ctrl+F10, or changing the mask with Ctrl+F11, is no longer undone by your next change in Phosphor.
+- Fixed two possible crashes in DirectX 12 games: after the graphics card hung for two seconds, and on a resize or exit with HDR on.
 
 ## 0.48.0
 - If a power cut empties your settings files, Phosphor brings them back from the settings copy. Before, the empty files could replace the copy.

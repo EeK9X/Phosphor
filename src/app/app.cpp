@@ -693,7 +693,7 @@ void DropPending(const std::wstring& section) {
                     g_pending.end());
 }
 
-// Undo after picking a CRT model (0.18): what the settings were before the first of one or more model picks in a row.
+// Undo after a CRT model, a preset or "Reset <page>" (0.18): what the settings were before the first of them in a row.
 // Any other change, or picking other settings, ends it. Custom values are kept per settings for the session, so
 // picking Custom again after trying a model brings them back.
 struct ModelUndo {
@@ -703,6 +703,12 @@ struct ModelUndo {
 } g_undo;
 std::map<std::wstring, Settings> g_customLook;
 bool g_picking = false;
+
+// g_edit has just changed from prev by one of those. Nothing to undo once every value is back where the row started.
+void KeepUndo(const Settings& prev) {
+    if (!g_undo.on || g_undo.section != g_section) g_undo = {true, g_section, prev};
+    g_undo.on = !SamePageValues(g_undo.before, g_edit);
+}
 
 void LoadEdit() {
     g_undo.on = false;
@@ -3245,11 +3251,7 @@ void PickModel(int m) {
     PickResolution(g_edit, m);   // Undo puts the old Resolution back with the old model
     if (SamePageValues(prev, g_edit))
         return;   // picked the model already in use
-    if (!g_undo.on || g_undo.section != g_section) {
-        g_undo.on = true;
-        g_undo.section = g_section;
-        g_undo.before = prev;
-    } else if (SameSettings(g_undo.before, g_edit, true)) g_undo.on = false;   // back where the picks started
+    KeepUndo(prev);
     g_picking = true;
     ChangedEdit(true);
     g_picking = false;
@@ -3764,11 +3766,7 @@ void UsePreset(const Preset& p) {
     UsePresetOn(g_edit, use, g_edit.modelShape);
     if (SamePageValues(prev, g_edit))
         return;
-    if (!g_undo.on || g_undo.section != g_section) {
-        g_undo.on = true;
-        g_undo.section = g_section;
-        g_undo.before = prev;
-    }
+    KeepUndo(prev);
     g_picking = true;
     ChangedEdit(true);
     g_picking = false;
@@ -4725,9 +4723,7 @@ void ResetPage() {
     ResetPageValues(g_edit, g_page, base);
     if (SamePageValues(prev, g_edit))
         return;   // nothing to reset
-    g_undo.on = true;
-    g_undo.section = g_section;
-    g_undo.before = prev;
+    KeepUndo(prev);
     g_picking = true;   // as a model or preset pick: ChangedEdit keeps Undo
     ChangedEdit(true);
     g_picking = false;

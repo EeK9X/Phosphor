@@ -55,16 +55,20 @@ void CloseStatusBlock(StatusBlock* s) {
 }
 #endif
 
-void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uint64_t frames, bool filterOn, int mask,
-                 uint32_t output, uint32_t hdr) {
-    if (!s) return;
-    // Sequence lock: odd while writing. The atomic increments are full barriers, so a reader that sees
-    // the same even value before and after its copy has a consistent copy.
+// Sequence lock: odd while writing. The atomic increments are full barriers, so a reader that sees the same even value
+// before and after its copy has a consistent copy.
+static void Bump(StatusBlock* s) {
 #ifdef _WIN32
     InterlockedIncrement((volatile LONG*)&s->sequence);
 #else
     __atomic_fetch_add(&s->sequence, 1u, __ATOMIC_SEQ_CST);
 #endif
+}
+
+void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uint64_t frames, bool filterOn, int mask,
+                 uint32_t output, uint32_t hdr) {
+    if (!s) return;
+    Bump(s);
     s->enabled = enabled ? 1u : 0u;
     s->gpuMs = gpuMs;
     s->sourceLines = (uint32_t)sourceLines;
@@ -73,11 +77,15 @@ void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uin
     s->mask = mask;
     s->output = output;
     s->hdr = hdr;
-#ifdef _WIN32
-    InterlockedIncrement((volatile LONG*)&s->sequence);
-#else
-    __atomic_fetch_add(&s->sequence, 1u, __ATOMIC_SEQ_CST);
-#endif
+    Bump(s);
+}
+
+void WriteSwitches(StatusBlock* s, bool filterOn, int mask) {
+    if (!s) return;
+    Bump(s);
+    s->filterOn = filterOn ? 1u : 0u;
+    s->mask = mask;
+    Bump(s);
 }
 
 }  // namespace phosphor

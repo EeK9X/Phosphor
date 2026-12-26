@@ -19,6 +19,7 @@ fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 
 x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o "$OUT/msedge.exe" -static -luser32 -lgdi32 || exit 1
+x86_64-w64-mingw32-g++-posix -O2 -std=c++17 -municode tests/fakeapp.cpp -o "$OUT/fakeapp.exe" -static -luser32 || exit 1
 cp "$BIN/phosphor_screen.exe" "$OUT/"
 WINOUT="Z:$(echo "$OUT" | tr '/' '\\')"
 cat > "$OUT/phosphor.ini" <<INI
@@ -66,6 +67,9 @@ EXTRA=PHOSPHOR_SCREEN_DUMP_EVERY=10 DUMP_SUFFIX=-%d; listed; run series   # ever
 EXTRA=PHOSPHOR_SCREEN_TEST_BLANK=1 DUMP_SUFFIX= ; listed; run blank
 EXTRA= DUMP_SUFFIX= ; listed; run shortcut --ctrl-f10 9
 EXTRA=PHOSPHOR_SCREEN_TEST_STILL=1 DUMP_SUFFIX= ; listed; run still --ctrl-f11 9
+(cd "$OUT" && wine fakeapp.exe 40 > "$OUT/told.txt" 2>/dev/null &)   # what the app reads when it is told of a shortcut
+EXTRA=PHOSPHOR_SCREEN_TEST_STILL=1 DUMP_SUFFIX= ; listed; run told --ctrl-f10 9
+wine taskkill /f /im fakeapp.exe >/dev/null 2>&1
 EXTRA= DUMP_SUFFIX= ; listed; run windowed --windowed
 rm -f "$OUT/screen_apps.txt"; run unlisted
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
@@ -90,6 +94,8 @@ check "a new look over a still picture (Ctrl+F11): drawn again with it" "grep -q
 echo "shortcut log:"; grep -E 'shortcut|overlay' "$OUT/shortcut.log"
 check "Ctrl+F10 in the filtered app turns the filter off" "grep -q 'Filter off (shortcut' '$OUT/shortcut.log'"
 check "Ctrl+F10 again turns it back on" "grep -q 'Filter on (shortcut' '$OUT/shortcut.log'"
+echo "told: $(tr -d '\r' < "$OUT/told.txt" | tr '\n' ' ')"
+check "Ctrl+F10 over a still picture: the app reads the new state (0.49: it read the old one)" "grep -m1 '^shortcut' '$OUT/told.txt' | grep -q 'filter=0'"
 check "a listed app in a window is left alone" "! grep -q 'Screen copy started' '$OUT/windowed.log' && [ ! -e '$OUT/windowed.bmp' ]"
 check "an app that isn't listed is left alone" "! grep -q 'Screen copy started' '$OUT/unlisted.log' && [ ! -e '$OUT/unlisted.bmp' ]"
 exit $fail

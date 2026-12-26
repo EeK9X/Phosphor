@@ -185,11 +185,20 @@ struct Chain final : IUnknown {
     void Destroy();
 };
 
-void WaitIdle(Chain* c) {
-    if (!c->fence || c->fenceNext == 0) return;
-    if (c->fence->GetCompletedValue() >= c->fenceNext) return;
-    if (SUCCEEDED(c->fence->SetEventOnCompletion(c->fenceNext, c->event))) WaitForSingleObject(c->event, 2000);
+// Waits up to 2 seconds until the GPU has passed `value`. The fence decides, not the event: a wait that was given up
+// sets the event later, during the next one.
+bool WaitFor(Chain* c, UINT64 value) {
+    const ULONGLONG end = GetTickCount64() + 2000;
+    while (c->fence->GetCompletedValue() < value) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= end || FAILED(c->fence->SetEventOnCompletion(value, c->event))) return false;
+        WaitForSingleObject(c->event, (DWORD)(end - now));
+    }
+    return true;
 }
+
+// True when the GPU has finished all our passes.
+bool WaitIdle(Chain* c) { return !c->fence || c->fenceNext == 0 || WaitFor(c, c->fenceNext); }
 
 void FreeObjects(Objects* g) {
     if (!g) return;
@@ -211,6 +220,12 @@ void FreeObjects(Objects* g) {
     delete g;
 }
 
+// Objects the GPU still uses after the wait are left alone: freeing them would crash the game.
+void DropGpu(Chain* c) {
+    if (c->gpu && WaitIdle(c)) FreeObjects(c->gpu);
+    c->gpu = nullptr;
+}
+
 void Chain::Destroy() {
     {
         std::lock_guard<std::mutex> lock(gChainMutex);
@@ -218,9 +233,9 @@ void Chain::Destroy() {
         if (it != gChains.end() && it->second == this) gChains.erase(it);
     }
     // The game has finished with the swap chain, so its queue has run our last pass too; wait briefly to be sure.
-    WaitIdle(this);
-    FreeObjects(gpu);
+    DropGpu(this);
     delete other;
+    if (fence && fence->GetCompletedValue() < fenceNext) fence = nullptr;   // the queue still has to signal it
     SafeRelease(fence);
     SafeRelease(queue);
     SafeRelease(device);
@@ -585,9 +600,8 @@ bool RunPass(Chain* c, bool passOnly = false) {
     if (g && (g->width != desc.Width || g->height != desc.Height || g->format != desc.Format || g->count != scd.BufferCount ||
               g->hdr != toHdr)) {
         // ResizeBuffers changed the swap chain: our last pass has run (the game waited for its queue first).
-        WaitIdle(c);
-        FreeObjects(g);
-        c->gpu = g = nullptr;
+        DropGpu(c);
+        g = nullptr;
     }
     if (!g) {
         if (!(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) || desc.SampleDesc.Count != 1) {
@@ -621,10 +635,7 @@ bool RunPass(Chain* c, bool passOnly = false) {
     Slot& s = g->slots[index];
 
     // Normally long finished: this back buffer was presented and came round again since.
-    if (s.fenceValue && c->fence->GetCompletedValue() < s.fenceValue) {
-        c->fence->SetEventOnCompletion(s.fenceValue, c->event);
-        if (WaitForSingleObject(c->event, 2000) != WAIT_OBJECT_0) return false;
-    }
+    if (!WaitFor(c, s.fenceValue)) return false;
     double gpuMs = -1.0;
     if (s.timed && g->readbackData) {
         const UINT64 t0 = g->readbackData[2 * index], t1 = g->readbackData[2 * index + 1];
@@ -820,11 +831,7 @@ void UpdateHdrKind(Chain* c, const DXGI_SWAP_CHAIN_DESC& d, const rt::HdrSetting
         Log("A 10-bit picture on an HDR screen: HDR10 or SDR can't be told apart; not filtered until the user says which.");
     color.kind = kind;
     color.filterHdr = filter;
-    if (c->gpu) {
-        WaitIdle(c);
-        FreeObjects(c->gpu);
-        c->gpu = nullptr;
-    }
+    DropGpu(c);
     if (c->other) c->other->Reset();
     c->loggedUnsupported = false;
 }
@@ -839,11 +846,7 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
     rt::PollHotkeys(ApiCode(c->api));
     if (c->failed && rt::ShouldRetry(c->retry)) {
         c->failed = false;
-        if (c->gpu) {
-            WaitIdle(c);
-            FreeObjects(c->gpu);
-            c->gpu = nullptr;
-        }
+        DropGpu(c);
         if (c->other) c->other->Reset();
     }
     // HDR output: its hooks go in once the game's switch is on; the swap chain turns HDR at its next resize
@@ -1286,6 +1289,15 @@ DWORD WINAPI Attach(LPVOID) {
 }
 
 }  // namespace
+
+void hdr::WaitForPasses(IDXGISwapChain* swap) {
+    Chain* c = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gChainMutex);
+        if (const auto it = gChains.find(swap); it != gChains.end()) c = it->second;
+    }
+    if (c) WaitIdle(c);
+}
 }  // namespace phosphor::dx
 
 extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {

@@ -28,6 +28,9 @@ bool Install(IDXGISwapChain* swap, bool d3d12);
 void OnNewSwapChain(IDXGISwapChain* swap);
 // True while the swap chain is 16-bit float and the game draws into Phosphor's stand-ins.
 bool Converted(IDXGISwapChain* swap);
+// In phosphor_dx.cpp: waits until the GPU has finished our last Direct3D 12 pass on that swap chain, which reads the
+// stand-ins.
+void WaitForPasses(IDXGISwapChain* swap);
 // For the passes: the real back buffer `index` to draw into and the game's picture in it (its stand-in), as `riid`
 // (ID3D11Texture2D or ID3D12Resource), and the display. References are added; false when not converted.
 bool Target(IDXGISwapChain* swap, UINT index, REFIID riid, void** real, void** standIn, Output* out);
