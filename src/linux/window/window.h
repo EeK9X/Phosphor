@@ -50,6 +50,7 @@ private:
     void FilterTab(QVBoxLayout* page);
     void OptionsTab(QVBoxLayout* page);
     void AboutTab(QVBoxLayout* page);
+    QPushButton* UpdateButton();
     void ModelCard(QVBoxLayout* card);
     void PageRows(QVBoxLayout* card);
     void AddSteps(QVBoxLayout* box);
@@ -89,7 +90,7 @@ private:
     int capture_ = -1;            // the shortcut waiting for its new keys
     QString captureNote_;
     bool experimental_ = false, checkAtStart_ = true, checking_ = false, newer_ = false;
-    QString updateText_;
+    QString version_, updateText_;   // the newer version; what the last check said when there was none
 };
 
 // The Windows key code that shortcuts are kept in, 0 when the key can't be one. By position, as the game reads them (keys.h).

@@ -342,7 +342,7 @@ TEST("mask per color: a bright color keeps the mask in its dim channels, light i
     CHECK_NEAR(MaskedChannel(0.9f, 0, 1, 1, avg), 0.0, 1e-6);
 }
 
-// ---------------------------------------------------------------- 0.35: soft stripes (RetroTINK 4K "Spatial Soft")
+// ---------------------------------------------------------------- 0.35: soft stripes
 
 // One channel's hard and soft stripes over a mask period of w pixels (red of the grille, crt.frag stripes()).
 static void RedStripes(int w, std::vector<float>& hard, std::vector<float>& soft) {

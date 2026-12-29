@@ -1,4 +1,4 @@
-// Update check and install. The check runs when the person presses a button in the About tab, and (0.39, can be turned
+// Update check and install. The check runs when the person presses a button on the Games tab, and (0.39, can be turned
 // off) once a day when Phosphor starts. Nothing downloads or installs without the person's click.
 //
 // The channel is the `builds` branch of Phosphor's GitHub repository: latest.json names the newest version, its notes,

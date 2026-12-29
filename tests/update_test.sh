@@ -4,7 +4,7 @@
 # up to date, a newer version with a wrong checksum is refused, a newer version installs (files swapped, the new
 # Phosphor starts and says so, *.old and Data\update cleaned up, settings kept), the update channel (Experimental asks
 # first, reads latest-experimental.json; with none, the channel gives Stable), GitHub's hourly limit, and no connection.
-# Screenshots of the About tab after each step go to the output folder (default build/test/update).
+# Screenshots after each step go to the output folder (default build/test/update).
 # Needs: wine, xvfb, imagemagick, python3. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -43,20 +43,27 @@ settle() { for _ in $(seq 40); do eval "$1" && return; sleep 0.5; done; }   # wa
 drive() { DISPLAY=:94 timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; }
 start() { (cd "$OUT/app" && DISPLAY=:94 PHOSPHOR_TEST_NO_AUTO_CHECK=1 PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:$PORT wine Phosphor.exe >/dev/null 2>&1 &); sleep 10; }
 # The check at start (0.39) after a short delay, with the real once-a-day rule.
-start_auto() { (cd "$OUT/app" && DISPLAY=:94 PHOSPHOR_TEST_AUTO_CHECK_DELAY_MS=500 PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:$PORT wine Phosphor.exe >/dev/null 2>&1 &); sleep 8; }
+start_auto() { (cd "$OUT/app" && DISPLAY=:94 PHOSPHOR_TEST_AUTO_CHECK_DELAY_MS=${1:-500} PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:$PORT wine Phosphor.exe >/dev/null 2>&1 &); sleep 8; }
 quit_app() { DISPLAY=:94 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 4; }
 reqs() { grep -c 'latest.json?ref=builds' "$OUT/server.log"; }
 dialog_shows() { DISPLAY=:94 timeout 30 wine "$OUT/uidrive.exe" Phosphor wait >/dev/null 2>&1; [ $? -ne 2 ]; }   # exit 2: no dialog in 10 s
 shot() { DISPLAY=:94 import -window root "$OUT/$1.png" 2>/dev/null; }
-# About tab, then Check for updates (client pixels at 100%).
+# The tabs and the update button on the Games tab (client pixels at 100%).
+games() { drive - click 56 22 >/dev/null; sleep 1; }
 about() { drive - click 334 22 >/dev/null; sleep 1; }
-press_check() { drive - click 479 232 >/dev/null; sleep 4; }
-channel() { drive - click "$1" 186 >/dev/null; sleep 2; }   # Update channel: 572 Stable, 634 Experimental
+press_check() { games; drive - click 618 502 >/dev/null; sleep 4; }
+# Blue pixels in an area of the window: $1 its size, $2 and $3 its corner, in screen pixels (clicks use
+# 6/7 of them), $4 the blue (the dot's).
+blue() { shot dotcheck; convert "$OUT/dotcheck.png" -crop $1+$((OX+$2))+$((OY+$3)) +repage -fuzz 6% -fill 'rgb(255,0,255)' -opaque "rgb(${4:-74,166,255})" \
+    -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null; }
+channel() { about; drive - click "$1" 124 >/dev/null; sleep "${2:-2}"; }   # Update channel: 542 Stable, 634 Experimental
+failed() { drive Phosphor button 1; }   # closes the message about a check or download that failed, and prints it
 
 start
-about
 press_check
+failed > "$OUT/dialog-not-published.txt"
 shot 1-not-published
+check "nothing published yet: a message says so" "grep -q \"Couldn't update\" '$OUT/dialog-not-published.txt'"
 check "nothing published yet: the API was asked, without a token" "grep -q 'GET /repos/EeK9X/Phosphor/contents/latest.json?ref=builds auth=no' '$OUT/server.log'"
 
 # A token left in update.ini by a build from before the public release.
@@ -72,7 +79,12 @@ latest 99.0.0 0000000000000000000000000000000000000000000000000000000000000000
 press_check
 drive Phosphor button 1 > "$OUT/dialog-bad.txt"   # Install update
 sleep 5
+failed > "$OUT/dialog-bad-refused.txt"
 shot 3-bad-checksum
+ORIGIN=$(drive - origin | sed -n 's/origin //p'); OX=${ORIGIN% *}; OY=${ORIGIN#* }
+button=$(blue 170x24 640 573 36,113,204)
+check "after a failed download the button still offers the version ($button blue pixels)" "[ \${button:-0} -gt 1500 ]"
+check "wrong checksum: a message says so" "grep -q \"Couldn't update\" '$OUT/dialog-bad-refused.txt'"
 check "newer version offered with its notes" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-bad.txt' && grep -q 'Test notes line one' '$OUT/dialog-bad.txt'"
 check "zip fetched from the file host without a token" "grep -q 'GET /cdn/Phosphor-99.0.0-portable.zip auth=no' '$OUT/server.log'"
 check "wrong checksum: nothing replaced" "! grep -q UPDATED-PACKAGE-MARKER '$OUT/app/README.txt' && ! ls '$OUT/app/'*.old >/dev/null 2>&1"
@@ -83,6 +95,7 @@ n=$(wc -l < "$OUT/server.log")
 press_check
 drive Phosphor button 1 > "$OUT/dialog-no-checksum.txt"   # Install update
 sleep 5
+failed >/dev/null
 shot 3b-no-checksum
 check "no published checksum: nothing downloaded or replaced" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-no-checksum.txt' && [ \$(sed -n '$((n + 1)),\$p' '$OUT/server.log' | grep -c '\.zip') -eq 0 ] && ! grep -q UPDATED-PACKAGE-MARKER '$OUT/app/README.txt' && ! ls '$OUT/app/'*.old >/dev/null 2>&1"
 
@@ -103,21 +116,20 @@ check "settings kept, with a backup" "cmp -s '$OUT/settings-before.ini' '$OUT/ap
 
 # Update channels: Experimental asks first, then the check reads latest-experimental.json and offers that build even at
 # the same version; Stable again needs no question.
-about
 channel 634
 drive Phosphor button 2 > "$OUT/dialog-channel-cancel.txt"   # Cancel
 sleep 2
 check "Experimental asks first, and Cancel keeps Stable" "grep -q 'Use Experimental builds' '$OUT/dialog-channel-cancel.txt' && ! grep -q '^Channel=' '$OUT/app/Data/update.ini'"
+# No experimental features right now: no latest-experimental.json, so the channel gives Stable and says so.
+latest 99.0.0 "$GOOD"
 channel 634
-drive Phosphor button 1 >/dev/null   # Use Experimental
+drive Phosphor button 1 >/dev/null   # Use Experimental: checks that channel at once
+sleep 4
+drive Phosphor button 2 > "$OUT/dialog-empty-experimental.txt"   # Not now
 sleep 2
 settle "grep -q '^Channel=experimental' '$OUT/app/Data/update.ini'"
 cat "$OUT/app/Data/update.ini" > "$OUT/update-ini-experimental.txt"
 check "the channel is saved" "grep -q '^Channel=experimental' '$OUT/app/Data/update.ini'"
-# No experimental features right now: no latest-experimental.json, so the channel gives Stable and says so.
-latest 99.0.0 "$GOOD"
-press_check
-drive Phosphor button 2 > "$OUT/dialog-empty-experimental.txt"   # Not now
 check "empty Experimental channel: Stable is offered and the check says why" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-empty-experimental.txt' && grep -q 'No experimental features right now' '$OUT/dialog-empty-experimental.txt' && ! grep -q 'Switch to' '$OUT/dialog-empty-experimental.txt' && grep -q 'latest-experimental.json?ref=builds auth=no' '$OUT/server.log'"
 # With experimental features, each Experimental build matches Stable's version.
 latest "$VERSION" "$GOOD"
@@ -126,9 +138,10 @@ printf '{"version": "%s", "notes": "Experimental notes.", "zip": "Phosphor-99.0.
 press_check
 shot 4b-experimental-offered
 drive Phosphor button 2 > "$OUT/dialog-experimental.txt"   # Not now
+sleep 2
 check "the Experimental build is offered at the same version" "grep -q 'Switch to Phosphor $VERSION Experimental' '$OUT/dialog-experimental.txt' && grep -q 'latest-experimental.json?ref=builds auth=no' '$OUT/server.log'"
 check "the switch says it is the Experimental build of the same version" "grep -q 'This installs the Experimental build of the same version' '$OUT/dialog-experimental.txt'"
-channel 572
+channel 542 4
 check "Stable again: no question, the channel line goes" "! grep -q '^Channel=' '$OUT/app/Data/update.ini' 2>/dev/null"
 check "no request ever carried a token" "! grep -q 'auth=yes' '$OUT/server.log'"
 
@@ -141,6 +154,7 @@ n=$(wc -l < "$OUT/server.log")
 press_check
 drive Phosphor button 1 > "$OUT/dialog-limited.txt"   # Install update; the wrong checksum stops it after the download
 sleep 5
+failed >/dev/null
 shot 4c-limited-bad-checksum
 check "at GitHub's limit the newer version is still offered, from the plain address" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-limited.txt' && [ \$(asked '^GET /EeK9X/Phosphor/builds/latest.json auth=no') -eq 1 ]"
 check "at GitHub's limit the zip comes from the plain address too" "[ \$(asked '^GET /EeK9X/Phosphor/builds/Phosphor-99.0.0-portable.zip auth=no') -eq 1 ] && [ \$(asked '^GET /cdn/') -eq 0 ]"
@@ -152,25 +166,29 @@ echo 429 > "$OUT/srv/limited"
 n=$(wc -l < "$OUT/server.log")
 press_check
 drive Phosphor button 2 >/dev/null
+sleep 2
 check "a check that reads two files leaves the limited API alone after the first" "[ \$(asked '^GET /repos/') -eq 1 ] && [ \$(asked '^GET /EeK9X/Phosphor/builds/latest') -eq 2 ]"
 # The plain address can give an old Experimental file next to a new Stable one: no offer to go back to Stable.
 latest 99.0.0 "$GOOD"
 sed -i 's/"version": "[^"]*"/"version": "0.1.0"/' "$OUT/srv/latest-experimental.json"
 press_check
+failed > "$OUT/dialog-behind.txt"
 shot 4d-experimental-behind
-check "an Experimental file that is behind offers nothing" "! dialog_shows"
+check "an Experimental file that is behind offers nothing: a message says to wait" "grep -q 'still updating its files' '$OUT/dialog-behind.txt' && ! grep -q 'is available' '$OUT/dialog-behind.txt'"
 rm -f "$OUT/app/Data/update.ini"
-# The offered zip was replaced by a newer publish: the About tab says to check again in 5 minutes (4e picture).
+# The offered zip was replaced by a newer publish: a message says to check again in 5 minutes.
 mv "$OUT/srv/Phosphor-99.0.0-portable.zip" "$OUT/replaced.zip"
 press_check
 drive Phosphor button 1 >/dev/null
 sleep 4
+failed > "$OUT/dialog-replaced.txt"
 shot 4e-zip-replaced
+check "a replaced zip: a message says to check again in 5 minutes" "grep -q 'again in 5 minutes' '$OUT/dialog-replaced.txt'"
 check "a replaced zip installs nothing" "[ ! -d '$OUT/app/Data/update/new' ] && ! ls '$OUT/app/'*.old >/dev/null 2>&1"
 mv "$OUT/replaced.zip" "$OUT/srv/Phosphor-99.0.0-portable.zip"
 rm -f "$OUT/srv/limited"
 
-# Check at startup (0.39): once a day, silent apart from a line and a dot on About, never downloads, can be turned off.
+# Check at startup (0.39): once a day, silent apart from the button on the Games tab and a dot on that tab, never downloads, can be turned off.
 quit_app
 rm -f "$OUT/app/Data/update.ini"
 latest 99.0.0 "$GOOD"
@@ -181,14 +199,18 @@ check "start-up check: the first start asks GitHub once, without a token" "[ \$(
 check "start-up check: only the day is saved (the check is on by default)" "grep -q '^LastCheck=[0-9]' '$OUT/app/Data/update.ini' && ! grep -q AutoCheck '$OUT/app/Data/update.ini'"
 check "start-up check: a newer version shows no dialog and downloads nothing" "! dialog_shows && [ \$(grep -c '^GET /cdn/' '$OUT/server.log') -eq $z0 ]"
 ORIGIN=$(drive - origin | sed -n 's/origin //p'); OX=${ORIGIN% *}; OY=${ORIGIN#* }
-# Accent-blue pixels in the tab strip around About (the dot; the tab names are not blue).
-dotpix() { shot dotcheck; convert "$OUT/dotcheck.png" -crop 260x30+$((OX+250))+$((OY+6)) +repage -fuzz 6% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
-    -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null; }
-dot=$(dotpix)
-check "start-up check: a dot on the About tab says a newer version exists ($dot dot pixels)" "[ \${dot:-0} -gt 20 ]"
-about
-dot2=$(dotpix)
-check "start-up check: opening About clears the dot" "[ \${dot2:-0} -lt 5 ]"
+button=$(blue 170x24 640 573 36,113,204)
+check "start-up check: the button on the Games tab turns blue ($button pixels)" "[ \${button:-0} -gt 1500 ]"
+check "start-up check: no dot while the Games tab is open" "[ \$(blue 110x30 0 6) -lt 5 ]"
+quit_app
+# With another tab open when the answer comes, the Games tab gets a dot until it is opened.
+rm -f "$OUT/app/Data/update.ini"
+start_auto 12000
+about; sleep 10
+dot=$(blue 110x30 0 6)
+check "start-up check: a dot on the Games tab while another tab is open ($dot dot pixels)" "[ \${dot:-0} -gt 20 ]"
+games
+check "start-up check: opening the Games tab clears the dot" "[ \$(blue 110x30 0 6) -lt 5 ]"
 quit_app
 n1=$(reqs)
 start_auto
@@ -204,9 +226,10 @@ n2=$(reqs)
 start_auto
 check "start-up check: turned off, a start asks nothing" "[ \$(reqs) -eq $n2 ]"
 about
-drive - click 590 334 >/dev/null; sleep 2       # the Check at startup switch (About, right column): on again
-check "the Check at startup switch turns it back on (the AutoCheck line goes)" "! grep -q AutoCheck '$OUT/app/Data/update.ini' 2>/dev/null"
+drive - click 658 168 >/dev/null; sleep 2       # the Check once a day at startup switch: on again
+check "the daily check's switch turns it back on (the AutoCheck line goes)" "! grep -q AutoCheck '$OUT/app/Data/update.ini' 2>/dev/null"
 shot 5b-check-at-startup-switch
+check "the other tabs show no dot without a newer version" "[ \$(blue 110x30 0 6) -lt 5 ]"
 quit_app
 rm -f "$OUT/app/Data/update.ini"
 # Offline at start: silent, and no day saved, so the next start tries again.

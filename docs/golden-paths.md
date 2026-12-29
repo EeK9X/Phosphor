@@ -24,6 +24,7 @@ adds a feature or fixes a bug adds or changes its line.
 - If a game asks whether the screen can do HDR10 but doesn't use it, the filter stays on. `dx12_test`
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
 - Windows HDR goes on with a game that has HDR on, and off when the game closes, Phosphor closes or Phosphor crashes. HDR the user turned on stays on. `windows_hdr_test`
+- The same for a listed video player with HDR on in the video look. A game that needs HDR comes first. `windows_hdr_test`
 - If a game runs in its own HDR, the filter keeps its brightness and colors; if Phosphor can't tell, it leaves the picture alone and asks. Stable leaves it unfiltered. `hdr_game_test`
 - With 480i (Experimental), the lines take turns 60 times a second and the picture keeps its brightness. Slow games get all lines. `interlace_test`
 - After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`
@@ -64,7 +65,7 @@ adds a feature or fixes a bug adds or changes its line.
 - Video players and browsers are left alone until you turn them on. `videos_test`
 - If the picture goes black, the screen copy steps aside, then comes back with the picture. `screen_test`
 
-## Old games (Experimental)
+## DirectX 8 and older (Experimental)
 
 - Off until you turn it on. Then an old DirectDraw or Direct3D 8 game you listed gets the filter with its own settings when it fills the screen, with nothing loaded into it, and the filter goes when the game ends. `old_games_test`, `tests/windows/old_games_test.ps1`
 - An old game with anti-cheat, or one Phosphor isn't on for, is left alone. `old_games_test`
@@ -74,6 +75,8 @@ adds a feature or fixes a bug adds or changes its line.
 - If the download doesn't match its checksum, or none is published, nothing is replaced and the old version keeps working. `update_test`
 - After an update: the new version starts, your settings are kept and the old files are gone. `update_test`
 - At GitHub's hourly limit, updates still arrive from GitHub's plain file address. `update_test`
+- When the daily check finds a newer version, the button on the Games tab turns blue and names it, with a dot on the tab until you open it. `update_test`
+- Picking the other channel checks it at once and asks before it installs. `update_test`
 - Offline, the daily check says nothing. It never downloads or installs by itself. `update_test`
 
 ## Publishing

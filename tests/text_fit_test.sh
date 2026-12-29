@@ -60,7 +60,8 @@ for SIZE in ${SIZES:-100 70 150}; do
     ini "not_games=${names%, }\r\n"
     start "size-$SIZE"
     click 168 66;   drawn "Your games"
-    click 1265 66;  drawn "Check at startup"
+    click 1265 66;  drawn "Check once a day at startup"
+    click 400 858;  drawn "MinHook"
     [ $SIZE = 100 ] && shot 1-about
     click 1008 66;  drawn "OLED pixel shift"
     # Programs that aren't games: the dialog has room for 12 and says there are more (0.31 review).

@@ -206,39 +206,39 @@ struct SliderDef {
 using S = Settings;
 
 const SliderDef kScan = {"Scanlines", &S::scanStrength, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "How dark the gaps between lines are. Bright areas glow wider, like a real tube."};
+    "How dark the gaps between the lines are."};
 const SliderDef kMaskStrength = {"Mask strength", &S::maskStrength, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "How visible the color pattern is. Higher looks more like a CRT, but darker."};
+    "Higher looks more like a CRT, but darker."};
 const SliderDef kHighlights = {"Mask in highlights", &S::maskHighlights, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "At 0% the pattern fades in near-white areas, so nothing clips. Higher keeps it there too, like a real tube."};
+    "Higher keeps the pattern in near-white areas too."};
 const SliderDef kRinging = {"Edge ringing", &S::ringing, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "Light and dark halos beside sharp edges, as analog video showed them."};
+    "Light and dark halos beside sharp edges."};
 const SliderDef kBlur = {"Blur", &S::blur, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "Widens the beam's spot sideways, like a CRT's analog signal. At 0 the spot still rounds pixel edges."};
+    "Softens the picture sideways, like an analog signal."};
 const SliderDef kGlow = {"Glow", &S::glow, 0, .5f, .01f, -1, SliderDef::kPercent, true,
-    "Light spreading around bright areas inside the glass. Costs a little GPU time."};
+    "Light spreading around bright areas."};
 const SliderDef kGamma = {"CRT gamma", &S::gamma, 1.8f, 2.8f, .01f, -1, SliderDef::kDecimal, true,
-    "Contrast of the tube. 2.20 keeps the game as it is. Real CRTs were about 2.40 to 2.50, which gives deeper shadows."};
+    "Higher gives deeper shadows. 2.20 keeps the game as it is; real CRTs were about 2.40 to 2.50."};
 const SliderDef kWhite = {"White point", &S::temperature, 5000, 9300, 100, 6500, SliderDef::kKelvin, true,
-    "Color of white. 6500 K is the standard (the tick). Japanese TVs ran cooler: 9300 K, bluer."};
+    "6500 K is the standard. Japanese TVs were bluer: 9300 K."};
 const SliderDef kSaturation = {"Saturation", &S::saturation, 0, 2, .01f, 1, SliderDef::kPercent, true,
-    "Color intensity. 100% (the tick) keeps the game's colors."};
+    ""};
 const SliderDef kBrightness = {"Brightness", &S::brightness, .5f, 1.5f, .01f, 1, SliderDef::kPercent, true,
-    "Raise it if scanlines and the mask make the picture too dark. The tick marks 100%."};
+    "Raise it if the scanlines and the mask make the picture too dark."};
 const SliderDef kCurve = {"Screen curve", &S::curve, 0, 1, .01f, -1, SliderDef::kPercent, false,
-    "Curved glass: the picture bulges a little and its corners round off, as on most CRT TVs. 0% is a flat screen."};
+    "0% is a flat screen."};
 const SliderDef kFringing = {"Color fringing", &S::convergence, 0, 1, .01f, -1, SliderDef::kPercent, false,
-    "Red and blue drift a little apart toward the corners, as on real tubes. Costs some GPU time. 0% is perfect."};
+    "Red and blue drift apart a little toward the corners."};
 const SliderDef kFocus = {"Corner softness", &S::cornerFocus, 0, 1, .01f, -1, SliderDef::kPercent, false,
-    "The picture gets a little softer toward the corners, as on tubes with weak corner focus. 0% is equally sharp everywhere."};
+    "Softens the picture toward the corners."};
 const SliderDef kBlack = {"Black level", &S::blackLevel, 0, .1f, .005f, -1, SliderDef::kPercent, false,
-    "Lifts black a little, like a tube's brightness knob. Brings out detail in very dark games. 0% keeps true black."};
+    "Lifts black a little, to see more in very dark games."};
 const SliderDef kBezelWidth = {"Bezel width", &S::bezelSize, .5f, 1.5f, .01f, 1, SliderDef::kPercent, false,
-    "How wide the frame is. 100% (the tick) is the style's own width."};
+    ""};
 const SliderDef kReflection = {"Reflection", &S::bezelReflect, 0, 2, .01f, 1, SliderDef::kPercent, false,
-    "How strongly the bezel reflects the picture. 100% (the tick) is a glossy plastic bezel."};
+    ""};
 const SliderDef kEdgeGlow = {"Edge glow", &S::bezelGlow, 0, 1, .01f, -1, SliderDef::kPercent, false,
-    "Light from the picture's edge on the dark border between the picture and the bezel."};
+    "Light from the picture on the border inside the bezel."};
 
 QString ValueText(const SliderDef& d, float v) {
     if (d.format == SliderDef::kDecimal) return QString::number(v, 'f', 2);
@@ -412,10 +412,10 @@ void Window::Header() {
     const char* names[] = {"Games", "CRT filter", "Options", "About"};
     std::vector<QWidget*> tabs;
     for (int i = 0; i < 4; ++i) {
-        const bool dot = i == kAbout && newer_;
+        const bool dot = i == kGames && newer_ && tab_ != kGames;
         auto* b = Button(QString(names[i]) + (dot ? " \u2022" : ""), "tab", [this, i] { Show((Tab)i); });
         b->setObjectName(names[i]);
-        if (dot) b->setAccessibleName("About, a newer version is out");
+        if (dot) b->setAccessibleName("Games, a newer version is out");
         b->setCheckable(true);
         b->setChecked(i == tab_);
         tabs.push_back(b);
@@ -515,6 +515,8 @@ void Window::GamesTab(QVBoxLayout* page) {
         c->addWidget(Text("Add your first game", "title"));
         c->addWidget(Text("Phosphor only runs in games you start with it.", "muted"));
         AddSteps(c);
+        page->addWidget(Flow({UpdateButton()}));
+        if (!updateText_.isEmpty()) page->addWidget(Text(updateText_, "muted"));
         return;
     }
     if (!edit_.HasRunning()) {
@@ -586,7 +588,9 @@ void Window::GamesTab(QVBoxLayout* page) {
     std::vector<QWidget*> buttons = {Button("Add a game...", "main", [this] { AddGameDialog(); })};
     if (!picked_.empty()) buttons.push_back(Button("Remove", "", [this] { RemoveGameDialog(); }));
     buttons.push_back(Button("Edit CRT settings", "", [this] { Show(kFilter); }));
+    buttons.push_back(UpdateButton());
     page->addWidget(Flow(buttons));
+    if (!updateText_.isEmpty()) page->addWidget(Text(updateText_, "muted"));
 }
 
 bool Window::eventFilter(QObject* o, QEvent* e) {
@@ -737,18 +741,17 @@ void Window::PageRows(QVBoxLayout* card) {
         const int now = ResolutionIndex(s, false);
         auto* d = MakeDropdown("Resolution", items, now, [=](int i) { change(false, [i](Settings& n) { ApplyResolution(n, false, i); }); });
         if (now < 0) d->setPlaceholderText(QString::fromStdWString(ResolutionText(s, false)));
-        add(Row("Resolution", d, "Match the game's console or computer. 3D games: raise the emulator's internal resolution and keep this at 240p "
-                                 "or 480p. Phosphor redraws the picture with this many lines."));
+        add(Row("Resolution", d, "The lines of the game's console or computer. Keep it at 240p or 480p for 3D games too, and raise the "
+                                 "emulator's own resolution instead."));
         add(Row("Game type", Segments("Game type", {"3D", "Pixel art"}, s.decimateX ? 1 : 0, [=](int i) {
             change(false, [i](Settings& n) { n.decimateX = i == 1; n.lineAverage = i == 0; });
-        }), "3D smooths edges for games drawn in high detail. Pixel art draws each pixel with a smaller, crisper spot, for sprite games."));
+        }), "3D smooths edges. Pixel art keeps pixels crisp, for sprite games."));
         add(Row("Shape", MakeDropdown("Shape", {"Fill", "4:3", "16:9", "Auto", "Stretch to 4:3"}, std::clamp(s.aspect, 0, 4), [=](int i) {
             change(false, [i](Settings& n) { n.aspect = i; });
-        }), "Fill: the picture fills the frame. 4:3 or 16:9: the game draws that shape with black bars, and the lines follow the picture. "
-            "Auto: Phosphor finds the black bars itself. Stretch to 4:3: for DOS and console games that look too wide or too narrow."));
+        }), "Auto finds black bars by itself. Stretch to 4:3 fixes games that look too wide or too narrow."));
         add(Row("Integer scaling", MakeSwitch("Integer scaling", s.evenLines, [=](bool on) {
             change(false, [on](Settings& n) { n.evenLines = on; });
-        }), "Every scanline gets the same number of screen rows, so all lines look alike. The picture shrinks to the nearest whole number."));
+        }), "Makes every scanline the same height. The picture may shrink a little."));
         slider(kScan);
         break;
     }
@@ -757,35 +760,34 @@ void Window::PageRows(QVBoxLayout* card) {
         for (int i = 0; i < 4; ++i)
             if (kMaskSizes[i] == s.maskSize) size = i;
         add(Row("Mask", Segments("Mask", {"Off", "Grille", "Slot", "Dot"}, s.mask, [=](int i) { change(true, [i](Settings& n) { n.mask = i; }); }),
-                "The tube's color pattern. Grille: Sony Trinitron, PVM and BVM. Slot: arcade monitors and many TVs. Dot: most home TVs."));
+                "Grille: Trinitron, PVM and BVM. Slot: arcade monitors and many TVs. Dot: most home TVs."));
         add(Row("Mask size", Segments("Mask size", {"2 px", "3 px", "4 px", "6 px"}, size, [=](int i) {
             change(true, [i](Settings& n) { n.maskSize = kMaskSizes[i]; });
-        }, s.mask != 0), "Screen pixels per red-green-blue group. On a 4K screen: 2 to 3 px for PVM and BVM monitors, 4 px for TVs, 6 px for "
-                         "big arcade and home TVs.", s.mask != 0));
+        }, s.mask != 0), "Screen pixels per color group. On a 4K screen: 2 to 3 for studio monitors, 4 for TVs, 6 for a coarse look.", s.mask != 0));
         slider(kMaskStrength, s.mask != 0);
         slider(kHighlights, s.mask != 0);
         add(Row("Soft stripes", MakeSwitch("Soft stripes", s.maskSoft, [=](bool on) { change(true, [on](Settings& n) { n.maskSoft = on; }); }),
-                "Grille only. In bright areas the extra light fades out softly into the next stripes, so they keep more of the tube's pattern.",
+                "Keeps the stripes visible in bright areas. Grille only.",
                 s.mask == 1));
         add(Row("Vertical game", MakeSwitch("Vertical game", s.verticalGame, [=](bool on) {
             change(false, [on](Settings& n) { n.verticalGame = on; });
-        }), "For vertical arcade games shown upright on a wide screen. The scanlines run top to bottom."));
+        }), "For vertical arcade games. The scanlines run top to bottom."));
         break;
     }
     case kPageSignal:
         add(Row("Cable", MakeDropdown("Cable", {"RGB", "Component", "S-Video", "Composite", "RF (aerial)"}, std::clamp(s.cable, 0, 4), [=](int i) {
             change(true, [i](Settings& n) { n.cable = i; });
-        }), "How the console was connected. RGB is sharpest. Composite and RF blur color and soften detail like a home TV."));
+        }), "RGB is sharpest. Composite and RF are the softest, like an old home TV."));
         slider(kRinging);
         slider(kBlur);
         slider(kGlow);
         add(Row("Video levels", Segments("Video levels", {"Full", "Limited"}, s.videoLevels == 1, [=](int i) {
             change(false, [i](Settings& n) { n.videoLevels = i; });
-        }), "Full suits almost every game. Pick Limited only if blacks look gray and whites look dull."));
+        }), "Pick Limited only if blacks look gray and whites look dull."));
         if (s.cable >= 3)
             add(Row("Real composite", MakeDropdown("Real composite", {"Off", "PlayStation, Saturn, N64", "NES and SNES", "Mega Drive / Genesis"},
                                                    std::clamp(s.composite, 0, 3), [=](int i) { change(false, [i](Settings& n) { n.composite = i; }); }),
-                    "Mixes color into the picture the way a composite cable did, then separates it like a TV. Pick the game's console."));
+                    "Rainbows and blended dithering, as over a composite cable. Pick the game's console."));
         break;
     case kPageColor: {
         slider(kGamma);
@@ -794,8 +796,7 @@ void Window::PageRows(QVBoxLayout* card) {
         const int now = (int)(std::find(std::begin(kPhosphorOrder), std::end(kPhosphorOrder), s.phosphors) - kPhosphorOrder);
         add(Row("Phosphors", MakeDropdown("Phosphors", {"Modern (sRGB)", "US TVs", "Japanese TVs", "European TVs"}, now % 4, [=](int i) {
             change(true, [i](Settings& n) { SetPhosphors(n, kPhosphorOrder[i]); });
-        }), "The colors of the tube's phosphors. US TVs look a little softer in reds and greens. Japanese TVs add a bluish 9300 K white. "
-            "European TVs are close to modern colors."));
+        }), "US, Japanese and European TVs each showed colors a little differently. Japanese also sets White point to 9300 K."));
         slider(kBrightness);
         break;
     }
@@ -803,7 +804,7 @@ void Window::PageRows(QVBoxLayout* card) {
         slider(kCurve);
         add(Row("Curve shape", Segments("Curve shape", {"Round", "Flat top"}, s.curveType == 1, [=](int i) {
             change(false, [i](Settings& n) { n.curveType = i; });
-        }, s.curve > 0), "Round: bulges both ways, like most TVs. Flat top: curved side to side only, like Sony Trinitron tubes.", s.curve > 0));
+        }, s.curve > 0), "Round: most TVs. Flat top: Trinitron, PVM and BVM, curved side to side only.", s.curve > 0));
         slider(kFringing);
         slider(kFocus);
         slider(kBlack);
@@ -813,13 +814,13 @@ void Window::PageRows(QVBoxLayout* card) {
         QStringList names;
         for (int i = 0; i < 5; ++i) names << Q(BezelName(i));
         add(Row("Bezel", MakeDropdown("Bezel", names, std::clamp(s.bezel, 0, 4), [=](int i) { change(false, [i](Settings& n) { n.bezel = i; }); }),
-                "A plastic frame around the picture that reflects it."));
+                "A frame around the picture that reflects it."));
         add(Row("Bezel color", Segments("Bezel color", {"Black", "Dark gray"}, s.bezelColor == 1, [=](int i) {
             change(false, [i](Settings& n) { n.bezelColor = i; });
-        }, on), "Black stays fully off on an OLED screen away from the reflection. Dark gray catches a little room light.", on));
+        }, on), "Black stays fully off on an OLED screen. Dark gray catches a little light.", on));
         add(Row("Picture size", Segments("Picture size", {"Full", "Fit bezel", "Fill bars"}, s.bezelExtended ? 2 : s.bezelFit ? 1 : 0, [=](int i) {
             change(false, [i](Settings& n) { n.bezelFit = i == 1; n.bezelExtended = i == 2; });
-        }, on), "Full: the picture keeps its size. Fit bezel: it shrinks so the whole bezel shows. Fill bars: the bezel fills the side bars of 4:3 games.", on));
+        }, on), "Full: the bezel shows where there is room. Fit bezel: the picture shrinks to show all of it. Fill bars: the bezel fills the side bars.", on));
         slider(kBezelWidth, on);
         slider(kReflection, on);
         slider(kEdgeGlow, on);
@@ -871,7 +872,7 @@ void Window::FilterTab(QVBoxLayout* page) {
     auto* bottom = new QHBoxLayout;
     bottom->setSpacing(Px(12));
     bottom->addWidget(Text(defaults ? "Used by games without their own settings. Changes save automatically."
-                           : edit_.HasOwn() ? "Saved for this game. Changes save automatically and show in the running game."
+                           : edit_.HasOwn() ? "Saved for this game. Changes save automatically."
                                             : "Uses the default settings until you change something.", "caption"), 1);
     if (defaults || edit_.HasOwn())
         bottom->addWidget(Button(defaults ? "Factory reset..." : "Use defaults...", "", [this, defaults] {
@@ -1099,7 +1100,7 @@ void Window::OptionsTab(QVBoxLayout* page) {
     }
     auto* keys = Card(columns[0]);
     keys->addWidget(Text("In-game shortcuts", "heading"));
-    keys->addWidget(Text(captureNote_.isEmpty() ? "Click a box, then press the new keys. Hold to compare shows the game without the filter while you hold it. The preset shortcuts need this window open." : captureNote_,
+    keys->addWidget(Text(captureNote_.isEmpty() ? "Click a box, then press the new keys. The preset shortcuts need this window open." : captureNote_,
                          captureNote_.isEmpty() ? "caption" : "warn"));
     for (int i = 0; i < (int)std::size(kKeys); ++i) {
         auto* b = Button(capture_ == i ? "Press keys..." : KeyText(edit_.Keys().*kKeys[i].key), "", [this, i] {
@@ -1144,7 +1145,7 @@ void Window::OptionsTab(QVBoxLayout* page) {
     general->addWidget(Row("OLED pixel shift", MakeSwitch("OLED pixel shift", edit_.OledCare(), [this](bool on) {
         edit_.SetOledCare(on);
         Saved(!edit_.SaveFailed());
-    }), "Moves the picture by 1 pixel a minute (2 at most) so an OLED screen wears evenly. You won't see it."));
+    }), "Moves the picture by 1 pixel a minute, so an OLED screen wears evenly."));
     auto* profiles = Card(columns[1]);
     profiles->addWidget(Text("Game profiles", "heading"));
     auto* path = Text(Q(ProfilesDir()).replace("/", QString("/") + QChar(0x200B)));   // may break after each folder
@@ -1240,16 +1241,25 @@ void Window::UninstallDialog() {
 
 void Window::CheckUpdates(bool atStart) {
     checking_ = true;
-    if (!atStart) updateText_ = "Looking for a newer Phosphor...";
+    if (!atStart) updateText_.clear();
     github_.CheckUpdate(experimental_, [this, atStart](const Github::Update& u) {
         checking_ = false;
         Later();
         if (u.reached) linux_store::SetAppValue("app", "update_last", std::to_string(QDateTime::currentSecsSinceEpoch()));
         if (atStart && !u.newer) return;   // only a newer version is worth a word
         newer_ = u.newer;
-        updateText_ = u.text;
+        version_ = u.version;
+        updateText_ = newer_ ? QString() : u.text;
     });
     Later();
+}
+
+QPushButton* Window::UpdateButton() {
+    if (newer_)
+        return Button("Update to " + version_, "main", [] { QDesktopServices::openUrl(QUrl("https://github.com/EeK9X/Phosphor/releases")); });
+    auto* b = Button(checking_ ? "Checking..." : "Check for updates", "", [this] { CheckUpdates(false); });
+    b->setEnabled(!checking_);
+    return b;
 }
 
 void Window::AboutTab(QVBoxLayout* page) {
@@ -1258,37 +1268,30 @@ void Window::AboutTab(QVBoxLayout* page) {
     auto* about = Card(both);
     about->addWidget(Text("Phosphor", "title"));
     about->addWidget(Text("Version " PHOSPHOR_VERSION_STRING " for Linux"));
-    about->addWidget(Text("Developed by EeK9X"));
-    about->addWidget(Text("License: GPL-3.0"));
-    about->addWidget(Link("Support me on Ko-fi", "https://ko-fi.com/eek9x"));
-    about->addWidget(Link("Source code on GitHub", "https://github.com/EeK9X/Phosphor"));
-    about->addWidget(Text("Phosphor runs without root and installs nothing on your system. The window is made with Qt 6.12.1 (LGPL-3.0); its "
-                          "licenses are in the window/licenses folder.", "caption"));
+    about->addWidget(Text("\u00a9 2026 EeK9X"));
+    about->addWidget(Flow({Link("Source code", "https://github.com/EeK9X/Phosphor"),
+                           Link("License", "https://github.com/EeK9X/Phosphor/blob/main/LICENSE.txt"),
+                           Link("Guide", "https://github.com/EeK9X/Phosphor/blob/main/docs/GUIDE.md")}));
+    about->addWidget(Flow({Button("Support me on Ko-fi", "", [] { QDesktopServices::openUrl(QUrl("https://ko-fi.com/eek9x")); })}));
+    about->addWidget(Text("Made with Qt 6.12.1 (LGPL-3.0). Its licenses are in the window/licenses folder.", "caption"));
     about->addStretch(1);
     auto* updates = Card(both);
     updates->addWidget(Text("Updates", "heading"));
-    if (newer_) updates->addWidget(Text(updateText_, "accent"));
-    updates->addWidget(Text("Phosphor asks GitHub for a newer version when this window opens, at most once a day. It never installs by itself.", "muted"));
     updates->addWidget(Text("Update channel"));
     updates->addWidget(Segments("Update channel", {"Stable", "Experimental"}, experimental_, [this](int i) {
         experimental_ = i == 1;
         newer_ = false;
         updateText_.clear();
         Saved(linux_store::SetAppValue("app", "update_channel", experimental_ ? "experimental" : ""));
-        Later();
+        if (!checking_) CheckUpdates(false);
     }));
-    if (newer_) {
-        updates->addWidget(Button("Open the download page", "main", [] { QDesktopServices::openUrl(QUrl("https://github.com/EeK9X/Phosphor/releases")); }));
-    } else {
-        auto* check = Button("Check for updates", "main", [this] { CheckUpdates(false); });
-        check->setEnabled(!checking_);
-        updates->addWidget(check);
-        updates->addWidget(Text(updateText_.isEmpty() ? "Not checked yet." : updateText_, "muted"));
-    }
-    updates->addWidget(Row("Check at startup", MakeSwitch("Check at startup", checkAtStart_, [this](bool on) {
+    updates->addWidget(Row("Check once a day at startup", MakeSwitch("Check once a day at startup", checkAtStart_, [this](bool on) {
         checkAtStart_ = on;
         Saved(linux_store::SetAppValue("app", "update_check", on ? "" : "0"));
-    }), "Off: Phosphor never looks by itself. It contacts GitHub, so GitHub sees your IP address."));
+    }), "Asks GitHub for a newer version, so GitHub sees your IP address. Nothing installs by itself."));
+    // What a change of channel led to; the button itself is on the Games tab.
+    const QString note = checking_ ? "Checking..." : newer_ ? "Version " + version_ + " is on the Games tab." : updateText_;
+    if (!note.isEmpty()) updates->addWidget(Text(note, "muted"));
     updates->addStretch(1);
     both->setStretch(0, 1);
     both->setStretch(1, 1);

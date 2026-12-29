@@ -29,7 +29,7 @@ You can change them under Options.
 
 INTERNET
 When the window opens, Phosphor asks GitHub at most once a day whether there is a newer version. Turn that off with
-"Check at startup" under About. It never installs anything by itself.
+"Check once a day at startup" under About. It never installs anything by itself.
 
 ANTI-CHEAT
 A game with known anti-cheat files starts without the filter. No list is complete, so don't use Phosphor in online
@@ -42,5 +42,6 @@ folder. Phosphor keeps nothing anywhere else.
 NEEDS
 A 64-bit system from 2022 or newer (glibc 2.35, like Ubuntu 22.04 or SteamOS 3.5) and a graphics driver with Vulkan.
 
+Guide: https://github.com/EeK9X/Phosphor/blob/main/docs/GUIDE.md
 Source code and help: https://github.com/EeK9X/Phosphor
 License: GPL-3.0 (LICENSE.txt). The window uses Qt (LGPL-3.0, window/licenses).

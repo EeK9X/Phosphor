@@ -77,7 +77,7 @@ vec3 toEncoded(vec3 c) {
     if (hdrOut()) {
         // scRGB (1.0 = 80 nits) with paper white at Windows' SDR content brightness. The signal pass decoded the
         // game's sRGB values; re-encoding them and decoding with gamma 2.2 shows the game as the gamma 2.2 displays
-        // it was made on would (Filippo Tarpini's advice for SDR in HDR; keeps dark scenes from lifting).
+        // it was made on would (keeps dark scenes from lifting).
         c = max(c, vec3(0.0));
         vec3 e = mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, lessThanEqual(c, vec3(0.0031308)));
         return pow(e, vec3(2.2)) * (paperNits() / 80.0);
@@ -431,11 +431,10 @@ void main() {
             vec3 m = maskPattern(ivec2(floor(frag) - floor(P.outRect.xy)) + 5040, avg, mSoft);
             // A lit stripe gains 1/(1 - s + s*avg). Where that would push past white the strength is limited, so no
             // light is lost to clipping; maskHighlights keeps more of the mask there (the roll-off below then
-            // brings what goes past white back under it). The limit is worked out per color (spatial
-            // redistribution, after Timothy Lottes's masks in the RetroTINK 4K): a channel near white spreads its
+            // brings what goes past white back under it). The limit is worked out per color: a channel near white spreads its
             // light into the neighboring stripes, while the dimmer channels keep their full mask, so a bright
             // colored area still shows the tube's pattern instead of going flat.
-            // Soft stripes (0.35, grille only; RetroTINK 4K's "Spatial Soft"): before the strength is limited, a
+            // Soft stripes (0.35, grille only): before the strength is limited, a
             // channel that would pass white first swaps its hard stripe for the soft one (same light, lower peak), so
             // the light it spreads falls off from the lit stripe instead of filling the dark ones evenly. k is how
             // far it swaps: just enough to keep the lit stripe under white at full strength, less with
