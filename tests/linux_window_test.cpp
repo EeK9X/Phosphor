@@ -247,7 +247,9 @@ void TestFilter(Window& w) {
     Press(&w, "MaskSlot");
     Check(w.Edit().Look().mask == 2 && w.Edit().Look().model == kModelCustom, "changing the mask makes the look Custom");
     Press(&w, "MaskOff");
-    if (auto* s = Find<QSlider>(&w, "Mask strength")) Check(!s->isEnabled(), "Mask strength is off without a mask");
+    bool shown = false;
+    for (auto* s : w.findChildren<QSlider*>()) shown = shown || (s->isVisible() && s->objectName() == "Mask strength");
+    Check(!shown, "Mask strength is hidden without a mask");
     Press(&w, "MaskGrille");
     if (auto* s = Find<QSlider>(&w, "Mask strength")) {
         s->setFocus();

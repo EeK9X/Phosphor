@@ -65,11 +65,15 @@ for SIZE in ${SIZES:-100 70 150}; do
     [ $SIZE = 100 ] && shot 1-about
     click 1008 66;  drawn "OLED pixel shift"
     # Programs that aren't games: the dialog has room for 12 and says there are more (0.31 review).
-    click 780 846
+    click 780 615
     text=$(drive Phosphor expect "Programs that aren't games" 1)
     check "text size $SIZE%: the Not a game list says when it shows only 12 of them" "echo \"\$text\" | grep -q 'Showing 12 of 14'"
+    # Start in the tray shows only while Start with Windows is on.
+    click 942 867;  drawn "Start in the tray"
+    click 942 867
     click 714 66;   drawn "Resolution"
-    for page in "1166 Mask strength" "1361 Edge ringing" "1555 White point" "1749 Screen curve" "1944 Picture size"; do
+    click 594 1548   # the model's tube and bezel: shows the settings that need a curve or a bezel
+    for page in "1166 Mask strength" "1361 Edge ringing" "1555 White point" "1749 Curve shape" "1944 Picture size"; do
         click "${page%% *}" 408
         drawn "${page#* }"
     done

@@ -238,9 +238,9 @@ void Slider::paintEvent(QPaintEvent*) {
     const QColor accent = isEnabled() ? c.accent : c.disabled;
     p.setPen(Qt::NoPen);
     p.setBrush(c.border);
-    p.drawRoundedRect(QRectF(X(0) - t, cy - t, X(maximum()) - X(0) + 2 * t, 2 * t), t, t);
+    p.drawRoundedRect(QRectF(0, cy - t, width(), 2 * t), t, t);
     p.setBrush(accent);
-    p.drawRoundedRect(QRectF(X(0) - t, cy - t, x - X(0) + 2 * t, 2 * t), t, t);
+    p.drawRoundedRect(QRectF(0, cy - t, x, 2 * t), t, t);
     if (tick_ >= 0) {
         p.setPen(QPen(c.muted, 1.5));
         p.drawLine(QPointF(X(tick_), cy - Px(10)), QPointF(X(tick_), cy + Px(10)));

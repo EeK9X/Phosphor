@@ -375,7 +375,6 @@ const SliderDef kSliders[] = {
 };
 
 // The settings column: Filter, CRT model and the page tabs, then the open page's rows.
-bool RowEnabled(int id);
 constexpr int kPageRows = 6;
 struct RowDef {
     int id;
@@ -1629,17 +1628,12 @@ bool RowShown(int id) {
     // Real composite: only for the cables that carried composite video (0.26).
     if (id == W_COMPOSITE) return g_edit.cable == 3 || g_edit.cable == 4;
     if (id == W_HDR_WHITE) return kExperimentalBuild && g_edit.hdrOutput;
-    return !(IsVideoSection() && (id == W_CONTENT || id == W_EVEN || id == W_TATE || id == W_LEVELS));
-}
-
-// Mask size, strength and bright areas do nothing while the mask is off: shown dimmed, and they ignore input.
-// The same for the bezel's own settings while the bezel is off, and the curve shape while the screen is flat.
-bool RowEnabled(int id) {
+    // Settings that do nothing right now are hidden, not dimmed (0.52): without a mask, a bezel or a curve.
     if (id == W_MASKSIZE || id == W_MASKSTR || id == W_HIGHLIGHT) return g_edit.mask != 0;
     if (id == W_MASK_SOFT) return g_edit.mask == 1;   // grille only (other masks look the same)
     if (id == W_BEZEL_EXT || id == W_BEZEL_COLOR || id == W_BEZEL_SIZE || id == W_BEZEL_REFL || id == W_BEZEL_GLOW) return g_edit.bezel != 0;
     if (id == W_CURVETYPE) return g_edit.curve > 0.0f;
-    return true;
+    return !(IsVideoSection() && (id == W_CONTENT || id == W_EVEN || id == W_TATE || id == W_LEVELS));
 }
 
 const SliderDef* SliderFor(int id) {
@@ -1957,7 +1951,6 @@ void LayoutFilter() {
         const float w = r.kind == kSwitch ? 44 : r.kind == kSlider ? kSliderW : kSetCtrlW;
         Widget wd{r.id, r.kind, Rc(kSetCtrlX, y + (kSetRowH - h) / 2, w, h)};
         wd.segments = r.segments;
-        wd.enabled = RowEnabled(r.id);
         g_widgets.push_back(wd);
         AddLabel(kSetLabelX, y, kSetCtrlX - kSetLabelX - 8, kSetRowH, r.id);
         y += kSetRowH;
@@ -1984,6 +1977,7 @@ constexpr float kUpperCardH = 308;      // General and In-game shortcuts
 constexpr float kOptRowH = kExperimentalBuild ? 36 : 42;
 // The top of a row, or of a control of that height in its middle.
 constexpr float OptRowY(int row, float h = kOptRowH) { return 100 + row * kOptRowH + (kOptRowH - h) / 2; }
+constexpr int kOptStartupRow = kExperimentalBuild ? 5 : 4;
 constexpr float kKeyRowsY = 114, kKeyRowH = 40;   // Options, the in-game shortcuts: 8 between the boxes
 constexpr float kLowerY = 60 + kUpperCardH + 16;   // Appearance and Game profiles
 constexpr float kLowerCardH = 164;
@@ -1998,19 +1992,20 @@ void LayoutOptions() {
     }
     g_widgets.push_back({W_OPT_OLED, kSwitch, Rc(kOnOffX, OptRowY(1, 24), 44, 24)});
     AddLabel(kLeftX + kPad, OptRowY(1), 176, kOptRowH, W_OPT_OLED);
-    g_widgets.push_back({W_OPT_STARTUP, kSwitch, Rc(kOnOffX, OptRowY(2, 24), 44, 24)});
-    AddLabel(kLeftX + kPad, OptRowY(2), 176, kOptRowH, W_OPT_STARTUP);
-    Widget tray{W_OPT_TRAYSTART, kSwitch, Rc(kOnOffX, OptRowY(3, 24), 44, 24)};
-    tray.enabled = StartsWithWindows();
-    g_widgets.push_back(tray);
-    AddLabel(kLeftX + kPad + 24, OptRowY(3), 152, kOptRowH, W_OPT_TRAYSTART);
-    g_widgets.push_back({W_OPT_NOTGAMES, kButton, Rc(kSwitchX, OptRowY(4, kButtonH), kLeftX + kColW - kPad - kSwitchX, kButtonH)});
-    AddLabel(kLeftX + kPad, OptRowY(4), 176, kOptRowH, W_OPT_NOTGAMES);
-    g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kOnOffX, OptRowY(5, 24), 44, 24)});
-    AddLabel(kLeftX + kPad, OptRowY(5), 176, kOptRowH, W_OPT_VIDEOS);
+    g_widgets.push_back({W_OPT_NOTGAMES, kButton, Rc(kSwitchX, OptRowY(2, kButtonH), kLeftX + kColW - kPad - kSwitchX, kButtonH)});
+    AddLabel(kLeftX + kPad, OptRowY(2), 176, kOptRowH, W_OPT_NOTGAMES);
+    g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kOnOffX, OptRowY(3, 24), 44, 24)});
+    AddLabel(kLeftX + kPad, OptRowY(3), 176, kOptRowH, W_OPT_VIDEOS);
+    // Last, so that "Start in the tray", shown while Start with Windows is on, moves no other row.
+    g_widgets.push_back({W_OPT_STARTUP, kSwitch, Rc(kOnOffX, OptRowY(kOptStartupRow, 24), 44, 24)});
+    AddLabel(kLeftX + kPad, OptRowY(kOptStartupRow), 176, kOptRowH, W_OPT_STARTUP);
+    if (StartsWithWindows()) {
+        g_widgets.push_back({W_OPT_TRAYSTART, kSwitch, Rc(kOnOffX, OptRowY(kOptStartupRow + 1, 24), 44, 24)});
+        AddLabel(kLeftX + kPad + 24, OptRowY(kOptStartupRow + 1), 152, kOptRowH, W_OPT_TRAYSTART);
+    }
     if (kExperimentalBuild) {
-        g_widgets.push_back({W_OPT_OLDGAMES, kSwitch, Rc(kOnOffX, OptRowY(6, 24), 44, 24)});
-        AddLabel(kLeftX + kPad, OptRowY(6), 244, kOptRowH, W_OPT_OLDGAMES);
+        g_widgets.push_back({W_OPT_OLDGAMES, kSwitch, Rc(kOnOffX, OptRowY(4, 24), 44, 24)});
+        AddLabel(kLeftX + kPad, OptRowY(4), 244, kOptRowH, W_OPT_OLDGAMES);
     }
 
     // Six shortcuts (0.43 added Hold to compare), rows kKeyRowH apart; Reset is a link on the heading's line.
@@ -2276,14 +2271,14 @@ void DrawSliderShapes(gp::Graphics& g, const Widget& w, const SliderDef& s) {
     const float x0 = w.rc.left + r, x1 = w.rc.right - r;
     const float x = x0 + (x1 - x0) * SliderFraction(s);
     const float th = 4 * g_scale;
-    RECT track{(int)x0, (int)(cy - th / 2), (int)x1, (int)(cy + th / 2 + 0.5f)};
-    FillRound(g, track, th / 2, w.enabled ? col::border : col::divider);
-    RECT fill{(int)x0, track.top, (int)x, track.bottom};
-    if (fill.right > fill.left && w.enabled) FillRound(g, fill, th / 2, col::accent);
-    const bool hot = w.enabled && (g_hover == w.id || g_dragSlider == w.id);
+    RECT track{w.rc.left, (int)(cy - th / 2), w.rc.right, (int)(cy + th / 2 + 0.5f)};   // from edge to edge, like the boxes above
+    FillRound(g, track, th / 2, col::border);
+    RECT fill{track.left, track.top, (int)x, track.bottom};
+    if (fill.right > fill.left) FillRound(g, fill, th / 2, col::accent);
+    const bool hot = g_hover == w.id || g_dragSlider == w.id;
     const float tr = hot ? r + g_scale : r;
-    FillCircle(g, x, cy, tr, w.enabled ? col::border : col::divider);
-    FillCircle(g, x, cy, tr - 1.5f * g_scale, w.enabled ? RGB(255, 255, 255) : col::disabled);
+    FillCircle(g, x, cy, tr, col::border);
+    FillCircle(g, x, cy, tr - 1.5f * g_scale, RGB(255, 255, 255));
 }
 
 // The stop shown: the one being dragged to, else the saved one.
@@ -2299,9 +2294,9 @@ void DrawTextSizeSlider(gp::Graphics& g, const Widget& w) {
     const int idx = TextSizeShown();
     const float x = x0 + (x1 - x0) * idx / (kTextSizeCount - 1);
     const float th = 4 * g_scale;
-    RECT track{(int)x0, (int)(cy - th / 2), (int)x1, (int)(cy + th / 2 + 0.5f)};
+    RECT track{w.rc.left, (int)(cy - th / 2), w.rc.right, (int)(cy + th / 2 + 0.5f)};   // from edge to edge, like the boxes above
     FillRound(g, track, th / 2, col::border);
-    RECT fill{(int)x0, track.top, (int)x, track.bottom};
+    RECT fill{track.left, track.top, (int)x, track.bottom};
     if (fill.right > fill.left) FillRound(g, fill, th / 2, col::accent);
     const bool hot = g_hover == w.id || g_dragSlider == w.id;
     const float tr = hot ? r + g_scale : r;
@@ -2717,11 +2712,10 @@ void PaintFilterText(HDC dc) {
     for (const RowDef& r : kPages[g_page]) {
         if (!r.id) break;
         if (!RowShown(r.id)) continue;
-        const bool on = RowEnabled(r.id);
-        Text(dc, r.label, Rc(kSetLabelX, y, kSetCtrlX - kSetLabelX - 8, kSetRowH), g_fontBody, on ? col::text : col::disabled, kLine);
+        Text(dc, r.label, Rc(kSetLabelX, y, kSetCtrlX - kSetLabelX - 8, kSetRowH), g_fontBody, col::text, kLine);
         if (const SliderDef* s = SliderFor(r.id))
             Text(dc, SliderValueText(*s), Rc(kSetCtrlX + kSliderW + 8, y, kSetCtrlW - kSliderW - 8, kSetRowH), g_fontBody,
-                 on ? col::text : col::disabled, kLine | DT_RIGHT);
+                 col::text, kLine | DT_RIGHT);
         y += kSetRowH;
     }
     for (const auto& w : g_widgets) {
@@ -2733,7 +2727,7 @@ void PaintFilterText(HDC dc) {
             const bool on = id == W_EVEN ? g_edit.evenLines : id == W_TATE ? g_edit.verticalGame
                           : id == W_MASK_SOFT ? g_edit.maskSoft : g_edit.hdrOutput;
             RECT hint{w->rc.right + Px(10), w->rc.top, w->rc.right + Px(60), w->rc.bottom};
-            Text(dc, on ? L"On" : L"Off", hint, g_fontBody, w->enabled ? col::muted : col::disabled, kLine);
+            Text(dc, on ? L"On" : L"Off", hint, g_fontBody, col::muted, kLine);
         }
     const wchar_t* note = IsVideoSection()     ? L"Used by every video player on the Videos tab. Saves automatically."
                           : IsDefaults()       ? L"Used by games without their own settings. Saves automatically."
@@ -2766,7 +2760,7 @@ void PaintOptionsShapes(gp::Graphics& g) {
         switch (w.id) {
         case W_OPT_CLOSE: DrawSegmentedShapes(g, w, g_closeToTray ? 0 : 1); break;
         case W_OPT_STARTUP: DrawSwitch(g, w, StartsWithWindows()); break;
-        case W_OPT_TRAYSTART: DrawSwitch(g, w, g_trayStart && w.enabled); break;
+        case W_OPT_TRAYSTART: DrawSwitch(g, w, g_trayStart); break;
         case W_OPT_OLED: DrawSwitch(g, w, g_oledCare); break;
         case W_OPT_VIDEOS: DrawSwitch(g, w, g_videosOn); break;
         case W_OPT_OLDGAMES: DrawSwitch(g, w, g_oldGames); break;
@@ -2792,13 +2786,13 @@ void PaintOptionsText(HDC dc) {
         DrawSegmentedText(dc, *w, labels, g_closeToTray ? 0 : 1);
     }
     Text(dc, L"OLED pixel shift", Rc(lx, OptRowY(1), 176, kOptRowH), g_fontBody, col::text, kLine);
-    Text(dc, L"Start with Windows", Rc(lx, OptRowY(2), 176, kOptRowH), g_fontBody, col::text, kLine);
-    Text(dc, L"Programs that aren't games", Rc(lx, OptRowY(4), 176, kOptRowH), g_fontBody, col::text, kLine);
+    Text(dc, L"Start with Windows", Rc(lx, OptRowY(kOptStartupRow), 176, kOptRowH), g_fontBody, col::text, kLine);
+    Text(dc, L"Programs that aren't games", Rc(lx, OptRowY(2), 176, kOptRowH), g_fontBody, col::text, kLine);
     if (const Widget* w = Find(W_OPT_NOTGAMES)) Text(dc, L"Edit list", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
-    Text(dc, L"Videos and other apps", Rc(lx, OptRowY(5), 176, kOptRowH), g_fontBody, col::text, kLine);
-    Text(dc, L"Start in the tray", Rc(lx + 24, OptRowY(3), 152, kOptRowH), g_fontBody, StartsWithWindows() ? col::text : col::disabled, kLine);
+    Text(dc, L"Videos and other apps", Rc(lx, OptRowY(3), 176, kOptRowH), g_fontBody, col::text, kLine);
+    if (Find(W_OPT_TRAYSTART)) Text(dc, L"Start in the tray", Rc(lx + 24, OptRowY(kOptStartupRow + 1), 152, kOptRowH), g_fontBody, col::text, kLine);
     if (Find(W_OPT_OLDGAMES))
-        Text(dc, L"DirectX 8 and older (experimental)", Rc(lx, OptRowY(6), 244, kOptRowH), g_fontBody, col::text, kLine);
+        Text(dc, L"DirectX 8 and older (experimental)", Rc(lx, OptRowY(4), 244, kOptRowH), g_fontBody, col::text, kLine);
 
     Heading(dc, L"In-game shortcuts", rx, 72, cw);
     const std::wstring note = !g_captureNote.empty() ? g_captureNote : L"Click a box, then press the new keys.";
@@ -3103,7 +3097,7 @@ void SetSliderFromX(int id, int x) {
     if (v != g_edit.*s->field) {
         // What a slider can change outside its own row. The sample picture waits for the end of the drag.
         auto around = [] {
-            return std::make_tuple(g_edit.model, ActivePreset(), UndoShown(), RowEnabled(W_CURVETYPE), Pending(g_section) != nullptr);
+            return std::make_tuple(g_edit.model, ActivePreset(), UndoShown(), RowShown(W_CURVETYPE), Pending(g_section) != nullptr);
         };
         const auto before = around();
         const RECT row{w->rc.left - Px(3), w->rc.top - g_scrollY, Px(kSetCtrlX + kSetCtrlW), w->rc.bottom - g_scrollY};
@@ -3157,16 +3151,13 @@ void SetSegment(int id, int index) {
         g_edit.lineAverage = index == 0;
         break;
     case W_BEZEL_COLOR:
-        if (!RowEnabled(id)) return;
         g_edit.bezelColor = index;
         break;
     case W_BEZEL_EXT:
-        if (!RowEnabled(id)) return;
         g_edit.bezelFit = index == 1;
         g_edit.bezelExtended = index == 2;
         break;
     case W_CURVETYPE:
-        if (!RowEnabled(id)) return;
         g_edit.curveType = index;
         break;
     case W_MASK: g_edit.mask = index; break;
@@ -5190,7 +5181,6 @@ const wchar_t* TipText(int id) {
     case W_VID_ADD: return L"Pick the player's .exe file.";
     case W_OPT_OLED: return L"Moves the picture by 1 pixel a minute, so an OLED screen wears evenly. Some screens do this themselves.";
     case W_CURVE: return L"0% is a flat screen.";
-    case W_OPT_TRAYSTART: return L"Needs Start with Windows.";
     case W_OPT_NOTGAMES: return L"Programs you marked \u201cNot a game\u201d on the Games tab.";
     case W_OPT_THEME: return L"Match Windows follows your Windows app mode.";
     case W_PICK_OVER: return L"Try presets and CRT models over the running game, then keep one or undo.";

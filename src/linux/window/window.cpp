@@ -87,7 +87,7 @@ QWidget* Flow(const std::vector<QWidget*>& widgets, int gap = 12) {
 }
 
 template <typename Fn>
-QWidget* Segments(const QString& name, const QStringList& labels, int current, Fn picked, bool enabled = true) {
+QWidget* Segments(const QString& name, const QStringList& labels, int current, Fn picked) {
     auto* f = new QFrame;
     f->setProperty("role", "seg");
     f->setAccessibleName(name);
@@ -100,7 +100,6 @@ QWidget* Segments(const QString& name, const QStringList& labels, int current, F
         b->setAccessibleName(name + ": " + labels[i]);
         b->setCheckable(true);
         b->setChecked(i == current);
-        b->setEnabled(enabled);
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         group->addButton(b);
         QObject::connect(b, &QPushButton::toggled, b, [=](bool on) { if (on) picked(i); });   // not for a click on the current one
@@ -136,7 +135,7 @@ Dropdown* MakeDropdown(const QString& name, const QStringList& items, int curren
 bool g_stack = false;   // the window is too narrow for labels beside their controls
 
 // A label on the left and its control on the right, or below when the window is narrow.
-QWidget* Row(const QString& label, QWidget* control, const QString& tip = "", bool enabled = true) {
+QWidget* Row(const QString& label, QWidget* control, const QString& tip = "") {
     auto* w = new QWidget;
     const bool compact = dynamic_cast<Switch*>(control) || qobject_cast<QPushButton*>(control);
     const bool stack = g_stack && !compact;
@@ -144,9 +143,7 @@ QWidget* Row(const QString& label, QWidget* control, const QString& tip = "", bo
     l->setContentsMargins(0, Px(5), 0, Px(5));
     l->setSpacing(Px(stack ? 4 : 12));
     auto* t = Text(label);
-    t->setEnabled(enabled);
     t->setMinimumWidth(Px(96));
-    control->setEnabled(enabled);
     if (!tip.isEmpty()) {
         const QString rich = "<p>" + tip.toHtmlEscaped() + "</p>";   // rich text, so long tips wrap
         t->setToolTip(rich);
@@ -702,7 +699,7 @@ void Window::PageRows(QVBoxLayout* card) {
         edit_.Change(n, look);
         Later();
     };
-    const auto slider = [&](const SliderDef& d, bool enabled = true) {
+    const auto slider = [&](const SliderDef& d) {
         const int steps = (int)std::lround((d.hi - d.lo) / d.step);
         const auto at = [&](float v) { return (int)std::lround((v - d.lo) / d.step); };
         auto* box = new QWidget;
@@ -733,7 +730,7 @@ void Window::PageRows(QVBoxLayout* card) {
             if (k->property("moved").toBool()) apply(k->value(), true);   // a drag saves once, at its end
             Later();
         });
-        add(Row(d.label, box, d.tip, enabled));
+        add(Row(d.label, box, d.tip));
     };
 
     switch (page_) {
@@ -765,14 +762,14 @@ void Window::PageRows(QVBoxLayout* card) {
             if (kMaskSizes[i] == s.maskSize) size = i;
         add(Row("Mask", Segments("Mask", {"Off", "Grille", "Slot", "Dot"}, s.mask, [=](int i) { change(true, [i](Settings& n) { n.mask = i; }); }),
                 "Grille: Trinitron, PVM and BVM. Slot: arcade monitors and many TVs. Dot: most home TVs."));
-        add(Row("Mask size", Segments("Mask size", {"2 px", "3 px", "4 px", "6 px"}, size, [=](int i) {
+        // Settings that do nothing right now are hidden: without a mask, a bezel or a curve.
+        if (s.mask != 0) add(Row("Mask size", Segments("Mask size", {"2 px", "3 px", "4 px", "6 px"}, size, [=](int i) {
             change(true, [i](Settings& n) { n.maskSize = kMaskSizes[i]; });
-        }, s.mask != 0), "Screen pixels per color group. At 4K: 2 or 3 for studio monitors, 4 for TVs, 6 for coarse.", s.mask != 0));
-        slider(kMaskStrength, s.mask != 0);
-        slider(kHighlights, s.mask != 0);
-        add(Row("Soft stripes", MakeSwitch("Soft stripes", s.maskSoft, [=](bool on) { change(true, [on](Settings& n) { n.maskSoft = on; }); }),
-                "Keeps the stripes visible in bright areas. Grille only.",
-                s.mask == 1));
+        }), "Screen pixels per color group. At 4K: 2 or 3 for studio monitors, 4 for TVs, 6 for coarse."));
+        if (s.mask != 0) slider(kMaskStrength);
+        if (s.mask != 0) slider(kHighlights);
+        if (s.mask == 1) add(Row("Soft stripes", MakeSwitch("Soft stripes", s.maskSoft, [=](bool on) { change(true, [on](Settings& n) { n.maskSoft = on; }); }),
+                "Keeps the stripes visible in bright areas. Grille only."));
         add(Row("Vertical game", MakeSwitch("Vertical game", s.verticalGame, [=](bool on) {
             change(false, [on](Settings& n) { n.verticalGame = on; });
         }), "For vertical arcade games. The scanlines run top to bottom."));
@@ -806,28 +803,28 @@ void Window::PageRows(QVBoxLayout* card) {
     }
     case kPageTube:
         slider(kCurve);
-        add(Row("Curve shape", Segments("Curve shape", {"Round", "Flat top"}, s.curveType == 1, [=](int i) {
+        if (s.curve > 0) add(Row("Curve shape", Segments("Curve shape", {"Round", "Flat top"}, s.curveType == 1, [=](int i) {
             change(false, [i](Settings& n) { n.curveType = i; });
-        }, s.curve > 0), "Round: most TVs. Flat top: Trinitron, PVM and BVM, curved side to side only.", s.curve > 0));
+        }), "Round: most TVs. Flat top: Trinitron, PVM and BVM, curved side to side only."));
         slider(kFringing);
         slider(kFocus);
         slider(kBlack);
         break;
     default: {
-        const bool on = s.bezel != 0;
         QStringList names;
         for (int i = 0; i < 5; ++i) names << Q(BezelName(i));
         add(Row("Bezel", MakeDropdown("Bezel", names, std::clamp(s.bezel, 0, 4), [=](int i) { change(false, [i](Settings& n) { n.bezel = i; }); }),
                 "A frame around the picture that reflects it."));
+        if (s.bezel == 0) break;
         add(Row("Bezel color", Segments("Bezel color", {"Black", "Dark gray"}, s.bezelColor == 1, [=](int i) {
             change(false, [i](Settings& n) { n.bezelColor = i; });
-        }, on), "Black stays fully off on an OLED screen. Dark gray catches a little light.", on));
+        }), "Black stays fully off on an OLED screen. Dark gray catches a little light."));
         add(Row("Picture size", Segments("Picture size", {"Full", "Fit bezel", "Fill bars"}, s.bezelExtended ? 2 : s.bezelFit ? 1 : 0, [=](int i) {
             change(false, [i](Settings& n) { n.bezelFit = i == 1; n.bezelExtended = i == 2; });
-        }, on), "Full: the bezel shows where there's room. Fit bezel: shrinks the picture. Fill bars: fills the side bars.", on));
-        slider(kBezelWidth, on);
-        slider(kReflection, on);
-        slider(kEdgeGlow, on);
+        }), "Full: the bezel shows where there's room. Fit bezel: shrinks the picture. Fill bars: fills the side bars."));
+        slider(kBezelWidth);
+        slider(kReflection);
+        slider(kEdgeGlow);
     }
     }
 }

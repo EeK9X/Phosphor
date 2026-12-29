@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 0.35: Soft stripes (Screen page, grille only). On a 4K screen at 300%, with the default settings: the switch shows
 # on the Screen page under "Mask in highlights", turning it on saves mask_soft = 1 and makes the CRT model Custom,
-# it is dimmed (and ignores clicks) while the mask is Dot, and "Reset Screen" turns it off again.
+# it is hidden while the mask is Dot (Vertical game moves up to its place), and "Reset Screen" turns it off again.
 # Screenshots go to the output folder (default build/test/soft-stripes).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
 set -uo pipefail
@@ -34,9 +34,10 @@ check "Turning Soft stripes on saves mask_soft = 1" "[ \"$(ini mask_soft)\" = 1 
 check "and makes the CRT model Custom" "[ \"$(ini crt_model)\" = 0 ]"
 drive - click 1166 408                     # Screen page again (closes any tooltip)
 drive - click 1960 580                     # Mask: Dot
-drive - click $SOFT_X $SOFT_Y              # dimmed: ignored
-appshot soft-3-dot-dimmed
-check "With the Dot mask the switch is dimmed and ignores clicks" "[ \"$(ini mask_soft)\" = 1 ]"
+drive - click $SOFT_X $SOFT_Y              # hidden: Vertical game is there now
+appshot soft-3-dot-hidden
+check "With the Dot mask the switch is hidden and keeps its value" "[ \"$(ini mask_soft)\" = 1 ]"
+check "and Vertical game takes its place" "[ \"$(ini vertical_game)\" = 1 ]"
 drive - click 2010 1431                    # Reset Screen
 check "Reset Screen turns Soft stripes off again" "[ \"$(ini mask_soft)\" = 0 ]"
 DISPLAY=:92 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2

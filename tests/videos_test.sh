@@ -93,7 +93,7 @@ start
 shot 1-games-before 3840x420+0+0
 click 744 66                                    # Options (Videos off: the fourth tab is About)
 shot 2-options-dark
-click 942 960                                   # Options > General > Videos and other apps
+click 942 741                                   # Options > General > Videos and other apps
 check "Videos and other apps is off by default, on after a click" "[ '$(value app videos)' = 1 ]"
 shot 3-options-videos-on
 click 168 66                                    # Games, to compare the tab strip
@@ -170,14 +170,14 @@ click 1575 729
 drive - pick 3 >/dev/null; sleep 1
 check "Shape: Auto" "[ '$(value video picture_shape)' = 3 ]"
 click 1008 66                                   # Options
-click 942 960                                   # Videos and other apps: off again
+click 942 741                                   # Videos and other apps: off again
 check "Videos and other apps turns off" "[ '$(value app videos)' = 0 ]"
 click 168 66                                    # Games
 shot 7-tabs-off 3840x420+0+0
 check "the Videos tab is gone again" \
     "[ \$(compare -metric AE '$OUT/1-games-before.png' '$OUT/7-tabs-off.png' null: 2>&1 | cut -d' ' -f1) -lt 50 ]"
 click 744 66                                    # Options (four tabs again)
-click 942 960                                   # on, for the light screenshots
+click 942 741                                   # on, for the light screenshots
 quit
 # Light theme, reopened: the Videos tab stays (the switch is saved).
 sed -i 's/^\[app\]\r\?$/[app]\r\ntheme=1\r/' "$A/Data/phosphor.ini"
