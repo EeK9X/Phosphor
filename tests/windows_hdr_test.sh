@@ -100,11 +100,11 @@ player; becomes on; echo off > "$SCREEN"
 (cd "$OUT/game" && wine conker.exe --layer >/dev/null 2>&1 &); sleep 5; end_game; sleep 5
 check "HDR the user turned off while the player runs stays off when a game comes and goes" "[ \"\$(screen)\" = off ]"
 end_player; sleep 3; player; becomes on; sleep 1
-wine "$OUT/uidrive.exe" - click 142 22 >/dev/null 2>&1; sleep 1; wine "$OUT/uidrive.exe" - click 630 88 >/dev/null 2>&1
+wine "$OUT/uidrive.exe" - click 142 22 >/dev/null 2>&1; sleep 1; wine "$OUT/uidrive.exe" - click 558 88 >/dev/null 2>&1
 check "Filter video players off: Windows HDR goes off while the player runs" "becomes off && no_note && tr -d '\r' < '$OUT/app/Data/phosphor.ini' | grep -q '^video_players *= *0'"
 end_player
 reset; app; sleep 8; player; sleep 6
-check "Videos and other apps off: a player changes nothing" "[ \"\$(screen)\" = off ] && [ -z \"\$(note)\" ]"
+check "Videos tab off: a player changes nothing" "[ \"\$(screen)\" = off ] && [ -z \"\$(note)\" ]"
 end_player; end_app
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

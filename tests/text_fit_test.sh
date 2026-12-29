@@ -32,7 +32,7 @@ start() {   # $1 log name; the app writes each text it draws there
     LOG="$OUT/$1.log"
     : > "$LOG"
     (cd "$OUT/app" && PHOSPHOR_TEST_TEXT_LOG="Z:$(echo "$LOG" | tr '/' '\\')" wine Phosphor.exe --screenshot-demo videos >/dev/null 2>&1 &)
-    drawn "Filter browsers and Store apps" || { kill $XPID; exit 1; }
+    drawn "Browsers and apps" || { kill $XPID; exit 1; }
 }
 quit() {
     wine taskkill /f /im Phosphor.exe >/dev/null 2>&1
@@ -60,19 +60,19 @@ for SIZE in ${SIZES:-100 70 150}; do
     ini "not_games=${names%, }\r\n"
     start "size-$SIZE"
     click 168 66;   drawn "Your games"
-    click 1265 66;  drawn "Check once a day at startup"
+    click 1265 66;  drawn "Check at startup"
     click 400 858;  drawn "MinHook"
     [ $SIZE = 100 ] && shot 1-about
     click 1008 66;  drawn "OLED pixel shift"
     # Programs that aren't games: the dialog has room for 12 and says there are more (0.31 review).
-    click 780 615
+    click 780 633
     text=$(drive Phosphor expect "Programs that aren't games" 1)
     check "text size $SIZE%: the Not a game list says when it shows only 12 of them" "echo \"\$text\" | grep -q 'Showing 12 of 14'"
     # Start in the tray shows only while Start with Windows is on.
-    click 942 867;  drawn "Start in the tray"
-    click 942 867
+    click 588 873;  drawn "Start in the tray"
+    click 588 873
     click 714 66;   drawn "Resolution"
-    click 594 1548   # the model's tube and bezel: shows the settings that need a curve or a bezel
+    click 510 1548   # the model's tube and bezel: shows the settings that need a curve or a bezel
     for page in "1166 Mask strength" "1361 Edge ringing" "1555 White point" "1749 Curve shape" "1944 Picture size"; do
         click "${page%% *}" 408
         drawn "${page#* }"

@@ -16,6 +16,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QNetworkProxyFactory>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -28,6 +29,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
 
 #include "../src/common/edit.h"
 #include "../src/common/version.h"
@@ -167,6 +169,32 @@ void CheckFit(QWidget* w, const QString& where) {
     ++g_checks;
 }
 
+// Buttons side by side are equally wide, and the controls of a card start in one column right after its longest name.
+void CheckColumns(QWidget* w, const QString& where) {
+    std::map<std::pair<QWidget*, int>, std::vector<QAbstractButton*>> rows;
+    for (auto* b : w->findChildren<QPushButton*>()) {
+        const QString role = b->property("role").toString();
+        if (b->isVisible() && (role == "" || role == "main" || role == "danger")) rows[{b->parentWidget(), b->y()}].push_back(b);
+    }
+    for (const auto& [at, row] : rows)
+        for (const auto* b : row)
+            if (std::abs(b->width() - row[0]->width()) > 1) Check(false, where + ": \"" + b->text() + "\" isn't as wide as the button beside it");
+    std::map<QWidget*, std::pair<int, int>> cards;   // where a card's controls start, and the least room after a name
+    for (auto* name : w->findChildren<QLabel*>("rowName")) {
+        if (!name->isVisible()) continue;
+        QWidget* card = name->parentWidget()->parentWidget();
+        auto* control = name->parentWidget()->layout()->itemAt(1)->widget();
+        const int left = control->mapTo(card, QPoint(0, 0)).x();
+        const int room = left - name->mapTo(card, QPoint(0, 0)).x() - name->fontMetrics().horizontalAdvance(name->text());
+        const auto it = cards.try_emplace(card, left, room).first;
+        if (it->second.first != left) Check(false, where + ": the control of \"" + name->text() + "\" isn't in its card's column");
+        it->second.second = std::min(it->second.second, room);
+    }
+    for (const auto& [card, c] : cards)
+        if (c.second < Px(8) || (c.second > Px(40) && !card->property("names").isValid())) Check(false, where + QString(": controls start %1 after the names").arg(c.second));
+    ++g_checks;
+}
+
 void EveryPage(Window& w, const std::function<void(const QString&)>& fn) {
     const char* tabs[] = {"games", "filter", "options", "about"};
     for (int t = 0; t < 4; ++t) {
@@ -187,7 +215,11 @@ void TestFit(Window& w) {
             for (int width : {480, 640, 800, 1280}) {
                 w.resize(width, 640);
                 Settle();
-                EveryPage(w, [&](const QString& page) { CheckFit(&w, QString("%1 at %2%, %3 wide").arg(page).arg(size).arg(width)); });
+                EveryPage(w, [&](const QString& page) {
+                    const QString where = QString("%1 at %2%, %3 wide").arg(page).arg(size).arg(width);
+                    CheckFit(&w, where);
+                    CheckColumns(&w, where);
+                });
             }
         }
     }
@@ -362,7 +394,7 @@ void TestNewPresets(Window& w) {
     });
     Github::testServer = QString("http://127.0.0.1:%1/").arg(server.serverPort());
     w.Edit().AddDownloaded({}, 1, "2026-12-01");
-    const QString toggle = "Check once a day at startup";
+    const QString toggle = "Check at startup";
     const auto open = [&](bool news) {
         w.Show(Window::kGames);
         Settle();

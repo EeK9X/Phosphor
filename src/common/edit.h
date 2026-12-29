@@ -6,7 +6,7 @@ namespace phosphor {
 
 // Look values: what a CRT model sets (mask, beam, signal, color), plus what changes how the sample looks.
 bool SameLook(const Settings& a, const Settings& b);
-// shape: also the tube and bezel values a model sets when "Use the model's tube and bezel" is on.
+// shape: also the tube and bezel values a model sets when "Tube and bezel" is on.
 bool SameSettings(const Settings& a, const Settings& b, bool shape);
 // Every value the settings pages show: a model pick, preset or page reset that changes none of them does nothing.
 bool SamePageValues(const Settings& a, const Settings& b);

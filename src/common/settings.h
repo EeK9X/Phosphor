@@ -17,7 +17,7 @@ struct Settings {
     bool  enabledAtStart = true;
     int   model = 0;             // CRT model preset the values came from (shown by the app): 0 custom, see kModels
     int   baseModel = 0;         // 0.31: the last CRT model picked, kept when the values are changed (model becomes
-                                 // Custom): "Use the model's tube and bezel" uses its tube. 0 = unknown
+                                 // Custom): "Tube and bezel" uses its tube. 0 = unknown
     int   sourceLines = 480;     // the game's original line count (240, 480, ...)
     bool  interlaced = false;    // 480i (0.45, Experimental): every other line each frame; needs 400 lines or more
     int   sourceWidth = 0;       // 0 = derive from the picture's aspect ratio
@@ -86,7 +86,7 @@ const wchar_t* ModelDescription(int model);
 Settings FactorySettings();
 void ApplyModel(Settings& s, int model);
 void ApplyModelShape(Settings& s, int model);   // the model's curve, misconvergence and bezel; Custom: all off
-// The model whose tube and bezel "Use the model's tube and bezel" brings: the model, else the last one picked, else the
+// The model whose tube and bezel "Tube and bezel" brings: the model, else the last one picked, else the
 // factory model (settings from before 0.31 changed to Custom).
 int ShapeModel(const Settings& s);
 const wchar_t* BezelName(int bezel);
@@ -141,7 +141,7 @@ std::string ProfilePath(const std::string& exeName);
 // as games.txt).
 Settings VideoFactorySettings();
 // Screen-copy filter (0.22): phosphor_screen.exe filters the apps in screen_apps.txt (browsers, Store apps) by copying
-// the screen, while Options > "Videos and other apps" and Videos > "Screen copy for browsers and apps" are on
+// the screen, while Options > "Videos tab" and Videos > "Browsers and apps" are on
 // ([app] videos=1, exp.screen_filter=1). It draws the [video] look.
 constexpr const char* kScreenExe = "phosphor_screen.exe";
 std::string ScreenAppsPath();
@@ -150,7 +150,7 @@ bool ScreenFilterActive();
 Settings LoadVideoSettings();
 std::string VideoPlayersPath();
 bool IsVideoPlayer(const std::string& exeName);   // exe name (any case) is on the players list
-// [app] videos=1 (Options, "Videos and other apps") and video_players is not 0 (the Videos tab's switch).
+// [app] videos=1 (Options, "Videos tab") and video_players is not 0 (the Videos tab's switch).
 // While either is off, a listed player that still has Phosphor loaded keeps the filter off.
 bool VideoPlayersActive();
 // Reads [video] for a listed video player. Otherwise reads [default], then the game's profile (or, from Phosphor 0.6 and older, a [<exe>] section in phosphor.ini).

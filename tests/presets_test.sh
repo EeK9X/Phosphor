@@ -201,7 +201,7 @@ check "a preset that changes only the Black level is applied" "waitset ini black
 drive - send 9202 >/dev/null
 check "a preset with a Game type sets it for games" "waitset ini mask_type 3 && waitset ini decimate_x 1"
 drive - click 426 66 >/dev/null                         # Videos tab
-drive - click 1830 528 >/dev/null                       # Edit video look
+drive - click 1824 522 >/dev/null                       # Video look, Edit
 drive - send 9202 >/dev/null
 check "in the video look the same preset leaves Game type alone" "waitset invideo mask_type 3 && [ \"\$(invideo decimate_x)\" != 1 ]"
 drive - send 9100 >/dev/null

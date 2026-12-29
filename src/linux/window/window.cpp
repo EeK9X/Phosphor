@@ -75,9 +75,9 @@ QFrame* Rule() {
 }
 
 // Widgets in a row that wraps when the window is narrow.
-QWidget* Flow(const std::vector<QWidget*>& widgets, int gap = 12) {
+QWidget* Flow(const std::vector<QWidget*>& widgets, int gap = 12, FlowLayout::Fit fit = FlowLayout::kOwn) {
     auto* w = new QWidget;
-    auto* l = new FlowLayout(Px(gap));
+    auto* l = new FlowLayout(Px(gap), fit);
     for (QWidget* x : widgets) l->addWidget(x);
     w->setLayout(l);
     QSizePolicy p(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -86,12 +86,19 @@ QWidget* Flow(const std::vector<QWidget*>& widgets, int gap = 12) {
     return w;
 }
 
+// Buttons in a row: equally wide, and together as wide as the page.
+QWidget* Buttons(const std::vector<QWidget*>& buttons) {
+    if (buttons.size() < 2) return Flow(buttons);
+    for (QWidget* b : buttons) b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    return Flow(buttons, 8, FlowLayout::kEqual);
+}
+
 template <typename Fn>
 QWidget* Segments(const QString& name, const QStringList& labels, int current, Fn picked) {
     auto* f = new QFrame;
     f->setProperty("role", "seg");
     f->setAccessibleName(name);
-    auto* l = new FlowLayout(Px(2), true);
+    auto* l = new FlowLayout(Px(2), FlowLayout::kFill);
     l->setContentsMargins(Px(3), Px(3), Px(3), Px(3));
     auto* group = new QButtonGroup(f);
     for (int i = 0; i < labels.size(); ++i) {
@@ -134,25 +141,54 @@ Dropdown* MakeDropdown(const QString& name, const QStringList& items, int curren
 
 bool g_stack = false;   // the window is too narrow for labels beside their controls
 
-// A label on the left and its control on the right, or below when the window is narrow.
-QWidget* Row(const QString& label, QWidget* control, const QString& tip = "") {
+// A setting's name and its control right after it, or below it when the window is narrow. AlignNames puts the controls of
+// a card in one column.
+QWidget* Row(const QString& name, QWidget* control, const QString& tip = "") {
     auto* w = new QWidget;
-    const bool compact = dynamic_cast<Switch*>(control) || qobject_cast<QPushButton*>(control);
-    const bool stack = g_stack && !compact;
+    const bool isSwitch = dynamic_cast<Switch*>(control);
+    const bool stack = g_stack && !isSwitch && !qobject_cast<QPushButton*>(control);
     auto* l = new QBoxLayout(stack ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight, w);
     l->setContentsMargins(0, Px(5), 0, Px(5));
-    l->setSpacing(Px(stack ? 4 : 12));
-    auto* t = Text(label);
-    t->setMinimumWidth(Px(96));
+    l->setSpacing(Px(stack ? 4 : 14));
+    auto* t = Text(name, "", false);
+    if (!stack) t->setObjectName("rowName");
     if (!tip.isEmpty()) {
         const QString rich = "<p>" + tip.toHtmlEscaped() + "</p>";   // rich text, so long tips wrap
         t->setToolTip(rich);
         control->setToolTip(rich);
         control->setAccessibleDescription(tip);
     }
-    l->addWidget(t, 2);
-    l->addWidget(control, compact ? 0 : 5);
+    if (auto* b = qobject_cast<QPushButton*>(control)) b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    l->addWidget(t);
+    l->addWidget(control, isSwitch ? 0 : 1);
+    if (isSwitch) l->addStretch(1);
     return w;
+}
+
+// A slider with its value behind it.
+QWidget* SliderBox(Slider* slider, QLabel* value) {
+    auto* box = new QWidget;
+    auto* l = new QHBoxLayout(box);
+    l->setContentsMargins(0, 0, 0, 0);
+    l->setSpacing(Px(12));
+    value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    value->setMinimumWidth(Px(52));
+    l->addWidget(slider, 1);
+    l->addWidget(value);
+    return box;
+}
+
+// Makes the names of a card as wide as its longest. others: names on the card's other pages, so the column stays put.
+void AlignNames(QWidget* card, const QStringList& others = {}) {
+    const auto names = card->findChildren<QLabel*>("rowName");
+    int widest = 0;
+    for (const QLabel* t : names) widest = std::max(widest, t->sizeHint().width());
+    if (!names.isEmpty())
+        for (const QString& o : others) {
+            names[0]->ensurePolished();
+            widest = std::max(widest, names[0]->fontMetrics().horizontalAdvance(o));
+        }
+    for (QLabel* t : names) t->setFixedWidth(widest);
 }
 
 QPushButton* Link(const QString& text, const QString& url) {
@@ -182,7 +218,7 @@ struct Dialog : QDialog {
             b->setDefault(deletes ? row.size() + 1 == buttons.size() : row.empty());
             row.push_back(b);
         }
-        box->addWidget(Flow(row));
+        box->addWidget(phosphor::linux_app::Buttons(row));
     }
     int Run(int width = 460) {
         const QRect room = parentWidget()->screen()->availableGeometry();
@@ -208,7 +244,7 @@ const SliderDef kScan = {"Scanlines", &S::scanStrength, 0, 1, .01f, -1, SliderDe
     "How dark the gaps between the lines are."};
 const SliderDef kMaskStrength = {"Mask strength", &S::maskStrength, 0, 1, .01f, -1, SliderDef::kPercent, true,
     "Higher looks more like a CRT, but darker."};
-const SliderDef kHighlights = {"Mask in highlights", &S::maskHighlights, 0, 1, .01f, -1, SliderDef::kPercent, true,
+const SliderDef kHighlights = {"Mask highlights", &S::maskHighlights, 0, 1, .01f, -1, SliderDef::kPercent, true,
     "Higher keeps the pattern in near-white areas too."};
 const SliderDef kRinging = {"Edge ringing", &S::ringing, 0, 1, .01f, -1, SliderDef::kPercent, true,
     "Light and dark halos beside sharp edges."};
@@ -392,6 +428,8 @@ void Window::Render() {
     l->addStretch(1);
     if (QWidget* old = view_->takeWidget()) old->deleteLater();
     view_->setWidget(page);
+    for (QFrame* card : page->findChildren<QFrame*>())
+        if (card->property("role") == "card") AlignNames(card, card->property("names").toStringList());
     Footer();
     setUpdatesEnabled(true);
     page->layout()->activate();
@@ -587,10 +625,15 @@ void Window::GamesTab(QVBoxLayout* page) {
     }
     std::vector<QWidget*> buttons = {Button("Add a game", "", [this] { AddGameDialog(); })};
     if (!picked_.empty()) buttons.push_back(Button("Remove", "", [this] { RemoveGameDialog(); }));
-    buttons.push_back(Button("Edit CRT settings", "", [this] { Show(kFilter); }));
-    buttons.push_back(UpdateButton());
-    buttons.push_back(PresetsButton());
-    page->addWidget(Flow(buttons));
+    buttons.push_back(Button("CRT settings", "", [this] { Show(kFilter); }));
+    // Five equal buttons don't fit "Browse presets (44)" in one row: two groups, one under the other in a narrow window.
+    QWidget* groups[] = {Buttons(buttons), Buttons({UpdateButton(), PresetsButton()})};
+    const int need[] = {groups[0]->sizeHint().width(), groups[1]->sizeHint().width()};
+    const bool beside = need[0] + need[1] + Px(16) <= width() - 2 * Px(24);
+    auto* row = new QBoxLayout(beside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    row->setSpacing(Px(beside ? 16 : 8));
+    for (int i = 0; i < 2; ++i) row->addWidget(groups[i], beside ? need[i] : 0);
+    page->addLayout(row);
     if (!updateText_.isEmpty()) page->addWidget(Text(updateText_, "muted"));
 }
 
@@ -675,7 +718,7 @@ void Window::ModelCard(QVBoxLayout* card) {
             edit_.Undo();
             Later();
         }));
-    card->addWidget(Row("Use the model's tube and bezel", MakeSwitch("Use the model's tube and bezel", s.modelShape, [this](bool on) {
+    card->addWidget(Row("Tube and bezel", MakeSwitch("Tube and bezel", s.modelShape, [this](bool on) {
         Settings n = edit_.Look();
         n.modelShape = on;
         ApplyModelShape(n, on ? ShapeModel(n) : (int)kModelCustom);
@@ -702,19 +745,11 @@ void Window::PageRows(QVBoxLayout* card) {
     const auto slider = [&](const SliderDef& d) {
         const int steps = (int)std::lround((d.hi - d.lo) / d.step);
         const auto at = [&](float v) { return (int)std::lround((v - d.lo) / d.step); };
-        auto* box = new QWidget;
-        auto* l = new QHBoxLayout(box);
-        l->setContentsMargins(0, 0, 0, 0);
-        l->setSpacing(Px(12));
         auto* k = new Slider(steps, at(s.*d.field), d.neutral >= d.lo ? at(d.neutral) : -1);
         k->setObjectName(d.label);
         k->setAccessibleName(d.label);
         k->setPageStep(std::max(1, steps / 10));
         auto* value = Text(ValueText(d, s.*d.field), "", false);
-        value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        value->setMinimumWidth(Px(52));
-        l->addWidget(k, 1);
-        l->addWidget(value);
         const auto apply = [this, &d, value, k](int step, bool save) {
             k->setProperty("moved", true);
             Settings n = edit_.Look();
@@ -730,7 +765,7 @@ void Window::PageRows(QVBoxLayout* card) {
             if (k->property("moved").toBool()) apply(k->value(), true);   // a drag saves once, at its end
             Later();
         });
-        add(Row(d.label, box, d.tip));
+        add(Row(d.label, SliderBox(k, value), d.tip));
     };
 
     switch (page_) {
@@ -863,6 +898,7 @@ void Window::FilterTab(QVBoxLayout* page) {
     }
     card->addWidget(Segments("Page", kPages, page_, [this](int i) { page_ = i; Later(); }));
     PageRows(card);
+    card->parentWidget()->setProperty("names", QStringList{"Corner softness", "Mask highlights", "Real composite"});   // the longest on any page
     card->addWidget(Button("Reset " + kPages[page_], "link", [this] {
         edit_.ResetPage(page_);
         Later();
@@ -965,7 +1001,7 @@ bool Window::BrowsePresets() {
     auto* send = Button("Export", "", [=, this] {
         if (current() >= 0) ExportPreset(edit_.Presets()[current()].preset);
     });
-    d.box->addWidget(Flow({use, rename, remove, send, Button("Close", "", [&d] { d.reject(); })}));
+    d.box->addWidget(Buttons({use, rename, remove, send, Button("Close", "", [&d] { d.reject(); })}));
     QObject::connect(list, &QListWidget::currentRowChanged, list, [=, this] {
         const int i = current();
         for (QWidget* b : {(QWidget*)use, (QWidget*)remove, (QWidget*)send}) b->setEnabled(i >= 0);
@@ -1121,26 +1157,19 @@ void Window::OptionsTab(QVBoxLayout* page) {
         });
         b->setObjectName(kKeys[i].label);
         b->setAccessibleName(QString(kKeys[i].label) + ", " + b->text());
-        b->setMinimumWidth(Px(128));
         keys->addWidget(Row(kKeys[i].label, b));
     }
     auto* look = Card(columns[1]);
     look->addWidget(Text("Appearance", "heading"));
-    look->addWidget(Text("Theme"));
-    look->addWidget(Segments("Theme", {"Dark", "Light", "Match system"}, theme_, [this](int i) {
+    look->addWidget(Row("Theme", Segments("Theme", {"Dark", "Light", "Match system"}, theme_, [this](int i) {
         QTimer::singleShot(0, this, [this, i] { SetTheme(i); });
-    }));
-    auto* sizeText = new QHBoxLayout;
-    sizeText->addWidget(Text("Text size", "", false));
-    auto* percent = Text(QString("%1%").arg(textSize_), "strong", false);
-    sizeText->addWidget(percent);
-    sizeText->addStretch(1);
-    look->addLayout(sizeText);
+    })));
     auto* size = new Slider(textsize::kCount - 1, textsize::IndexOf(textSize_));
     size->setObjectName("Text size");
     size->setAccessibleName("Text size");
     size->setPageStep(1);
-    look->addWidget(size);
+    auto* percent = Text(QString("%1%").arg(textSize_), "", false);
+    look->addWidget(Row("Text size", SliderBox(size, percent)));
     QObject::connect(size, &QSlider::valueChanged, size, [=, this](int i) {
         percent->setText(QString("%1%").arg(textsize::kStops[i]));
         // On release while dragging: the slider would move away under the pointer.
@@ -1231,7 +1260,7 @@ void Window::UninstallDialog() {
     }
     bool keep = true;
     auto* about = Text("Deletes the program and leaves the Data folder.", "caption");
-    d.box->addWidget(Row("Keep my settings and presets", MakeSwitch("Keep my settings and presets", true, [&keep, about](bool on) {
+    d.box->addWidget(Row("Keep my settings", MakeSwitch("Keep my settings", true, [&keep, about](bool on) {
         keep = on;
         about->setText(on ? "Deletes the program and leaves the Data folder." : "Deletes the program and the Data folder with your settings and presets.");
     })));
@@ -1321,20 +1350,19 @@ void Window::AboutTab(QVBoxLayout* page) {
     about->addStretch(1);
     auto* updates = Card(both);
     updates->addWidget(Text("Updates", "heading"));
-    updates->addWidget(Text("Update channel"));
-    updates->addWidget(Segments("Update channel", {"Stable", "Experimental"}, experimental_, [this](int i) {
+    updates->addWidget(Row("Update channel", Segments("Update channel", {"Stable", "Experimental"}, experimental_, [this](int i) {
         experimental_ = i == 1;
         newer_ = false;
         updateText_.clear();
         Saved(linux_store::SetAppValue("app", "update_channel", experimental_ ? "experimental" : ""));
         if (!checking_) CheckUpdates(false);
-    }));
-    updates->addWidget(Row("Check once a day at startup", MakeSwitch("Check once a day at startup", checkAtStart_, [this](bool on) {
+    })));
+    updates->addWidget(Row("Check at startup", MakeSwitch("Check at startup", checkAtStart_, [this](bool on) {
         checkAtStart_ = on;
         Saved(linux_store::SetAppValue("app", "update_check", on ? "" : "0"));
-    }), "Asks GitHub for a newer version and new presets, so GitHub sees your IP address. Nothing installs by itself."));
+    }), "Once a day, asks GitHub for a newer version and new presets, so GitHub sees your IP address. Nothing installs by itself."));
     // What a change of channel led to; the button itself is on the Games tab.
-    const QString note = checking_ ? "Checking..." : newer_ ? "Version " + version_ + " is on the Games tab." : updateText_;
+    const QString note = checking_ ? "Checking" : newer_ ? "Version " + version_ + " is on the Games tab." : updateText_;
     if (!note.isEmpty()) updates->addWidget(Text(note, "muted"));
     updates->addStretch(1);
     both->setStretch(0, 1);

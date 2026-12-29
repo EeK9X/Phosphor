@@ -226,7 +226,7 @@ n2=$(reqs)
 start_auto
 check "start-up check: turned off, a start asks nothing" "[ \$(reqs) -eq $n2 ]"
 about
-drive - click 658 168 >/dev/null; sleep 2       # the Check once a day at startup switch: on again
+drive - click 520 168 >/dev/null; sleep 2       # the Check at startup switch: on again
 check "the daily check's switch turns it back on (the AutoCheck line goes)" "! grep -q AutoCheck '$OUT/app/Data/update.ini' 2>/dev/null"
 shot 5b-check-at-startup-switch
 check "the other tabs show no dot without a newer version" "[ \$(blue 110x30 0 6) -lt 5 ]"

@@ -59,7 +59,7 @@ run switch 0 1
 stop oldgame.exe; sleep 3
 timeout 30 wine "$OUT/uidrive.exe" - click 744 66 >/dev/null 2>&1; sleep 1
 import -window root -crop 2240x2000+800+140 "$OUT/options.png" 2>/dev/null
-timeout 30 wine "$OUT/uidrive.exe" - click 942 990 >/dev/null 2>&1; sleep 1
+timeout 30 wine "$OUT/uidrive.exe" - click 588 786 >/dev/null 2>&1; sleep 1
 switched=$(value exp.old_games)
 finish switch
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null

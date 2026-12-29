@@ -645,7 +645,7 @@ TEST("video players share the [video] look over the video factory settings, apar
     CHECK(!IsVideoPlayer("mpv.exe"));
 }
 
-TEST("a listed player stays unfiltered unless Videos and other apps and the players switch are on") {
+TEST("a listed player stays unfiltered unless the Videos tab and the players switch are on") {
     Write(g_dir / "players.txt", "133000000000000000\tC:\\Players\\mpv.exe\tmpv\n");
     UseIni("[video]\nenabled_at_start=1\n");
     CHECK(!VideoPlayersActive());                          // off by default
@@ -1710,7 +1710,7 @@ TEST("Not a game list: names only, any case, no repeats, removable") {
 // ---------------------------------------------------------------- presets and the model's tube and bezel (0.31)
 
 TEST("a preset made without a tube gets its model's tube and bezel when the switch is on") {
-    // EeK 0.30: "Use the model's tube and bezel" did nothing for presets (every starter preset is flat, model_shape=0).
+    // EeK 0.30: "Tube and bezel" did nothing for presets (every starter preset is flat, model_shape=0).
     const PresetRead r = ReadPreset("[preset]\nformat=1\nname=P\n[look]\ncrt_model=2\nmodel_shape=0\nbezel=0\n", "0.31.0");
     CHECK(r.ok());
     Settings s = FactorySettings();

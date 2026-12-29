@@ -30,7 +30,7 @@ You can change them under Options.
 INTERNET
 When the window opens, Phosphor asks GitHub at most once a day whether there is a newer version. Once you have
 added presets from the library, it asks for new ones too, and again when you open the presets list. Turn all of this off
-with "Check once a day at startup" under About. It never installs anything by itself.
+with "Check at startup" under About. It never installs anything by itself.
 
 ANTI-CHEAT
 A game with known anti-cheat files starts without the filter. No list is complete, so don't use Phosphor in online

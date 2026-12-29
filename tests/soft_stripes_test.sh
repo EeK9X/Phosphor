@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 0.35: Soft stripes (Screen page, grille only). On a 4K screen at 300%, with the default settings: the switch shows
-# on the Screen page under "Mask in highlights", turning it on saves mask_soft = 1 and makes the CRT model Custom,
+# on the Screen page under "Mask highlights", turning it on saves mask_soft = 1 and makes the CRT model Custom,
 # it is hidden while the mask is Dot (Vertical game moves up to its place), and "Reset Screen" turns it off again.
 # Screenshots go to the output folder (default build/test/soft-stripes).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
@@ -26,7 +26,7 @@ appshot() { DISPLAY=:92 import -window root -crop 2200x1700+840+212 "$OUT/$1.png
 drive - click 450 66                       # CRT filter tab
 drive - click 1166 408                     # Screen page
 appshot soft-1-screen-page
-SOFT_X=1360; SOFT_Y=1180   # the Soft stripes switch (fifth row)
+SOFT_X=1275; SOFT_Y=1180   # the Soft stripes switch (fifth row)
 check "Soft stripes is off by default" "[ \"$(ini mask_soft)\" != 1 ]"
 drive - click $SOFT_X $SOFT_Y
 appshot soft-2-on

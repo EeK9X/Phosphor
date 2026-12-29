@@ -13,7 +13,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 <td width="50%" valign="top"><a href="docs/screenshots/games.png"><img src="docs/screenshots/games.png" width="400" alt="Games tab: a running game with the filter on in DirectX 11, and a list of five games, each with its CRT model and resolution"></a><br><b>Games</b>: the game in front, whether the filter runs in it, and your games, each with its own look.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/videos.png"><img src="docs/screenshots/videos.png" width="400" alt="Videos tab: the Filter video players switch on, the Filter browsers and Store apps switch off, with mpv and MPC-HC listed"></a><br><b>Videos</b>: the same CRT look in video players such as mpv and MPC-HC, and in full-screen browser video (Options, Videos and other apps).</td>
+<td width="50%" valign="top"><a href="docs/screenshots/videos.png"><img src="docs/screenshots/videos.png" width="400" alt="Videos tab: the Video players switch on, the Browsers and apps switch off, with mpv and MPC-HC listed"></a><br><b>Videos</b>: the same CRT look in video players such as mpv and MPC-HC, and in full-screen browser video (Options, Videos tab).</td>
 <td width="50%" valign="top"><a href="docs/screenshots/options.png"><img src="docs/screenshots/options.png" width="400" alt="Options tab: general settings, in-game shortcuts, theme and text size, and the game profiles folder"></a><br><b>Options</b>: in-game shortcuts, OLED pixel shift, theme, text size and where game profiles are kept.</td>
 </tr>
 <tr>
@@ -82,14 +82,14 @@ From version 0.43.0, [Releases](https://github.com/EeK9X/Phosphor/releases/lates
 It works with Vulkan games and, through Proton or Wine, with Direct3D games. OpenGL games need Mesa's Zink driver. It
 needs glibc 2.35 or newer (Ubuntu 22.04, SteamOS 3.5) and doesn't support the Flatpak version of Steam. The Videos
 tab and HDR output are only on Windows for now. Like the Windows app, it asks GitHub for a newer version at most once
-a day, and for new presets if you use the library; turn that off with **Check once a day at startup** on the About tab.
+a day, and for new presets if you use the library; turn that off with **Check at startup** on the About tab.
 
 ## Install on Windows
 
 1. Unzip the folder anywhere you can write to (for example `Documents\Phosphor`, not `Program Files`). Keep the files
    together.
 2. Run `Phosphor.exe`. No admin rights are needed.
-3. Start a game, then switch on "Use Phosphor in this game". DirectX and OpenGL games get the filter straight away;
+3. Start a game, then switch on "Use Phosphor". DirectX and OpenGL games get the filter straight away;
    Vulkan games after one restart.
 
 Phosphor is portable by default: its settings stay in the `Data` folder next to `Phosphor.exe`, and nothing is
@@ -109,7 +109,7 @@ downloads. Your settings are kept.
 
 Phosphor also looks for a newer version when it starts, at most once a day. That contacts GitHub, so GitHub sees your
 IP address. Once you have added presets from the library, it looks for new ones too, and again when you open the presets
-list. Nothing is added or installed by itself. Turn all of this off with **Check once a day at startup** on the About tab.
+list. Nothing is added or installed by itself. Turn all of this off with **Check at startup** on the About tab.
 
 The About tab also has the Experimental channel, for features that are still being tested. Right now those are the
 filter for DirectX 8 and older games, for games in their own HDR, and 480i. All are off until you turn them on.

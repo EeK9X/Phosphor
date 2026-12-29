@@ -4,10 +4,10 @@ Phosphor's tabs, in the order you see them. The Guide link in the app opens the 
 
 ## Games
 
-Start a game and switch on **Use Phosphor in this game**. DirectX and OpenGL games get the filter straight away; Vulkan games need one restart. The filter runs while Phosphor is open, in its window or in the tray.
+Start a game and switch on **Use Phosphor**. DirectX and OpenGL games get the filter straight away; Vulkan games need one restart. The filter runs while Phosphor is open, in its window or in the tray.
 
 - **Add a game** lists a game that isn't running.
-- **Edit CRT settings**, or a double-click on a game, opens its look.
+- **CRT settings**, or a double-click on a game, opens its look.
 - **Not a game** hides a program for good. Options has the list, in case you change your mind.
 - **Check for updates** turns blue and says "Update to" when there is a new version. It shows what's new and asks before it downloads anything. Your settings are kept.
 - **Browse presets** opens your presets with a picture of each. **Use** puts one on the game selected in the list. The button turns blue when the library has new ones, and asks before it adds them.
@@ -42,7 +42,7 @@ A CRT look makes the picture darker. On an HDR screen, HDR makes up for it. It w
 
 Phosphor turns Windows HDR on when the game or player starts and off again when it closes. If you had HDR on already, it stays on. If the Games tab doesn't say "HDR on", press Alt+Enter twice in the game. It stays off when Flatline, RenoDX, Luma or Special K already make the game HDR.
 
-The Experimental build also filters DirectX 11 and 12 games in their own HDR. If the Games tab asks whether the game is in HDR, answer with **On, HDR game** or **On, SDR game**. Then set **HDR game white** on the Color page to the game's own paper white or UI brightness.
+The Experimental build also filters DirectX 11 and 12 games in their own HDR. If the Games tab asks whether the game is in HDR, answer with **On, HDR game** or **On, SDR game**. Then set **HDR white** on the Color page to the game's own paper white or UI brightness.
 
 ### 480i
 
@@ -70,7 +70,7 @@ The **Presets** menu saves a look under a name, so you can use it on other games
 
 ## Videos
 
-This tab shows up when you turn on **Videos and other apps** in Options.
+This tab shows up when you turn on **Videos tab** in Options.
 
 **Video players** such as VLC, mpv, MPC-HC and PotPlayer: add the player's .exe file, or pick one Phosphor suggests. All players share one video look, apart from your games. With HDR on in the video look, Windows HDR comes on with the player and goes off when you close it.
 
@@ -81,6 +81,10 @@ This tab shows up when you turn on **Videos and other apps** in Options.
 **Export look for mpv** saves the video look as a shader, so mpv draws it without Phosphor. Phosphor can add the line that loads it to mpv.conf. Use either the export or the filter for mpv, or the look is drawn twice. Export again after you change the look.
 
 ## Options
+
+**Close to tray** keeps Phosphor running when you close its window, so the filter stays on. Off, closing the window quits Phosphor.
+
+**Not a game** is the list of programs you hid from the Games tab.
 
 ### In-game shortcuts
 
@@ -108,4 +112,4 @@ Turn off **Start with Windows** before you delete a portable Phosphor folder you
 
 **Update channel:** Stable is the default. Experimental gets new features early, and they may not work. Picking a channel looks for its newest build at once and asks before it installs. You can go back to Stable at any time and keep your settings.
 
-**Check once a day at startup** asks GitHub for a newer version, so GitHub sees your IP address. Once you have added presets from the library, it looks for new ones too, and again when you open the presets list. Nothing is added or installed by itself. Turn it off and Phosphor only checks when you click.
+**Check at startup** asks GitHub for a newer version once a day, so GitHub sees your IP address. Once you have added presets from the library, it looks for new ones too, and again when you open the presets list. Nothing is added or installed by itself. Turn it off and Phosphor only checks when you click.

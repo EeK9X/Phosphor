@@ -102,7 +102,7 @@ void StartPresetLibraryCheck(HWND hwnd, UINT msg);
 // 0.52: the same without being asked (the daily check, opening the presets list). It saves nothing but the date and
 // leaves removed presets and the suggestions list alone. When the library didn't change it reads one small file.
 void StartQuietLibraryCheck(HWND hwnd, UINT msg);
-// Only for people who added presets from the library before, and while "Check once a day at startup" is on.
+// Only for people who added presets from the library before, and while "Check at startup" is on.
 bool QuietLibraryCheckWanted();
 // Not added yet, and not removed by the person. A check's answer can be older than what they did meanwhile.
 bool LibraryItemWaiting(const LibraryItem& item);

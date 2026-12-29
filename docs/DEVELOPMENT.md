@@ -12,9 +12,9 @@ sizes, cable looks (RGB, component, S-Video, composite, RF) with ringing, tube g
 glow, 4:3 picture shape and even line scaling. Version 0.14 adds the tube and bezel, all off until switched on:
 spherical or flat-top (cylindrical) screen curve, color fringing toward the corners, and a bezel (Home TV, PVM,
 Slim, Rounded) that reflects the picture, with an option to fill a 4:3 game's side bars. CRT models set these only when
-"Use the model's tube and bezel" is on. Earlier: profiles per game, custom in-game shortcuts, tray, resizable
+"Tube and bezel" is on. Earlier: profiles per game, custom in-game shortcuts, tray, resizable
 window, self-recovering filter.
-Version 0.16 adds optional video players (Options > "Videos and other apps", off by default): a Videos tab lists
+Version 0.16 adds optional video players (Options > "Videos tab", off by default): a Videos tab lists
 players (VLC, mpv, MPC and others) that get the filter the same way games do, with one shared video look
 (`phosphor.ini [video]`, list in `players.txt`), and the Auto picture shape, which finds black bars around the picture.
 Version 0.17 adds Export for mpv (Videos tab): the video look as an mpv user shader, so mpv draws it with nothing
@@ -201,7 +201,7 @@ removes the registry values, the data folder and Phosphor's own files only (neve
 
 Options > Appearance > **Text size** (70%, 85%, 100%, 125%, 150%: a slider that snaps to these five, 100% in the middle; 175% and 200% saved by 0.33 open as 150%) sets the size of all of Phosphor's text and its window;
 100% is the Windows 11 type ramp: body 14 px Regular, Semibold never below 14 px, captions 12 px Regular, headings 16-20 px Semibold (Segoe UI Variable Text if installed, else Segoe UI). Layout is drawn for 12 px text and scaled by 14/12 (`kUiBase`). Dragging the window's edge or the grip in its
-bottom-right corner scales everything until Phosphor closes; it always opens at the text size, centered. **Reset window size** (Options > Appearance, beside Text size) puts it back to that size at once. When the text
+bottom-right corner scales everything until Phosphor closes; it always opens at the text size, centered. **Reset size** (Options > Appearance, under Text size) puts it back to that size at once. When the text
 size makes the page taller than the screen (for example 125% and up on a 4K screen at 300% scaling), the page scrolls
 under the tab strip: mouse wheel, the thin scroll bar at the right edge, or Page Up and Page Down. The version number
 is in the title bar. `tests/textsize_test.sh` checks this under Wine at 300%.
@@ -291,8 +291,8 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/model_preview_test.sh` | UI at 300%: the CRT model sample picture, pointing at a model changes nothing, the sample shown while pointing is the one you get, Undo, Custom brings its values back, light theme at 150% |
 | `tests/preset_library_test.sh` | UI at 300% against a local stand-in for GitHub: nothing fetched at start, no-token message, new presets listed and added to `Presets\Downloaded`, one needing a newer Phosphor counted, Downloaded group, nothing new, an update, a wrong checksum and an older library refused, Remove and Bring back, own presets untouched; light theme |
 | `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
-| `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset window size, scrolling, reopening |
-| `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the Not a game list, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws and the gaps, edges and word counts of each layout (`tests/text_check.h`) |
+| `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset size, scrolling, reopening |
+| `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the Not a game list, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws and the gaps, edges, columns, button widths and word counts of each layout (`tests/text_check.h`) |
 | `tests/update_test.sh` | Update check and install against a local stand-in for GitHub. Like the preset library and suggestion tests it runs `build/win/test/Phosphor.exe`, the only build that can use a local server |
 | `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Shape list |
 | `tests/old_games_test.sh` | DirectX 8 and older (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |

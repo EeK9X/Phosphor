@@ -133,10 +133,16 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 
 FlowLayout::~FlowLayout() { qDeleteAll(items_); }
 
+int FlowLayout::Widest() const {
+    int w = 0;
+    for (const QLayoutItem* i : items_) w = std::max(w, i->sizeHint().width());
+    return w;
+}
+
 QSize FlowLayout::sizeHint() const {
     int w = 0, h = 0;
     for (const QLayoutItem* i : items_) {
-        w += i->sizeHint().width() + (w ? gap_ : 0);
+        w += (fit_ == kEqual ? Widest() : i->sizeHint().width()) + (w ? gap_ : 0);
         h = std::max(h, i->sizeHint().height());
     }
     const QMargins m = contentsMargins();
@@ -159,20 +165,28 @@ int FlowLayout::Place(const QRect& outer, bool move) const {
     const QMargins m = contentsMargins();
     const QRect r = outer.marginsRemoved(m);
     int y = r.y();
+    const int all = (int)items_.size(), widest = Widest();
+    int columns = std::max(1, all);
+    while (columns > 1 && (all % columns || columns * (widest + gap_) - gap_ > r.width())) --columns;
     for (int i = 0; i < items_.size();) {
         int width = 0, height = 0, end = i;
         for (; end < items_.size(); ++end) {
-            const QSize s = items_[end]->sizeHint();
+            QSize s = items_[end]->sizeHint();
+            if (fit_ == kEqual) {
+                if (end == i + columns) break;
+                s.setWidth(std::min(widest, (r.width() - gap_ * (columns - 1)) / columns));
+            }
             if (end > i && width + gap_ + s.width() > r.width()) break;
             width += s.width() + (end > i ? gap_ : 0);
             height = std::max(height, s.height());
         }
-        const int extra = fill_ ? std::max(0, r.width() - width) : 0, n = end - i;
+        const int extra = fit_ != kOwn ? std::max(0, r.width() - width) : 0, n = end - i;
         int x = r.x();
         for (int k = 0; k < n; ++k) {
-            const QSize s = items_[i + k]->sizeHint();
+            QSize s = items_[i + k]->sizeHint();
+            if (fit_ == kEqual) s.setWidth((width - gap_ * (n - 1)) / n);
             const int w = std::min(r.width(), s.width() + extra * (k + 1) / n - extra * k / n);
-            if (move) items_[i + k]->setGeometry(QRect(x, y + (fill_ ? 0 : (height - s.height()) / 2), w, fill_ ? height : s.height()));
+            if (move) items_[i + k]->setGeometry(QRect(x, y + (fit_ != kOwn ? 0 : (height - s.height()) / 2), w, fit_ != kOwn ? height : s.height()));
             x += w + gap_;
         }
         y += height + (end < items_.size() ? gap_ : 0);

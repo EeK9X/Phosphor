@@ -251,15 +251,19 @@ void Layout(State& st) {
     st.buttonRc.assign(d.buttons.size(), RECT{});
     {
         const int bh = Px(st, kButtonH), gap = Px(st, 8), by = y + (Px(st, kFooterH) - bh) / 2;
+        // Two or more fill the row and are equally wide; one alone is as wide as its text. Too long for that: each its own width.
         std::vector<int> ws;
-        int total = 0;
+        int total = 0, widest = 0;
         for (const auto& b : d.buttons) {
             ws.push_back(std::max(Px(st, kButtonMinW), (int)TextSize(dc, st.body, b.label).cx + Px(st, 36)));
-            total += ws.back();
+            widest = std::max(widest, ws.back());
         }
-        total += gap * (int)std::max<size_t>(0, d.buttons.size() - 1);
-        int x = Px(st, kW) - x0 - total;
-        for (size_t i = 0; i < d.buttons.size(); ++i) {
+        const int n = (int)ws.size(), each = n > 1 ? (cw - gap * (n - 1)) / n : 0;
+        if (each >= widest - Px(st, 16)) std::fill(ws.begin(), ws.end(), each);
+        for (int w : ws) total += w;
+        total += gap * std::max(0, n - 1);
+        int x = x0 + cw - total;
+        for (int i = 0; i < n; ++i) {
             st.buttonRc[i] = {x, by, x + ws[i], by + bh};
             x += ws[i] + gap;
         }
@@ -281,6 +285,7 @@ void Layout(State& st) {
         if (r.left != st.headingRc.left) LayoutFault(L"a box isn't on the heading's left edge in " + d.heading);
     boxes.insert(boxes.end(), st.buttonRc.begin(), st.buttonRc.end());
     CheckGaps(boxes, st.s, L"the dialog " + d.heading);
+    CheckButtonRow(st.buttonRc, st.s, L"the dialog " + d.heading);
 #endif
     DeleteDC(dc);
 }

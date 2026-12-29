@@ -6,13 +6,15 @@
 //   LAYOUT <what is wrong>
 // LAYOUT lines come from the main window's tabs and the dialogs, each time one is laid out (EeK's design rules):
 // boxes at least 8 design pixels apart and their left edges the same or 8 apart, what sits under a dialog's heading on the heading's left edge, tooltips of
-// at most 20 words and dialogs of at most 35.
+// at most 20 words and dialogs of at most 35, buttons side by side equally wide, and a column of controls right after
+// its longest name.
 // Wine has no Segoe UI, and its stand-in font has shorter lines, so wrapped text counts with Segoe UI's line height
 // (1.33 times the font size). 0.39.0's third line of the update note was cut on Windows and fitted under Wine.
 #pragma once
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -65,6 +67,41 @@ inline void CheckGaps(const std::vector<RECT>& boxes, float scale, const std::ws
                 LayoutFault(L"two boxes are " + std::to_wstring((int)(gap / scale)) + L" apart in " + where + L", at " +
                             std::to_wstring((int)(b.left / scale)) + L"," + std::to_wstring((int)(b.top / scale)));
         }
+}
+
+// Buttons side by side are equally wide.
+inline void CheckButtonRow(const std::vector<RECT>& buttons, float scale, const std::wstring& where) {
+    for (const RECT& a : buttons)
+        for (const RECT& b : buttons)
+            if (a.top == b.top && b.left > a.right && b.left - a.right < 12 * scale &&
+                std::abs((a.right - a.left) - (b.right - b.left)) > 2)   // rounding
+                LayoutFault(L"two buttons in a row differ in width in " + where + L", at " + std::to_wstring((int)(b.left / scale)) + L"," +
+                            std::to_wstring((int)(b.top / scale)));
+}
+
+// Controls with their name in front: a column starts 8 to 40 design pixels after its longest name.
+struct NamedControl {
+    std::wstring name;
+    LONG nameLeft, controlLeft;
+};
+inline void CheckColumns(const std::vector<NamedControl>& all, HFONT font, float scale, const std::wstring& where) {
+    HDC dc = GetDC(nullptr);
+    const HGDIOBJ old = SelectObject(dc, font);
+    for (const auto& column : all) {
+        LONG end = 0;
+        std::wstring longest;
+        for (const auto& c : all) {
+            if (c.nameLeft != column.nameLeft || c.controlLeft != column.controlLeft) continue;
+            SIZE size{};
+            GetTextExtentPoint32W(dc, c.name.c_str(), (int)c.name.size(), &size);
+            if (c.nameLeft + size.cx > end) end = c.nameLeft + size.cx, longest = c.name;
+        }
+        const int gap = (int)std::lround((column.controlLeft - end) / scale);
+        if (gap < 8 || gap > 40)
+            LayoutFault(L"the controls start " + std::to_wstring(gap) + L" after the name \"" + longest + L"\" in " + where);
+    }
+    SelectObject(dc, old);
+    ReleaseDC(nullptr, dc);
 }
 
 inline int TextCheckDraw(HDC dc, LPCWSTR text, int count, LPRECT box, UINT flags) {

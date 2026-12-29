@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Text size (0.11) and Reset window size (0.12) under Wine on a 4K screen at 300% (288 DPI): the title shows the version, Phosphor opens at its
+# Text size (0.11) and Reset size (0.12) under Wine on a 4K screen at 300% (288 DPI): the title shows the version, Phosphor opens at its
 # text size whatever size the window had last time, a size too tall for the screen scrolls, and the window opens at
 # the text size again after a restart. Screenshots go to the output folder (default build/test/textsize).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
@@ -34,19 +34,19 @@ check "opens at 100% (720 DIP wide = 2520 px), not the old saved size" "grep -q 
 check "the old saved size is removed" "! grep -q '^zoom=' '$OUT/app/Data/phosphor.ini'"
 drive - click 744 66 >/dev/null; sleep 1        # Options tab
 shot 2-options-100
-# Reset window size (0.12): drag the window smaller, then the link beside Text size puts it back to the default size.
+# Reset size (0.12): drag the window smaller, then the button under Text size puts it back to the default size.
 drive - resize 1900 1800 >/dev/null; sleep 2
 cw=$(drive - size | sed -n 's/client \([0-9]*\)x.*/\1/p')
 check "the window was made smaller ($cw px)" "[ '${cw:-0}' -lt 2520 ]"
 shot 2b-options-dragged
-drive - click $(( 300 * cw / 840 )) $(( 495 * cw / 840 )) >/dev/null; sleep 2   # Reset window size link
+drive - click $(( 221 * cw / 840 )) $(( 512 * cw / 840 )) >/dev/null; sleep 2   # Window: Reset size
 drive - size > "$OUT/size-reset.txt"
-check "Reset window size: back to 2520 px wide" "grep -q 'client 2520x' '$OUT/size-reset.txt'"
+check "Reset size: back to 2520 px wide" "grep -q 'client 2520x' '$OUT/size-reset.txt'"
 # Text size is a slider with 5 stops (0.34): 70, 85, 100 (default, the middle), 125, 150%. Click every stop.
 # At a window zoom z (percent), the stops are at x = (150 + 207.25 * index) * z / 100 and y = 1563 * z / 100.
 zoom=100
 stop() {   # index percent: click the stop, check what is saved and how wide the window became
-    drive - click $(( (150 * 100 + 20725 * $1) * zoom / 10000 )) $(( 1563 * zoom / 100 )) >/dev/null; sleep 2
+    drive - click $(( (348 * 100 + 11850 * $1) * zoom / 10000 )) $(( 1416 * zoom / 100 )) >/dev/null; sleep 2
     drive - size > "$OUT/size-stop$1.txt"
     check "stop $(( $1 + 1 )) of 5 ($2%) is saved" "grep -q '^text_size=$2' '$OUT/app/Data/phosphor.ini'"
     check "$2%: $(( 2520 * $2 / 100 )) px wide" "grep -q 'client $(( 2520 * $2 / 100 ))x' '$OUT/size-stop$1.txt'"
@@ -62,7 +62,7 @@ stop 2 100
 # The track is a plain line: only the thumb is taller than it. Drop everything less than 20 px tall around the slider
 # (the line is 14 px) and measure how wide the rest is: the 70 px thumb alone, not dots along the track. Done here
 # because after 150% the window sits at the top of the screen, so the slider is where the crop expects it.
-wide=$(convert "$OUT/slider-100.png" +repage -crop 1040x110+190+450 +repage -fuzz 5% -fill black -draw 'color 0,0 replace' \
+wide=$(convert "$OUT/slider-100.png" +repage -crop 680x110+400+279 +repage -fuzz 5% -fill black -draw 'color 0,0 replace' \
     -fill white +opaque black -morphology Erode Rectangle:1x20 -format '%@' info: | sed 's/x.*//')
 check "the slider is a plain line with the thumb, no dots at the stops (${wide:-0} px wide)" "[ ${wide:-0} -ge 40 ] && [ ${wide:-0} -le 80 ]"
 stop 0 70

@@ -25,10 +25,12 @@ int Px(double at100);   // a size at 100% text, in the current text size
 // Sets the colors and the text size (percent) for the whole program.
 void ApplyLook(bool dark, int textSize);
 
-// Puts widgets side by side and starts a new row when they don't fit. fill: each row takes the whole width.
+// Puts widgets side by side and starts a new row when they don't fit.
+// kFill: each row takes the whole width. kEqual: so does it, all widgets are equally wide and no row is left half full.
 class FlowLayout : public QLayout {
 public:
-    explicit FlowLayout(int gap, bool fill = false) : gap_(gap), fill_(fill) { setContentsMargins(0, 0, 0, 0); }
+    enum Fit { kOwn, kFill, kEqual };
+    explicit FlowLayout(int gap, Fit fit = kOwn) : gap_(gap), fit_(fit) { setContentsMargins(0, 0, 0, 0); }
     ~FlowLayout() override;
     void addItem(QLayoutItem* item) override { items_.append(item); }
     int count() const override { return (int)items_.size(); }
@@ -43,9 +45,10 @@ public:
 
 private:
     int Place(const QRect& r, bool move) const;
+    int Widest() const;
     QList<QLayoutItem*> items_;
     int gap_;
-    bool fill_;
+    Fit fit_;
 };
 
 class Switch : public QCheckBox {
