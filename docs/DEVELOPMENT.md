@@ -22,7 +22,7 @@ loaded into the player, and suggests known players that were already open when P
 Presets (CRT filter > "Presets" on the CRT model card) save the look shown as a small shareable `.phosphor` text file
 in `Presets` (next to `Profiles`), and import presets from a file, the clipboard or a file dropped on the window. The
 format, its validation and canonical form are described in [`src/common/preset.h`](../src/common/preset.h).
-"Get new presets" in the same menu (0.21) adds presets from Phosphor's preset library, only when pressed: the index
+"Get new presets" in the same menu (0.21) adds presets from Phosphor's preset library when pressed: the index
 `presets/library.txt` on the `builds` branch lists each `.phosphor` file with its SHA-256; downloads go to
 `Presets\Downloaded` (never over the person's own presets). Data only, no shaders. See
 [`src/common/library.h`](../src/common/library.h).
@@ -209,7 +209,7 @@ is in the title bar. `tests/textsize_test.sh` checks this under Wine at 300%.
 ## Theme, About and updates
 
 Dark is the default; Light and Match Windows (follows `AppsUseLightTheme` and `WM_SETTINGCHANGE`) are on the Options
-tab. The About tab has the version, links, the Ko-fi button, credits, the update channel and the daily check's switch. "Check for updates" is on the Games tab. A check reads
+tab. The About tab has the version, links, the Ko-fi button, credits, the update channel and the daily check's switch. "Check for updates" and "Browse presets" are on the Games tab and turn blue only when there is something new. After its version check, the daily check also reads the library index (0.52), and so does opening the presets list, but only for people who added library presets before and while the daily check is on. A check reads
 `latest.json` (`version`, `notes`, `zip`, `sha256`) from the `builds` branch through GitHub's contents API with WinHTTP,
 then downloads `Phosphor-<version>-portable.zip`, verifies its SHA-256, unpacks it with a built-in zip reader into
 `Data\update\new`, backs up the settings, swaps the files (old ones renamed `*.old`, rolled back on failure) and starts

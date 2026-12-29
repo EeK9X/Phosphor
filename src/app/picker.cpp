@@ -399,7 +399,7 @@ std::wstring AllText(const Browse& b) {
              L" · " + p.description + L"\r\n";
     }
     if (const int e = Entry(b); e >= 0) t += L"Selected: " + b.host->entries[e].name + L"\r\n";
-    t += b.host->footnote + L"\r\n[Use] [More…] [Close]";
+    t += b.host->footnote + L"\r\n[Use] [More] [Close]";
     return t;
 }
 
@@ -1152,7 +1152,7 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
     Browse b;
     b.host = &host;
     b.buttons[0] = {{}, L"Use", true, kBrowseUse};
-    b.buttons[1] = {{}, L"More…", false, kBrowseMore};
+    b.buttons[1] = {{}, L"More", false, kBrowseMore};
     b.buttons[2] = {{}, L"Close", false, IDCANCEL};
     b.group = startGroup >= 0 && startGroup < (int)host.groups.size() ? startGroup : -1;
     Filter(b);
@@ -1172,6 +1172,7 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
         gp::GdiplusShutdown(gdiplus);
         return -1;
     }
+    host.window = hwnd;
     MakeUi(b.ui, GetDpiForWindow(hwnd));
     ApplyFrame(hwnd);
     b.edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd,

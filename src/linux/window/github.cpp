@@ -32,7 +32,8 @@ std::string Sha256(const QByteArray& bytes) { return QCryptographicHash::hash(by
 bool CheckDue(long long last, long long now) { return last <= 0 || now < last || now - last >= 24 * 60 * 60; }
 
 void Github::Get(const QString& file, std::function<void(int, const QByteArray&)> done) {
-    const QString url = limited_ ? "https://raw.githubusercontent.com/EeK9X/Phosphor/builds/" + file
+    const QString url = !testServer.isEmpty() ? testServer + file
+                        : limited_ ? "https://raw.githubusercontent.com/EeK9X/Phosphor/builds/" + file
                                  : "https://api.github.com/repos/EeK9X/Phosphor/contents/" + file + "?ref=builds";
     QNetworkRequest request{QUrl(url)};
     request.setHeader(QNetworkRequest::UserAgentHeader, "Phosphor");
@@ -124,7 +125,8 @@ void Github::Fetch(std::vector<std::pair<std::string, std::string>> todo, Librar
                 failed.text = status != 200 ? Problem(status) : "A preset didn't match its checksum, so nothing was added.";
                 return done(failed);
             }
-            if (!read.needsNewer) result.files.emplace_back(file, body.toStdString());
+            if (read.needsNewer) result.needsNewer = true;
+            else result.files.emplace_back(file, body.toStdString());
             Fetch(std::move(todo), std::move(result), done);
         });
 }

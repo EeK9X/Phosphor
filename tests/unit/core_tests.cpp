@@ -1290,6 +1290,12 @@ TEST("library: plan adds new presets, updates changed ones, leaves removed ones 
     CHECK_EQ(p.removed[0].file, std::string("gone.phosphor"));
 }
 
+TEST("library: presets that need a newer Phosphor are found again after an update") {
+    CHECK_EQ(LibraryVersionToKeep(5, false), 5L);
+    CHECK_EQ(LibraryVersionToKeep(5, true), 4L);
+    CHECK_EQ(LibraryVersionToKeep(1, true), 1L);   // 0 means the library was never used
+}
+
 TEST("library: state reads back what was written, unsafe names dropped") {
     LibraryState s;
     s.version = 12;

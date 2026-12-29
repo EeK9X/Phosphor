@@ -42,7 +42,8 @@ struct BrowseHost {
     std::vector<PickEntry> entries;
     std::vector<PickGroup> groups;
     PickRender render;
-    std::wstring footnote;    // under the list: which game Use applies to
+    std::wstring footnote;    // under the list: which game Use applies to, and what a look for new presets found
+    HWND window = nullptr;    // while the list is open, to repaint a changed footnote
     // More...: the preset's own dialog (export, copy, rename, remove) over `window`. True when the preset was used
     // there (Browse closes). The list may change: the host then fills entries and groups again.
     std::function<bool(HWND window, int entry)> more;

@@ -5,7 +5,9 @@
 # added) and "Add them" writes them to Presets\Downloaded; the Presets menu shows them under "Downloaded"; a second check
 # finds nothing new; a changed preset is offered as an update; a download that fails its SHA-256 adds nothing; an older
 # library is refused; Remove keeps a preset out of later checks until "Bring back"; the person's own presets are never
-# touched. Screenshots (dark 300%, light 300%) go to the output folder (default build/test/preset-library).
+# touched. The Games tab's presets button (0.52): the daily check turns it blue, it opens the list, Use goes to the
+# CRT filter tab, and the library is left alone with the daily check off or when it was never used. Screenshots (dark
+# 300%, light 300%) go to the output folder (default build/test/preset-library).
 # Needs: wine, xvfb, imagemagick, python3. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -131,7 +133,7 @@ drive - send 9103 >/dev/null
 OUTTXT=$(browse 0)
 echo "$OUTTXT" | sed 's/^/    /'
 check "Browse presets marks downloaded presets" "echo \"\$OUTTXT\" | grep -q 'Test slot: .*Downloaded'"
-check "Browse presets shows when the library was last checked" "echo \"\$OUTTXT\" | grep -q 'last checked'"
+check "Browse presets shows when the library was last checked" "echo \"\$OUTTXT\" | grep -qE 'last checked|checked just now'"
 shot 5-browse
 browse 602 >/dev/null                                   # Test slot (own Test grille, Test grille, Test slot)
 browse 471 >/dev/null                                   # More...
@@ -174,6 +176,59 @@ index 4 test-grille.phosphor test-slot.phosphor
 check "no library request carried a token, and the leftover token is gone" \
     "! grep -q 'auth=yes' '$OUT/server.log' && grep -q 'contents/presets/library.txt?ref=builds' '$OUT/server.log' && ! grep -q Token '$OUT/app/Data/update.ini' 2>/dev/null"
 quit
+
+# The presets button on the Games tab (0.52), and the look for new presets nobody asked for.
+printf '{"version": "%s", "notes": "x", "zip": "x.zip", "sha256": ""}' "$VERSION" > "$OUT/srv/latest.json"
+start_auto() { rm -f "$OUT/app/Data/update.ini"; [ -z "${1:-}" ] || printf "$1" > "$OUT/app/Data/update.ini"
+    n=$(wc -l < "$OUT/server.log")
+    (cd "$OUT/app" && env -u PHOSPHOR_TEST_NO_AUTO_CHECK PHOSPHOR_TEST_AUTO_CHECK_DELAY_MS=500 DISPLAY=:96 PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:$PORT wine Phosphor.exe >/dev/null 2>&1 &); sleep 11
+    ORIGIN=$(drive - origin | sed -n 's/origin //p'); }
+# Accent-colored pixels in an area of the window: size, x, y (screen pixels; clicks use 6/7 of them), color.
+pixels() { shot button; convert "$OUT/button.png" -crop "$1+$(( ${ORIGIN% *} + $2 ))+$(( ${ORIGIN#* } + $3 ))" +repage -fuzz 6% -fill 'rgb(255,0,255)' -opaque "rgb($4)" \
+    -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null; }
+button_blue() { pixels 540x90 1875 1866 36,113,204; }
+PRESETS="$(( 613 * S )) $(( 546 * S ))"
+start_auto
+b=$(button_blue)
+check "nothing changed in the library: the daily check reads the index only, and the button stays plain ($b blue)" "[ \$(asked 'library.txt') -eq 1 ] && [ \$(asked '[.]phosphor') -eq 0 ] && [ \${b:-9} -lt 100 ]"
+n=$(wc -l < "$OUT/server.log")
+drive - click $PRESETS >/dev/null
+sleep 3
+OUTTXT=$(browse 0)
+shot 8-browse-from-games
+check "the button opens the presets list, which says there is nothing new" "echo \"\$OUTTXT\" | grep -q 'No new presets, checked just now' && [ \$(asked 'library.txt') -eq 1 ]"
+browse 602 >/dev/null                                   # Test slot
+browse 470 >/dev/null                                   # Use
+sleep 2
+b=$(pixels 300x16 400 142 74,166,255)
+check "Use goes to the CRT filter tab with the look ($b pixels under its name)" "[ \${b:-0} -gt 300 ] && tr -d '\r' < '$OUT/app/Data/phosphor.ini' | grep -q '^mask_type=2'"
+quit
+preset test-more.phosphor "Test more" 'mask_type=1'
+index 5 test-grille.phosphor test-slot.phosphor test-more.phosphor
+start_auto
+b=$(button_blue)
+shot 9-new-presets-button
+check "a new preset: the daily check turns the button blue ($b blue), adds nothing" "[ \${b:-0} -gt 15000 ] && [ ! -f '$D/test-more.phosphor' ]"
+drive - click $PRESETS >/dev/null
+OUTTXT=$(expect "1 new preset" 471)                     # Add
+expect "Downloaded" 1 >/dev/null
+sleep 2
+b=$(button_blue)
+check "a click shows it and asks; once added, the button is plain again ($b blue)" "echo \"\$OUTTXT\" | grep -q 'Test more' && [ -f '$D/test-more.phosphor' ] && [ \${b:-9} -lt 100 ]"
+quit
+start_auto 'AutoCheck=0\r\n'
+drive - click $PRESETS >/dev/null
+OUTTXT=$(browse 2)
+check "with the daily check off, neither the start nor opening the list asks GitHub" "[ -n \"\$OUTTXT\" ] && [ \$(wc -l < '$OUT/server.log') -eq $n ]"
+quit
+mv "$D" "$OUT/kept"; mv "$OUT/app/Presets/Test grille.phosphor" "$OUT/"
+start_auto
+check "someone who never used the library isn't asked about: only the version is read" "[ \$(asked 'latest.json') -eq 1 ] && [ \$(asked 'library.txt') -eq 0 ]"
+drive - click $PRESETS >/dev/null
+OUTTXT=$(expect "3 new presets" 2)
+check "with no presets the button gets them" "[ -n \"\$OUTTXT\" ]"
+quit
+rm -rf "$D"; mv "$OUT/kept" "$D"; mv "$OUT/Test grille.phosphor" "$OUT/app/Presets/"
 
 # Light theme: the "no new presets" message at 300%.
 printf '[app]\r\ntheme=1\r\n[default]\r\ncrt_model=1\r\n' > "$OUT/app/Data/phosphor.ini"

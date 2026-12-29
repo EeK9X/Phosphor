@@ -15,6 +15,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMimeData>
+#include <QPointer>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
@@ -430,7 +431,7 @@ void Window::Header() {
 void Window::Footer() {
     delete footer_;
     footer_ = nullptr;
-    if (tab_ == kAbout) return;
+    if (tab_ == kAbout || tab_ == kGames) return;
     footer_ = new QWidget;
     auto* l = new QVBoxLayout(footer_);
     l->setContentsMargins(Px(24), 0, Px(24), Px(12));
@@ -439,11 +440,12 @@ void Window::Footer() {
     if (tab_ == kOptions) {
         auto* row = new QHBoxLayout;
         row->addWidget(Text("Everything stays in Phosphor's folder.", "muted"), 1);
-        row->addWidget(Button("Uninstall...", "danger", [this] { UninstallDialog(); }));
+        row->addWidget(Button("Uninstall", "danger", [this] { UninstallDialog(); }));
         l->addLayout(row);
     } else {
-        std::vector<QWidget*> hints = {Text("In game", "muted", false)};
-        for (int i = 0; i < 3; ++i) {
+        std::vector<QWidget*> hints = {Text("In a game", "muted", false)};
+        for (int i = 0; i < 4; ++i) {
+            if (!(edit_.Keys().*kKeys[i].key)) continue;
             auto* w = new QWidget;
             auto* h = new QHBoxLayout(w);
             h->setContentsMargins(0, 0, 0, 0);
@@ -585,10 +587,11 @@ void Window::GamesTab(QVBoxLayout* page) {
         add(g.exe, Q(g.name), Q(ModelName(s.model)) + " \u00b7 " + QString::fromStdWString(ResolutionText(s, false)) + " \u00b7 filter " +
             (edit_.FilterOn(g.exe) ? "on" : "off"), edit_.IsRunning(g.exe));
     }
-    std::vector<QWidget*> buttons = {Button("Add a game...", "main", [this] { AddGameDialog(); })};
+    std::vector<QWidget*> buttons = {Button("Add a game", "", [this] { AddGameDialog(); })};
     if (!picked_.empty()) buttons.push_back(Button("Remove", "", [this] { RemoveGameDialog(); }));
     buttons.push_back(Button("Edit CRT settings", "", [this] { Show(kFilter); }));
     buttons.push_back(UpdateButton());
+    buttons.push_back(PresetsButton());
     page->addWidget(Flow(buttons));
     if (!updateText_.isEmpty()) page->addWidget(Text(updateText_, "muted"));
 }
@@ -875,7 +878,7 @@ void Window::FilterTab(QVBoxLayout* page) {
                            : edit_.HasOwn() ? "Saved for this game. Changes save automatically."
                                             : "Uses the default settings until you change something.", "caption"), 1);
     if (defaults || edit_.HasOwn())
-        bottom->addWidget(Button(defaults ? "Factory reset..." : "Use defaults...", "", [this, defaults] {
+        bottom->addWidget(Button(defaults ? "Factory reset" : "Use defaults", "", [this, defaults] {
             const bool yes = defaults ? Ask("Reset the default settings?", "They go back to how Phosphor came. Games with their own settings keep them.", "Reset")
                                       : Ask("Use default settings for " + Q(edit_.SelectedName()) + "?", "This game's own settings will be deleted.", "Reset");
             if (yes) edit_.UseDefaults();
@@ -892,14 +895,14 @@ void Window::PresetsMenu(QPushButton* from) {
     auto* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     const auto item = [&](const char* text, auto fn) { QObject::connect(menu->addAction(text), &QAction::triggered, this, fn); };
-    item("Browse presets...", [this] { BrowsePresets(); });
-    item("Save this look...", [this] { SavePreset(); });
+    item("Browse presets", [this] { BrowsePresets(); });
+    item("Save this look", [this] { SavePreset(); });
     menu->addSeparator();
-    item("Import...", [this] {
+    item("Import", [this] {
         const QString path = QFileDialog::getOpenFileName(this, "Import a Phosphor preset", QDir::homePath(), "Phosphor presets (*.phosphor);;Text files (*.txt)");
         if (!path.isEmpty()) ImportPreset(path);
     });
-    item("Export...", [this] {
+    item("Export", [this] {
         const int active = edit_.ActivePreset();
         const std::string name = active >= 0 ? edit_.Presets()[active].preset.name : "My " + Q(ModelName(edit_.Look().model)).toStdString();
         ExportPreset(active >= 0 ? edit_.Presets()[active].preset : MakePreset(edit_.Look(), name, "", "", PHOSPHOR_VERSION_STRING));
@@ -909,7 +912,7 @@ void Window::PresetsMenu(QPushButton* from) {
     menu->popup(from->mapToGlobal(QPoint(0, from->height())));
 }
 
-void Window::BrowsePresets() {
+bool Window::BrowsePresets() {
     Dialog d(this, "Presets");
     auto* list = new QListWidget;
     list->setAccessibleName("Presets");
@@ -938,7 +941,7 @@ void Window::BrowsePresets() {
         edit_.UsePreset(Preset(edit_.Presets()[current()].preset));
         d.accept();
     });
-    auto* rename = Button("Rename...", "", [=, this, &d] {
+    auto* rename = Button("Rename", "", [=, this, &d] {
         const int i = current();
         if (i < 0) return;
         Dialog r(&d, "Rename preset");
@@ -955,13 +958,13 @@ void Window::BrowsePresets() {
         else if (!edit_.Rename(i, clean)) Tell("Couldn't rename the preset", "Phosphor can't write to " + Q(PresetsDir()) + ".");
         fill(edit_.FindPreset(clean));
     });
-    auto* remove = Button("Delete...", "", [=, this] {
+    auto* remove = Button("Delete", "", [=, this] {
         const int i = current();
         if (i < 0 || !Ask("Delete \"" + Q(edit_.Presets()[i].preset.name) + "\"?", "Games that use its look keep it.", "Delete")) return;
         edit_.Delete(i);
         fill(-1);
     });
-    auto* send = Button("Export...", "", [=, this] {
+    auto* send = Button("Export", "", [=, this] {
         if (current() >= 0) ExportPreset(edit_.Presets()[current()].preset);
     });
     d.box->addWidget(Flow({use, rename, remove, send, Button("Close", "", [&d] { d.reject(); })}));
@@ -986,8 +989,14 @@ void Window::BrowsePresets() {
     QObject::connect(list, &QListWidget::itemActivated, use, [use] { use->click(); });
     fill(edit_.ActivePreset());
     if (edit_.Presets().empty()) emit list->currentRowChanged(-1);
-    d.Run(520);
+    auto* note = Text("\"Use\" puts the preset on: " + Q(edit_.SelectedName()) + ".", "caption");
+    d.box->addWidget(note);
+    FindNewPresets([this, note = QPointer<QLabel>(note)] {
+        if (note) note->setText(note->text() + (newPresets_ ? " " + PresetsText() + " on the Games tab." : QString(" No new presets, checked just now.")));
+    });
+    const bool used = d.Run(520) != 0;
     Later();
+    return used;
 }
 
 bool Window::StorePreset(Preset p) {
@@ -1066,15 +1075,18 @@ void Window::GetPresets() {
         checking_ = false;
         Later();
         if (!found.ok) return Tell("Couldn't get new presets", found.text);
+        const long version = LibraryVersionToKeep(found.version, found.needsNewer);
         const std::string today = QDate::currentDate().toString(Qt::ISODate).toStdString();
         if (found.files.empty()) {
-            edit_.AddDownloaded({}, found.version, today);
+            edit_.AddDownloaded({}, version, today);
+            newPresets_ = 0;
             return Tell("No new presets", "You have every preset in Phosphor's library.");
         }
         const int n = (int)found.files.size();
         if (!Ask(QString("Add %1 new preset%2?").arg(n).arg(n == 1 ? "" : "s"), "They come from Phosphor's page on GitHub and only hold CRT settings.", "Add")) return;
-        if (!edit_.AddDownloaded(found.files, found.version, today)) return Tell("Couldn't save the presets", "Phosphor can't write to " + Q(PresetsDir()) + ".");
-        BrowsePresets();
+        if (!edit_.AddDownloaded(found.files, version, today)) return Tell("Couldn't save the presets", "Phosphor can't write to " + Q(PresetsDir()) + ".");
+        newPresets_ = 0;
+        if (BrowsePresets()) Show(kFilter);   // the look is there
     });
 }
 
@@ -1103,7 +1115,7 @@ void Window::OptionsTab(QVBoxLayout* page) {
     keys->addWidget(Text(captureNote_.isEmpty() ? "Click a box, then press the new keys. The preset shortcuts need this window open." : captureNote_,
                          captureNote_.isEmpty() ? "caption" : "warn"));
     for (int i = 0; i < (int)std::size(kKeys); ++i) {
-        auto* b = Button(capture_ == i ? "Press keys..." : KeyText(edit_.Keys().*kKeys[i].key), "", [this, i] {
+        auto* b = Button(capture_ == i ? "Press keys" : KeyText(edit_.Keys().*kKeys[i].key), "", [this, i] {
             capture_ = i;
             captureNote_.clear();
             setFocus();
@@ -1246,6 +1258,7 @@ void Window::CheckUpdates(bool atStart) {
         checking_ = false;
         Later();
         if (u.reached) linux_store::SetAppValue("app", "update_last", std::to_string(QDateTime::currentSecsSinceEpoch()));
+        if (atStart && u.reached) FindNewPresets();
         if (atStart && !u.newer) return;   // only a newer version is worth a word
         newer_ = u.newer;
         version_ = u.version;
@@ -1257,9 +1270,42 @@ void Window::CheckUpdates(bool atStart) {
 QPushButton* Window::UpdateButton() {
     if (newer_)
         return Button("Update to " + version_, "main", [] { QDesktopServices::openUrl(QUrl("https://github.com/EeK9X/Phosphor/releases")); });
-    auto* b = Button(checking_ ? "Checking..." : "Check for updates", "", [this] { CheckUpdates(false); });
+    auto* b = Button(checking_ ? "Checking" : "Check for updates", "", [this] { CheckUpdates(false); });
     b->setEnabled(!checking_);
     return b;
+}
+
+// Without being asked: only for people who added presets from the library before, and while the daily check is on.
+void Window::FindNewPresets(std::function<void()> done) {
+    if (!checkAtStart_ || ReadLibraryState().version <= 0) return;
+    if (newPresets_) {   // found earlier and still waiting
+        if (done) done();
+        return;
+    }
+    github_.CheckLibrary([this, done](const Github::Library& found) {
+        if (!found.ok) return;
+        const LibraryState now = ReadLibraryState();   // the person may have added or removed some meanwhile
+        if (found.version > now.version)
+            newPresets_ = (int)std::count_if(found.files.begin(), found.files.end(), [&](const auto& f) {
+                return std::find(now.removed.begin(), now.removed.end(), f.first) == now.removed.end();
+            });
+        Later();
+        if (done) done();
+    });
+}
+
+QString Window::PresetsText() const {
+    if (newPresets_) return QString("Get %1 new preset%2").arg(newPresets_).arg(newPresets_ == 1 ? "" : "s");
+    const size_t n = edit_.Presets().size();
+    return n ? QString("Browse presets (%1)").arg(n) : QString("Get presets");
+}
+
+QPushButton* Window::PresetsButton() {
+    return Button(PresetsText(), newPresets_ ? "main" : "", [this] {
+        if (edit_.Selected() != picked_) edit_.Select(picked_);
+        if (newPresets_ || edit_.Presets().empty()) return GetPresets();
+        if (BrowsePresets()) Show(kFilter);   // the look is there
+    });
 }
 
 void Window::AboutTab(QVBoxLayout* page) {
@@ -1288,7 +1334,7 @@ void Window::AboutTab(QVBoxLayout* page) {
     updates->addWidget(Row("Check once a day at startup", MakeSwitch("Check once a day at startup", checkAtStart_, [this](bool on) {
         checkAtStart_ = on;
         Saved(linux_store::SetAppValue("app", "update_check", on ? "" : "0"));
-    }), "Asks GitHub for a newer version, so GitHub sees your IP address. Nothing installs by itself."));
+    }), "Asks GitHub for a newer version and new presets, so GitHub sees your IP address. Nothing installs by itself."));
     // What a change of channel led to; the button itself is on the Games tab.
     const QString note = checking_ ? "Checking..." : newer_ ? "Version " + version_ + " is on the Games tab." : updateText_;
     if (!note.isEmpty()) updates->addWidget(Text(note, "muted"));

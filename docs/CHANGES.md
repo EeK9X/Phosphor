@@ -5,6 +5,12 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.52.0
+- The Games tab has one row of buttons and room for seven games.
+- New button there: Browse presets opens your presets with a picture of each. It turns blue when there are new ones to add.
+- The daily check looks for new presets too, once you have added some from the library. Nothing is added until you click.
+- The CRT filter tab also shows the shortcut for Hold to compare.
+
 ## 0.51.0
 - Check for updates is now on the Games tab. It turns blue and says "Update to" when a new version is out.
 - Windows HDR now turns on and off by itself for video players too, when HDR is on in the video look.

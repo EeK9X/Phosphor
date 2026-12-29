@@ -59,6 +59,9 @@ adds a feature or fixes a bug adds or changes its line.
 - A preset used in the video look leaves Game type alone. `presets_test`
 - If a pasted or imported preset is damaged, it's refused and nothing is added. `presets_test`
 - If a downloaded preset has the wrong checksum, it's refused. Your own presets are never changed. `preset_library_test`
+- The presets button on the Games tab opens the list, and Use puts the look on the selected game and goes to the CRT filter tab. `preset_library_test`
+- When the library has a new preset, the daily check turns that button blue and adds nothing until you click. `preset_library_test`
+- If you never added a library preset, or turned the daily check off, Phosphor doesn't ask GitHub about presets by itself. `preset_library_test`
 
 ## Videos and browsers
 

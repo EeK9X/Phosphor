@@ -45,7 +45,8 @@ bool AutoNoticeWanted(const UpdateResult& r);
 unsigned AutoCheckDelayMs();
 // Starts the check on a low-priority worker thread when one is due (same message and result as StartUpdateCheck, with
 // shorter timeouts); returns false, doing nothing, when it is off, not due yet, or PHOSPHOR_TEST_NO_AUTO_CHECK is set.
-bool StartAutoUpdateCheck(HWND hwnd, UINT msg);
+// 0.52: once it got an answer, it also looks for new presets (QuietLibraryCheckWanted) and posts `libraryMsg`.
+bool StartAutoUpdateCheck(HWND hwnd, UINT msg, UINT libraryMsg);
 
 // Downloads, verifies and unpacks `newer` (a kNewer result) into Data\update\new, and backs up the settings.
 void StartUpdateDownload(HWND hwnd, UINT msg, const UpdateResult& newer);
@@ -78,7 +79,7 @@ bool ExperimentalChannelEmpty(bool haveExperimental, const std::wstring& experim
 const wchar_t* NoExperimentalText();
 
 // ---------------------------------------------------------------- preset library (0.21)
-// "Get new presets...": reads presets/library.txt on the builds branch (see src/common/library.h), downloads the
+// "Get new presets": reads presets/library.txt on the builds branch (see src/common/library.h), downloads the
 // presets that are new or changed, checks each against its SHA-256 and reads it with ReadPreset. Nothing is written:
 // the app saves the items the person agrees to with SaveLibraryPresets.
 struct LibraryItem {
@@ -98,6 +99,13 @@ struct LibraryResult {
 };
 // Runs on a worker thread and posts `msg` to `hwnd` with a heap LibraryResult* in lParam (the receiver deletes it).
 void StartPresetLibraryCheck(HWND hwnd, UINT msg);
+// 0.52: the same without being asked (the daily check, opening the presets list). It saves nothing but the date and
+// leaves removed presets and the suggestions list alone. When the library didn't change it reads one small file.
+void StartQuietLibraryCheck(HWND hwnd, UINT msg);
+// Only for people who added presets from the library before, and while "Check once a day at startup" is on.
+bool QuietLibraryCheckWanted();
+// Not added yet, and not removed by the person. A check's answer can be older than what they did meanwhile.
+bool LibraryItemWaiting(const LibraryItem& item);
 // Writes the chosen items into Presets\Downloaded (temporary file, then moved into place) and remembers the index
 // version, today's date and which removed presets came back. False when the folder can't be written.
 bool SaveLibraryPresets(const LibraryResult& r, const std::vector<LibraryItem>& chosen);

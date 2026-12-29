@@ -317,10 +317,10 @@ constexpr int kLinkPick = 401, kLinkFresh = 402;
 void SetRestoreLines(const FirstRun& fr, DlgSpec& d) {
     if (fr.restore.empty()) {
         d.note.clear();
-        d.links = {{kLinkPick, L"Bring back settings saved by an earlier Phosphor…"}};
+        d.links = {{kLinkPick, L"Bring back settings saved by an earlier Phosphor"}};
     } else {
         d.note = L"Your saved settings come back from " + Short(fr.restore) + L".";
-        d.links = {{kLinkPick, L"Use another folder…"}, {kLinkFresh, L"Don't restore"}};
+        d.links = {{kLinkPick, L"Use another folder"}, {kLinkFresh, L"Don't restore"}};
     }
 }
 
@@ -353,7 +353,7 @@ bool AskCopyPlace(std::wstring& restoring, std::wstring& place) {
         d.choices = {
             {300, L"No copy", L"Everything stays in Phosphor's folder."},
             {301, L"Copy to my Windows account", L"AppData\\Roaming\\Phosphor Settings. Found again on its own.", true},
-            {302, L"Copy to a folder…", L"Such as a synced or backed-up folder."},
+            {302, L"Copy to a folder", L"Such as a synced or backed-up folder."},
         };
         if (!restoring.empty()) d.note = L"Your saved settings come back either way.";
         else if (HasSettings(RoamingBackup())) d.note = L"An older copy in your Windows account is kept as Phosphor Settings (old).";
@@ -623,7 +623,7 @@ bool Uninstall(HWND owner) {
     d.text = L"Close your games first. Phosphor removes its files and everything it added to Windows.";
     d.choices = {
         {201, L"Uninstall and keep my settings", L"Saved to " + Short(keepAt) + L"."},
-        {202, L"Uninstall and keep my settings in a folder…", L"You choose the folder next."},
+        {202, L"Uninstall and keep my settings in a folder", L"You choose the folder next."},
         {203, L"Uninstall and delete everything",
          backup.empty() ? std::wstring(L"Removes all settings, game profiles and presets.")
                         : L"Also deletes the copy in " + Short(backup) + L".",

@@ -82,7 +82,7 @@ From version 0.43.0, [Releases](https://github.com/EeK9X/Phosphor/releases/lates
 It works with Vulkan games and, through Proton or Wine, with Direct3D games. OpenGL games need Mesa's Zink driver. It
 needs glibc 2.35 or newer (Ubuntu 22.04, SteamOS 3.5) and doesn't support the Flatpak version of Steam. The Videos
 tab and HDR output are only on Windows for now. Like the Windows app, it asks GitHub for a newer version at most once
-a day; turn that off with **Check once a day at startup** on the About tab.
+a day, and for new presets if you use the library; turn that off with **Check once a day at startup** on the About tab.
 
 ## Install on Windows
 
@@ -108,14 +108,15 @@ offers to restore them.
 downloads. Your settings are kept.
 
 Phosphor also looks for a newer version when it starts, at most once a day. That contacts GitHub, so GitHub sees your
-IP address. Nothing is downloaded by itself. Turn it off with **Check once a day at startup** on the About tab.
+IP address. Once you have added presets from the library, it looks for new ones too, and again when you open the presets
+list. Nothing is added or installed by itself. Turn all of this off with **Check once a day at startup** on the About tab.
 
 The About tab also has the Experimental channel, for features that are still being tested. Right now those are the
 filter for DirectX 8 and older games, for games in their own HDR, and 480i. All are off until you turn them on.
 
 ## Uninstall
 
-Click **Uninstall...** on the Options tab (or run `Phosphor.exe --uninstall`). Choose to keep your settings or delete
+Click **Uninstall** on the Options tab (or run `Phosphor.exe --uninstall`). Choose to keep your settings or delete
 everything; Phosphor removes everything it added. Deleting a portable Phosphor folder also removes it.
 
 ## Build from source

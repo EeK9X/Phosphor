@@ -155,14 +155,15 @@ constexpr float kCardY = 60, kCardH = 104;
 constexpr float kListLabelY = 180;
 constexpr float kListY = 206;
 constexpr float kRowH = 44;              // game list rows
-constexpr int kVisibleRows = 6;
-constexpr float kGameButtonsY = kListY + kRowH * kVisibleRows + 16;   // 486
-// Videos tab (0.22): a taller top card (two switches), one list row fewer; the buttons stay where the Games tab has them.
+constexpr int kVisibleRows = 7;
+constexpr float kGameButtonsY = kListY + kRowH * kVisibleRows + 16;   // 530; no footer on this tab
+// Videos tab (0.22): a taller top card (two switches), and a footer under the buttons.
 constexpr float kVidCardH = 148;
 constexpr float kVidListLabelY = kCardY + kVidCardH + 20;   // 228
 constexpr float kVidListY = kVidListLabelY + 26;            // 254
 constexpr int kVisibleVidRows = 5;
-static_assert(kVidListY + kRowH * kVisibleVidRows + 12 <= kGameButtonsY, "Videos list must end above the buttons");
+constexpr float kVidButtonsY = 486;
+static_assert(kVidListY + kRowH * kVisibleVidRows + 12 <= kVidButtonsY, "Videos list must end above the buttons");
 
 // CRT filter tab: the model card on the left, the settings card on the right
 constexpr float kCtxY = 60, kCtxH = 36;  // "Settings for" bar
@@ -207,6 +208,7 @@ enum WidgetId : int {
     W_TAB_OPTIONS,
     W_TAB_ABOUT,
     W_UPD_CHECK,       // Games tab (About until 0.50)
+    W_BROWSE,         // 0.52: Games tab, "Browse presets (44)" or "Get 2 new presets"
     W_UPD_CHANNEL,     // About tab. 0.22: Update channel, Stable or Experimental
     W_UPD_AUTO,        // 0.39: check for a newer version when Phosphor starts, at most once a day
     W_SOURCE,          // public release: link to the GitHub project (was the token's Paste button)
@@ -534,6 +536,8 @@ int g_updState = kUpdIdle;
 std::wstring g_updVersion;             // a newer version was found: the button says "Update to ..."
 bool g_updSwitch = false;              // it is the other channel's build, often the same version
 std::wstring g_updText;                // the last check found nothing newer: what About says
+int g_presetsNew = 0;                  // new or changed presets in the library, until they are added
+bool g_presetsOnlyUpdates = false;     // all of them are newer versions of presets already here
 bool g_creditsOpen = false;
 int g_page = 0;                        // settings page: 0 Picture, 1 Screen, 2 Signal, 3 Color, 4 Tube, 5 Bezel
 // Changes to a game that has no profile yet: live in the game, not saved. Kept until the game or the app closes.
@@ -559,7 +563,9 @@ constexpr UINT_PTR kTipTimer = 1;
 constexpr UINT_PTR kTipHideTimer = 2;
 constexpr UINT_PTR kAutoCheckTimer = 3;   // 0.39: once, a few seconds after start
 constexpr UINT kMsgAutoUpdate = WM_APP + 0x6A;   // lParam: UpdateResult* from the start-up check
-bool g_updNotice = false;              // a newer version was found at start: a dot on the Games tab until it is opened
+constexpr UINT kMsgLibrary = WM_APP + 0x63;      // lParam: LibraryResult* from update.cpp, asked for by the person
+constexpr UINT kMsgLibraryQuiet = WM_APP + 0x6B; // the same from the start-up check or the open presets list
+bool g_updNotice = false;              // a newer version or new presets were found: a dot on the Games tab until it is opened
 RECT g_tipAnchor{};                    // the control (and label) the tooltip is about
 
 int Px(float dip) { return (int)std::lround(dip * g_scale); }
@@ -1735,6 +1741,8 @@ std::vector<GameRow> Rows() {
     return rows;
 }
 
+// The Vulkan warning, 10 lower on the Games tab: its buttons end where the other tabs have the footer.
+float BannerY() { return kFooterBase + (g_tab == 0 ? 10 : 0); }
 float FooterY() { return kFooterBase + ((g_foreign.empty() && g_loaderError.empty()) ? 0 : kBannerH + 8); }
 float ContentHeight() { return FooterY() + 44; }
 
@@ -1825,14 +1833,15 @@ void LayoutGames() {
     g_listScroll = std::clamp(g_listScroll, 0, maxScroll);
     for (int i = 0; i < kVisibleRows && i + g_listScroll < (int)rows.size(); ++i)
         g_widgets.push_back({W_ROW + i + g_listScroll, kRow, Rc(kMargin, kListY + i * kRowH, kWidth - 2 * kMargin, kRowH)});
-    g_widgets.push_back({W_ADD, kButton, Rc(kMargin, kGameButtonsY, 132, kButtonH)});
-    Widget remove{W_REMOVE_SEL, kButton, Rc(kMargin + 144, kGameButtonsY, 96, kButtonH)};
+    g_widgets.push_back({W_ADD, kButton, Rc(kMargin, kGameButtonsY, 108, kButtonH)});
+    Widget remove{W_REMOVE_SEL, kButton, Rc(kMargin + 116, kGameButtonsY, 80, kButtonH)};
     remove.enabled = SelectedRow() > 0;
     g_widgets.push_back(remove);
-    g_widgets.push_back({W_EDIT, kButton, Rc(kMargin + 252, kGameButtonsY, 156, kButtonH)});
-    Widget update{W_UPD_CHECK, kButton, Rc(kWidth - kMargin - 156, kGameButtonsY, 156, kButtonH)};
+    g_widgets.push_back({W_EDIT, kButton, Rc(kMargin + 204, kGameButtonsY, 140, kButtonH)});
+    Widget update{W_UPD_CHECK, kButton, Rc(kWidth - kMargin - 166 - 8 - 140, kGameButtonsY, 140, kButtonH)};
     update.enabled = g_updState == kUpdIdle;
     g_widgets.push_back(update);
+    g_widgets.push_back({W_BROWSE, kButton, Rc(kWidth - kMargin - 166, kGameButtonsY, 166, kButtonH)});
 }
 
 // ---- CRT model sample picture (0.18)
@@ -2156,8 +2165,8 @@ void LayoutVideos() {
     for (int i = 0; i < kVisibleVidRows && i + g_vidScroll < (int)rows.size(); ++i)
         g_widgets.push_back({rows[i + g_vidScroll].button, kButton,
                              Rc(kWidth - kMargin - kPad - 88, kVidListY + i * kRowH + (kRowH - kButtonH) / 2, 88, kButtonH)});
-    g_widgets.push_back({W_VID_ADD, kButton, Rc(kMargin, kGameButtonsY, 132, kButtonH)});
-    g_widgets.push_back({W_VID_MPV, kButton, Rc(kMargin + 140, kGameButtonsY, 140, kButtonH)});
+    g_widgets.push_back({W_VID_ADD, kButton, Rc(kMargin, kVidButtonsY, 132, kButtonH)});
+    g_widgets.push_back({W_VID_MPV, kButton, Rc(kMargin + 140, kVidButtonsY, 140, kButtonH)});
 }
 
 void Layout() {
@@ -2377,24 +2386,27 @@ void DrawDropdownText(HDC dc, const Widget& w) {
     Text(dc, DropdownText(w.id), t, g_fontBody, col::text, kLine);
 }
 
-// Key caps: "[Ctrl+F10] Filter on/off   [Ctrl+F11] Next mask ..." in the footer.
+// Key caps in the footer: "[Ctrl+F10] Filter on/off   [Ctrl+F6] Hold to compare ...". Unset ones, and those that
+// don't fit because the person picked longer keys, are left out.
 void PaintKeyHints(HDC dc, gp::Graphics* g, float y) {
     const bool player = g_tab == kTabVideos || (g_tab == 1 && IsVideoSection());
-    const wchar_t* where = player ? L"In a player" : L"In game";
-    const unsigned codes[] = {g_hotkeys.toggle, g_hotkeys.mask, g_hotkeys.reload};
-    const wchar_t* names[] = {L"Filter on/off", L"Next mask", L"Reload settings"};
+    const wchar_t* where = player ? L"In a player" : L"In a game";
+    const unsigned codes[] = {g_hotkeys.toggle, g_hotkeys.compare, g_hotkeys.mask, g_hotkeys.reload};
+    const wchar_t* names[] = {L"Filter on/off", L"Hold to compare", L"Next mask", L"Reload settings"};
     int x = Px(kMargin);
     Text(dc, where, RECT{x, Px(y), x + Px(80), Px(y + 32)}, g_fontBody, col::muted, kLine);
-    x += Px(player ? 84 : 64);
-    for (int i = 0; i < 3; ++i) {
+    x += TextSize(dc, g_fontBody, where).cx + Px(16);
+    for (int i = 0; i < 4; ++i) {
+        if (!codes[i]) continue;
         const std::wstring key = HotkeyText(codes[i]);
         const SIZE ks = TextSize(dc, g_fontSmall, key), ns = TextSize(dc, g_fontBody, names[i]);
         RECT cap{x, Px(y + 5), x + ks.cx + Px(14), Px(y + 27)};
+        if (cap.right + Px(8) + ns.cx > Px(kWidth - kMargin)) break;
         if (g) FillRound(*g, cap, 4 * g_scale, col::surface, col::border);
         else Text(dc, key, cap, g_fontSmall, col::text, kLine | DT_CENTER);
         x = cap.right + Px(8);
         if (!g) Text(dc, names[i], RECT{x, Px(y), x + ns.cx + Px(2), Px(y + 32)}, g_fontBody, col::muted, kLine);
-        x += ns.cx + Px(24);
+        x += ns.cx + Px(18);
     }
 }
 
@@ -2418,11 +2430,21 @@ std::wstring RowSummary(const std::vector<GameRow>& rows, int index) {
 
 bool UpdateReady() { return !g_updVersion.empty() && g_updState == kUpdIdle; }
 std::wstring UpdateButtonText() {
-    if (g_updState == kUpdChecking) return L"Checking\u2026";
-    if (g_updState == kUpdDownloading) return L"Downloading\u2026";
+    if (g_updState == kUpdChecking) return L"Checking";
+    if (g_updState == kUpdDownloading) return L"Downloading";
     if (!g_updVersion.empty() && g_updSwitch) return kExperimentalBuild ? L"Back to Stable" : L"Get Experimental";
     if (!g_updVersion.empty()) return L"Update to " + g_updVersion;
     return !g_updText.empty() ? L"Up to date" : L"Check for updates";
+}
+
+// Browse presets, or what the daily check found. The count is what the list shows.
+size_t PresetTotal();
+std::wstring PresetsButtonText() {
+    if (g_presetsNew > 0)
+        return (g_presetsOnlyUpdates ? L"Update " : L"Get ") + std::to_wstring(g_presetsNew) + (g_presetsOnlyUpdates ? L" preset" : L" new preset") +
+               (g_presetsNew == 1 ? L"" : L"s");
+    const size_t n = PresetTotal();
+    return n ? L"Browse presets (" + std::to_wstring(n) + L")" : std::wstring(L"Get presets");
 }
 
 void PaintGamesShapes(gp::Graphics& g, const CardView& card) {
@@ -2460,8 +2482,9 @@ void PaintGamesShapes(gp::Graphics& g, const CardView& card) {
         RECT bar{lr.right - Px(6), (int)top, lr.right - Px(3), (int)(top + thumbH)};
         FillRound(g, bar, 1.5f * g_scale, col::border);
     }
-    for (int id : {W_ADD, W_REMOVE_SEL, W_EDIT, W_UPD_CHECK})
-        if (const Widget* w = Find(id)) DrawButtonShape(g, *w, id == W_ADD || (id == W_UPD_CHECK && UpdateReady()));
+    // Blue only for something new.
+    for (int id : {W_ADD, W_REMOVE_SEL, W_EDIT, W_UPD_CHECK, W_BROWSE})
+        if (const Widget* w = Find(id)) DrawButtonShape(g, *w, (id == W_UPD_CHECK && UpdateReady()) || (id == W_BROWSE && g_presetsNew > 0));
 }
 
 // A text link in r, underlined on hover and, with focusLine, while it has the focus.
@@ -2525,11 +2548,13 @@ void PaintGamesText(HDC dc, const CardView& card) {
     if (rows.size() == 1)
         Text(dc, L"No games yet. Start a game, or click Add a game.", Rc(kMargin, kListY + kRowH, kWidth - 2 * kMargin, kRowH * (kVisibleRows - 1)),
              g_fontBody, col::muted, kLine | DT_CENTER);
-    if (const Widget* w = Find(W_ADD)) Text(dc, L"Add a game…", w->rc, g_fontStrong, col::onAccent, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_ADD)) Text(dc, L"Add a game", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
     if (const Widget* w = Find(W_REMOVE_SEL)) Text(dc, L"Remove", w->rc, g_fontBody, w->enabled ? col::text : col::disabled, kLine | DT_CENTER);
     if (const Widget* w = Find(W_UPD_CHECK))
         Text(dc, UpdateButtonText(), w->rc, UpdateReady() ? g_fontStrong : g_fontBody,
              UpdateReady() ? col::onAccent : w->enabled ? col::text : col::disabled, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_BROWSE))
+        Text(dc, PresetsButtonText(), w->rc, g_presetsNew > 0 ? g_fontStrong : g_fontBody, g_presetsNew > 0 ? col::onAccent : col::text, kLine | DT_CENTER);
     if (const Widget* w = Find(W_EDIT)) Text(dc, L"Edit CRT settings", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
 }
 
@@ -2710,7 +2735,7 @@ void PaintFilterText(HDC dc) {
     Text(dc, note, Rc(kSetLabelX, kSetActionsY - 2, noteRight - kSetLabelX, 36), g_fontSmall,
          Pending(g_section) && !IsDefaults() ? col::warn : col::muted, DT_WORDBREAK);
     if (const Widget* w = Find(W_RESET))
-        Text(dc, IsShared() ? L"Factory reset\u2026" : g_hasProfile ? L"Use defaults\u2026" : L"Discard", w->rc, g_fontBody,
+        Text(dc, IsShared() ? L"Factory reset" : g_hasProfile ? L"Use defaults" : L"Discard", w->rc, g_fontBody,
              w->enabled ? col::text : col::disabled, kLine | DT_CENTER);
     if (const Widget* w = Find(W_PAGE_RESET)) {
         const std::wstring link = std::wstring(L"Reset ") + kPageLabels[g_page];
@@ -2758,7 +2783,7 @@ void PaintOptionsText(HDC dc) {
     Text(dc, L"OLED pixel shift", Rc(lx, OptRowY(1), 176, kOptRowH), g_fontBody, col::text, kLine);
     Text(dc, L"Start with Windows", Rc(lx, OptRowY(2), 176, kOptRowH), g_fontBody, col::text, kLine);
     Text(dc, L"Programs that aren't games", Rc(lx, OptRowY(4), 176, kOptRowH), g_fontBody, col::text, kLine);
-    if (const Widget* w = Find(W_OPT_NOTGAMES)) Text(dc, L"Edit list\u2026", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_OPT_NOTGAMES)) Text(dc, L"Edit list", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
     Text(dc, L"Videos and other apps", Rc(lx, OptRowY(5), 176, kOptRowH), g_fontBody, col::text, kLine);
     Text(dc, L"Start in the tray", Rc(lx + 24, OptRowY(3), 152, kOptRowH), g_fontBody, StartsWithWindows() ? col::text : col::disabled, kLine);
     if (Find(W_OPT_OLDGAMES))
@@ -2771,7 +2796,7 @@ void PaintOptionsText(HDC dc) {
         Text(dc, HotkeyLabel(kHotkeyIds[i]), Rc(rx, 120 + i * kKeyRowH, 160, kKeyRowH), g_fontBody, col::text, kLine);
         if (const Widget* w = Find(kHotkeyIds[i])) {
             const bool cap = g_capture == kHotkeyIds[i];
-            Text(dc, cap ? L"Press keys…" : *HotkeyFor(kHotkeyIds[i]) ? HotkeyText(*HotkeyFor(kHotkeyIds[i])) : L"Not set", w->rc, cap ? g_fontBody : g_fontStrong,
+            Text(dc, cap ? L"Press keys" : *HotkeyFor(kHotkeyIds[i]) ? HotkeyText(*HotkeyFor(kHotkeyIds[i])) : L"Not set", w->rc, cap ? g_fontBody : g_fontStrong,
                  col::text, kLine | DT_CENTER);
         }
     }
@@ -2793,11 +2818,11 @@ void PaintOptionsText(HDC dc) {
     Text(dc, FitPath(dc, g_screenshotDemo ? std::wstring(L"C:\\Games\\Phosphor\\Profiles") : ProfilesDirW(), Px(cw)), Rc(rx, kLowerY + 38, cw, 24), g_fontBody, col::text, kLine);
     Text(dc, L"Each saved game gets a file here.", Rc(rx, kLowerY + 62, cw, 22), g_fontSmall, col::muted, kLine);
     if (const Widget* w = Find(W_PROF_OPEN)) Text(dc, L"Open folder", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
-    if (const Widget* w = Find(W_PROF_CHANGE)) Text(dc, L"Change…", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_PROF_CHANGE)) Text(dc, L"Change", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
 
     Text(dc, IsPortable() ? L"Portable: everything stays in Phosphor's folder." : L"Standard install.",
          Rc(kMargin, FooterY() + 6, kWidth - 2 * kMargin - kUninstallW - 12, kButtonH), g_fontBody, col::muted, kLine);
-    if (const Widget* w = Find(W_UNINSTALL)) Text(dc, L"Uninstall…", w->rc, g_fontBody, col::bad, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_UNINSTALL)) Text(dc, L"Uninstall", w->rc, g_fontBody, col::bad, kLine | DT_CENTER);
 }
 
 // ---------------------------------------------------------------- About tab
@@ -2859,12 +2884,12 @@ void PaintVideosText(HDC dc) {
         if (const Widget* w = Find(r.button)) Text(dc, suggested ? L"Add" : L"Remove", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
     }
     if (rows.empty())
-        Text(dc, L"Nothing listed yet. Click Add a player\u2026 and pick its .exe file (for example vlc.exe).",
+        Text(dc, L"Nothing listed yet. Click Add a player and pick its .exe file (for example vlc.exe).",
              Rc(kMargin, kVidListY, kWidth - 2 * kMargin, kRowH * kVisibleVidRows), g_fontBody, col::muted, kLine | DT_CENTER);
-    if (const Widget* w = Find(W_VID_ADD)) Text(dc, L"Add a player\u2026", w->rc, g_fontStrong, col::onAccent, kLine | DT_CENTER);
-    if (const Widget* w = Find(W_VID_MPV)) Text(dc, L"Export look for mpv\u2026", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_VID_ADD)) Text(dc, L"Add a player", w->rc, g_fontStrong, col::onAccent, kLine | DT_CENTER);
+    if (const Widget* w = Find(W_VID_MPV)) Text(dc, L"Export look for mpv", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
     if (g_screenExe.empty())
-        Text(dc, L"Browsers and Store apps: phosphor_screen.exe is missing from Phosphor's folder.", Rc(kMargin + 296, kGameButtonsY, kWidth - 2 * kMargin - 296, kButtonH), g_fontSmall, col::muted,
+        Text(dc, L"Browsers and Store apps: phosphor_screen.exe is missing from Phosphor's folder.", Rc(kMargin + 296, kVidButtonsY, kWidth - 2 * kMargin - 296, kButtonH), g_fontSmall, col::muted,
          kLine | DT_RIGHT | DT_END_ELLIPSIS);
 }
 
@@ -2962,7 +2987,7 @@ void PaintPage(HDC dc, int width, int height) {
     const CardView card = g_tab == 0 ? BuildCard() : CardView{};
     const bool banner = !g_foreign.empty() || !g_loaderError.empty();
     const float footerY = FooterY();
-    const bool footer = g_tab != 3;
+    const bool footer = g_tab != 0 && g_tab != 3, hints = g_tab == 1 || g_tab == kTabVideos;
 
     PaintStrip(dc, width, height);
     {
@@ -2976,11 +3001,11 @@ void PaintPage(HDC dc, int width, int height) {
         else PaintAboutShapes(g);
 
         if (banner) {
-            FillRound(g, Rc(kMargin, kFooterBase, kWidth - 2 * kMargin, kBannerH), 8 * g_scale, g_dark ? RGB(58, 50, 30) : RGB(255, 243, 214));
-            FillCircle(g, Px(kMargin + 16 + 4), Px(kFooterBase + kBannerH / 2), 4 * g_scale, col::warn);
+            FillRound(g, Rc(kMargin, BannerY(), kWidth - 2 * kMargin, kBannerH), 8 * g_scale, g_dark ? RGB(58, 50, 30) : RGB(255, 243, 214));
+            FillCircle(g, Px(kMargin + 16 + 4), Px(BannerY() + kBannerH / 2), 4 * g_scale, col::warn);
         }
         if (footer) HLine(g, kMargin, kWidth - kMargin, footerY - 6);
-        if (g_tab <= 1 || g_tab == kTabVideos) PaintKeyHints(dc, &g, footerY + 6);
+        if (hints) PaintKeyHints(dc, &g, footerY + 6);
         PaintFocusRing(g, false);
     }
 
@@ -2989,12 +3014,12 @@ void PaintPage(HDC dc, int width, int height) {
     else if (g_tab == 2) PaintOptionsText(dc);
     else if (g_tab == kTabVideos) PaintVideosText(dc);
     else PaintAboutText(dc);
-    if (g_tab <= 1 || g_tab == kTabVideos) PaintKeyHints(dc, nullptr, footerY + 6);
+    if (hints) PaintKeyHints(dc, nullptr, footerY + 6);
 
     if (banner) {
         const std::wstring msg = !g_loaderError.empty() ? g_loaderError
                                                         : L"Vulkan Configurator is blocking Phosphor. Close it, then restart your game.";
-        Text(dc, msg, Rc(kMargin + 32, kFooterBase, kWidth - 2 * kMargin - 48, kBannerH), g_fontBody, col::warn, kLine);
+        Text(dc, msg, Rc(kMargin + 32, BannerY(), kWidth - 2 * kMargin - 48, kBannerH), g_fontBody, col::warn, kLine);
     }
 }
 
@@ -3630,6 +3655,8 @@ const std::vector<PresetEntry>& Presets() {
     return g_presets;
 }
 
+size_t PresetTotal() { return g_screenshotDemo ? 44 : Presets().size(); }
+
 // The saved preset the edited settings match (only while the CRT model is Custom), or -1.
 int ActivePreset() {
     if (g_edit.model != kModelCustom) return -1;
@@ -4010,14 +4037,14 @@ bool PresetDetails(std::wstring path) {   // true: the preset was used (close th
         d.imageH = 76;
         d.note = PresetByline(e.p);
         // Footer: the main actions; links under the text: sharing and renaming, and the way back to the list.
-        d.buttons = {{kPresetUse, L"Use", kDlgPrimary}, {kPresetExport, L"Export\u2026"}, {IDCANCEL, L"Back"}};
+        d.buttons = {{kPresetUse, L"Use", kDlgPrimary}, {kPresetExport, L"Export"}, {IDCANCEL, L"Back"}};
         if (e.downloaded) {   // from the preset library: kept as published, so no Rename; Remove instead of Delete
-            d.links = {{kPresetCopy, L"Copy as text"}, {kPresetDelete, L"Remove\u2026"}};
+            d.links = {{kPresetCopy, L"Copy as text"}, {kPresetDelete, L"Remove"}};
             d.note = (d.note.empty() ? L"" : d.note + L"\n\n") +
                      std::wstring(L"Downloaded from Phosphor's preset library. To change it, use it, adjust the settings, "
                                   L"then save them as your own preset.");
         } else {
-            d.links = {{kPresetCopy, L"Copy as text"}, {kPresetRename, L"Rename\u2026"}, {kPresetDelete, L"Delete\u2026"}};
+            d.links = {{kPresetCopy, L"Copy as text"}, {kPresetRename, L"Rename"}, {kPresetDelete, L"Delete"}};
         }
         d.cancelId = IDCANCEL;
         d.defaultId = kPresetUse;
@@ -4088,6 +4115,14 @@ void FillBrowse(BrowseHost& h) {
     for (const PresetGroup& g : PresetGroups()) h.groups.push_back({g.name, g.items});
 }
 
+BrowseHost* g_browse = nullptr;   // the presets list while it is open
+
+// After a look for new presets.
+std::wstring BrowseFootnote() {
+    return L"Use applies the preset to " + SelectedName() + L". " +
+           (g_presetsNew ? PresetsButtonText() + L" on the Games tab." : std::wstring(L"No new presets, checked just now."));
+}
+
 void BrowsePresetsWindow(bool yours) {
     BrowseHost h;
     FillBrowse(h);
@@ -4097,10 +4132,14 @@ void BrowsePresetsWindow(bool yours) {
     h.footnote = L"Use applies the preset to " + SelectedName() + L".";
     const std::wstring checked = LibraryLastChecked();
     if (!checked.empty()) h.footnote += L" Preset library last checked " + checked + L".";
-    h.more = [&h](HWND window, int e) {
+    if (g_presetsNew) h.footnote = BrowseFootnote();
+    else if (QuietLibraryCheckWanted()) StartQuietLibraryCheck(g_hwnd, kMsgLibraryQuiet);
+    g_browse = &h;
+    bool used = false;
+    h.more = [&h, &used](HWND window, int e) {
         const HWND was = g_dialogOwner;
         g_dialogOwner = window;
-        const bool used = PresetDetails(Presets()[e].path);
+        used = PresetDetails(Presets()[e].path);
         g_dialogOwner = was;
         if (!used) FillBrowse(h);
         return used;
@@ -4112,7 +4151,12 @@ void BrowsePresetsWindow(bool yours) {
     int startGroup = -1;
     if (yours && !h.groups.empty() && h.groups.front().name == L"Yours") startGroup = 0;
     const int pick = BrowsePresets(g_hwnd, h, startGroup, ActivePreset());
-    if (pick >= 0 && pick < (int)Presets().size()) UsePreset(Presets()[pick].p);
+    g_browse = nullptr;
+    if (pick >= 0 && pick < (int)Presets().size()) {
+        UsePreset(Presets()[pick].p);
+        used = true;
+    }
+    if (used && g_tab == 0) SetTab(1);   // the look, Undo and "Save for this game" are there
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -4228,7 +4272,7 @@ void OpenPresetsMenu() {
                 const int i = g.items[k];
                 AppendMenuW(menu, MF_STRING | (i == active ? MF_CHECKED : 0), kMenuFirst + i, MenuText(PresetName(i)).c_str());
             }
-            if (more) AppendMenuW(menu, MF_STRING, kMenuMore, L"More of your presets\u2026");
+            if (more) AppendMenuW(menu, MF_STRING, kMenuMore, L"More of your presets");
             continue;
         }
         if (subs.empty()) {
@@ -4248,13 +4292,13 @@ void OpenPresetsMenu() {
                     (MenuText(g.name) + L"\t" + std::to_wstring(g.items.size())).c_str());
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING | (list.empty() ? MF_GRAYED : 0), kMenuBrowse, L"Browse presets\u2026");
+    AppendMenuW(menu, MF_STRING | (list.empty() ? MF_GRAYED : 0), kMenuBrowse, L"Browse presets");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuSave, L"Save these settings as a preset\u2026");
-    AppendMenuW(menu, MF_STRING, kMenuImport, L"Import preset from file\u2026");
-    AppendMenuW(menu, MF_STRING, kMenuPaste, L"Paste preset from clipboard\u2026");
+    AppendMenuW(menu, MF_STRING, kMenuSave, L"Save these settings as a preset");
+    AppendMenuW(menu, MF_STRING, kMenuImport, L"Import preset from file");
+    AppendMenuW(menu, MF_STRING, kMenuPaste, L"Paste preset from clipboard");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuLibrary, L"Get new presets\u2026");
+    AppendMenuW(menu, MF_STRING, kMenuLibrary, L"Get new presets");
     AppendMenuW(menu, MF_STRING | (g_suggestOn ? MF_CHECKED : 0), kMenuSuggest, L"Suggest presets for emulators");   // 0.38
     POINT pt{w->rc.right, ClientY(w->rc.bottom) + Px(2)};
     ClientToScreen(g_hwnd, &pt);
@@ -4266,10 +4310,9 @@ void OpenPresetsMenu() {
 }
 
 // ---------------------------------------------------------------- preset library (0.21)
-// "Get new presets...": only when pressed. A small "Checking" dialog stays up (with Cancel) until the worker in
+// "Get new presets", when pressed: a small "Checking" dialog stays up (with Cancel) until the worker in
 // update.cpp posts kMsgLibrary; then the result: which presets are new, Add them / Not now.
 
-constexpr UINT kMsgLibrary = WM_APP + 0x63;   // lParam: LibraryResult* from update.cpp
 enum { kLibraryAdd = 471, kLibraryBringBack };
 bool g_libraryChecking = false;
 std::unique_ptr<LibraryResult> g_libraryResult;
@@ -4292,6 +4335,16 @@ void OnLibraryResult(LibraryResult* r) {
 
 std::wstring PresetCount(size_t n, const wchar_t* what) {
     return std::to_wstring(n) + L" " + what + (n == 1 ? L"" : L"s");
+}
+
+void CountNewPresets(const LibraryResult& r) {
+    int fresh = 0, updated = 0;
+    for (const auto& i : r.items) {
+        if (i.removed || !LibraryItemWaiting(i)) continue;
+        ++(i.update ? updated : fresh);
+    }
+    g_presetsNew = fresh + updated;
+    g_presetsOnlyUpdates = !fresh;
 }
 
 void ShowLibraryResult(const LibraryResult& r) {
@@ -4364,6 +4417,7 @@ void ShowLibraryResult(const LibraryResult& r) {
     const bool ok = SaveLibraryPresets(r, chosen);
     MirrorBackup();
     ReadPresets();
+    if (ok) CountNewPresets(r);
     InvalidateRect(g_hwnd, nullptr, FALSE);
     if (!ok) {
         ShowMessage(g_hwnd, DlgIcon::Error, L"Couldn't save the presets", L"Phosphor can't write to its presets folder.",
@@ -4371,7 +4425,21 @@ void ShowLibraryResult(const LibraryResult& r) {
         return;
     }
     ShowMessage(g_hwnd, DlgIcon::Success, chosen.size() == 1 ? L"Preset added" : L"Presets added",
-                L"Open Presets on the CRT filter tab: downloaded presets are under “Downloaded”.");
+                chosen.size() == 1 ? L"It's in Browse presets, marked Downloaded." : L"They're in Browse presets, marked Downloaded.");
+}
+
+// The daily check, or a look while the presets list opens: the button turns blue when there is something new. Silent
+// when it failed.
+void OnQuietLibraryResult(LibraryResult* r) {
+    std::unique_ptr<LibraryResult> owned(r);
+    if (!r->ok) return;
+    CountNewPresets(*r);
+    if (g_presetsNew && g_tab != 0) g_updNotice = true;
+    if (g_browse) {
+        g_browse->footnote = BrowseFootnote();
+        InvalidateRect(g_browse->window, nullptr, FALSE);
+    }
+    InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
 void GetNewPresets() {
@@ -4389,7 +4457,15 @@ void GetNewPresets() {
     if (!g_libraryResult) return;   // canceled before the answer came
     std::unique_ptr<LibraryResult> r = std::move(g_libraryResult);
     if (r->suggestUpdated) g_suggestRead = false;   // 0.38: a newer suggestions list came with it
+    if (r->ok) CountNewPresets(*r);
     ShowLibraryResult(*r);
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+void PresetsButton() {
+    if (g_presetsNew > 0 || !PresetTotal()) return GetNewPresets();
+    if (IsVideoSection()) Select(L"default", L"");   // still selected from the CRT filter tab; no row here shows it
+    BrowsePresetsWindow(false);
 }
 
 // ---------------------------------------------------------------- preset suggestion on the game card (0.38)
@@ -4698,6 +4774,7 @@ bool CaptureKey(UINT vk) {
 
 void ChangeProfilesFolder();
 void CheckForUpdates();
+void PresetsButton();
 void AddTray();
 void RemoveTray();
 
@@ -4756,6 +4833,7 @@ void Activate(int id, int x) {
     else if (id == W_PRESETS) OpenPresetsMenu();
     else if (id == W_PICK_OVER) PickOverGameWindow();
     else if (id == W_UPD_CHECK) CheckForUpdates();
+    else if (id == W_BROWSE) PresetsButton();
     else if (id == W_UPD_AUTO) SetAutoCheck(!AutoCheckEnabled());
     else if (id == W_SOURCE) ShellExecuteW(g_hwnd, L"open", kSourceUrl, nullptr, nullptr, SW_SHOWNORMAL);
     else if (id == W_SUPPORT) ShellExecuteW(g_hwnd, L"open", kSupportUrl, nullptr, nullptr, SW_SHOWNORMAL);
@@ -4932,7 +5010,7 @@ void SetChannel(bool experimental) {
         return;
     }
     g_updVersion.clear();   // the other channel's
-    g_updNotice = false;
+    g_updNotice = g_presetsNew > 0 && g_tab != 0;
     CheckForUpdates();
 }
 
@@ -5122,7 +5200,8 @@ const wchar_t* TipText(int id) {
     case W_KEY_TOGGLE: case W_KEY_MASK: case W_KEY_RELOAD: return L"Click, then press the new keys.";
     case W_KEY_PRESET_PREV: case W_KEY_PRESET_NEXT: return L"Click, then press the new keys. Phosphor must be open.";
     case W_KEY_COMPARE: return L"Click, then press the new keys. In the game, hold them to see it without the filter.";
-    case W_UPD_AUTO: return L"Asks GitHub for a newer version, so GitHub sees your IP address. Nothing installs by itself.";
+    case W_BROWSE: return g_presetsNew > 0 ? L"Shows what is new and asks before adding it." : L"Presets are ready-made looks. Use puts one on the game selected in the list.";
+    case W_UPD_AUTO: return L"Asks GitHub for a newer version and new presets, so GitHub sees your IP address. Nothing installs by itself.";
     case W_UPD_CHANNEL: return L"Experimental gets new features early, and they may not work.";
     case W_SOURCE: return L"Opens Phosphor's page on GitHub.";
     case W_SUPPORT: return L"Opens ko-fi.com/eek9x.";
@@ -5575,7 +5654,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         if (wp == kAutoCheckTimer) {
             KillTimer(hwnd, kAutoCheckTimer);
-            if (g_updState == kUpdIdle) StartAutoUpdateCheck(hwnd, kMsgAutoUpdate);
+            if (g_updState == kUpdIdle) StartAutoUpdateCheck(hwnd, kMsgAutoUpdate, kMsgLibraryQuiet);
         } else if (wp == kTipTimer) {
             KillTimer(hwnd, kTipTimer);
             ShowTip();
@@ -5797,6 +5876,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case kMsgLibrary:
         OnLibraryResult(reinterpret_cast<LibraryResult*>(lp));
+        return 0;
+    case kMsgLibraryQuiet:
+        OnQuietLibraryResult(reinterpret_cast<LibraryResult*>(lp));
         return 0;
     case kMsgProcessExit:
         if ((DWORD)wp == g_hdrPlayer) PlayerHdrOff();

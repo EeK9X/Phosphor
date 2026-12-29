@@ -41,7 +41,7 @@ list() { local g; for g in "$@"; do printf '1\t%s\t%s\r\n' "$(win "$OUT/$g")" "$
 listed() { grep -qF "$(win "$OUT/$1")" "$APP/Data/games.txt"; }
 loader() { grep -q "$1" "$APP/Data/vk_loader_settings.json" 2>/dev/null; }
 row() { drive - click 600 $(((206 + 44 * $1 + 22) * 3)) >/dev/null; }   # the list's n-th row (0: Default settings)
-REMOVE="648 $((501 * 3))"
+REMOVE="540 $((546 * 3))"
 printf 'mode=portable\r\nbackup=\r\n' > "$APP/Data/install.ini"
 printf '[app]\r\noled_care=0\r\n[default]\r\nsource_lines=120\r\n' > "$APP/Data/phosphor.ini"
 

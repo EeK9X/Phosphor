@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
+#include <QCryptographicHash>
 #include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
@@ -18,6 +19,8 @@
 #include <QNetworkProxyFactory>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QTcpServer>
+#include <QTcpSocket>
 
 #include <linux/input-event-codes.h>
 #include <sys/wait.h>
@@ -27,6 +30,7 @@
 #include <cstring>
 
 #include "../src/common/edit.h"
+#include "../src/common/version.h"
 #include "../src/linux/link.h"
 #include "../src/linux/window/window.h"
 
@@ -275,7 +279,7 @@ void TestFilter(Window& w) {
     Settle();
     Check(!composite && Find<QComboBox>(&w, "Real composite"), "Real composite shows up with a composite cable only");
     OnDialog([](QDialog* d) { Press(d, "mainReset"); });
-    Press(&w, "Factory reset...");
+    Press(&w, "Factory reset");
     Settle(100);
     Check(SameLook(w.Edit().Look(), FactorySettings()), "Factory reset goes back to how Phosphor came");
 }
@@ -310,6 +314,93 @@ void TestOptions(Window& w) {
     Check(ReadIniValue("app", "theme") == "1", "the theme is saved");
     w.SetTheme(0);
     Settle();
+}
+
+// Last of the window's tests: with a dialog closed, nothing has the keyboard on the offscreen screen.
+void TestPresets(Window& w) {
+    w.Show(Window::kGames);
+    Settle();
+    Check(Find<QAbstractButton>(&w, "Get presets") && !Shows(&w, "Hold to compare"), "Games offers presets while there are none, and leaves the shortcuts to CRT filter");
+    Preset p = MakePreset(w.Edit().Look(), "Test look", "", "", PHOSPHOR_VERSION_STRING);
+    p.look.scanStrength = 0.2f;
+    w.Edit().Store(p);
+    w.Render();
+    Settle();
+    OnDialog([](QDialog* d) {
+        Check(Shows(d, "\"Use\" puts the preset on: ") && !Shows(d, "No new presets"), "without presets from the library, the list doesn't ask GitHub");
+        Press(d, "mainUse");
+    });
+    Press(&w, "Browse presets (1)");
+    Settle(100);
+    Check(Shows(&w, "Hold to compare") && Shows(&w, "In a game"), "Use goes to the CRT filter tab, which has the shortcuts");
+    Check(w.Edit().Look().scanStrength == 0.2f, "and puts the look on the selected game");
+}
+
+// GitHub's place is taken by a made-up library: version 2 of it, after version 1 was added earlier.
+void TestNewPresets(Window& w) {
+    Preset look = MakePreset(FactorySettings(), "Library look", "", "", PHOSPHOR_VERSION_STRING);
+    look.look.scanStrength = 0.4f;
+    Preset later = MakePreset(FactorySettings(), "Later look", "", "", PHOSPHOR_VERSION_STRING);
+    later.minVersion = "99.0.0";
+    const QByteArray a = QByteArray::fromStdString(WritePreset(look)), b = QByteArray::fromStdString(WritePreset(later));
+    const auto sha = [](const QByteArray& x) { return QCryptographicHash::hash(x, QCryptographicHash::Sha256).toHex(); };
+    const QByteArray index = "[library]\nformat=1\nversion=2\n[presets]\nlook.phosphor=" + sha(a) + "\nlater.phosphor=" + sha(b) + "\n";
+    int asked = 0;
+    QTcpServer server;
+    Check(server.listen(QHostAddress::LocalHost), "the stand-in for GitHub starts");
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+        QTcpSocket* s = server.nextPendingConnection();
+        QObject::connect(s, &QTcpSocket::readyRead, s, [&, s] {
+            const QByteArray path = s->readAll().split(' ').value(1);
+            ++asked;
+            const QByteArray body = path.endsWith("library.txt") ? index : path.endsWith("look.phosphor") ? a : b;
+            s->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            s->disconnectFromHost();
+        });
+    });
+    Github::testServer = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+    w.Edit().AddDownloaded({}, 1, "2026-12-01");
+    const QString toggle = "Check once a day at startup";
+    const auto open = [&](bool news) {
+        w.Show(Window::kGames);
+        Settle();
+        OnDialog([news](QDialog* d) {
+            Settle(400);
+            Check(Shows(d, "Get 1 new preset on the Games tab.") == news, news ? "the open list says there is a new preset" : "and doesn't with the daily check off");
+            d->reject();
+        });
+        Press(&w, "Browse presets (1)");
+        Settle(100);
+    };
+    w.Show(Window::kAbout);
+    Settle();
+    Press(&w, toggle);
+    open(false);
+    Check(asked == 0, "with the daily check off, opening the list doesn't ask GitHub");
+    w.Show(Window::kAbout);
+    Settle();
+    Press(&w, toggle);
+    open(true);
+    Check(asked == 3 && Find<QAbstractButton>(&w, "mainGet 1 new preset"), "the button counts the preset this version can use");
+
+    // The CRT filter tab still has a game selected; the Games tab has the default settings.
+    w.Edit().Select("other.exe");
+    int step = 0;
+    std::function<void(QDialog*)> next = [&](QDialog* d) {
+        if (step++ == 0) {
+            OnDialog(next);
+            Press(d, "mainAdd");
+        } else Press(d, "mainUse");
+    };
+    OnDialog(next);
+    Press(&w, "mainGet 1 new preset");
+    Settle(600);
+    Check(step == 2 && w.Edit().Selected().empty(), "after Add, the list opens for the game selected on the Games tab");
+    Check(ReadLibraryState().version == 1, "a preset that needs a newer Phosphor is looked for again after an update");
+    w.Show(Window::kGames);
+    Settle();
+    Check(Find<QAbstractButton>(&w, "Browse presets (2)"), "once added, the button is plain again");
+    Github::testServer.clear();
 }
 
 void TestUninstall() {
@@ -364,8 +455,8 @@ int Pictures(const QString& folder) {
         Press(&w, button);
         Settle(80);
     };
-    dialog("add", Window::kGames, "mainAdd a game...");
-    dialog("uninstall", Window::kOptions, "dangerUninstall...");
+    dialog("add", Window::kGames, "Add a game");
+    dialog("uninstall", Window::kOptions, "dangerUninstall");
     game.End();
     return 0;
 }
@@ -411,6 +502,8 @@ int main(int argc, char** argv) {
         TestGames(w);
         TestFilter(w);
         TestOptions(w);
+        TestPresets(w);
+        TestNewPresets(w);
         Game game("Game.exe");
         w.Refresh();
         Settle();

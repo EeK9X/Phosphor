@@ -51,7 +51,7 @@ shot() { DISPLAY=:94 import -window root "$OUT/$1.png" 2>/dev/null; }
 # The tabs and the update button on the Games tab (client pixels at 100%).
 games() { drive - click 56 22 >/dev/null; sleep 1; }
 about() { drive - click 334 22 >/dev/null; sleep 1; }
-press_check() { games; drive - click 618 502 >/dev/null; sleep 4; }
+press_check() { games; drive - click 452 546 >/dev/null; sleep 4; }
 # Blue pixels in an area of the window: $1 its size, $2 and $3 its corner, in screen pixels (clicks use
 # 6/7 of them), $4 the blue (the dot's).
 blue() { shot dotcheck; convert "$OUT/dotcheck.png" -crop $1+$((OX+$2))+$((OY+$3)) +repage -fuzz 6% -fill 'rgb(255,0,255)' -opaque "rgb(${4:-74,166,255})" \
@@ -82,7 +82,7 @@ sleep 5
 failed > "$OUT/dialog-bad-refused.txt"
 shot 3-bad-checksum
 ORIGIN=$(drive - origin | sed -n 's/origin //p'); OX=${ORIGIN% *}; OY=${ORIGIN#* }
-button=$(blue 170x24 640 573 36,113,204)
+button=$(blue 150x24 452 624 36,113,204)
 check "after a failed download the button still offers the version ($button blue pixels)" "[ \${button:-0} -gt 1500 ]"
 check "wrong checksum: a message says so" "grep -q \"Couldn't update\" '$OUT/dialog-bad-refused.txt'"
 check "newer version offered with its notes" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-bad.txt' && grep -q 'Test notes line one' '$OUT/dialog-bad.txt'"
@@ -199,7 +199,7 @@ check "start-up check: the first start asks GitHub once, without a token" "[ \$(
 check "start-up check: only the day is saved (the check is on by default)" "grep -q '^LastCheck=[0-9]' '$OUT/app/Data/update.ini' && ! grep -q AutoCheck '$OUT/app/Data/update.ini'"
 check "start-up check: a newer version shows no dialog and downloads nothing" "! dialog_shows && [ \$(grep -c '^GET /cdn/' '$OUT/server.log') -eq $z0 ]"
 ORIGIN=$(drive - origin | sed -n 's/origin //p'); OX=${ORIGIN% *}; OY=${ORIGIN#* }
-button=$(blue 170x24 640 573 36,113,204)
+button=$(blue 150x24 452 624 36,113,204)
 check "start-up check: the button on the Games tab turns blue ($button pixels)" "[ \${button:-0} -gt 1500 ]"
 check "start-up check: no dot while the Games tab is open" "[ \$(blue 110x30 0 6) -lt 5 ]"
 quit_app

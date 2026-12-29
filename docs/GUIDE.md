@@ -10,6 +10,7 @@ Start a game and switch on **Use Phosphor in this game**. DirectX and OpenGL gam
 - **Edit CRT settings**, or a double-click on a game, opens its look.
 - **Not a game** hides a program for good. Options has the list, in case you change your mind.
 - **Check for updates** turns blue and says "Update to" when there is a new version. It shows what's new and asks before it downloads anything. Your settings are kept.
+- **Browse presets** opens your presets with a picture of each. **Use** puts one on the game selected in the list. The button turns blue when the library has new ones, and asks before it adds them.
 
 ### If the filter doesn't start
 
@@ -107,4 +108,4 @@ Turn off **Start with Windows** before you delete a portable Phosphor folder you
 
 **Update channel:** Stable is the default. Experimental gets new features early, and they may not work. Picking a channel looks for its newest build at once and asks before it installs. You can go back to Stable at any time and keep your settings.
 
-**Check once a day at startup** asks GitHub for a newer version, so GitHub sees your IP address. Nothing is downloaded or installed by itself. Turn it off and Phosphor only checks when you click.
+**Check once a day at startup** asks GitHub for a newer version, so GitHub sees your IP address. Once you have added presets from the library, it looks for new ones too, and again when you open the presets list. Nothing is added or installed by itself. Turn it off and Phosphor only checks when you click.
