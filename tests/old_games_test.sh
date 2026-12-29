@@ -59,7 +59,7 @@ run switch 0 1
 stop oldgame.exe; sleep 3
 timeout 30 wine "$OUT/uidrive.exe" - click 744 66 >/dev/null 2>&1; sleep 1
 import -window root -crop 2240x2000+800+140 "$OUT/options.png" 2>/dev/null
-timeout 30 wine "$OUT/uidrive.exe" - click 738 990 >/dev/null 2>&1; sleep 1
+timeout 30 wine "$OUT/uidrive.exe" - click 942 990 >/dev/null 2>&1; sleep 1
 switched=$(value exp.old_games)
 finish switch
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
@@ -73,5 +73,5 @@ check "it stops when the game ends" "[ ! -e '$OUT/on.stayed' ]"
 check "off (the default): the screen copy doesn't run" "[ ! -e '$OUT/off.ran' ]"
 check "a game Phosphor isn't on for is left alone" "[ ! -e '$OUT/unlisted.ran' ]"
 check "a game with anti-cheat is left alone" "[ ! -e '$OUT/anticheat.ran' ]"
-check "Options, Old games switches it on" "[ '$switched' = 1 ]"
+check "Options, DirectX 8 and older switches it on" "[ '$switched' = 1 ]"
 exit $fail

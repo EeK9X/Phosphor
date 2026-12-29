@@ -5,6 +5,13 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.51.0
+- Check for updates is now on the Games tab. It turns blue and says "Update to" when a new version is out.
+- Windows HDR now turns on and off by itself for video players too, when HDR is on in the video look.
+- The About tab is simpler, with a button for Ko-fi.
+- Shorter texts and hints. The new Guide link at the top right has the longer explanations.
+- Experimental: "Old games (test)" is now called "DirectX 8 and older (experimental)".
+
 ## 0.50.0
 - Sliders follow the mouse more smoothly on the default settings, most of all on a 4K screen.
 - The preview picture for each CRT model is ready sooner.

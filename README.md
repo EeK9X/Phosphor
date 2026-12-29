@@ -30,8 +30,8 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
   slot and dot masks, cable looks (RGB, component, S-Video, composite, RF), optional real composite artifacts
   (rainbows, dot crawl, blended dithering), tube gamma, white point and phosphor
   colors, including Japanese TVs (NTSC-J, 9300 K).
-- Optional HDR output for DirectX 11 and 12 SDR games on an HDR screen, so the mask and scanlines don't darken the
-  picture.
+- Optional HDR output for DirectX 11 and 12 SDR games and video players on an HDR screen, so the mask and scanlines don't
+  darken the picture. Windows HDR turns on and off by itself.
 - Optional screen curve, color fringing and bezels that reflect the picture.
 - Profiles per game, presets you can save, share as small `.phosphor` files and import, and a preset library.
 - Pick over the game: a small panel over the running game to try presets and CRT models live, then keep one or undo.
@@ -42,13 +42,16 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - Hotkeys in game: Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it.
 - Stretch to 4:3, for emulators that draw DOS and console games with square pixels.
 
+The [guide](docs/GUIDE.md) explains every tab.
+
 ## Requirements
 
 - Windows 10 or 11, 64-bit.
 - A graphics card with up-to-date drivers.
 - Games using Direct3D 9, 10, 11 or 12, or OpenGL (64-bit and 32-bit), or Vulkan (64-bit). Older DirectX, DirectDraw
   and Glide games work through a wrapper such as DXVK or dgVoodoo2; the included README.txt explains how.
-  The Experimental build can also filter old DirectDraw games by copying the screen, without a wrapper.
+  The Experimental build can also filter DirectDraw and DirectX 8 and older games by copying the screen, without a
+  wrapper.
 - SDR games. Games running in their own HDR mode are left unfiltered. The Experimental build can filter them in
   DirectX 11 and 12. It also has 480i for PS2-era games, with the line shimmer of an older TV.
 
@@ -79,7 +82,7 @@ From version 0.43.0, [Releases](https://github.com/EeK9X/Phosphor/releases/lates
 It works with Vulkan games and, through Proton or Wine, with Direct3D games. OpenGL games need Mesa's Zink driver. It
 needs glibc 2.35 or newer (Ubuntu 22.04, SteamOS 3.5) and doesn't support the Flatpak version of Steam. The Videos
 tab and HDR output are only on Windows for now. Like the Windows app, it asks GitHub for a newer version at most once
-a day; turn that off with **Check at startup** on the About tab.
+a day; turn that off with **Check once a day at startup** on the About tab.
 
 ## Install on Windows
 
@@ -101,12 +104,14 @@ offers to restore them.
 
 ## Updates
 
-When Phosphor starts, it waits a few seconds and looks once for a newer version, at most once a day. That contacts
-GitHub (a single small file), so GitHub sees your IP address; it runs only while Phosphor is open, and nothing runs
-between starts. A newer version is only announced on the About tab, never downloaded or installed without you. Turn it
-off with **Check at startup** on the About tab. You can also open the About tab and click **Check for updates**; if
-there is a new version, click **Install update**. Your settings are kept. The About tab also has an opt-in Experimental channel
-for features that are still being tested. There are none right now, so it gives you the Stable build.
+**Check for updates** on the Games tab turns blue when a newer version is out. It shows what's new and asks before it
+downloads. Your settings are kept.
+
+Phosphor also looks for a newer version when it starts, at most once a day. That contacts GitHub, so GitHub sees your
+IP address. Nothing is downloaded by itself. Turn it off with **Check once a day at startup** on the About tab.
+
+The About tab also has the Experimental channel, for features that are still being tested. Right now those are the
+filter for DirectX 8 and older games, for games in their own HDR, and 480i. All are off until you turn them on.
 
 ## Uninstall
 
@@ -134,9 +139,8 @@ EeK9X and link here as well.
 
 Developed by EeK9X. If you like Phosphor, you can [support me on Ko-fi](https://ko-fi.com/eek9x).
 
-- The Linux window uses [Qt](https://www.qt.io) 6.12.1 (LGPL-3.0). Its licenses are in the download.
-- [MinHook](https://github.com/TsudaKageyu/minhook), © 2009-2017 Tsuda Kageyu, with the Hacker Disassembler Engine,
-  © 2008-2009 Vyacheslav Patkov (BSD 2-Clause). Full texts in [docs/THIRD-PARTY-NOTICES.txt](docs/THIRD-PARTY-NOTICES.txt).
-- Shader ideas from public CRT research: CRTSim and CRTSim-Renderer (CC0), RetroTink 4K and MiSTer mask layouts,
-  Timothy Lottes's energy redistribution and Blur Busters' CRT research. Japanese TV colors (ARIB TR-B9), inspired
-  by Filippo Tarpini's color work in Dolphin. No code was copied from GPL or other restricted sources.
+- [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu, with the Hacker Disassembler Engine by Vyacheslav
+  Patkov (BSD 2-Clause).
+- [Qt](https://www.qt.io) 6.12.1 (LGPL-3.0), in the Linux window.
+
+The license texts are in [docs/THIRD-PARTY-NOTICES.txt](docs/THIRD-PARTY-NOTICES.txt) and, for Qt, in the Linux download.

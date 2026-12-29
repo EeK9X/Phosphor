@@ -656,7 +656,7 @@ LibraryResult* CheckLibrary() {
     if (idx.status != 200) return LibraryFail(LibraryHttpError(idx));
     const LibraryIndex index = ParseLibraryIndex(idx.body);
     if (index.error == LibraryError::NewerFormat)
-        return LibraryFail(L"The preset library needs a newer Phosphor. Check for updates on the About tab.");
+        return LibraryFail(L"The preset library needs a newer Phosphor. Update it on the Games tab.");
     if (!index.ok()) return LibraryFail(L"The preset library on GitHub isn't readable, so nothing was added. Try again later.");
     const LibraryState state = ParseLibraryState(ReadSmallFile(LibraryStatePath(), kLibraryIndexMaxBytes));
     if (index.version < state.version)

@@ -60,15 +60,15 @@ for tab in "games 168" "filter 450" "options 744" "about 1002"; do
     shot "4-tab-$1-dark"
     check "tab $1 opens and draws" "[ \$(convert '$OUT/4-tab-$1-dark.png' -format '%k' info:) -gt 20 ]"
 done
-# About: the Ko-fi support link is drawn in the link color (accent blue) under the license line.
-kofi=$(convert "$OUT/4-tab-about-dark.png" -crop 760x80+780+690 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
+# About: "Source code" and "License" are links (accent blue) side by side under the copyright line.
+links=$(convert "$OUT/4-tab-about-dark.png" -crop 560x78+920+596 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
     -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null)
-check "About shows the Ko-fi support link ($kofi link pixels)" "[ \${kofi:-0} -gt 1000 ]"
-# About: the project link (github.com/EeK9X/Phosphor) under "Source code" on the right, 344 DIP right and 226 DIP
-# below the Ko-fi link (202 before 0.39.2's taller Updates card), also in the link color.
-src=$(convert "$OUT/4-tab-about-dark.png" -crop 700x80+1990+1640 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
-    -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null)
-check "About shows the source code link ($src link pixels)" "[ \${src:-0} -gt 1000 ]"
+check "About shows the source code and license links ($links link pixels)" "[ \${links:-0} -gt 1000 ]"
+# A click on Credits opens them below.
+drive - click 400 858 >/dev/null; sleep 1
+shot 4-tab-about-credits
+check "Credits open on a click" "! cmp -s '$OUT/4-tab-about-dark.png' '$OUT/4-tab-about-credits.png'"
+drive - click 400 858 >/dev/null; sleep 1
 cmp -s "$OUT/4-tab-games-dark.png" "$OUT/4-tab-options-dark.png" && { echo "FAIL tabs show different pages"; fail=1; } || echo "PASS tabs show different pages"
 drive - click 168 66 >/dev/null; sleep 1
 quit

@@ -83,6 +83,21 @@ reset on; game; app; sleep 6
 check "HDR the user turned on: Phosphor notes nothing" "[ -z \"\$(note)\" ] && [ \$(processes) = 1 ]"
 end_game; sleep 3
 check "and it stays on when the game closes" "[ \"\$(screen)\" = on ]"
-end_app
+# A listed video player (0.51): the same for its video look, and a game that needs HDR comes first.
+player() { (cd "$OUT/player" && wine mpv.exe --layer --hdr >/dev/null 2>&1 &); sleep 2; }
+end_player() { wine taskkill /f /im mpv.exe >/dev/null 2>&1; }
+mkdir "$OUT/player"; cp "$OUT/game/conker.exe" "$OUT/player/mpv.exe"
+printf '# players\r\n133000000000000000\t%s\tmpv\r\n' "Z:$(echo "$OUT/player/mpv.exe" | tr '/' '\\')" > "$OUT/app/Data/players.txt"
+reset; printf 'videos=1\r\n' >> "$OUT/app/Data/phosphor.ini"; app; sleep 8; player
+check "a listed video player with HDR on: Windows HDR goes on, with its note" "becomes on && [ -n \"\$(note)\" ]"
+end_player
+check "the player closes: Windows HDR goes off, the note goes" "becomes off && no_note"
+player; becomes on; game; sleep 4; end_player; sleep 4
+check "a game that needs HDR keeps it on when the player closes" "[ \"\$(screen)\" = on ] && [ -n \"\$(note)\" ]"
+end_game
+check "and it goes off when the game closes too" "becomes off && no_note"
+reset; app; sleep 8; player; sleep 6
+check "Videos and other apps off: a player changes nothing" "[ \"\$(screen)\" = off ] && [ -z \"\$(note)\" ]"
+end_player; end_app
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

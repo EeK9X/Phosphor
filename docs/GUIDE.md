@@ -1,0 +1,110 @@
+# Phosphor guide
+
+Phosphor's tabs, in the order you see them. The Guide link in the app opens the part for the tab you're on. Point at a setting's name in the app for a short hint.
+
+## Games
+
+Start a game and switch on **Use Phosphor in this game**. DirectX and OpenGL games get the filter straight away; Vulkan games need one restart. The filter runs while Phosphor is open, in its window or in the tray.
+
+- **Add a game** lists a game that isn't running.
+- **Edit CRT settings**, or a double-click on a game, opens its look.
+- **Not a game** hides a program for good. Options has the list, in case you change your mind.
+- **Check for updates** turns blue and says "Update to" when there is a new version. It shows what's new and asks before it downloads anything. Your settings are kept.
+
+### If the filter doesn't start
+
+- **DirectX 8 and older, DirectDraw, Glide:** these need a wrapper in the game's folder. README.txt in Phosphor's folder says which files to copy.
+- **32-bit Vulkan games** can't be filtered. Try the game's DirectX or OpenGL mode.
+- **Games in their own HDR** stay unfiltered. Turn the game's HDR off, or see [HDR](#hdr).
+- **Games run as administrator** can't be filtered.
+- **Games with anti-cheat** are always left alone. Don't use Phosphor in online games, because anti-cheat can treat a filter as cheating.
+- **The filter stopped showing:** press Ctrl+F9.
+- **Two CRT looks at once:** the emulator's or ReShade's own CRT shader is on too. Switch one off.
+
+## CRT filter
+
+**Settings for** picks what you edit: the default settings, the video look or one game. Changes show in the running game at once. A game uses the default settings until you press **Save for this game**; after that, its changes save by themselves.
+
+Start with a **CRT model**. It sets the whole look at once, and changing any value turns it into Custom. **Undo** goes back.
+
+### Picture
+
+- **Resolution** is the number of lines the console or computer drew. Use 240p for most 2D consoles and 480p for later ones. The PC modes are VGA 320 x 200 for most DOS games, EGA 640 x 350, PC-98 640 x 400 and PC-88 640 x 200.
+- **Game type:** 3D smooths edges, Pixel art keeps pixels crisp.
+- **Shape:** Auto finds black bars by itself in DirectX 9 and 11, OpenGL and Vulkan. Stretch to 4:3 is for DOS and console games that look too wide or too narrow. With it on, mouse clicks can land a little beside the pointer.
+- **Integer scaling** gives every line the same number of screen pixels. The picture may shrink a little.
+- **Vertical game** turns the scanlines for arcade games made for a monitor on its side.
+
+### HDR
+
+A CRT look makes the picture darker. On an HDR screen, HDR makes up for it. It works for DirectX 11 and 12 games, and for video players through the video look.
+
+Phosphor turns Windows HDR on when the game or player starts and off again when it closes. If you had HDR on already, it stays on. If the Games tab doesn't say "HDR on", press Alt+Enter twice in the game. It stays off when Flatline, RenoDX, Luma or Special K already make the game HDR.
+
+The Experimental build also filters DirectX 11 and 12 games in their own HDR. If the Games tab asks whether the game is in HDR, answer with **On, HDR game** or **On, SDR game**. Then set **HDR game white** on the Color page to the game's own paper white or UI brightness.
+
+### 480i
+
+In the Experimental build, 480i draws every other line in each frame, as an older TV did with PS2, GameCube and Dreamcast games. Fine lines shimmer and flicker. Pick 480p if that bothers you.
+
+### Mask
+
+The mask is the pattern of colored stripes or dots on the glass. Grille is the Trinitron look, Slot suits arcade monitors and many TVs, Dot most home TVs. On a 4K screen, 2 or 3 px look like a studio monitor, 4 px like a TV. **Soft stripes** keeps the grille visible in bright areas.
+
+### Signal
+
+**Cable** is how the console was connected, from sharp RGB to soft RF. **Real composite** adds rainbows, crawling dots and dithering that blends into new colors, for the console you pick. Direct3D 9 games get the plain composite look. Leave **Video levels** on Full unless blacks look gray and whites look dull.
+
+### Color, Tube and Bezel
+
+CRT gamma 2.20 keeps the game's contrast; real tubes were about 2.40 to 2.50. White point 6500 K is the standard, and Japanese TVs were bluer at 9300 K. The Tube page curves the glass and softens the corners. The bezel is a frame that reflects the picture.
+
+### Presets
+
+The **Presets** menu saves a look under a name, so you can use it on other games or share it as a small `.phosphor` file or as text. To import one, drop the file on Phosphor's window or paste the text from the menu. A preset holds settings only, and Phosphor checks every value.
+
+- **Browse presets** shows every preset with a sample picture.
+- **Get new presets** adds looks from Phosphor's own library on GitHub. Your own presets are never changed.
+- **Pick over the game** puts a small panel over the running game. Up and Down try presets in the game, Left and Right change the group, Keep keeps the look, and Undo or Esc brings the old one back. In exclusive full screen, use Ctrl+F7 and Ctrl+F8 instead.
+
+## Videos
+
+This tab shows up when you turn on **Videos and other apps** in Options.
+
+**Video players** such as VLC, mpv, MPC-HC and PotPlayer: add the player's .exe file, or pick one Phosphor suggests. All players share one video look, apart from your games. With HDR on in the video look, Windows HDR comes on with the player and goes off when you close it.
+
+**Browsers and Store apps** such as Edge, Chrome, Firefox and Media Player: Phosphor can't go into these, so it filters a copy of the screen while one of them is in front and in full screen. Windows 10 draws a thin yellow frame around the screen meanwhile.
+
+**Copy-protected videos**, such as Netflix, aren't filtered. Windows hides them from other programs.
+
+**Export look for mpv** saves the video look as a shader, so mpv draws it without Phosphor. Phosphor can add the line that loads it to mpv.conf. Use either the export or the filter for mpv, or the look is drawn twice. Export again after you change the look.
+
+## Options
+
+### In-game shortcuts
+
+| Keys | What they do |
+| --- | --- |
+| Ctrl+F10 | Filter on or off |
+| Ctrl+F6 | Hold to see the game without the filter |
+| Ctrl+F11 | Next mask |
+| Ctrl+F7, Ctrl+F8 | Previous and next preset, while Phosphor is open |
+| Ctrl+F9 | Read the settings again and restart the filter |
+
+Click a shortcut in Options, then press the new keys.
+
+### DirectX 8 and older (experimental)
+
+Only in the Experimental build. It filters DirectDraw and DirectX 8 and older games without a wrapper, by copying the screen. Turn Phosphor on for the game, then run it in full screen. Nothing is loaded into the game. Glide games still need dgVoodoo2.
+
+### Files
+
+A portable Phosphor keeps everything in its own folder: settings in `Data`, game looks in `Profiles`, presets in `Presets`. **Profiles folder** can point somewhere else, for example a folder that two copies of Phosphor share.
+
+Turn off **Start with Windows** before you delete a portable Phosphor folder yourself. **Uninstall** does it for you.
+
+## About
+
+**Update channel:** Stable is the default. Experimental gets new features early, and they may not work. Picking a channel looks for its newest build at once and asks before it installs. You can go back to Stable at any time and keep your settings.
+
+**Check once a day at startup** asks GitHub for a newer version, so GitHub sees your IP address. Nothing is downloaded or installed by itself. Turn it off and Phosphor only checks when you click.
