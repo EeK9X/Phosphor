@@ -1248,8 +1248,8 @@ void Window::CheckUpdates(bool atStart) {
         if (u.reached) linux_store::SetAppValue("app", "update_last", std::to_string(QDateTime::currentSecsSinceEpoch()));
         if (atStart && !u.newer) return;   // only a newer version is worth a word
         newer_ = u.newer;
-        if (newer_) version_ = u.version;
-        else updateText_ = u.text;
+        version_ = u.version;
+        updateText_ = newer_ ? QString() : u.text;
     });
     Later();
 }
@@ -1283,12 +1283,15 @@ void Window::AboutTab(QVBoxLayout* page) {
         newer_ = false;
         updateText_.clear();
         Saved(linux_store::SetAppValue("app", "update_channel", experimental_ ? "experimental" : ""));
-        Later();
+        if (!checking_) CheckUpdates(false);
     }));
     updates->addWidget(Row("Check once a day at startup", MakeSwitch("Check once a day at startup", checkAtStart_, [this](bool on) {
         checkAtStart_ = on;
         Saved(linux_store::SetAppValue("app", "update_check", on ? "" : "0"));
     }), "Asks GitHub for a newer version, so GitHub sees your IP address. Nothing installs by itself."));
+    // What a change of channel led to; the button itself is on the Games tab.
+    const QString note = checking_ ? "Checking..." : newer_ ? "Version " + version_ + " is on the Games tab." : updateText_;
+    if (!note.isEmpty()) updates->addWidget(Text(note, "muted"));
     updates->addStretch(1);
     both->setStretch(0, 1);
     both->setStretch(1, 1);

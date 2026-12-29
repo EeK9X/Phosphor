@@ -17,7 +17,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 <td width="50%" valign="top"><a href="docs/screenshots/options.png"><img src="docs/screenshots/options.png" width="400" alt="Options tab: general settings, in-game shortcuts, theme and text size, and the game profiles folder"></a><br><b>Options</b>: in-game shortcuts, OLED pixel shift, theme, text size and where game profiles are kept.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/about.png"><img src="docs/screenshots/about.png" width="400" alt="About tab: version, license, credits, the update channel and Check for updates, and the link to the source code"></a><br><b>About</b>: version, credits, update channel and Check for updates.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/about.png"><img src="docs/screenshots/about.png" width="400" alt="About tab: version, links to the source code and license, the Ko-fi button, credits and the update channel"></a><br><b>About</b>: version, license, credits and the update channel.</td>
 <td width="50%"></td>
 </tr>
 </table>

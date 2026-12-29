@@ -532,7 +532,7 @@ int g_tab = 0;                         // 0 Games, 1 CRT filter, 2 Options, 3 Ab
 enum UpdateState { kUpdIdle, kUpdChecking, kUpdDownloading };
 int g_updState = kUpdIdle;
 std::wstring g_updVersion;             // a newer version was found: the button says "Update to ..."
-bool g_updSwitch = false;              // it is the other channel's build, maybe an older one
+bool g_updSwitch = false;              // it is the other channel's build, often the same version
 std::wstring g_updText;                // the last check found nothing newer: what About says
 bool g_creditsOpen = false;
 int g_page = 0;                        // settings page: 0 Picture, 1 Screen, 2 Signal, 3 Color, 4 Tube, 5 Bezel
@@ -661,7 +661,11 @@ void PushTo(const std::string& exe, const Settings& s) {
 
 // The video look, to players that have Phosphor loaded. Off while video players are switched off.
 // Players and the screen-copy filter each apply their own switch to the on/off state (0.22).
-void PushVideoLive(const Settings& v) { PushTo("video", v); }
+void PlayerHdrOff();
+void PushVideoLive(const Settings& v) {
+    PushTo("video", v);
+    if (!PlayersActive() || !v.hdrOutput) PlayerHdrOff();   // a paused player wouldn't tell
+}
 
 bool IsVideoSection();
 // Sends the settings being edited to running games.
@@ -994,6 +998,13 @@ void DropHdrPlayer() {
     g_hdrPlayer = 0;
 }
 
+// The players or their HDR were turned off in Phosphor.
+void PlayerHdrOff() {
+    if (!g_hdrPlayer) return;
+    DropHdrPlayer();
+    SyncWindowsHdr();
+}
+
 // A video player's filter says something, once a second while it plays: does it need HDR? One player at a time.
 void NotePlayerHdr(DWORD pid) {
     if (g_hdrPlayer && g_hdrPlayer != pid) return;
@@ -1009,6 +1020,7 @@ void NotePlayerHdr(DWORD pid) {
     }
     const bool wanted = PlayersActive() && HdrStateWanted(hdr);   // "Filter video players" off: Windows HDR goes back too
     if (wanted == (g_hdrPlayer != 0)) return;
+    if (wanted && !LoadVideoSettings().hdrOutput) return;   // turned off a moment ago
     if (g_hdrPlayer) {
         DropHdrPlayer();
     } else {
@@ -1040,7 +1052,9 @@ void ClearCurrent() {
     g_current = ProcInfo{};
     g_statusValid = false;
     g_consoleSent.clear();
-    g_hdrFor = kHdrRetry;   // so that a screen whose HDR couldn't be turned off before is tried again, whatever this game was
+    // So that a screen whose HDR couldn't be turned off before is tried again, whatever this game was. Not when a player
+    // has HDR already: if the user turned Windows HDR off meanwhile, it stays off.
+    if (!g_hdrPlayer || g_hdrFor != g_hdrPlayer) g_hdrFor = kHdrRetry;
     SyncWindowsHdr();
     SyncScreenFilter();
 }
@@ -2463,7 +2477,8 @@ void Link(HDC dc, int id, const RECT& r, const wchar_t* link, bool right, bool f
 std::wstring UpdateButtonText() {
     if (g_updState == kUpdChecking) return L"Checking\u2026";
     if (g_updState == kUpdDownloading) return L"Downloading\u2026";
-    if (!g_updVersion.empty()) return (g_updSwitch ? L"Install " : L"Update to ") + g_updVersion;
+    if (!g_updVersion.empty() && g_updSwitch) return kExperimentalBuild ? L"Back to Stable" : L"Get Experimental";
+    if (!g_updVersion.empty()) return L"Update to " + g_updVersion;
     return !g_updText.empty() ? L"Up to date" : L"Check for updates";
 }
 
@@ -2892,7 +2907,9 @@ void PaintAboutText(HDC dc) {
     Text(dc, L"Check once a day at startup", Rc(rx, 148, cw - 52, 40), g_fontBody, col::text, kLine);
     // What a change of channel led to; the button itself is on the Games tab.
     const std::wstring note = g_updState != kUpdIdle ? UpdateButtonText()
-                              : !g_updVersion.empty() ? L"Phosphor " + g_updVersion + L" is available on the Games tab." : g_updText;
+                              : g_updVersion.empty() ? g_updText
+                              : g_updSwitch ? std::wstring(kExperimentalBuild ? L"The Stable" : L"The Experimental") + L" build is ready to install on the Games tab."
+                                            : L"Phosphor " + g_updVersion + L" is available on the Games tab.";
     Text(dc, note, Rc(rx, 196, cw, 80), g_fontBody, col::muted, DT_WORDBREAK);
 }
 
@@ -3843,7 +3860,7 @@ bool ImportPresetBytes(const std::string& bytes, const std::wstring& fallbackNam
     if (r.needsNewer) {
         ShowMessage(g_hwnd, DlgIcon::Info, L"This preset needs a newer Phosphor",
                     L"“" + Utf8ToWide(p.name) + L"” needs Phosphor " + Utf8ToWide(p.minVersion) +
-                        L" or newer. Check for updates on the About tab, then import it again.");
+                        L" or newer. Update Phosphor on the Games tab, then import it again.");
         return true;
     }
     DlgSpec d;
@@ -4751,8 +4768,11 @@ void Activate(int id, int x) {
     else if (id == W_SUPPORT) ShellExecuteW(g_hwnd, L"open", kSupportUrl, nullptr, nullptr, SW_SHOWNORMAL);
     else if (id == W_GUIDE) ShellExecuteW(g_hwnd, L"open", GuideUrl(g_tab).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     else if (id == W_CREDITS) g_creditsOpen = !g_creditsOpen;
-    else if (id == W_LICENSE || id == W_NOTICES)
-        ShellExecuteW(g_hwnd, L"open", (OwnDir() + (id == W_LICENSE ? L"\\LICENSE.txt" : L"\\THIRD-PARTY-NOTICES.txt")).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    else if (id == W_LICENSE || id == W_NOTICES) {
+        const std::wstring file = OwnDir() + (id == W_LICENSE ? L"\\LICENSE.txt" : L"\\THIRD-PARTY-NOTICES.txt");
+        if ((INT_PTR)ShellExecuteW(g_hwnd, L"open", file.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32)
+            ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't open the file", file);
+    }
     else if (id == W_OPT_CLOSE) {
         g_closeToTray = (x - w->rc.left) * 2 < (w->rc.right - w->rc.left);
         WriteAppValue(L"app", L"close_to_tray", g_closeToTray ? L"1" : L"0");
@@ -4932,9 +4952,11 @@ void UpdateFailed(const std::wstring& message) {
 void OnUpdateResult(UpdateResult* r) {
     std::unique_ptr<UpdateResult> owned(r);
     g_updState = kUpdIdle;
-    g_updVersion.clear();
     switch (r->kind) {
-    case UpdateResult::kUpToDate: g_updText = r->message; break;
+    case UpdateResult::kUpToDate:
+        g_updVersion.clear();
+        g_updText = r->message;
+        break;
     case UpdateResult::kError: UpdateFailed(r->message); break;
     case UpdateResult::kNewer: {
         DlgSpec d;
@@ -4954,11 +4976,9 @@ void OnUpdateResult(UpdateResult* r) {
         d.note = L"Phosphor restarts to finish. Settings are kept; restart running games afterward.";
         d.buttons = {{IDOK, r->channelSwitch ? L"Install" : L"Install update", kDlgPrimary}, {IDCANCEL, L"Not now"}};
         d.defaultId = IDOK;
-        if (ShowDialog(g_hwnd, d) != IDOK) {
-            g_updVersion = r->version;
-            g_updSwitch = r->channelSwitch;
-            break;
-        }
+        g_updVersion = r->version;   // stays on the button after "Not now" or a failed download
+        g_updSwitch = r->channelSwitch;
+        if (ShowDialog(g_hwnd, d) != IDOK) break;
         g_updState = kUpdDownloading;
         StartUpdateDownload(g_hwnd, kMsgUpdate, *r);
         break;

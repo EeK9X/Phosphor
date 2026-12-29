@@ -43,6 +43,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 
 # Phosphor notes
 
+- The update button is on the Games tab, not About (EeK, 2026-12-29): blue with the version when a newer one is out, plus a dot on that tab. One short hint per setting; longer help goes in `docs/GUIDE.md`, one section per tab.
 - CI: drafts run the build and backend unit tests only. Run the full Wine suite (`tests/*.sh`) in the session before marking the PR ready; the full suite then runs on CI.
 - Branch rule (2026-12-17): `main` requires the `gate` check, so every change, docs included, goes through a pull request; Claude merges a docs-only one once `gate` passes. Never make `gate` conditional or require any other job.
 - Publishing: merging a new version (`src/common/version.h`, notes in `docs/CHANGES.md`) into main is the publish. CI's `publish` job updates the `builds` branch and creates the GitHub release by itself; never push to `builds` or make a release by hand. For Experimental alone, put "Experimental only" under the version's heading.
