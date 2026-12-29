@@ -1,7 +1,7 @@
 {
-  "version": "0.50.0",
-  "notes": "- Same as Stable 0.50.0, no new experimental changes.\n- Sliders follow the mouse more smoothly on the default settings, most of all on a 4K screen.\n- The preview picture for each CRT model is ready sooner.\n- If Windows shuts down while you drag a slider, the change is saved.\n- Test features, all off by default: the CRT filter for old games, DirectDraw and DirectX 8 and older (Options, General, Old games); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
-  "zip": "Phosphor-0.50.0-experimental-portable.zip",
-  "sha256": "543074a7b851cc2bd03242704e3f70445b807565a4ac787ab7e4a9119b348ad1",
+  "version": "0.51.0",
+  "notes": "- Check for updates is now on the Games tab. It turns blue and says \"Update to\" when a new version is out.\n- Windows HDR now turns on and off by itself for video players too, when HDR is on in the video look.\n- The About tab is simpler, with a button for Ko-fi.\n- Shorter texts and hints. The new Guide link at the top right has the longer explanations.\n- Experimental: \"Old games (test)\" is now called \"DirectX 8 and older (experimental)\".\n- Test features, all off by default: the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
+  "zip": "Phosphor-0.51.0-experimental-portable.zip",
+  "sha256": "c57b83546268f83606401ed613d81ac0ce92fab8319ceb97feeccff6907acdd7",
   "channel": "experimental"
 }

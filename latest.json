@@ -1,6 +1,6 @@
 {
-  "version": "0.50.0",
-  "notes": "- Sliders follow the mouse more smoothly on the default settings, most of all on a 4K screen.\n- The preview picture for each CRT model is ready sooner.\n- If Windows shuts down while you drag a slider, the change is saved.\n",
-  "zip": "Phosphor-0.50.0-portable.zip",
-  "sha256": "6b36d683907ec65e526c5c36ef0b5f6ea037a17a8eb37caba9abd83b17e514b4"
+  "version": "0.51.0",
+  "notes": "- Check for updates is now on the Games tab. It turns blue and says \"Update to\" when a new version is out.\n- Windows HDR now turns on and off by itself for video players too, when HDR is on in the video look.\n- The About tab is simpler, with a button for Ko-fi.\n- Shorter texts and hints. The new Guide link at the top right has the longer explanations.\n- Experimental: \"Old games (test)\" is now called \"DirectX 8 and older (experimental)\".\n",
+  "zip": "Phosphor-0.51.0-portable.zip",
+  "sha256": "eb78f6c920f76f27834346b44e62ae2ae2d3c48e7f5ec1fc2c77baf8715028ac"
 }
