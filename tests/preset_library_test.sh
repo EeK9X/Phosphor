@@ -73,8 +73,8 @@ check "the new presets are named" "echo \"\$OUTTXT\" | grep -q 'Test grille' && 
 check "a preset needing a newer Phosphor is counted, not listed" "echo \"\$OUTTXT\" | grep -q '1 more preset needs a newer Phosphor' && ! echo \"\$OUTTXT\" | grep -q 'From the future'"
 check "it says the person's own presets are never changed" "echo \"\$OUTTXT\" | grep -q 'never changed'"
 expect "2 new presets" 471 >/dev/null                   # Add them
-OUTTXT=$(expect "Downloaded" 1)
-check "Add them confirms where to find them" "echo \"\$OUTTXT\" | grep -q 'Presets added'"
+OUTTXT=$(drive "Browse presets" expect "Groups:" 2)
+check "Add them opens the list with them in it" "echo \"\$OUTTXT\" | grep -q 'Test slot: .*Downloaded'"
 check "Add them writes both into Presets\\Downloaded" "[ -f '$D/test-grille.phosphor' ] && [ -f '$D/test-slot.phosphor' ] && [ ! -f '$D/test-future.phosphor' ]"
 check "downloaded files are the exact published bytes" "[ \"\$(sha256sum '$D/test-slot.phosphor' | cut -d' ' -f1)\" = \"\$(sha test-slot.phosphor)\" ]"
 check "library.ini remembers version 1 and the date" "grep -q '^version=1' '$D/library.ini' && grep -q '^checked=20' '$D/library.ini'"
@@ -104,16 +104,17 @@ check "a second check finds nothing new" "echo \"\$OUTTXT\" | grep -q 'every pre
 # A changed preset is offered as an update.
 preset test-slot.phosphor "Test slot" 'mask_type=2
 glow=0.25'
-index 2 test-grille.phosphor test-slot.phosphor test-future.phosphor
+index 3 test-grille.phosphor test-slot.phosphor test-future.phosphor
 getnew
 OUTTXT=$(expect "Updated presets" 471)
 check "a changed preset is offered as an update" "echo \"\$OUTTXT\" | grep -q 'Update it'"
-expect "Downloaded" 1 >/dev/null
-check "Update them replaces the file" "grep -q 'glow=0.25' '$D/test-slot.phosphor' && grep -q '^version=2' '$D/library.ini'"
+drive "Browse presets" expect "Groups:" 2 >/dev/null
+check "a preset that needs a newer Phosphor is looked for again after an update" "grep -q '^version=2' '$D/library.ini'"
+check "Update them replaces the file" "grep -q 'glow=0.25' '$D/test-slot.phosphor'"
 
 # A download that doesn't match its SHA-256 adds nothing.
 preset test-bad.phosphor "Tampered" 'mask_type=3'
-index 3 test-grille.phosphor test-slot.phosphor test-bad.phosphor
+index 4 test-grille.phosphor test-slot.phosphor test-bad.phosphor
 echo "glow=0.90" >> "$OUT/srv/test-bad.phosphor"
 getnew
 OUTTXT=$(expect "safety check" 1)
@@ -151,7 +152,7 @@ getnew
 OUTTXT=$(expect "Bring back 1 preset" 0)
 check "a removed preset isn't added again" "[ ! -f '$D/test-slot.phosphor' ]"
 expect "Bring back 1 preset" 472 >/dev/null
-expect "Downloaded" 1 >/dev/null
+drive "Browse presets" expect "Groups:" 2 >/dev/null
 check "Bring back adds it and forgets the removal" "[ -f '$D/test-slot.phosphor' ] && ! grep -q '^removed=' '$D/library.ini'"
 check "the own preset is still untouched" "[ \"\$(sha256sum '$OUT/app/Presets/Test grille.phosphor' | cut -d' ' -f1)\" = '$OWN' ]"
 
@@ -211,7 +212,7 @@ shot 9-new-presets-button
 check "a new preset: the daily check turns the button blue ($b blue), adds nothing" "[ \${b:-0} -gt 15000 ] && [ ! -f '$D/test-more.phosphor' ]"
 drive - click $PRESETS >/dev/null
 OUTTXT=$(expect "1 new preset" 471)                     # Add
-expect "Downloaded" 1 >/dev/null
+drive "Browse presets" expect "Groups:" 2 >/dev/null
 sleep 2
 b=$(button_blue)
 check "a click shows it and asks; once added, the button is plain again ($b blue)" "echo \"\$OUTTXT\" | grep -q 'Test more' && [ -f '$D/test-more.phosphor' ] && [ \${b:-9} -lt 100 ]"

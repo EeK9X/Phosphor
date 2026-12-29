@@ -205,14 +205,14 @@ void Layout(State& st) {
         for (size_t i = 0; i < d.choices.size(); ++i) {
             if (i) y += Px(st, 8);
             const auto& c = d.choices[i];
-            const int inner = cw - 2 * pad - chevron;
+            const int inner = x0 + cw - left - 2 * pad - chevron;
             const int th = Measure(dc, st.strong, c.title, inner);
             const int dh = c.detail.empty() ? 0 : Measure(dc, st.small, c.detail, inner);
             const int h = std::max(Px(st, 56), pad + th + (dh ? Px(st, 4) + dh : 0) + pad);
             const int top = y + (h - (th + (dh ? Px(st, 4) + dh : 0))) / 2;
-            st.choiceRc.push_back({x0, y, x0 + cw, y + h});
-            st.choiceTitle.push_back({x0 + pad, top, x0 + pad + inner, top + th});
-            st.choiceDetail.push_back({x0 + pad, top + th + Px(st, 4), x0 + pad + inner, top + th + Px(st, 4) + dh});
+            st.choiceRc.push_back({left, y, x0 + cw, y + h});
+            st.choiceTitle.push_back({left + pad, top, left + pad + inner, top + th});
+            st.choiceDetail.push_back({left + pad, top + th + Px(st, 4), left + pad + inner, top + th + Px(st, 4) + dh});
             st.choiceTitleW.push_back(std::min(inner, (int)TextSize(dc, st.strong, c.title).cx));
             y += h;
         }
@@ -266,6 +266,22 @@ void Layout(State& st) {
     }
     st.width = Px(st, kW);
     st.height = st.footer.bottom;
+#ifdef PHOSPHOR_LAYOUT_CHECK   // tests/text_check.h
+    std::wstring words = d.heading + L" " + d.text + L" " + d.note;
+    for (const auto& f : d.fields) words += L" " + f.label;
+    for (const auto& c : d.choices)
+        if (!c.detail.empty()) words += L" " + c.title + L" " + c.detail;   // without one it is a name in a list
+    for (const auto& l : d.links) words += L" " + l.label;
+    if (d.listTitle != L"What's new")
+        for (const auto& i : d.items) words += L" " + i;
+    CheckWords(words, 35, L"a dialog");
+    std::vector<RECT> boxes = st.fieldRc;
+    boxes.insert(boxes.end(), st.choiceRc.begin(), st.choiceRc.end());
+    for (const RECT& r : boxes)
+        if (r.left != st.headingRc.left) LayoutFault(L"a box isn't on the heading's left edge in " + d.heading);
+    boxes.insert(boxes.end(), st.buttonRc.begin(), st.buttonRc.end());
+    CheckGaps(boxes, st.s, L"the dialog " + d.heading);
+#endif
     DeleteDC(dc);
 }
 
@@ -808,7 +824,7 @@ bool CopyToClipboard(HWND owner, const std::wstring& text) {
 
 int ShowDialog(HWND owner, DlgSpec& spec) {
     Register();
-    if (spec.buttons.empty()) spec.buttons.push_back({IDOK, L"OK", kDlgPrimary});
+    if (spec.buttons.empty()) spec.buttons.push_back({IDOK, L"Close", kDlgPrimary});
 
     ULONG_PTR gdiplus = 0;
     gp::GdiplusStartupInput gsi;
@@ -903,7 +919,7 @@ void ShowMessage(HWND owner, DlgIcon icon, const std::wstring& heading, const st
     d.heading = heading;
     d.text = text;
     d.note = note;
-    d.buttons = {{IDOK, L"OK", kDlgPrimary}};
+    d.buttons = {{IDOK, L"Close", kDlgPrimary}};
     d.cancelId = IDOK;
     ShowDialog(owner, d);
 }

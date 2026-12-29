@@ -79,8 +79,8 @@ QPushButton:disabled { color: $disabled; border-color: $line; }
 QPushButton[role="main"] { background: $fill; border-color: $fill; color: $onFill; font-weight: 600; }
 QPushButton[role="main"]:focus { border-color: $text; }
 QPushButton[role="danger"] { color: $bad; }
-QPushButton[role="link"] { border: 0; color: $accent; padding: @3px; text-align: left; }
-QPushButton[role="link"]:hover, QPushButton[role="link"]:focus { background: transparent; border: 0; padding: @3px; text-decoration: underline; }
+QPushButton[role="link"] { border: 0; color: $accent; padding: @3px 0; text-align: left; }
+QPushButton[role="link"]:hover, QPushButton[role="link"]:focus { background: transparent; border: 0; padding: @3px 0; text-decoration: underline; }
 QPushButton[role="link"]::menu-indicator { image: none; }
 QPushButton[role="tab"] { border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: $muted; padding: @12px @12px @9px @12px; }
 QPushButton[role="tab"]:hover { color: $text; background: transparent; }

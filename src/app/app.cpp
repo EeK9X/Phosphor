@@ -172,7 +172,7 @@ constexpr float kPanelY = 108;
 constexpr float kModelX = kMargin, kModelW = 240;
 constexpr float kModelRowY = 148, kModelRowH = 24;   // 24 since 0.23: seven rows in the space six had
 // Under the list: the shown model's name (with "Not selected" or Undo), its description, and the sample picture (0.18)
-constexpr float kModelInfoY = 346, kModelDescY = 368, kModelDescH = 36;
+constexpr float kModelInfoY = 342, kModelDescY = 362, kModelDescH = 36;
 constexpr float kPresetsLinkW = 72;   // "Presets" and its chevron, right of the "CRT model" title (0.20)
 constexpr float kSampleY = 404, kSampleH = 76, kSampleInsetW = 64, kSampleGap = 6;
 constexpr float kSetX = kModelX + kModelW + 12, kSetW = kWidth - kMargin - kSetX;   // 276, 420
@@ -1979,14 +1979,14 @@ void LayoutFilter() {
 
 // Options: General and In-game shortcuts on top, Appearance and Game profiles under them.
 // Appearance: a label above each choice (Theme, Text size), the controls the card's full width.
-constexpr float kUpperCardH = 292;      // General and In-game shortcuts (256 before 0.13, 268 before 0.16)
+constexpr float kUpperCardH = 308;      // General and In-game shortcuts
 // Options, General: six rows, seven in Experimental builds ("DirectX 8 and older").
-constexpr float kOptRowH = kExperimentalBuild ? 35 : 40;
+constexpr float kOptRowH = kExperimentalBuild ? 36 : 42;
 // The top of a row, or of a control of that height in its middle.
 constexpr float OptRowY(int row, float h = kOptRowH) { return 100 + row * kOptRowH + (kOptRowH - h) / 2; }
-constexpr float kKeyRowH = 37;   // Options, the in-game shortcuts
-constexpr float kLowerY = 60 + kUpperCardH + 16;   // 344: Appearance and Game profiles
-constexpr float kLowerCardH = 180;      // 204 before 0.16 (the Theme note became its tooltip)
+constexpr float kKeyRowsY = 114, kKeyRowH = 40;   // Options, the in-game shortcuts: 8 between the boxes
+constexpr float kLowerY = 60 + kUpperCardH + 16;   // Appearance and Game profiles
+constexpr float kLowerCardH = 164;
 void LayoutOptions() {
     constexpr float kSwitchX = kLeftX + kPad + 184;             // the wide controls
     constexpr float kOnOffX = kLeftX + kColW - kPad - 44;       // the switches, at the card's edge: the longest label needs the room
@@ -2015,22 +2015,22 @@ void LayoutOptions() {
 
     // Six shortcuts (0.43 added Hold to compare), rows kKeyRowH apart; Reset is a link on the heading's line.
     for (int i = 0; i < kHotkeyCount; ++i) {
-        g_widgets.push_back({kHotkeyIds[i], kKeyBox, Rc(kRightX + kColW - kPad - 128, 120 + i * kKeyRowH + 2, 128, kButtonH)});
-        AddLabel(kRightX + kPad, 120 + i * kKeyRowH, 160, kKeyRowH, kHotkeyIds[i]);
+        g_widgets.push_back({kHotkeyIds[i], kKeyBox, Rc(kRightX + kColW - kPad - 128, kKeyRowsY + i * kKeyRowH + (kKeyRowH - kButtonH) / 2, 128, kButtonH)});
+        AddLabel(kRightX + kPad, kKeyRowsY + i * kKeyRowH, 160, kKeyRowH, kHotkeyIds[i]);
     }
     g_widgets.push_back({W_KEY_RESET, kLink, Rc(kRightX + kColW - kPad - kWinResetW, 68, kWinResetW, 28)});
 
     {
-        Widget w{W_OPT_THEME, kSegmented, Rc(kLeftX + kPad, kLowerY + 64, kColW - 2 * kPad, kButtonH)};
+        Widget w{W_OPT_THEME, kSegmented, Rc(kLeftX + kPad, kLowerY + 61, kColW - 2 * kPad, kButtonH)};
         w.segments = 3;
         g_widgets.push_back(w);
     }
     {
-        Widget w{W_OPT_TEXTSIZE, kSlider, Rc(kLeftX + kPad, kLowerY + 132, kColW - 2 * kPad, kButtonH)};
+        Widget w{W_OPT_TEXTSIZE, kSlider, Rc(kLeftX + kPad, kLowerY + 121, kColW - 2 * kPad, kButtonH)};
         g_widgets.push_back(w);
-        AddLabel(kLeftX + kPad, kLowerY + 108, kColW - 2 * kPad - kWinResetW - 8, 20, W_OPT_TEXTSIZE);
+        AddLabel(kLeftX + kPad, kLowerY + 101, kColW - 2 * kPad - kWinResetW - 8, 20, W_OPT_TEXTSIZE);
         // 0.12: Reset window size, a link at the right end of the Text size label's line (the card has no spare height).
-        g_widgets.push_back({W_WIN_RESET, kLink, Rc(kLeftX + kColW - kPad - kWinResetW, kLowerY + 104, kWinResetW, 28)});
+        g_widgets.push_back({W_WIN_RESET, kLink, Rc(kLeftX + kColW - kPad - kWinResetW, kLowerY + 97, kWinResetW, 28)});
     }
     g_widgets.push_back({W_PROF_OPEN, kButton, Rc(kRightX + kPad, kLowerY + 96, 124, kButtonH)});
     g_widgets.push_back({W_PROF_CHANGE, kButton, Rc(kRightX + kPad + 136, kLowerY + 96, 124, kButtonH)});
@@ -2047,7 +2047,7 @@ constexpr float kCreditsH = 76;                     // what opening them adds to
 void LayoutAbout() {
     const float cw = kColW - 2 * kPad;
     g_widgets.push_back({W_SOURCE, kLink, Rc(kLeftX + kPad, 152, 92, 26)});
-    g_widgets.push_back({W_LICENSE, kLink, Rc(kLeftX + kPad + 108, 152, 60, 26)});
+    g_widgets.push_back({W_LICENSE, kLink, Rc(kLeftX + kPad + 100, 152, 60, 26)});
     g_widgets.push_back({W_SUPPORT, kButton, Rc(kLeftX + kPad, 196, 180, kButtonH)});
     g_widgets.push_back({W_CREDITS, kLink, Rc(kLeftX + kPad, kCreditsY + 4, cw, 32)});
     if (g_creditsOpen) g_widgets.push_back({W_NOTICES, kLink, Rc(kLeftX + kPad, kCreditsY + 82, 140, 26)});
@@ -2169,6 +2169,9 @@ void LayoutVideos() {
     g_widgets.push_back({W_VID_MPV, kButton, Rc(kMargin + 140, kVidButtonsY, 140, kButtonH)});
 }
 
+#ifdef PHOSPHOR_LAYOUT_CHECK
+const wchar_t* TipText(int id);
+#endif
 void Layout() {
     g_widgets.clear();
     g_labels.clear();
@@ -2184,6 +2187,14 @@ void Layout() {
     else if (g_tab == kTabVideos) LayoutVideos();
     else LayoutAbout();
     if (g_focus != W_NONE && !Find(g_focus)) g_focus = TabWidget(g_tab);   // the focused control went away
+#ifdef PHOSPHOR_LAYOUT_CHECK   // tests/text_check.h
+    std::vector<RECT> boxes;
+    for (const auto& w : g_widgets) {
+        if (w.kind == kSegmented || w.kind == kButton || w.kind == kKeyBox || w.kind == kDropdown) boxes.push_back(w.rc);
+        if (const wchar_t* tip = TipText(w.id)) CheckWords(tip, 20, L"a tooltip");
+    }
+    CheckGaps(boxes, g_scale, L"tab " + std::to_wstring(g_tab));
+#endif
 }
 
 const Widget* Find(int id) {
@@ -2693,9 +2704,9 @@ void PaintFilterText(HDC dc) {
     std::wstring desc = m == kModelCustom ? L"Your own values: change any mask, signal or color setting." : ModelDescription(m);
     if (m == kModelCustom && preset >= 0) {
         desc = Utf8ToWide(PresetAt(preset).description);
-        if (desc.empty()) desc = L"Saved preset. Changing a setting switches to Custom; the preset stays as saved.";
+        if (desc.empty()) desc = L"Saved preset. Changing a setting switches to Custom.";
     }
-    Text(dc, desc, Rc(dx, kModelDescY, dw, kModelDescH), g_fontBody, col::text, DT_WORDBREAK | DT_END_ELLIPSIS);
+    Text(dc, desc, Rc(dx, kModelDescY, dw, kModelDescH), g_fontBody, col::text, DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL);
     PaintSample(dc, m);
     Text(dc, L"Use the model's tube and bezel", Rc(dx, kModelShapeY, dw - 28 - 52, 40), g_fontBody, col::text, DT_WORDBREAK | DT_VCENTER);
     Text(dc, g_edit.modelShape ? L"On" : L"Off", Rc(kModelX + kModelW - kPad - 28, kModelShapeY, 28, 40), g_fontBody, col::muted,
@@ -2726,7 +2737,7 @@ void PaintFilterText(HDC dc) {
         }
     const wchar_t* note = IsVideoSection()     ? L"Used by every video player on the Videos tab. Saves automatically."
                           : IsDefaults()       ? L"Used by games without their own settings. Saves automatically."
-                          : g_hasProfile       ? L"Saved for this game. Changes save automatically."
+                          : g_hasProfile       ? L"Saves automatically for this game."
                           : Pending(g_section) ? L"Not saved yet."
                                                : L"Using the default settings.";
     float noteRight = kSetX + kSetW - kPad - 12;
@@ -2791,9 +2802,9 @@ void PaintOptionsText(HDC dc) {
 
     Heading(dc, L"In-game shortcuts", rx, 72, cw);
     const std::wstring note = !g_captureNote.empty() ? g_captureNote : L"Click a box, then press the new keys.";
-    Text(dc, note, Rc(rx, 96, cw, 22), g_fontSmall, g_captureNote.empty() ? col::muted : col::warn, kLine);
+    Text(dc, note, Rc(rx, 93, cw, 22), g_fontSmall, g_captureNote.empty() ? col::muted : col::warn, kLine);
     for (int i = 0; i < kHotkeyCount; ++i) {
-        Text(dc, HotkeyLabel(kHotkeyIds[i]), Rc(rx, 120 + i * kKeyRowH, 160, kKeyRowH), g_fontBody, col::text, kLine);
+        Text(dc, HotkeyLabel(kHotkeyIds[i]), Rc(rx, kKeyRowsY + i * kKeyRowH, 160, kKeyRowH), g_fontBody, col::text, kLine);
         if (const Widget* w = Find(kHotkeyIds[i])) {
             const bool cap = g_capture == kHotkeyIds[i];
             Text(dc, cap ? L"Press keys" : *HotkeyFor(kHotkeyIds[i]) ? HotkeyText(*HotkeyFor(kHotkeyIds[i])) : L"Not set", w->rc, cap ? g_fontBody : g_fontStrong,
@@ -2803,13 +2814,13 @@ void PaintOptionsText(HDC dc) {
     if (const Widget* w = Find(W_KEY_RESET)) Link(dc, w->id, w->rc, L"Reset shortcuts", true);
 
     Heading(dc, L"Appearance", lx, kLowerY + 12, cw);
-    Text(dc, L"Theme", Rc(lx, kLowerY + 40, cw, 20), g_fontBody, col::text, kLine);
+    Text(dc, L"Theme", Rc(lx, kLowerY + 38, cw, 20), g_fontBody, col::text, kLine);
     if (const Widget* w = Find(W_OPT_THEME)) DrawSegmentedText(dc, *w, kThemeLabels, g_theme);
-    Text(dc, L"Text size", Rc(lx, kLowerY + 108, cw, 20), g_fontBody, col::text, kLine);
+    Text(dc, L"Text size", Rc(lx, kLowerY + 101, cw, 20), g_fontBody, col::text, kLine);
     if (Find(W_OPT_TEXTSIZE)) {   // the chosen size, right after the label
         wchar_t buf[16];
         std::swprintf(buf, 16, L"%d%%", kTextSizes[TextSizeShown()]);
-        Text(dc, buf, Rc(lx + 72, kLowerY + 108, cw - 72, 20), g_fontStrong, col::text, kLine);
+        Text(dc, buf, Rc(lx + 72, kLowerY + 101, cw - 72, 20), g_fontStrong, col::text, kLine);
     }
     if (const Widget* w = Find(W_WIN_RESET)) Link(dc, w->id, w->rc, L"Reset window size", true);
 
@@ -2895,7 +2906,7 @@ void PaintVideosText(HDC dc) {
 
 void PaintAboutShapes(gp::Graphics& g) {
     Card(g, kLeftX, 60, kColW, kAboutH + (g_creditsOpen ? kCreditsH : 0));
-    Card(g, kRightX, 60, kColW, kAboutH);
+    Card(g, kRightX, 60, kColW, kAboutH + (g_creditsOpen ? kCreditsH : 0));
     HLine(g, kLeftX + kPad, kLeftX + kColW - kPad, kCreditsY - 4);
     for (const auto& w : g_widgets)
         if (w.kind == kButton) DrawButtonShape(g, w, false);
@@ -2907,9 +2918,9 @@ void PaintAboutShapes(gp::Graphics& g) {
 
 void PaintAboutText(HDC dc) {
     const float lx = kLeftX + kPad, rx = kRightX + kPad, cw = kColW - 2 * kPad;
-    Text(dc, L"Phosphor", Rc(lx, 74, cw, 32), g_fontName, col::text, kLine);
-    Text(dc, L"Version " PHOSPHOR_FULL_VERSION_WSTRING, Rc(lx, 104, cw, 22), g_fontBody, col::text, kLine);
-    Text(dc, L"\u00a9 2026 EeK9X", Rc(lx, 126, cw, 22), g_fontBody, col::muted, kLine);
+    Text(dc, L"Phosphor", Rc(lx, 67, cw, 32), g_fontName, col::text, kLine);
+    Text(dc, L"Version " PHOSPHOR_FULL_VERSION_WSTRING, Rc(lx, 100, cw, 22), g_fontBody, col::text, kLine);
+    Text(dc, L"\u00a9 2026 EeK9X", Rc(lx, 124, cw, 22), g_fontBody, col::muted, kLine);
     if (const Widget* w = Find(W_SOURCE)) Link(dc, w->id, w->rc, L"Source code", false);
     if (const Widget* w = Find(W_LICENSE)) Link(dc, w->id, w->rc, L"License", false);
     if (const Widget* w = Find(W_SUPPORT)) Text(dc, L"Support me on Ko-fi", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
@@ -3343,15 +3354,14 @@ void NotGamesDialog() {
     spec.heading = L"Programs that aren't games";
     auto fill = [](DlgSpec& sp) {
         const auto names = SplitNameList(g_notGames);
-        sp.text = names.empty() ? L"None yet. When the Games tab shows a program that isn't a game, click \u201cNot a game\u201d "
-                                  L"on its card and Phosphor won't show it again."
+        sp.text = names.empty() ? L"None yet. To hide a program, click \u201cNot a game\u201d on its card on the Games tab."
                                 : L"Phosphor never shows these as the game. Click one to show it again.";
         if (names.size() > 12)   // the dialog has room for 12: the rest come up as these are removed
-            sp.text += L" Showing 12 of " + std::to_wstring(names.size()) + L"; the others show as you remove these.";
+            sp.text += L" Showing 12 of " + std::to_wstring(names.size()) + L".";
         sp.choices.clear();
         for (size_t i = 0; i < names.size() && i < 12; ++i)
-            sp.choices.push_back({1000 + (int)i, names[i], L"Show it on the Games tab again"});
-        sp.note = L"Browsers, launchers, chat apps and Windows' own apps are never shown anyway.";
+            sp.choices.push_back({1000 + (int)i, names[i], L""});
+        sp.note = L"Browsers, launchers and chat apps are never shown.";
     };
     fill(spec);
     spec.buttons = {{IDOK, L"Close", kDlgPrimary}};
@@ -3577,12 +3587,11 @@ void ExportForMpv() {
         spec.text = L"mpv is in your list of players. Remove it there, or the CRT look is drawn twice.";
     spec.listTitle = L"Add this line to mpv.conf (it's on the clipboard):";
     spec.items = {line};
-    const std::wstring after = L"mpv then draws the CRT look itself, even with Phosphor closed. Export again after you change "
-                               L"the video look.";
+    const std::wstring after = L"mpv then draws the look itself. Export again after changing it.";
     if (already) {
         spec.listTitle = L"mpv.conf already has this line:";
         spec.note = L"Restart mpv to see the new look. " + after;
-        spec.buttons = {{IDOK, L"OK", kDlgPrimary}};
+        spec.buttons = {{IDOK, L"Close", kDlgPrimary}};
         spec.cancelId = IDOK;
     } else if (!conf.empty()) {
         spec.note = (confExists ? L"Phosphor can add it for you, at the end of " : L"Phosphor can create mpv.conf with this line: ") +
@@ -3590,7 +3599,7 @@ void ExportForMpv() {
         spec.buttons = {{1, confExists ? L"Add to mpv.conf" : L"Create mpv.conf", kDlgPrimary}, {IDCANCEL, L"Not now"}};
     } else {
         spec.note = L"Paste it into mpv.conf in mpv's settings folder. " + after;
-        spec.buttons = {{IDOK, L"OK", kDlgPrimary}};
+        spec.buttons = {{IDOK, L"Close", kDlgPrimary}};
         spec.cancelId = IDOK;
     }
     if (ShowDialog(g_hwnd, spec) != 1) return;
@@ -3810,7 +3819,7 @@ bool StorePreset(const Preset& p, const std::wstring& replace) {
     ReadPresets();
     if (!ok)
         ShowMessage(g_hwnd, DlgIcon::Error, L"Couldn't save the preset",
-                    L"Phosphor can't write to its presets folder.", PresetsDirW());
+                    L"Phosphor can't write to its presets folder. Check that it isn't read-only.", PresetsDirW());
     return ok;
 }
 
@@ -3833,7 +3842,7 @@ void SavePresetDialog() {
                                                        : std::wstring(L"My preset");
     DlgSpec d;
     d.heading = L"Save preset";
-    d.text = L"Use the current look on other games, or share it. Resolution and Shape aren't saved.";
+    d.text = L"Use this look on other games, or share it. Resolution and Shape aren't saved.";
     d.fields = {{kSaveName, L"Name", L"", name, (int)kPresetNameMax},
                 {kSaveDesc, L"Description", L"Optional", active >= 0 ? Utf8ToWide(Presets()[active].p.description) : L"",
                  (int)kPresetDescriptionMax},
@@ -3873,7 +3882,7 @@ bool ImportPresetBytes(const std::string& bytes, const std::wstring& fallbackNam
                         L"A Phosphor preset is a small text file, a few hundred bytes.", fallbackName);
         else
             ShowMessage(g_hwnd, DlgIcon::Warning, L"This isn't a Phosphor preset",
-                        L"The file isn't a Phosphor preset, or it's damaged.", fallbackName);
+                        L"It may be damaged. Get the file again, or choose another one.", fallbackName);
         return false;
     }
     Preset p = r.preset;
@@ -3892,10 +3901,10 @@ bool ImportPresetBytes(const std::string& bytes, const std::wstring& fallbackNam
     d.imageH = 76;
     std::wstring note = PresetByline(p);
     if (r.newerFormat)
-        note += (note.empty() ? L"" : L"\n") + std::wstring(L"Made with a newer Phosphor: settings this version doesn't have are skipped.");
+        note += (note.empty() ? L"" : L"\n") + std::wstring(L"Made with a newer Phosphor, so some settings are skipped.");
     if (PresetHasShape(p.look) && !g_edit.modelShape)
         note += (note.empty() ? L"" : L"\n") +
-                std::wstring(L"Includes its own tube and bezel. They show when \u201cUse the model's tube and bezel\u201d is on.");
+                std::wstring(L"Has its own tube and bezel, shown with \u201cUse the model's tube and bezel\u201d.");
     d.note = note;
     d.buttons = {{kImportUse, L"Add and use", kDlgPrimary}, {kImportAdd, L"Add to presets"}, {IDCANCEL, L"Cancel"}};
     d.defaultId = kImportUse;
@@ -3925,7 +3934,7 @@ std::wstring FileStem(const std::wstring& path) {
 void ImportPresetFile(const std::wstring& path) {
     WIN32_FILE_ATTRIBUTE_DATA fa{};
     if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fa) || (fa.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't open the file", L"Phosphor can't read this file.", path);
+        ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't open the file", L"Phosphor can't read this file. Close other programs that use it, then try again.", path);
         return;
     }
     if (fa.nFileSizeHigh || fa.nFileSizeLow > kPresetMaxBytes * 2) {
@@ -3988,7 +3997,7 @@ void ExportPreset(const PresetEntry& e) {
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT;
     if (!GetSaveFileNameW(&ofn)) return;
     if (!WriteBytes(file, WritePreset(e.p), false))
-        ShowMessage(DialogOwner(), DlgIcon::Error, L"Couldn't save the preset", L"Phosphor can't write to that folder.", file);
+        ShowMessage(DialogOwner(), DlgIcon::Error, L"Couldn't save the preset", L"Phosphor can't write to that folder. Choose another one.", file);
 }
 
 bool RenamePreset(const PresetEntry& e, std::wstring& newPath) {
@@ -4006,7 +4015,7 @@ bool RenamePreset(const PresetEntry& e, std::wstring& newPath) {
     if (!ResolvePresetName(p, replace, e.path)) return false;
     const std::wstring path = replace.empty() ? PresetPathFor(p.name) : replace;
     if (!WritePresetFile(path, p)) {
-        ShowMessage(DialogOwner(), DlgIcon::Error, L"Couldn't rename the preset", L"Phosphor can't write to its presets folder.",
+        ShowMessage(DialogOwner(), DlgIcon::Error, L"Couldn't rename the preset", L"Phosphor can't write to its presets folder. Check that it isn't read-only.",
                     PresetsDirW());
         ReadPresets();
         return false;
@@ -4041,8 +4050,7 @@ bool PresetDetails(std::wstring path) {   // true: the preset was used (close th
         if (e.downloaded) {   // from the preset library: kept as published, so no Rename; Remove instead of Delete
             d.links = {{kPresetCopy, L"Copy as text"}, {kPresetDelete, L"Remove"}};
             d.note = (d.note.empty() ? L"" : d.note + L"\n\n") +
-                     std::wstring(L"Downloaded from Phosphor's preset library. To change it, use it, adjust the settings, "
-                                  L"then save them as your own preset.");
+                     std::wstring(L"Downloaded. To change it, use it, then save your own version.");
         } else {
             d.links = {{kPresetCopy, L"Copy as text"}, {kPresetRename, L"Rename"}, {kPresetDelete, L"Delete"}};
         }
@@ -4071,7 +4079,7 @@ bool PresetDetails(std::wstring path) {   // true: the preset was used (close th
                         L"Get new presets won't add it again unless you ask. Your own presets are not changed.", L"Remove")) {
                 if (!RemoveLibraryPreset(e.path))
                     ShowMessage(DialogOwner(), DlgIcon::Error, L"Couldn't remove the preset",
-                                L"Phosphor can't write to its presets folder.", LibraryDir());
+                                L"Phosphor can't write to its presets folder. Check that it isn't read-only.", LibraryDir());
                 MirrorBackup();
                 ReadPresets();
                 InvalidateRect(g_hwnd, nullptr, FALSE);
@@ -4365,15 +4373,14 @@ void ShowLibraryResult(const LibraryResult& r) {
         ? PresetCount((size_t)r.needsNewer, L"more preset") + (r.needsNewer == 1 ? L" needs" : L" need") +
               L" a newer Phosphor. Update it on the Games tab."
         : L"";
-    const std::wstring own = L"Presets hold settings only and come from Phosphor's own library. Your own presets are never changed.";
+    const std::wstring own = L"Presets only hold settings. Your own are never changed.";
     DlgSpec d;
     std::vector<LibraryItem> chosen;
     if (fresh.empty() && updated.empty()) {
         d.icon = DlgIcon::Info;
         d.heading = L"No new presets right now";
         d.text = L"You have every preset in Phosphor's library." + (newer.empty() ? L"" : L"\n\n" + newer);
-        d.note = own;
-        d.buttons = {{IDOK, L"OK", kDlgPrimary}};
+        d.buttons = {{IDOK, L"Close", kDlgPrimary}};
         d.cancelId = IDOK;
         if (!removed.empty()) d.links = {{kLibraryBringBack, L"Bring back " + PresetCount(removed.size(), L"preset") + L" you removed"}};
         if (ShowDialog(g_hwnd, d) != kLibraryBringBack) return;
@@ -4420,12 +4427,11 @@ void ShowLibraryResult(const LibraryResult& r) {
     if (ok) CountNewPresets(r);
     InvalidateRect(g_hwnd, nullptr, FALSE);
     if (!ok) {
-        ShowMessage(g_hwnd, DlgIcon::Error, L"Couldn't save the presets", L"Phosphor can't write to its presets folder.",
+        ShowMessage(g_hwnd, DlgIcon::Error, L"Couldn't save the presets", L"Phosphor can't write to its presets folder. Check that it isn't read-only.",
                     LibraryDir());
         return;
     }
-    ShowMessage(g_hwnd, DlgIcon::Success, chosen.size() == 1 ? L"Preset added" : L"Presets added",
-                chosen.size() == 1 ? L"It's in Browse presets, marked Downloaded." : L"They're in Browse presets, marked Downloaded.");
+    BrowsePresetsWindow(false);   // they are in it, marked Downloaded
 }
 
 // The daily check, or a look while the presets list opens: the button turns blue when there is something new. Silent
@@ -4463,8 +4469,8 @@ void GetNewPresets() {
 }
 
 void PresetsButton() {
-    if (g_presetsNew > 0 || !PresetTotal()) return GetNewPresets();
     if (IsVideoSection()) Select(L"default", L"");   // still selected from the CRT filter tab; no row here shows it
+    if (g_presetsNew > 0 || !PresetTotal()) return GetNewPresets();
     BrowsePresetsWindow(false);
 }
 
@@ -4842,7 +4848,7 @@ void Activate(int id, int x) {
     else if (id == W_LICENSE || id == W_NOTICES) {
         const std::wstring file = OwnDir() + (id == W_LICENSE ? L"\\LICENSE.txt" : L"\\THIRD-PARTY-NOTICES.txt");
         if ((INT_PTR)ShellExecuteW(g_hwnd, L"open", file.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32)
-            ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't open the file", file);
+            ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't open the file", L"Open it from Phosphor's folder instead.", file);
     }
     else if (id == W_OPT_CLOSE) {
         g_closeToTray = (x - w->rc.left) * 2 < (w->rc.right - w->rc.left);
@@ -4978,7 +4984,7 @@ void CheckForUpdates() {
 // Check at startup (About): a switch, on by default. Turning it off keeps the last check's date.
 void SetAutoCheck(bool on) {
     if (!SetAutoCheckEnabled(on))
-        ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't save this", L"Phosphor can't write to its Data folder.");
+        ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't save this", L"Phosphor can't write to its Data folder. Check that it isn't read-only.");
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -5006,7 +5012,7 @@ void SetChannel(bool experimental) {
         if (ShowDialog(g_hwnd, d) != IDOK) return;
     }
     if (!SetExperimentalChannel(experimental)) {
-        ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't save this", L"Phosphor can't write to its Data folder.");
+        ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't save this", L"Phosphor can't write to its Data folder. Check that it isn't read-only.");
         return;
     }
     g_updVersion.clear();   // the other channel's
@@ -5040,7 +5046,7 @@ void OnUpdateResult(UpdateResult* r) {
             d.text = std::wstring(L"You have ") + PHOSPHOR_VERSION_WSTRING L" (Stable). This installs the Experimental build" +
                      (r->version == PHOSPHOR_VERSION_WSTRING ? L" of the same version" : L"") +
                      L", which adds features that are still being tested.";
-        if (r->channelSwitch && !r->experimental) d.text += L" Experimental features are turned off first. Your settings are kept.";
+        if (r->channelSwitch && !r->experimental) d.text += L" Experimental features are turned off first.";
         if (r->noExperimental) d.text += std::wstring(L" ") + NoExperimentalText();   // 0.32
         d.listTitle = L"What's new";
         d.items = NoteItems(r->notes);
@@ -5127,15 +5133,15 @@ const wchar_t* TipText(int id) {
     case W_GAME_PICK: return g_videosOn ? L"The default settings, the video look, or one game's own." : L"The default settings, or one game's own.";
     case W_LINES:
         if (IsVideoSection()) return L"480p suits most videos. 288p and 576p are for European TVs.";
-        return L"The lines of the game's console or computer. Keep it at 240p or 480p for 3D games too, and raise the emulator's own resolution instead.";
+        return L"The lines of the game's console. For 3D games keep 240p or 480p and raise the emulator's resolution.";
     case W_CONTENT: return L"3D smooths edges. Pixel art keeps pixels crisp, for sprite games.";
     case W_MASK: return L"The tube's color pattern\nGrille: Trinitron, PVM and BVM. Slot: arcade monitors and many TVs. Dot: most home TVs.";
-    case W_MASKSIZE: return L"Screen pixels per color group\nOn a 4K screen: 2\u20133 for studio monitors, 4 for TVs, 6 for a coarse look.";
+    case W_MASKSIZE: return L"Screen pixels per color group\nAt 4K: 2\u20133 for studio monitors, 4 for TVs, 6 for a coarse look.";
     case W_SCAN: return L"How dark the gaps between the lines are.";
     case W_MASKSTR: return L"Higher looks more like a CRT, but darker.";
     case W_HIGHLIGHT: return L"Higher keeps the pattern in near-white areas too.";
     case W_HDR:
-        return L"Keeps the picture bright under the mask and scanlines. For DirectX 11 and 12. Windows HDR turns on and off by itself.";
+        return L"Keeps the picture bright under the mask. DirectX 11 and 12 only. Windows HDR turns on and off by itself.";
     case W_MASK_SOFT: return L"Keeps the stripes visible in bright areas. Grille only.";
     case W_TATE: return L"For vertical arcade games. The scanlines run top to bottom.";
     case W_COMPOSITE: return L"Rainbows and blended dithering, as over a composite cable. Pick the game's console.";
@@ -5150,7 +5156,7 @@ const wchar_t* TipText(int id) {
     case W_HDR_WHITE: return L"For games in their own HDR. Set it to the game's paper white or UI brightness.";
     case W_BEZEL: return L"A frame around the picture that reflects it.";
     case W_BEZEL_COLOR: return L"Black stays fully off on an OLED screen. Dark gray catches a little light.";
-    case W_BEZEL_EXT: return L"Picture size\nFull: the bezel shows where there is room. Fit bezel: the picture shrinks to show all of it. Fill bars: the bezel fills the side bars.";
+    case W_BEZEL_EXT: return L"Picture size\nFull: the bezel shows where there's room. Fit bezel: shrinks the picture. Fill bars: fills the side bars.";
     case W_BEZEL_GLOW: return L"Light from the picture on the border inside the bezel.";
     case W_MODEL_SHAPE: return L"Picking a CRT model also sets its screen curve and bezel.";
     case W_SHAPE: return L"Auto finds black bars by itself. Stretch to 4:3 fixes games that look too wide or too narrow.";
@@ -5182,7 +5188,7 @@ const wchar_t* TipText(int id) {
     case W_VID_SCREEN: return L"Phosphor filters a copy of the screen and goes into no app.";
     case W_VID_MPV: return L"Saves the video look as a shader, so mpv draws it without Phosphor. Export again after changing the look.";
     case W_VID_ADD: return L"Pick the player's .exe file.";
-    case W_OPT_OLED: return L"Moves the picture by 1 pixel a minute, so an OLED screen wears evenly. Turn it off if your screen already does this.";
+    case W_OPT_OLED: return L"Moves the picture by 1 pixel a minute, so an OLED screen wears evenly. Some screens do this themselves.";
     case W_CURVE: return L"0% is a flat screen.";
     case W_OPT_TRAYSTART: return L"Needs Start with Windows.";
     case W_OPT_NOTGAMES: return L"Programs you marked \u201cNot a game\u201d on the Games tab.";

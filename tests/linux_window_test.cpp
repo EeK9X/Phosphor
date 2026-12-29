@@ -278,7 +278,7 @@ void TestFilter(Window& w) {
     }
     Settle();
     Check(!composite && Find<QComboBox>(&w, "Real composite"), "Real composite shows up with a composite cable only");
-    OnDialog([](QDialog* d) { Press(d, "mainReset"); });
+    OnDialog([](QDialog* d) { Press(d, "dangerReset"); });
     Press(&w, "Factory reset");
     Settle(100);
     Check(SameLook(w.Edit().Look(), FactorySettings()), "Factory reset goes back to how Phosphor came");

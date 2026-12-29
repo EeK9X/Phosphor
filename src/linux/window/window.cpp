@@ -177,11 +177,12 @@ struct Dialog : QDialog {
         box->addWidget(Text(title, "title"));
     }
     // The first button is the one Enter presses.
-    void Buttons(const std::vector<std::pair<QString, int>>& buttons) {
+    // deletes: the first button is red, and Enter means the last one, Cancel.
+    void Buttons(const std::vector<std::pair<QString, int>>& buttons, bool deletes = false) {
         std::vector<QWidget*> row;
         for (const auto& [text, code] : buttons) {
-            auto* b = Button(text, row.empty() ? "main" : "", [this, code = code] { done(code); });
-            b->setDefault(row.empty());
+            auto* b = Button(text, !row.empty() ? "" : deletes ? "danger" : "main", [this, code = code] { done(code); });
+            b->setDefault(deletes ? row.size() + 1 == buttons.size() : row.empty());
             row.push_back(b);
         }
         box->addWidget(Flow(row));
@@ -444,7 +445,7 @@ void Window::Footer() {
         l->addLayout(row);
     } else {
         std::vector<QWidget*> hints = {Text("In a game", "muted", false)};
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 3; ++i) {
             if (!(edit_.Keys().*kKeys[i].key)) continue;
             auto* w = new QWidget;
             auto* h = new QHBoxLayout(w);
@@ -614,7 +615,7 @@ void Window::RemoveGameDialog() {
     const auto it = std::find_if(games.begin(), games.end(), [&](const auto& g) { return g.exe == picked_; });
     if (it == games.end()) return;
     if (!Ask("Remove " + Q(it->name) + "?",
-             "This deletes its look. The game keeps starting with Phosphor until you take the line out of its Launch Options in Steam.", "Remove"))
+             "This deletes its look. To stop starting it with Phosphor, take the line out of its Steam Launch Options.", "Remove"))
         return;
     const std::string exe = picked_;
     picked_.clear();
@@ -744,8 +745,8 @@ void Window::PageRows(QVBoxLayout* card) {
         const int now = ResolutionIndex(s, false);
         auto* d = MakeDropdown("Resolution", items, now, [=](int i) { change(false, [i](Settings& n) { ApplyResolution(n, false, i); }); });
         if (now < 0) d->setPlaceholderText(QString::fromStdWString(ResolutionText(s, false)));
-        add(Row("Resolution", d, "The lines of the game's console or computer. Keep it at 240p or 480p for 3D games too, and raise the "
-                                 "emulator's own resolution instead."));
+        add(Row("Resolution", d, "The lines of the game's console. For 3D games keep 240p or 480p and raise the "
+                                 "emulator's resolution."));
         add(Row("Game type", Segments("Game type", {"3D", "Pixel art"}, s.decimateX ? 1 : 0, [=](int i) {
             change(false, [i](Settings& n) { n.decimateX = i == 1; n.lineAverage = i == 0; });
         }), "3D smooths edges. Pixel art keeps pixels crisp, for sprite games."));
@@ -766,7 +767,7 @@ void Window::PageRows(QVBoxLayout* card) {
                 "Grille: Trinitron, PVM and BVM. Slot: arcade monitors and many TVs. Dot: most home TVs."));
         add(Row("Mask size", Segments("Mask size", {"2 px", "3 px", "4 px", "6 px"}, size, [=](int i) {
             change(true, [i](Settings& n) { n.maskSize = kMaskSizes[i]; });
-        }, s.mask != 0), "Screen pixels per color group. On a 4K screen: 2 to 3 for studio monitors, 4 for TVs, 6 for a coarse look.", s.mask != 0));
+        }, s.mask != 0), "Screen pixels per color group. At 4K: 2 or 3 for studio monitors, 4 for TVs, 6 for coarse.", s.mask != 0));
         slider(kMaskStrength, s.mask != 0);
         slider(kHighlights, s.mask != 0);
         add(Row("Soft stripes", MakeSwitch("Soft stripes", s.maskSoft, [=](bool on) { change(true, [on](Settings& n) { n.maskSoft = on; }); }),
@@ -823,7 +824,7 @@ void Window::PageRows(QVBoxLayout* card) {
         }, on), "Black stays fully off on an OLED screen. Dark gray catches a little light.", on));
         add(Row("Picture size", Segments("Picture size", {"Full", "Fit bezel", "Fill bars"}, s.bezelExtended ? 2 : s.bezelFit ? 1 : 0, [=](int i) {
             change(false, [i](Settings& n) { n.bezelFit = i == 1; n.bezelExtended = i == 2; });
-        }, on), "Full: the bezel shows where there is room. Fit bezel: the picture shrinks to show all of it. Fill bars: the bezel fills the side bars.", on));
+        }, on), "Full: the bezel shows where there's room. Fit bezel: shrinks the picture. Fill bars: fills the side bars.", on));
         slider(kBezelWidth, on);
         slider(kReflection, on);
         slider(kEdgeGlow, on);
@@ -874,8 +875,8 @@ void Window::FilterTab(QVBoxLayout* page) {
     const bool defaults = edit_.Selected().empty();
     auto* bottom = new QHBoxLayout;
     bottom->setSpacing(Px(12));
-    bottom->addWidget(Text(defaults ? "Used by games without their own settings. Changes save automatically."
-                           : edit_.HasOwn() ? "Saved for this game. Changes save automatically."
+    bottom->addWidget(Text(defaults ? "Used by games without their own settings. Saves automatically."
+                           : edit_.HasOwn() ? "Saves automatically for this game."
                                             : "Uses the default settings until you change something.", "caption"), 1);
     if (defaults || edit_.HasOwn())
         bottom->addWidget(Button(defaults ? "Factory reset" : "Use defaults", "", [this, defaults] {
@@ -955,7 +956,7 @@ bool Window::BrowsePresets() {
         if (clean.empty()) return;
         const int taken = edit_.FindPreset(clean);
         if (taken >= 0 && taken != i) Tell("This name is taken", "Another preset is called \"" + Q(clean) + "\".");
-        else if (!edit_.Rename(i, clean)) Tell("Couldn't rename the preset", "Phosphor can't write to " + Q(PresetsDir()) + ".");
+        else if (!edit_.Rename(i, clean)) Tell("Couldn't rename the preset", "Phosphor can't write to " + Q(PresetsDir()) + ". Check that it isn't read-only.");
         fill(edit_.FindPreset(clean));
     });
     auto* remove = Button("Delete", "", [=, this] {
@@ -1009,14 +1010,14 @@ bool Window::StorePreset(Preset p) {
         if (pick == 1) p.name = edit_.FreeName(p.name);
     }
     if (edit_.Store(p)) return true;
-    Tell("Couldn't save the preset", "Phosphor can't write to " + Q(PresetsDir()) + ".");
+    Tell("Couldn't save the preset", "Phosphor can't write to " + Q(PresetsDir()) + ". Check that it isn't read-only.");
     return false;
 }
 
 void Window::SavePreset() {
     const int active = edit_.ActivePreset();
     Dialog d(this, "Save preset");
-    d.box->addWidget(Text("Saves this look so you can use it on other games or share it. Resolution and Shape stay with each game."));
+    d.box->addWidget(Text("Use this look on other games, or share it. Resolution and Shape aren't saved."));
     const auto field = [&](const char* label, const QString& text, size_t max) {
         d.box->addWidget(Text(label));
         auto* e = new QLineEdit(text);
@@ -1043,9 +1044,9 @@ void Window::SavePreset() {
 
 void Window::ImportPreset(const QString& path) {
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return Tell("Couldn't open the file", "Phosphor can't read " + path + ".");
+    if (!f.open(QIODevice::ReadOnly)) return Tell("Couldn't open the file", "Phosphor can't read " + path + ". Close other programs that use it, then try again.");
     const PresetRead r = ReadPreset(f.read(kPresetMaxBytes * 2 + 1).toStdString(), PHOSPHOR_VERSION_STRING, QFileInfo(path).completeBaseName().toStdString());
-    if (!r.ok()) return Tell("This isn't a Phosphor preset", "The file isn't a Phosphor preset, or it's damaged.");
+    if (!r.ok()) return Tell("This isn't a Phosphor preset", "It may be damaged. Get the file again, or choose another one.");
     if (r.needsNewer) return Tell("This preset needs a newer Phosphor", "It needs Phosphor " + Q(r.preset.minVersion) + " or newer.");
     Dialog d(this, "Import \"" + Q(r.preset.name) + "\"?");
     d.box->addWidget(Text(r.preset.description.empty() ? "A preset of CRT settings." : Q(r.preset.description)));
@@ -1065,7 +1066,7 @@ void Window::ExportPreset(Preset p) {
     if (path.isEmpty()) return;
     QFile f(path);
     const QByteArray text = QByteArray::fromStdString(WritePreset(p));
-    if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size()) Tell("Couldn't save the preset", "Phosphor can't write to that folder.");
+    if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size()) Tell("Couldn't save the preset", "Phosphor can't write to that folder. Choose another one.");
 }
 
 void Window::GetPresets() {
@@ -1084,7 +1085,7 @@ void Window::GetPresets() {
         }
         const int n = (int)found.files.size();
         if (!Ask(QString("Add %1 new preset%2?").arg(n).arg(n == 1 ? "" : "s"), "They come from Phosphor's page on GitHub and only hold CRT settings.", "Add")) return;
-        if (!edit_.AddDownloaded(found.files, version, today)) return Tell("Couldn't save the presets", "Phosphor can't write to " + Q(PresetsDir()) + ".");
+        if (!edit_.AddDownloaded(found.files, version, today)) return Tell("Couldn't save the presets", "Phosphor can't write to " + Q(PresetsDir()) + ". Check that it isn't read-only.");
         newPresets_ = 0;
         if (BrowsePresets()) Show(kFilter);   // the look is there
     });
@@ -1238,7 +1239,7 @@ void Window::UninstallDialog() {
         about->setText(on ? "Deletes the program and leaves the Data folder." : "Deletes the program and the Data folder with your settings and presets.");
     })));
     d.box->addWidget(about);
-    d.Buttons({{"Uninstall", 1}, {"Cancel", 0}});
+    d.Buttons({{"Uninstall", 1}, {"Cancel", 0}}, true);
     if (d.Run() != 1) return;
     poll_.stop();
     if (Uninstall(folder_, keep)) {
@@ -1349,7 +1350,7 @@ void Window::AboutTab(QVBoxLayout* page) {
 bool Window::Ask(const QString& title, const QString& text, const QString& yes) {
     Dialog d(this, title);
     d.box->addWidget(Text(text));
-    d.Buttons({{yes, 1}, {"Cancel", 0}});
+    d.Buttons({{yes, 1}, {"Cancel", 0}}, yes != "Add");
     return d.Run() == 1;
 }
 

@@ -10,6 +10,7 @@ right under its heading.
 - New button there: Browse presets opens your presets with a picture of each. It turns blue when there are new ones to add.
 - The daily check looks for new presets too, once you have added some from the library. Nothing is added until you click.
 - The CRT filter tab also shows the shortcut for Hold to compare.
+- More room between the shortcut boxes on the Options tab, and shorter text in dialogs and tooltips.
 
 ## 0.51.0
 - Check for updates is now on the Games tab. It turns blue and says "Update to" when a new version is out.

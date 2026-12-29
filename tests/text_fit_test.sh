@@ -48,9 +48,9 @@ settled() {   # waits until the page is drawn to the end: no new text for a seco
     local n=-1 now
     for _ in $(seq 30); do now=$(wc -l < "$LOG"); [ "$now" = "$n" ] && return; n=$now; sleep 1; done
 }
-fits() {   # $1 name, $2 what counts as cut off (default: also a line that ends in an ellipsis), $3 texts expected at least
+fits() {   # $1 name, $2 what counts as cut off (default: also a line that ends in an ellipsis), $3 texts expected at least; layout faults always count
     settled
-    check "$1: every text fits ($(wc -l < "$LOG") texts)" "[ \$(wc -l < '$LOG') -gt ${3:-100} ] && ! grep -E '^(${2:-CUT|DOTS}) ' '$LOG' | sed 's/^/    /' | grep ."
+    check "$1: every text fits ($(wc -l < "$LOG") texts)" "[ \$(wc -l < '$LOG') -gt ${3:-100} ] && ! grep -E '^(${2:-CUT|DOTS}|LAYOUT) ' '$LOG' | sed 's/^/    /' | grep ."
 }
 ini() { printf "[app]\r\ntext_size=$SIZE\r\nvideos=1\r\n$1" > "$OUT/app/Data/phosphor.ini"; }
 
@@ -96,5 +96,26 @@ for SIZE in ${SIZES:-100 70 150}; do
     fi
     quit
 done
+
+# The dialogs a person meets first and last, and those with text boxes or rows to click.
+dialog() {   # $1 name, $2 text to wait for, $3 button
+    drive Phosphor expect "$2" "$3" > "$OUT/dialog.txt"
+    check "the $1 dialog opens" "grep -qF \"$2\" '$OUT/dialog.txt'"
+}
+plain() { (cd "$OUT/app" && PHOSPHOR_TEST_TEXT_LOG="Z:$(echo "$LOG" | tr '/' '\\\\')" wine Phosphor.exe "$@" >/dev/null 2>&1 &); }
+LOG="$OUT/dialogs.log"; : > "$LOG"
+rm -rf "$OUT/app/Data"
+plain
+dialog "first start" "How should Phosphor keep its settings?" 101
+dialog "settings copy" "Keep a copy of your settings?" 300
+drawn "Your games"
+click 714 66
+drive - send 9100 >/dev/null
+dialog "Save preset" "Save preset" 2
+quit
+plain --uninstall
+dialog Uninstall "Uninstall Phosphor?" 2
+fits "the first start, Save preset and Uninstall dialogs" CUT 30
+quit
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail
