@@ -39,14 +39,14 @@ drive - resize 1900 1800 >/dev/null; sleep 2
 cw=$(drive - size | sed -n 's/client \([0-9]*\)x.*/\1/p')
 check "the window was made smaller ($cw px)" "[ '${cw:-0}' -lt 2520 ]"
 shot 2b-options-dragged
-drive - click $(( 300 * cw / 840 )) $(( 474 * cw / 840 )) >/dev/null; sleep 2   # Reset window size link
+drive - click $(( 300 * cw / 840 )) $(( 495 * cw / 840 )) >/dev/null; sleep 2   # Reset window size link
 drive - size > "$OUT/size-reset.txt"
 check "Reset window size: back to 2520 px wide" "grep -q 'client 2520x' '$OUT/size-reset.txt'"
 # Text size is a slider with 5 stops (0.34): 70, 85, 100 (default, the middle), 125, 150%. Click every stop.
-# At a window zoom z (percent), the stops are at x = (150 + 207.25 * index) * z / 100 and y = 1512 * z / 100.
+# At a window zoom z (percent), the stops are at x = (150 + 207.25 * index) * z / 100 and y = 1563 * z / 100.
 zoom=100
 stop() {   # index percent: click the stop, check what is saved and how wide the window became
-    drive - click $(( (150 * 100 + 20725 * $1) * zoom / 10000 )) $(( 1512 * zoom / 100 )) >/dev/null; sleep 2
+    drive - click $(( (150 * 100 + 20725 * $1) * zoom / 10000 )) $(( 1563 * zoom / 100 )) >/dev/null; sleep 2
     drive - size > "$OUT/size-stop$1.txt"
     check "stop $(( $1 + 1 )) of 5 ($2%) is saved" "grep -q '^text_size=$2' '$OUT/app/Data/phosphor.ini'"
     check "$2%: $(( 2520 * $2 / 100 )) px wide" "grep -q 'client $(( 2520 * $2 / 100 ))x' '$OUT/size-stop$1.txt'"

@@ -1996,16 +1996,16 @@ void LayoutOptions() {
     AddLabel(kLeftX + kPad, OptRowY(2), 176, kOptRowH, W_OPT_NOTGAMES);
     g_widgets.push_back({W_OPT_VIDEOS, kSwitch, Rc(kOnOffX, OptRowY(3, 24), 44, 24)});
     AddLabel(kLeftX + kPad, OptRowY(3), 176, kOptRowH, W_OPT_VIDEOS);
+    if (kExperimentalBuild) {
+        g_widgets.push_back({W_OPT_OLDGAMES, kSwitch, Rc(kOnOffX, OptRowY(4, 24), 44, 24)});
+        AddLabel(kLeftX + kPad, OptRowY(4), 244, kOptRowH, W_OPT_OLDGAMES);
+    }
     // Last, so that "Start in the tray", shown while Start with Windows is on, moves no other row.
     g_widgets.push_back({W_OPT_STARTUP, kSwitch, Rc(kOnOffX, OptRowY(kOptStartupRow, 24), 44, 24)});
     AddLabel(kLeftX + kPad, OptRowY(kOptStartupRow), 176, kOptRowH, W_OPT_STARTUP);
     if (StartsWithWindows()) {
         g_widgets.push_back({W_OPT_TRAYSTART, kSwitch, Rc(kOnOffX, OptRowY(kOptStartupRow + 1, 24), 44, 24)});
         AddLabel(kLeftX + kPad + 24, OptRowY(kOptStartupRow + 1), 152, kOptRowH, W_OPT_TRAYSTART);
-    }
-    if (kExperimentalBuild) {
-        g_widgets.push_back({W_OPT_OLDGAMES, kSwitch, Rc(kOnOffX, OptRowY(4, 24), 44, 24)});
-        AddLabel(kLeftX + kPad, OptRowY(4), 244, kOptRowH, W_OPT_OLDGAMES);
     }
 
     // Six shortcuts (0.43 added Hold to compare), rows kKeyRowH apart; Reset is a link on the heading's line.

@@ -46,6 +46,10 @@ static HWND WaitDialog(const wchar_t* title) {
 // Phosphor's dialogs copy their text to the clipboard on WM_COPY.
 static std::wstring DialogText(HWND dlg) {
     std::wstring s;
+    if (OpenClipboard(nullptr)) {   // else a window that doesn't answer yet would give the text of the one before it
+        EmptyClipboard();
+        CloseClipboard();
+    }
     SendMessageW(dlg, WM_COPY, 0, 0);
     if (!OpenClipboard(nullptr)) return s;
     if (HANDLE h = GetClipboardData(CF_UNICODETEXT))

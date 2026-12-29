@@ -92,7 +92,7 @@ drive - send 9101 >/dev/null
 drive "Import a Phosphor preset" save-as "$(winpath "$OUT/files/shared.phosphor")" >/dev/null
 OUTTXT=$(expect "Shadow mask, soft glow" 0)
 check "the import question shows the description and author" "echo \"\$OUTTXT\" | grep -q 'By Someone'"
-check "the import question mentions its tube and bezel" "echo \"\$OUTTXT\" | grep -q 'Includes its own tube and bezel'"
+check "the import question mentions its tube and bezel" "echo \"\$OUTTXT\" | grep -q 'Has its own tube and bezel'"
 shot 4-import-dialog
 drive Phosphor button 430 >/dev/null
 waitfile "$P/Shared one.phosphor"; sleep 1
