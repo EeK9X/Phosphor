@@ -862,11 +862,11 @@ void CloseStatus() {
     g_statusValid = false;
 }
 
+std::wstring StatusName(DWORD pid) { return L"Local\\PhosphorStatus-" + std::to_wstring(pid); }
+
 bool OpenStatus(DWORD pid) {
     if (g_status) return true;
-    wchar_t name[64];
-    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
-    g_statusMap = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
+    g_statusMap = OpenFileMappingW(FILE_MAP_READ, FALSE, StatusName(pid).c_str());
     if (!g_statusMap) return false;
     g_status = (const StatusBlock*)MapViewOfFile(g_statusMap, FILE_MAP_READ, 0, 0, 0);
     if (!g_status || g_status->magic != 0x534F4850) {
@@ -998,7 +998,7 @@ void DropHdrPlayer() {
     g_hdrPlayer = 0;
 }
 
-// The players or their HDR were turned off in Phosphor.
+// The player closed or needs HDR no more, or the players or their HDR were turned off in Phosphor.
 void PlayerHdrOff() {
     if (!g_hdrPlayer) return;
     DropHdrPlayer();
@@ -1009,9 +1009,7 @@ void PlayerHdrOff() {
 void NotePlayerHdr(DWORD pid) {
     if (g_hdrPlayer && g_hdrPlayer != pid) return;
     uint32_t hdr = kHdrOff;
-    wchar_t name[64];
-    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
-    if (HANDLE map = OpenFileMappingW(FILE_MAP_READ, FALSE, name)) {
+    if (HANDLE map = OpenFileMappingW(FILE_MAP_READ, FALSE, StatusName(pid).c_str())) {
         if (const auto* st = (const StatusBlock*)MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0)) {
             if (st->magic == 0x534F4850 && st->version >= 4) hdr = __atomic_load_n(&st->hdr, __ATOMIC_ACQUIRE);
             UnmapViewOfFile(st);
@@ -1021,19 +1019,16 @@ void NotePlayerHdr(DWORD pid) {
     const bool wanted = PlayersActive() && HdrStateWanted(hdr);   // "Filter video players" off: Windows HDR goes back too
     if (wanted == (g_hdrPlayer != 0)) return;
     if (wanted && !LoadVideoSettings().hdrOutput) return;   // turned off a moment ago
-    if (g_hdrPlayer) {
+    if (g_hdrPlayer) return PlayerHdrOff();
+    g_hdrPlayerProc = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!g_hdrPlayerProc) return;   // nothing would turn HDR off when it closes
+    if (!RegisterWaitForSingleObject(&g_hdrPlayerWait, g_hdrPlayerProc, OnProcessExit, (PVOID)(uintptr_t)pid, INFINITE,
+                                     WT_EXECUTEONLYONCE)) {
+        g_hdrPlayerWait = nullptr;
         DropHdrPlayer();
-    } else {
-        g_hdrPlayerProc = OpenProcess(SYNCHRONIZE, FALSE, pid);
-        if (!g_hdrPlayerProc) return;   // nothing would turn HDR off when it closes
-        if (!RegisterWaitForSingleObject(&g_hdrPlayerWait, g_hdrPlayerProc, OnProcessExit, (PVOID)(uintptr_t)pid, INFINITE,
-                                         WT_EXECUTEONLYONCE)) {
-            g_hdrPlayerWait = nullptr;
-            DropHdrPlayer();
-            return;
-        }
-        g_hdrPlayer = pid;
+        return;
     }
+    g_hdrPlayer = pid;
     SyncWindowsHdr();
 }
 
@@ -1108,9 +1103,7 @@ void MaybeLoadDx(const ProcInfo& p) {
 }
 
 bool HasStatus(DWORD pid) {   // Phosphor is already in this process (its status block exists)
-    wchar_t name[64];
-    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
-    HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
+    HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, StatusName(pid).c_str());
     if (h) CloseHandle(h);
     return h != nullptr;
 }
@@ -1797,7 +1790,7 @@ float TabWidth(int tab) {
 // The guide on GitHub (docs/GUIDE.md): the headings there are the tabs' names.
 std::wstring GuideUrl(int tab) {
     static const wchar_t* sections[] = {L"games", L"crt-filter", L"options", L"about", L"videos"};
-    return std::wstring(L"https://github.com/EeK9X/Phosphor/blob/main/docs/GUIDE.md#") + sections[tab];
+    return std::wstring(L"https://github.com/" PHOSPHOR_REPO L"/blob/main/docs/GUIDE.md#") + sections[tab];
 }
 
 struct PresetSuggestion {
@@ -2036,7 +2029,7 @@ void LayoutOptions() {
 }
 
 constexpr const wchar_t* kSupportUrl = L"https://ko-fi.com/eek9x";
-constexpr const wchar_t* kSourceUrl = L"https://github.com/EeK9X/Phosphor";
+constexpr const wchar_t* kSourceUrl = L"https://github.com/" PHOSPHOR_REPO;
 
 // About: who made Phosphor and the credits on the left, updates on the right.
 constexpr float kAboutH = 250;
@@ -2360,8 +2353,6 @@ void HLine(gp::Graphics& g, float x0, float x1, float y) {
 void Heading(HDC dc, const wchar_t* s, float x, float y, float w) { Text(dc, s, Rc(x, y, w, 22), g_fontSection, col::text, kLine); }
 
 // A chevron: down (dropdowns) or right (list rows).
-bool UpdateReady() { return !g_updVersion.empty() && g_updState == kUpdIdle; }
-
 void Chevron(gp::Graphics& g, float cx, float cy, bool down, COLORREF c) {
     const float a = 4 * g_scale;
     gp::Pen pen(Gc(c), 1.5f * g_scale);
@@ -2425,6 +2416,15 @@ std::wstring RowSummary(const std::vector<GameRow>& rows, int index) {
     return v;
 }
 
+bool UpdateReady() { return !g_updVersion.empty() && g_updState == kUpdIdle; }
+std::wstring UpdateButtonText() {
+    if (g_updState == kUpdChecking) return L"Checking\u2026";
+    if (g_updState == kUpdDownloading) return L"Downloading\u2026";
+    if (!g_updVersion.empty() && g_updSwitch) return kExperimentalBuild ? L"Back to Stable" : L"Get Experimental";
+    if (!g_updVersion.empty()) return L"Update to " + g_updVersion;
+    return !g_updText.empty() ? L"Up to date" : L"Check for updates";
+}
+
 void PaintGamesShapes(gp::Graphics& g, const CardView& card) {
     Card(g, kMargin, kCardY, kWidth - 2 * kMargin, kCardH);
     if (card.dot != CLR_INVALID) FillCircle(g, Px(kMargin + kPad + 5), Px(kCardY + 16 + 13), 5 * g_scale, card.dot);
@@ -2474,13 +2474,6 @@ void Link(HDC dc, int id, const RECT& r, const wchar_t* link, bool right, bool f
     Fill(dc, RECT{x, base, x + w, base + std::max(1, Px(1))}, col::accent);
 }
 
-std::wstring UpdateButtonText() {
-    if (g_updState == kUpdChecking) return L"Checking\u2026";
-    if (g_updState == kUpdDownloading) return L"Downloading\u2026";
-    if (!g_updVersion.empty() && g_updSwitch) return kExperimentalBuild ? L"Back to Stable" : L"Get Experimental";
-    if (!g_updVersion.empty()) return L"Update to " + g_updVersion;
-    return !g_updText.empty() ? L"Up to date" : L"Check for updates";
-}
 
 void PaintGamesText(HDC dc, const CardView& card) {
     const float textX = card.dot != CLR_INVALID ? kMargin + kPad + 18 : kMargin + kPad;
@@ -5806,10 +5799,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         OnLibraryResult(reinterpret_cast<LibraryResult*>(lp));
         return 0;
     case kMsgProcessExit:
-        if ((DWORD)wp == g_hdrPlayer) {
-            DropHdrPlayer();
-            SyncWindowsHdr();
-        }
+        if ((DWORD)wp == g_hdrPlayer) PlayerHdrOff();
         if (g_hasCurrent && (DWORD)wp == g_current.pid) {
             // Unsaved changes for that game end with it.
             const std::wstring sec = SectionFor(g_current.path);
