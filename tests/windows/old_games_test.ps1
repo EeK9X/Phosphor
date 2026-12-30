@@ -15,6 +15,20 @@ public static class U {
     [DllImport("user32.dll")] public static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int n);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out RECT r);
+    // For the log, when a check fails: is the game in front, and does it fill the screen?
+    public static string Where() {
+        IntPtr g = FindWindow("OldGame", null), f = GetForegroundWindow();
+        RECT r; GetWindowRect(g, out r);
+        var c = new System.Text.StringBuilder(64); GetClassName(f, c, 64);
+        return "screen " + GetSystemMetrics(0) + "x" + GetSystemMetrics(1) + ", game " + r.L + "," + r.T + " to " + r.R + "," + r.B +
+               (IsIconic(g) ? " minimized" : "") + (IsWindowVisible(g) ? "" : " hidden") + ", in front: " + c;
+    }
 }
 "@
 [U]::SetProcessDPIAware() | Out-Null
@@ -58,6 +72,7 @@ function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must) {
     $text = Get-Content -ErrorAction SilentlyContinue $log | Out-String
     $text
     $shown = Overlay
+    [U]::Where()
     $step = 0
     if (Test-Path $dump) {
         $b = New-Object System.Drawing.Bitmap $dump
@@ -86,6 +101,7 @@ function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must) {
 Run-Game "directdraw-borderless" @() $true
 Run-Game "direct3d8-borderless" @("--d3d8") $false
 Run-Game "directdraw-640x480" @("--exclusive", "640", "480") $true
+foreach ($w in 1000, 1500, 2000, 2500, 3000, 6000) { Run-Game "directdraw-wait-$w" @("--mode-wait", "$w", "--exclusive", "640", "480") $true }
 Run-Game "directdraw-exclusive" @("--exclusive") $true
 Run-Game "direct3d8-exclusive" @("--d3d8", "--exclusive") $false
 exit $script:fail
