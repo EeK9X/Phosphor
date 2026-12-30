@@ -252,6 +252,13 @@ int main(int argc, char** argv) {
             loaded = LoadLibraryW(w.c_str()) != nullptr;
             std::fprintf(g_out, "load %s at frame %d: %s\n", load.c_str(), f, loaded ? "ok" : "FAILED");
             std::fflush(g_out);
+            // The filter compiles its shaders before it sees a frame, and a fast PC draws hundreds in that time. Present
+            // until it does (10 s at most), so the frames counted here, and a resize among them, are with the filter.
+            for (const ULONGLONG end = GetTickCount64() + 10000; loaded && !PhosphorSeesFrames() && GetTickCount64() < end;) {
+                Pump();
+                DrawFrame(f);
+                if (FAILED(g_swap->Present(1, 0))) ++presentFails;
+            }
         }
         if (f == resizeAt) {
             g_queue->Signal(g_fence, ++g_fenceValue);
