@@ -26,7 +26,7 @@ $app = "$root\Phosphor"
 New-Item -ItemType Directory "$app\Data" -Force | Out-Null
 Copy-Item "$dir\app\*" $app -Recurse -Force
 [IO.File]::WriteAllText("$app\Data\install.ini", "mode=portable`r`nbackup=`r`n")
-[IO.File]::WriteAllText("$app\Data\phosphor.ini", "[default]`r`nsource_lines=60`r`n")
+[IO.File]::WriteAllText("$app\Data\phosphor.ini", "[default]`r`nsource_lines=60`r`nbrightness=0.7`r`n")
 # name, stand-in game, arguments, graphics API in the status block (src/layer/status.h). OpenGL and Vulkan have no driver
 # on GitHub's Windows machines. Frames are slow there: the processor draws them.
 $games = @(
@@ -43,16 +43,35 @@ foreach ($g in $games + , @('first', 'dx9game.exe', '')) {
     $list += "130000000000000000`t$root\$($g[0])\$($g[0]).exe`t$($g[0])`r`n"
 }
 [IO.File]::WriteAllText("$app\Data\games.txt", $list)
+Add-Type -AssemblyName System.Drawing
+# The darkest point down the picture's white bar. The games draw it plain white at the top left; with the filter at 70 %
+# brightness it is darker. The status block alone isn't proof: until 0.52.0 it said "filtered" in Direct3D 10 games that
+# weren't.
+function DarkestWhite($file) {
+    $b = New-Object Drawing.Bitmap 400, 160
+    $g = [Drawing.Graphics]::FromImage($b)
+    $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
+    $g.Dispose()
+    $b.Save($file)
+    $darkest = (8..70 | ForEach-Object { $b.GetPixel(15, $_).G } | Measure-Object -Minimum).Minimum
+    $b.Dispose()
+    $darkest
+}
 function Report($name) { Get-Content "$root\$name\out.txt" -Raw -ErrorAction SilentlyContinue }
 
 $phosphor = Run "$app\Phosphor.exe" ''
 Start-Sleep 5
 foreach ($g in $games) {
     $p = Run "$root\$($g[0])\$($g[0]).exe" "--status-out out.txt $($g[2])"
+    Start-Sleep 9
+    $white = DarkestWhite "$dir\game-$($g[0]).png"
     if (!$p.WaitForExit(60000)) { $p.Kill() }
     $r = Report $g[0]
     $r
     Check "game filtered: $($g[0])" ($r -match "output 1 api $($g[3])")
+    if ($g[0] -ne 'full') {   # a screenshot can't see exclusive full screen
+        Check "the picture on screen is filtered: $($g[0]) (white is $white)" ($white -gt 20 -and $white -lt 245)
+    }
 }
 # A second listed game comes to the front while the first is still open with its filter
 $first = Run "$root\first\first.exe" '--seconds 40 --status-out out.txt'

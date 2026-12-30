@@ -292,8 +292,8 @@ Chain* GetChain(IDXGISwapChain* swap, ID3D12CommandQueue* queue = nullptr, bool 
                 }
                 SafeRelease(q);
             } else {
-                // A Direct3D 10 device may also answer as Direct3D 11 (both run on the same driver); D3D11 first,
-                // except in tests (PHOSPHOR_TEST_D3D10_FIRST=1), which run the Direct3D 10 pass under Wine that way.
+                // A Direct3D 10 device may also answer as Direct3D 11. Under Wine that works, so tests ask for the
+                // Direct3D 10 pass there (PHOSPHOR_TEST_D3D10_FIRST=1); on Windows NewD3D11Backend turns it down.
                 const bool tenFirst = GetEnvironmentVariableW(L"PHOSPHOR_TEST_D3D10_FIRST", nullptr, 0) > 0;
                 if (tenFirst && (c->other = NewD3D10Backend(unknown))) c->api = Api::D3D10;
                 else if ((c->other = NewD3D11Backend(unknown))) c->api = Api::D3D11;
