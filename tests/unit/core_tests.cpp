@@ -1718,6 +1718,18 @@ TEST("the game shown follows the program in front unless a game Phosphor is on r
     CHECK(!FollowForeground(1, 0));   // never a non-game
 }
 
+TEST("the game card says when a game's picture isn't filtered") {
+    // Until 0.52.0 the card said "Starting the filter" for good, or "Filter on." when nothing was drawn.
+    CHECK(!NoPictureComes(false, 5000));
+    CHECK(NoPictureComes(false, 15000));
+    CHECK(!NoPictureComes(true, 60000));
+    CHECK(!FilterCantDraw(true, 0, 60));      // still making the shaders
+    CHECK(FilterCantDraw(true, 0, 301));
+    CHECK(!FilterCantDraw(true, 1, 9000));    // drawing
+    CHECK(!FilterCantDraw(true, 2, 9000));    // a format of its own: the card has another line for that
+    CHECK(!FilterCantDraw(false, 0, 9000));   // off
+}
+
 TEST("Not a game list: names only, any case, no repeats, removable") {
     CHECK_EQ(WithName(L"", L"C:\\a\\Tool.EXE", true), std::wstring(L"tool.exe"));
     CHECK_EQ(WithName(L"tool.exe", L"TOOL.exe", true), std::wstring(L"tool.exe"));

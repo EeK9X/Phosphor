@@ -562,7 +562,6 @@ constexpr UINT kMsgTray = WM_APP + 0x53;
 constexpr UINT_PTR kTipTimer = 1;
 constexpr UINT_PTR kTipHideTimer = 2;
 constexpr UINT_PTR kNoPictureTimer = 4;   // the card says so when a game shows no picture through the filter
-constexpr ULONGLONG kNoPictureMs = 15000;
 constexpr UINT_PTR kAutoCheckTimer = 3;   // 0.39: once, a few seconds after start
 constexpr UINT kMsgAutoUpdate = WM_APP + 0x6A;   // lParam: UpdateResult* from the start-up check
 constexpr UINT kMsgLibrary = WM_APP + 0x63;      // lParam: LibraryResult* from update.cpp, asked for by the person
@@ -1541,7 +1540,7 @@ CardView BuildCard() {
             v.status = L"The filter isn't showing right now. Phosphor retries by itself; press " +
                        Utf8ToWide(HotkeyName(g_hotkeys.reload)) + L" in game to restart it.";
             v.statusColor = col::warn;
-        } else if (st.filterOn && st.output == 0 && st.frames > 300) {   // a few seconds: compiling the shaders takes a moment
+        } else if (FilterCantDraw(st.filterOn, st.output, st.frames)) {
             v.dot = col::bad;
             v.status = L"The filter can't draw in this game. The reason is in phosphor.log, in Phosphor's Data folder.";
             v.statusColor = col::bad;
@@ -1616,7 +1615,7 @@ CardView BuildCard() {
         } else if (LegacyOnly(p)) {
             v.dot = col::muted;
             v.status = LegacyHelp(p);
-        } else if (dx && dx->state == DxState::Loaded && GetTickCount64() - dx->loaded >= kNoPictureMs) {
+        } else if (dx && dx->state == DxState::Loaded && NoPictureComes(false, GetTickCount64() - dx->loaded)) {
             v.dot = col::warn;
             v.status = L"The filter isn't getting a picture from this game. Restart the game with Phosphor open.";
             v.statusColor = col::warn;

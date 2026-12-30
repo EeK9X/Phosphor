@@ -9,6 +9,7 @@
 //      upscalers, gamepad and game-audio libraries).
 // Pure logic (no Windows calls), so it is unit tested on Linux.
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -59,5 +60,13 @@ int GameScore(const GameFacts& f);
 // even if a game with the filter is still open behind it, or when the game shown is not on: so Alt+Tab from one
 // unlisted program to another follows the person.
 bool FollowForeground(int shownScore, int newScore);
+
+// The filter is in a game but its picture isn't filtered, for the game card. The first seconds are normal: a game shows
+// its first picture late, and the shaders take a moment.
+constexpr uint64_t kNoPictureMs = 15000;
+constexpr uint64_t kCantDrawFrames = 300;
+inline bool NoPictureComes(bool statusSeen, uint64_t msSinceLoaded) { return !statusSeen && msSinceLoaded >= kNoPictureMs; }
+// output: StatusBlock::output, 0 until the filter has drawn once.
+inline bool FilterCantDraw(bool filterOn, uint32_t output, uint64_t frames) { return filterOn && output == 0 && frames > kCantDrawFrames; }
 
 }  // namespace phosphor
