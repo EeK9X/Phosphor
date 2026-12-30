@@ -64,6 +64,25 @@ click 420 840                                 # PC monitor: back to VGA
 click 1668 579 0.5
 drive - pick 2 >/dev/null; sleep 1.5           # 480p
 check "a TV count clears the width" "[ '$(ini source_lines)' = 480 ] && [ '$(ini source_width)' = 0 ]"
+# Custom (0.52), the list's last item: a wrong number is refused, a good one saved for the game picked.
+click 1668 579 0.5
+drive - pick 8 >/dev/null
+drive Phosphor expect "Custom resolution" 0 > "$OUT/custom.txt"
+drive Phosphor field 0 900 >/dev/null
+drive Phosphor button 442 >/dev/null; sleep 1
+drive Phosphor expect "within the limits" 0 > "$OUT/custom-refused.txt"
+shot 5-custom
+check "Custom: 900 lines are refused and nothing is saved" "grep -q 'within the limits' '$OUT/custom-refused.txt' && [ '$(ini source_lines)' = 480 ]"
+drive Phosphor field 0 448 >/dev/null
+drive Phosphor field 1 512 >/dev/null
+drive Phosphor button 442 >/dev/null
+for _ in $(seq 40); do [ "$(ini source_lines)" = 448 ] && break; sleep 0.25; done   # Wine takes 2 s to close a dialog with text boxes
+check "Custom: 512 x 448 is saved" "[ '$(ini source_lines)' = 448 ] && [ '$(ini source_width)' = 512 ]"
+click 1668 579 0.5
+shot 6-custom-set
+drive - pick 8 >/dev/null
+drive Phosphor expect "Custom resolution" 442 >/dev/null; sleep 2
+check "opening Custom again starts from the saved size" "[ '$(ini source_lines)' = 448 ] && [ '$(ini source_width)' = 512 ]"
 # After a restart Phosphor doesn't know the Game type from before: Pixel art stays (0.31 review: it went to 3D).
 DISPLAY=:93 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 printf '[app]\r\n[default]\r\ncrt_model=6\r\nsource_lines=400\r\nsource_width=320\r\ndecimate_x=1\r\nline_average=0\r\n' > "$OUT/app/Data/phosphor.ini"

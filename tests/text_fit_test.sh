@@ -116,10 +116,13 @@ drawn "Your games"
 click 714 66
 drive - send 9100 >/dev/null
 dialog "Save preset" "Save preset" 2
+click 1668 579
+drive - pick 8 >/dev/null
+dialog "Custom resolution" "Custom resolution" 442
 quit
 plain --uninstall
 dialog Uninstall "Uninstall Phosphor?" 2
-fits "the first start, Save preset and Uninstall dialogs" CUT 30
+fits "the first start, Save preset, Custom resolution and Uninstall dialogs" CUT 30
 quit
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

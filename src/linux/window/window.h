@@ -65,6 +65,7 @@ private:
     void FindNewPresets(std::function<void()> done = {});
     QString PresetsText() const;
     QPushButton* PresetsButton();
+    void CustomResolution();
     void SavePreset();
     void ImportPreset(const QString& path);
     void ExportPreset(Preset p);   // a copy: a preset shortcut in the game reads the list again meanwhile

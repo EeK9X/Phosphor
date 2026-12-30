@@ -1385,6 +1385,23 @@ TEST("Resolution: TV line counts, then PC modes with their own width") {
     s.sourceLines = 300;   // a line count from phosphor.ini that no choice has
     CHECK_EQ(ResolutionIndex(s, false), -1);
     CHECK(ResolutionText(s, false) == L"300p");
+    // Custom (0.52): whole numbers within what the filter can draw, the width optional.
+    s.interlaced = true;
+    CHECK(ApplyCustomResolution(s, " 448 ", "512"));
+    CHECK_EQ(s.sourceLines, 448);
+    CHECK_EQ(s.sourceWidth, 512);
+    CHECK(!s.interlaced);
+    CHECK_EQ(ResolutionIndex(s, false), -1);
+    CHECK(ResolutionText(s, false) == L"512 \u00d7 448");
+    for (const char* bad : {"", "0", "119", "769", "-240", "24o", "240.5", "99999999999"}) CHECK(!ApplyCustomResolution(s, bad, "512"));
+    for (const char* bad : {"0x", "159", "1281", "-1"}) CHECK(!ApplyCustomResolution(s, "448", bad));
+    CHECK_EQ(s.sourceLines, 448);   // a refused one changes nothing
+    CHECK_EQ(s.sourceWidth, 512);
+    CHECK(ApplyCustomResolution(s, "768", "1280") && ApplyCustomResolution(s, "120", "160"));
+    CHECK(ApplyCustomResolution(s, "256", ""));
+    CHECK(ResolutionText(s, false) == L"256p");
+    CHECK(ApplyCustomResolution(s, "480", ""));   // the same as a choice: that one shows as picked
+    CHECK(ResolutionText(s, false) == L"480p");
     const ResolutionChoice* v = ResolutionChoices(true, &n);   // the video look: TV counts only
     CHECK_EQ(n, 4);
     for (int i = 0; i < n; ++i) CHECK(!v[i].pc);

@@ -103,8 +103,12 @@ struct ResolutionChoice {
 };
 const ResolutionChoice* ResolutionChoices(bool video, int* count);
 int ResolutionIndex(const Settings& s, bool video);       // -1 when the values match no choice
-std::wstring ResolutionText(const Settings& s, bool video);   // the choice's label, else "<lines>p"
+std::wstring ResolutionText(const Settings& s, bool video);   // the choice's label, else "<lines>p" or "<width> x <lines>"
 void ApplyResolution(Settings& s, bool video, int index);
+// "Custom", under the choices (0.52). The upper limits are the filter's signal texture (runtime.h).
+constexpr int kCustomLinesMin = 120, kCustomLinesMax = 768, kCustomWidthMin = 160, kCustomWidthMax = 1280;
+// What was typed: whole numbers, an empty width follows the picture's shape. Outside the limits: false, s unchanged.
+bool ApplyCustomResolution(Settings& s, const std::string& lines, const std::string& width);
 
 // The CRT filter tab's pages (0.31, each has a "Reset page" link): copies the values one page shows from `from`.
 enum SettingsPage { kPagePicture = 0, kPageScreen, kPageSignal, kPageColor, kPageTube, kPageBezel, kSettingsPages };

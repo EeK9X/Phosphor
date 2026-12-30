@@ -1444,7 +1444,7 @@ std::wstring LegacyHelp(const ProcInfo& p) {
     if (!kExperimentalBuild || !OldGame(p)) return kLegacyHelp;
     if (!g_oldGames) return std::wstring(kLegacyHelp) + L" Or turn on DirectX 8 and older in Options.";
     if (p.dxModule) return L"Restart the game to start the filter.";   // the module went in before the switch was on
-    return L"Turn on \u201cUse Phosphor\u201d below to filter it through a screen copy.";
+    return L"Turn on \u201cUse Phosphor\u201d to filter it through a screen copy.";
 }
 // 32-bit Vulkan games: the Vulkan layer is 64-bit only.
 const wchar_t* kVulkan32 = L"Phosphor can't filter this game in Vulkan mode. If the game's settings offer DirectX or "
@@ -1599,13 +1599,13 @@ CardView BuildCard() {
     }
     v.dot = col::muted;
     if (vulkanPath)
-        v.status = L"Turn on \u201cUse Phosphor\u201d below, then restart the game.";
+        v.status = L"Turn on \u201cUse Phosphor\u201d, then restart the game.";
     else if (LegacyOnly(p))
         v.status = LegacyHelp(p);
     else if (ModuleApi(p))
-        v.status = L"Turn on \u201cUse Phosphor\u201d below to start the filter.";
+        v.status = L"Turn on \u201cUse Phosphor\u201d to start the filter.";
     else
-        v.status = L"Turn on \u201cUse Phosphor\u201d below to try the filter. It works with " +
+        v.status = L"Turn on \u201cUse Phosphor\u201d to try the filter. It works with " +
                    std::wstring(kSupportedApis) + L" games.";
     return v;
 }
@@ -1699,7 +1699,7 @@ int HdrChoice() { return g_edit.hdrOutput ? 1 + std::clamp(g_edit.hdrGame, 0, 2)
 int StepperIndex(int id) {
     if (id == W_HDR) return HdrChoice();
     return id == W_MODEL ? std::clamp(g_edit.model, 0, kModelCount - 1)
-         : id == W_LINES ? ResolutionIndex(g_edit, IsVideoSection())   // -1: a line count from phosphor.ini
+         : id == W_LINES ? ResolutionIndex(g_edit, IsVideoSection())   // -1: Custom
          : id == W_CABLE ? std::clamp(g_edit.cable, 0, 4)
          : id == W_SHAPE ? std::clamp(g_edit.aspect, 0, kShapeCount - 1)
          : id == W_BEZEL ? std::clamp(g_edit.bezel, 0, 4) : id == W_COMPOSITE ? std::clamp(g_edit.composite, 0, 3)
@@ -3272,7 +3272,35 @@ std::wstring DropdownText(int id) {
     return StepperText(id);
 }
 
+// Resolution > Custom (0.52): any size within what the filter can draw.
+enum { kResLines = 440, kResWidth, kResUse };
+void CustomResolutionDialog() {
+    DlgSpec d;
+    d.heading = L"Custom resolution";
+    d.text = L"The size the game draws in, before your screen or emulator enlarges it.";
+    const int lines = std::clamp(g_edit.sourceLines, kCustomLinesMin, kCustomLinesMax);   // phosphor.ini may hold more
+    const int width = g_edit.sourceWidth ? std::clamp(g_edit.sourceWidth, kCustomWidthMin, kCustomWidthMax) : 0;
+    d.fields = {{kResLines, L"Height", std::to_wstring(kCustomLinesMin) + L" to " + std::to_wstring(kCustomLinesMax) + L" lines", std::to_wstring(lines), 4},
+                {kResWidth, L"Width", std::to_wstring(kCustomWidthMin) + L" to " + std::to_wstring(kCustomWidthMax), width ? std::to_wstring(width) : L"", 4}};
+    d.note = L"Without a width, it follows the picture's shape.";
+    d.buttons = {{kResUse, L"Use", kDlgPrimary}, {IDCANCEL, L"Cancel"}};
+    d.defaultId = kResUse;
+    Settings typed = g_edit;
+    d.onButton = [&typed](HWND, int, DlgSpec& s) {
+        if (ApplyCustomResolution(typed, WideToUtf8(s.fields[0].value), WideToUtf8(s.fields[1].value))) return true;
+        s.error = L"Type whole numbers within the limits. Width can stay empty.";
+        return false;
+    };
+    const std::wstring section = g_section;
+    if (ShowDialog(g_hwnd, d) != kResUse || g_section != section) return;   // another game was picked meanwhile
+    g_edit.sourceLines = typed.sourceLines;
+    g_edit.sourceWidth = typed.sourceWidth;
+    g_edit.interlaced = false;
+    ChangedEdit();
+}
+
 constexpr int kPickVideo = 9000;   // the game picker's "Video players" item
+constexpr int kPickCustom = 9001;  // the Resolution list's "Custom"
 void OpenDropdown(int id) {
     const Widget* w = Find(id);
     if (!w) return;
@@ -3298,6 +3326,9 @@ void OpenDropdown(int id) {
             const std::wstring t = std::wstring(c[i].label) + L"\t" + c[i].hint;
             AppendMenuW(menu, MF_STRING | (i == cur ? MF_CHECKED : 0), 1 + i, t.c_str());
         }
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        const std::wstring own = L"Custom\t" + (cur < 0 ? StepperText(id) : std::wstring(L"Type a height and width"));
+        AppendMenuW(menu, MF_STRING | (cur < 0 ? MF_CHECKED : 0), kPickCustom, own.c_str());
     } else {
         const int n = StepperCount(id), cur = StepperIndex(id);
         for (int i = 0; i < n; ++i) {
@@ -3322,6 +3353,8 @@ void OpenDropdown(int id) {
         if (pick == kPickVideo) Select(L"video", L"");
         else if (index == 0) Select(L"default", L"");
         else Select(SectionFor(rows[index].path), rows[index].path);
+    } else if (pick == kPickCustom) {
+        CustomResolutionDialog();
     } else {
         SetChoice(id, pick - 1);
     }

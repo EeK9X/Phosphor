@@ -30,7 +30,7 @@ Start with a **CRT model**. It sets the whole look at once, and changing any val
 
 ### Picture
 
-- **Resolution** is the number of lines the console or computer drew. Use 240p for most 2D consoles and 480p for later ones. The PC modes are VGA 320 x 200 for most DOS games, EGA 640 x 350, PC-98 640 x 400 and PC-88 640 x 200.
+- **Resolution** is the number of lines the console or computer drew. Use 240p for most 2D consoles and 480p for later ones. The PC modes are VGA 320 x 200 for most DOS games, EGA 640 x 350, PC-98 640 x 400 and PC-88 640 x 200. **Custom** takes any height from 120 to 768 lines. Leave the width empty to follow the picture's shape, or type it (160 to 1280) if you know it. For pixel art, use the size the game draws in, such as 448 lines and 512 wide.
 - **Game type:** 3D smooths edges, Pixel art keeps pixels crisp.
 - **Shape:** Auto finds black bars by itself in DirectX 9 and 11, OpenGL and Vulkan. Stretch to 4:3 is for DOS and console games that look too wide or too narrow. With it on, mouse clicks can land a little beside the pointer.
 - **Integer scaling** gives every line the same number of screen pixels. The picture may shrink a little.

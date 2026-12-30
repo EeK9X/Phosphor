@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QNetworkProxyFactory>
@@ -295,6 +296,41 @@ void TestFilter(Window& w) {
         Check(w.Edit().Look().maskStrength == 1.0f, "a click on a slider's line moves it there");
         Check(ReadIniValue("default", "mask_strength").rfind("1", 0) == 0, "and the change is saved");
     }
+    // Resolution > Custom: a size outside the limits can't be used, a good one is saved.
+    w.ShowPage(0);
+    Settle();
+    const auto custom = [&](const std::function<void(QDialog*)>& fn) {
+        if (auto* list = Find<QComboBox>(&w, "Resolution")) {
+            OnDialog(fn);
+            list->setCurrentIndex(list->count() - 1);
+            emit list->activated(list->count() - 1);
+            Settle(200);
+        }
+    };
+    custom([](QDialog* d) {
+        CheckFit(d, "Custom resolution");
+        auto* height = Find<QLineEdit>(d, "Height");
+        auto* width = Find<QLineEdit>(d, "Width");
+        auto* use = Find<QAbstractButton>(d, "mainUse");
+        if (!height || !width || !use) return;
+        height->setText("900");
+        Check(!use->isEnabled(), "900 lines can't be used");
+        height->setText("448");
+        width->setText("512");
+        Check(use->isEnabled(), "448 lines of 512 can");
+        use->click();
+    });
+    Check(w.Edit().Look().sourceLines == 448 && w.Edit().Look().sourceWidth == 512, "a custom resolution is used");
+    Check(ReadIniValue("default", "source_width") == "512", "and saved");
+    auto* list = Find<QComboBox>(&w, "Resolution");
+    Check(list && list->currentText().startsWith("Custom") && list->currentText().contains("512"), "the list shows it as Custom");
+    custom([](QDialog* d) { d->reject(); });
+    Check(w.Edit().Look().sourceLines == 448, "Cancel keeps it");
+    if (auto* again = Find<QComboBox>(&w, "Resolution")) again->setCurrentIndex(1);
+    Settle(200);
+    Check(w.Edit().Look().sourceLines == 240 && w.Edit().Look().sourceWidth == 0, "picking a choice takes its size");
+    w.ShowPage(1);
+    Settle();
     Press(&w, "linkReset Screen");
     Settings standard;
     Check(w.Edit().Look().verticalGame == standard.verticalGame, "Reset Screen runs");

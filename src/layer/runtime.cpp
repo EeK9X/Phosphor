@@ -725,6 +725,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     const double picW = iw * W, picH = ih * H;
 
     // Original grid.
+    static_assert(kCustomLinesMax == (int)kSignalTexH && kCustomWidthMax == (int)kSignalTexW);
     double srcH = std::clamp(st.sourceLines, 16, (int)kSignalTexH);
     double srcW = st.sourceWidth > 0 ? (double)st.sourceWidth : std::floor(srcH * picW / picH + 0.5);
     srcW = std::clamp(srcW, 16.0, (double)kSignalTexW);

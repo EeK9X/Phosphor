@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(realpath -m "${1:-build/test/old}")
-DIST=$(ls -d dist/Phosphor-*-experimental | head -1)
+DIST=dist/Phosphor-$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/version.h)-experimental   # by version: an older build may be there too
 rm -rf "$OUT"
 mkdir -p "$OUT/app/Data" "$OUT/game" /run/user/0 2>/dev/null
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}

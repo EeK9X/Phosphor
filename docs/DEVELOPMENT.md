@@ -167,7 +167,8 @@ format, its validation and canonical form are described in [`src/common/preset.h
   Experimental zip has its own `phosphor_layer.dll` for it. The screen copy and the mpv export always draw every line.
 - Resolution (0.23, `ResolutionChoices` in `src/common/settings.cpp`): TV line counts, then PC modes that also fix the
   width (`source_width`) so pixel art lands on the real grid: VGA 320 x 200 is 400 lines of 320 pixels (a VGA monitor
-  draws each line twice), EGA 640 x 350, PC-98 640 x 400, PC-88 640 x 200. Picking the PC monitor model for a game on a
+  draws each line twice), EGA 640 x 350, PC-98 640 x 400, PC-88 640 x 200. Custom (0.52, `ApplyCustomResolution`) takes
+  any size the signal texture holds. Picking the PC monitor model for a game on a
   TV count moves it to VGA and pixel art, and a TV model moves a game on a PC mode back to 240p, in the same undoable step.
 - The CRT model card's sample picture (0.18, `src/common/sample.cpp`) is drawn on the CPU with the same math as
   `signal.frag` and `crt.frag` (no curve, misconvergence or bezel), at the screen's real pixels per game line. Each
@@ -307,7 +308,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
 | `tests/interlace_test.sh` | 480i (Experimental build): brightness and line places of both fields, moving lines in a stand-in game, still ones at 480p and in Stable, the Resolution list |
-| `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type |
+| `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type, Custom with its limits |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
 | `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve, a smooth reflection |
 | `tests/dx11_gl_test.sh`, `tests/dx12_test.sh`, `tests/dx9_32bit_test.sh`, `tests/vkcube_test.sh` | The filter in Direct3D 9 to 12, OpenGL and Vulkan stand-in games |

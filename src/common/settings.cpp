@@ -770,7 +770,9 @@ std::wstring ResolutionText(const Settings& s, bool video) {
     int n = 0;
     const ResolutionChoice* c = ResolutionChoices(video, &n);
     const int i = ResolutionIndex(s, video);
-    return i >= 0 ? std::wstring(c[i].label) : std::to_wstring(s.sourceLines) + L"p";
+    if (i >= 0) return c[i].label;
+    const std::wstring lines = std::to_wstring(s.sourceLines);
+    return s.sourceWidth > 0 ? std::to_wstring(s.sourceWidth) + L" \u00d7 " + lines : lines + L"p";
 }
 
 void ApplyResolution(Settings& s, bool video, int index) {
@@ -780,6 +782,21 @@ void ApplyResolution(Settings& s, bool video, int index) {
     s.sourceLines = c[index].lines;
     s.sourceWidth = c[index].width;
     s.interlaced = c[index].interlaced;
+}
+
+bool ApplyCustomResolution(Settings& s, const std::string& lines, const std::string& width) {
+    // The number in t, 0 for none, -1 for anything else.
+    const auto number = [](std::string t) {
+        t.erase(std::remove(t.begin(), t.end(), ' '), t.end());
+        if (t.empty()) return 0;
+        return t.size() <= 4 && t.find_first_not_of("0123456789") == std::string::npos ? std::stoi(t) : -1;
+    };
+    const int h = number(lines), w = number(width);
+    if (h < kCustomLinesMin || h > kCustomLinesMax || (w != 0 && (w < kCustomWidthMin || w > kCustomWidthMax))) return false;
+    s.sourceLines = h;
+    s.sourceWidth = w;
+    s.interlaced = false;
+    return true;
 }
 
 const wchar_t* BezelName(int bezel) {

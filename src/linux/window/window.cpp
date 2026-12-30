@@ -775,8 +775,13 @@ void Window::PageRows(QVBoxLayout* card) {
         QStringList items;
         for (int i = 0; i < n; ++i) items << Q(c[i].label) + (c[i].hint && *c[i].hint ? "  \u00b7  " + Q(c[i].hint) : QString());
         const int now = ResolutionIndex(s, false);
-        auto* d = MakeDropdown("Resolution", items, now, [=](int i) { change(false, [i](Settings& n) { ApplyResolution(n, false, i); }); });
-        if (now < 0) d->setPlaceholderText(QString::fromStdWString(ResolutionText(s, false)));
+        items << "Custom" + (now < 0 ? "  \u00b7  " + QString::fromStdWString(ResolutionText(s, false)) : QString());
+        auto* d = MakeDropdown("Resolution", items, now < 0 ? n : now, [=](int i) {
+            if (i < n) change(false, [i](Settings& look) { ApplyResolution(look, false, i); });
+        });
+        QObject::connect(d, &QComboBox::activated, d, [this, n](int i) {   // also when Custom is picked already
+            if (i == n) QTimer::singleShot(0, this, [this] { CustomResolution(); });
+        });
         add(Row("Resolution", d, "The lines of the game's console. For 3D games keep 240p or 480p and raise the "
                                  "emulator's resolution."));
         add(Row("Game type", Segments("Game type", {"3D", "Pixel art"}, s.decimateX ? 1 : 0, [=](int i) {
@@ -862,6 +867,41 @@ void Window::PageRows(QVBoxLayout* card) {
         slider(kEdgeGlow);
     }
     }
+}
+
+void Window::CustomResolution() {
+    Dialog d(this, "Custom resolution");
+    d.box->addWidget(Text("The size the game draws in, before your screen or emulator enlarges it."));
+    const Settings s = edit_.Look();
+    const auto field = [&](const char* name, const QString& label, int value) {
+        d.box->addWidget(Text(label));
+        auto* e = new QLineEdit(value ? QString::number(value) : QString());
+        e->setObjectName(name);
+        e->setAccessibleName(name);
+        e->setMaxLength(4);
+        d.box->addWidget(e);
+        return e;
+    };
+    auto* lines = field("Height", QString("Height (%1 to %2 lines)").arg(kCustomLinesMin).arg(kCustomLinesMax),
+                        std::clamp(s.sourceLines, kCustomLinesMin, kCustomLinesMax));
+    auto* width = field("Width", QString("Width (%1 to %2)").arg(kCustomWidthMin).arg(kCustomWidthMax),
+                        s.sourceWidth ? std::clamp(s.sourceWidth, kCustomWidthMin, kCustomWidthMax) : 0);
+    d.box->addWidget(Text("Without a width, it follows the picture's shape.", "caption"));
+    d.Buttons({{"Use", 1}, {"Cancel", 0}});
+    auto* use = d.findChild<QPushButton*>("mainUse");
+    const auto check = [=] {
+        Settings typed;
+        use->setEnabled(ApplyCustomResolution(typed, lines->text().toStdString(), width->text().toStdString()));
+    };
+    QObject::connect(lines, &QLineEdit::textChanged, use, check);
+    QObject::connect(width, &QLineEdit::textChanged, use, check);
+    lines->selectAll();
+    lines->setFocus();
+    if (d.Run() == 1) {
+        Settings n = edit_.Look();
+        if (ApplyCustomResolution(n, lines->text().toStdString(), width->text().toStdString())) edit_.Change(n, false);
+    }
+    Later();   // after Cancel the list shows what was picked before
 }
 
 void Window::FilterTab(QVBoxLayout* page) {
