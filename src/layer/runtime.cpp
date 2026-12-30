@@ -69,7 +69,8 @@ struct GlobalState {
     bool filterWhenClosed = false;              // phosphor.ini [app] test.filter_without_app: automated tests only
     bool started = false;                       // first present seen
     std::atomic<bool> comparing{false};         // the compare shortcut is held (0.43)
-    std::atomic<uint32_t> output{0};            // status.h: 0 no swapchain yet, 1 filtered, 2 not supported
+    std::atomic<uint32_t> output{0};            // status.h: 0 no swapchain yet, 1 filtered, 2 not supported, 3 can't draw
+    uint32_t missedFrames = 0;                  // OutputAfterFrame
     std::atomic<uint32_t> rebuildEpoch{1};      // bumped by Ctrl+F9 and by the app switching the filter on
     std::atomic<uint64_t> presents{0};          // every present seen, for RetryGate
     FieldClock fieldClock;                      // 480i: PollHotkeysImpl moves it on once a frame
@@ -468,6 +469,7 @@ void NoteFrameImpl(bool drawing, double gpuMs) {
         gState.lastReport = now;
     }
     float shown = gState.gpuSamples ? (float)(gState.gpuMsSum / (double)gState.gpuSamples) : gState.lastAverage;
+    gState.output = phosphor::OutputAfterFrame(gState.output, gState.enabled, drawing || gState.comparing, gState.missedFrames);
     if (gState.status)
         phosphor::WriteStatus(gState.status, drawing || gState.comparing, drawing ? shown : -1.0f, lines, gState.frames, gState.enabled,
                               mask, gState.output, gState.hdr);
@@ -586,6 +588,8 @@ void NoteFailure(RetryGate& gate, const char* what) {
     gate.tries++;
     Log("%s; frames pass through for now. Phosphor tries again by itself, or press the reload shortcut.", what);
 }
+
+bool FramesSeen() { return gState.presents.load() > 0; }
 
 bool ShouldRetry(RetryGate& gate) {
     if (gate.epoch != gState.rebuildEpoch) {

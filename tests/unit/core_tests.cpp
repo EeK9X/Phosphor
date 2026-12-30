@@ -13,6 +13,7 @@
 #include "../../src/common/version.h"
 #include "../../src/dx/hdr_kind.h"
 #include "../../src/layer/runtime.h"
+#include "../../src/layer/status.h"
 #include "../../src/linux/game_info.h"
 #include "../../src/linux/keys.h"
 #include "../../src/linux/link.h"
@@ -1843,9 +1844,26 @@ TEST("the game shown follows the program in front unless a game Phosphor is on r
     CHECK(FollowForeground(1, 2));
     CHECK(FollowForeground(0, 1));
     CHECK(!FollowForeground(3, 2));   // a listed game stays shown
-    CHECK(!FollowForeground(4, 3));
+    CHECK(!FollowForeground(4, 2));
+    CHECK(FollowForeground(4, 3));    // a second listed game, the first still open with its filter: it gets the filter too
     CHECK(FollowForeground(3, 3));    // another listed game comes up
     CHECK(!FollowForeground(1, 0));   // never a non-game
+}
+
+TEST("the game card says when a game's picture isn't filtered") {
+    // Until 0.52.0 the card said "Starting the filter" for good, or "Filter on." when nothing was drawn.
+    CHECK(!NoPictureComes(false, 5000));
+    CHECK(NoPictureComes(false, 15000));
+    CHECK(!NoPictureComes(true, 60000));
+    uint32_t missed = 0, output = 0;
+    for (int i = 0; i < 1000; ++i) output = OutputAfterFrame(output, false, false, missed);
+    CHECK_EQ(output, 0u);                     // off: nothing to draw
+    for (int i = 0; i < 300; ++i) output = OutputAfterFrame(output, true, false, missed);
+    CHECK_EQ(output, 0u);                     // still making the shaders
+    CHECK_EQ(output = OutputAfterFrame(output, true, false, missed), kOutputCantDraw);
+    CHECK_EQ(OutputAfterFrame(1, true, true, missed), 1u);    // draws after all
+    CHECK_EQ(OutputAfterFrame(2, true, false, missed), 2u);   // a format of its own: the card has another line for that
+    CHECK_EQ(OutputAfterFrame(output, false, false, missed), 0u);   // switched off
 }
 
 TEST("Not a game list: names only, any case, no repeats, removable") {

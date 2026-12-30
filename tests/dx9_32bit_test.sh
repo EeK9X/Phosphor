@@ -82,8 +82,15 @@ for arch in x64 x86; do
     run d3d9-$arch-early $d dx9game.exe --frames 120 $L --load-early
 done
 # A 64-bit game on DXVK has Phosphor's Vulkan layer: the Direct3D pass must stand aside (never filter twice)
+echo 'extern "C" __declspec(dllexport) unsigned PhosphorLayerSwapchains() { return 1; }' > "$OUT/layer.cpp"
+mkdir -p "$OUT/dxvk"
+x86_64-w64-mingw32-g++-posix -shared -static "$OUT/layer.cpp" -o "$OUT/dxvk/phosphor_layer.dll" || exit 1   # says it draws
+cp "$BIN/dx9game.exe" "$BIN/phosphor_dx.dll" "$OUT/dxvk/"
+run d3d9-x64-layer dxvk dx9game.exe --frames 120 --preload phosphor_layer.dll --load phosphor_dx.dll --load-at 10
+# The real layer in a game that only set Vulkan up (to ask about the graphics card, say) and draws with Direct3D: until
+# 0.52.0 the Direct3D pass stood aside there for good
 cp "$BIN/phosphor_layer.dll" "$OUT/"
-run d3d9-x64-layer . dx9game.exe --frames 120 --preload phosphor_layer.dll --load phosphor_dx.dll --load-at 10
+run d3d9-x64-idle-layer . dx9game.exe --seconds 9 --preload phosphor_layer.dll --load phosphor_dx.dll --load-at 10
 # phosphor_load32.exe: load the module into a running 32-bit game from outside, as Phosphor.exe does
 (cd "$OUT/x86" && DISPLAY=:98 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine dx9game.exe --seconds 12 \
     --status-out d3d9-helper.txt >/dev/null 2>&1 &)
@@ -127,8 +134,9 @@ for arch in x64 x86; do
     check "Direct3D 9 $arch: 16-bit R5G6B5 (sRGB in the shader)" "ok $d d3d9-$arch-565 6 1"
     check "Direct3D 9 $arch: device made after loading" "ok $d d3d9-$arch-early 6 1"
 done
+check "Direct3D 9: filters a game that set Vulkan up but draws with Direct3D" "ok . d3d9-x64-idle-layer 6 1"
 check "Direct3D 9: stands aside when the Vulkan layer is in the game (DXVK)" \
-    "grep -q 'preload phosphor_layer.dll: ok' '$OUT/d3d9-x64-layer.txt' && grep -q 'status: none' '$OUT/d3d9-x64-layer.txt' && grep -q 'passes stand aside' '$OUT/phosphor.log'"
+    "grep -q 'preload phosphor_layer.dll: ok' '$OUT/dxvk/d3d9-x64-layer.txt' && grep -q 'status: none' '$OUT/dxvk/d3d9-x64-layer.txt' && grep -q 'passes stand aside' '$OUT/phosphor.log'"
 check "Direct3D 9 shaders draw the same picture as signal.frag and crt.frag (sm3check)" "grep -q '^PASS' '$OUT/sm3check.txt' && ! grep -q '^FAIL' '$OUT/sm3check.txt'"
 check "phosphor_load32.exe loads the module into a running 32-bit game" \
     "[ $HELPER = 0 ] && grep -q 'output 1 api 6' '$OUT/x86/d3d9-helper.txt'"

@@ -1,5 +1,5 @@
 // Test stand-in for a Direct3D 11 or 10 game. Runs under Wine or on Windows.
-//   dx11game.exe [--api d3d11|d3d10] [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N]
+//   dx11game.exe [--api d3d11|d3d10] [--frames N | --seconds N] [--load PATH --load-at N] [--load-early] [--resize-at N]
 //                [--format unorm|srgb|bgra|rgb10|fp16] [--msaa N] [--flip] [--status-out FILE] [--hold-at N]
 //                [--minimize-at N] [--hdr10-at N] [--small] [--slow] [--dither LINES]
 // Draws color bars (or, with --dither, dither_picture.h's picture) and a moving white box (uploaded from the CPU), presents with Present(1, 0).
@@ -235,6 +235,7 @@ struct Game10 {
 }  // namespace
 
 int main(int argc, char** argv) {
+    int seconds = 0;   // --seconds: runs that long instead of --frames
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, minimizeAt = -1, hdr10At = -1;
     std::string load, statusOut;
     bool early = false, flip = false, slow = false;
@@ -250,6 +251,7 @@ int main(int argc, char** argv) {
         else if (k == "--minimize-at") minimizeAt = std::atoi(next().c_str());
         else if (k == "--hdr10-at") hdr10At = std::atoi(next().c_str());
         else if (k == "--status-out") statusOut = next();
+        else if (k == "--seconds") seconds = std::atoi(next().c_str()), frames = 0x7fffffff;
         else if (k == "--load-early") early = true;
         else if (k == "--flip") flip = true;
         else if (k == "--small") g_width = 400, g_height = 300;   // fast enough for 60 fps on a software driver
@@ -335,7 +337,9 @@ int main(int argc, char** argv) {
 
     int presentFails = 0, stateLost = 0;
     bool resized = false;
+    const ULONGLONG start = GetTickCount64();
     for (int f = 0; f < frames; ++f) {
+        if (seconds > 0 && GetTickCount64() - start >= (ULONGLONG)seconds * 1000) frames = f + 1;   // this one is the last
         Pump();
         if (f == loadAt && !load.empty() && !early) loadModule(("at frame " + std::to_string(f)).c_str());
         if (f == resizeAt) {

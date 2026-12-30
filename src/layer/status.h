@@ -24,7 +24,8 @@ struct StatusBlock {
     // version 2
     uint32_t filterOn;      // the user's on/off state (Ctrl+F10 or the app); enabled = filterOn and the output is supported
     int32_t  mask;          // mask in use (0 off, 1 RGB, 2 BGR, 3 magenta/green)
-    uint32_t output;        // 0 = no swapchain yet, 1 = filtered, 2 = not supported (HDR or unusual format)
+    uint32_t output;        // 0 = no swapchain yet, 1 = filtered, 2 = not supported (HDR or unusual format),
+                            // kOutputCantDraw (0.52.1)
     // version 3
     uint32_t api;           // graphics API the filter runs in: 1 Vulkan, 2 Direct3D 12, 3 Direct3D 11, 4 Direct3D 10, 5 OpenGL,
                             // 6 Direct3D 9
@@ -35,6 +36,17 @@ struct StatusBlock {
     // version 5 (0.48)
     uint32_t control;       // the control block version this module reads (control.h); 0 in older ones
 };
+
+// The filter is on and has let many frames in a row through without ever drawing. The first seconds are normal: the
+// shaders take a moment.
+constexpr uint32_t kOutputCantDraw = 3;
+constexpr uint32_t kCantDrawFrames = 300;
+// The output to report after a frame. missed: frames in a row the filter was on for and didn't draw, kept by the caller.
+inline uint32_t OutputAfterFrame(uint32_t output, bool on, bool drawing, uint32_t& missed) {
+    if (output != 0 && output != kOutputCantDraw) return output;
+    missed = on && !drawing ? missed + (missed <= kCantDrawFrames) : 0;
+    return missed > kCantDrawFrames ? kOutputCantDraw : 0;
+}
 
 constexpr uint32_t kHdrOff = 0, kHdrActive = 1, kHdrWaiting = 2, kHdrUnsupported = 3, kHdrGame = 4, kHdrAsk = 5, kHdrNotThisGame = 6;
 

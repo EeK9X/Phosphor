@@ -361,6 +361,10 @@ jobs:
           mkdir -p build/screen-win/app
           cp -r dist/Phosphor-*[0-9]/* build/screen-win/app/   # not the Linux folder
           cp build/win/dx11game.exe build/screen-win/app/control.exe
+          mkdir -p build/screen-win/games/x86
+          cp build/win/dx9game.exe build/screen-win/games/; cp build/win/x86/dx9game.exe build/win/x86/dx11game.exe build/screen-win/games/x86/
+          cp build/win/dx11game.exe build/win/dx12game.exe build/screen-win/games/
+          cp build/win/sm3check.exe tests/windows/games_test.ps1 build/screen-win/
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
           mkdir -p build/screen-win/old
           cp -r dist/Phosphor-*-experimental/* build/screen-win/old/
@@ -422,6 +426,10 @@ jobs:
         if: always()
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File screen\browser_test.ps1 screen
+      - name: "Games: Phosphor finds and filters them, Direct3D 9 to 12"
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\games_test.ps1 screen
       - name: "Old games: DirectDraw and Direct3D 8 through the screen copy (Experimental)"
         if: always()
         shell: powershell

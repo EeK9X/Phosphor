@@ -1,5 +1,5 @@
 // Test stand-in for a Direct3D 12 game. Runs under Wine (vkd3d on lavapipe) or on Windows.
-//   dx12game.exe [--frames N] [--load PATH --load-at N] [--resize-at N] [--format unorm|bgra|rgb10|fp16]
+//   dx12game.exe [--frames N | --seconds N] [--load PATH --load-at N] [--resize-at N] [--format unorm|bgra|rgb10|fp16]
 //                [--status-out FILE] [--hold-at N] [--load-early] [--ask-hdr-at N] [--hdr10-at N] [--own-runtime] [--dither LINES]
 // Draws color bars and a white box with clears, presents with Present(1, 0) on a flip-discard swap chain.
 // --load loads a DLL after N frames, the way Phosphor.exe injects phosphor_dx.dll into a running game.
@@ -164,6 +164,7 @@ void UseOwnRuntime(ID3D12Device* device, ID3D12CommandQueue* queue) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    int seconds = 0;   // --seconds: runs that long instead of --frames
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, askHdrAt = -1, hdr10At = -1;
     std::string load, statusOut;
     bool early = false, ownRuntime = false;
@@ -178,6 +179,7 @@ int main(int argc, char** argv) {
         else if (k == "--hdr10-at") hdr10At = std::atoi(next().c_str());
         else if (k == "--hold-at") holdAt = std::atoi(next().c_str());
         else if (k == "--status-out") statusOut = next();
+        else if (k == "--seconds") seconds = std::atoi(next().c_str()), frames = 0x7fffffff;
         else if (k == "--load-early") early = true;
         else if (k == "--dither") g_dither = std::atoi(next().c_str());
         else if (k == "--own-runtime") ownRuntime = true;
@@ -245,7 +247,9 @@ int main(int argc, char** argv) {
 
     int presentFails = 0;
     bool resized = false, loaded = false;
+    const ULONGLONG start = GetTickCount64();
     for (int f = 0; f < frames; ++f) {
+        if (seconds > 0 && GetTickCount64() - start >= (ULONGLONG)seconds * 1000) frames = f + 1;   // this one is the last
         Pump();
         if (f == loadAt && !load.empty() && !early) {
             std::wstring w(load.begin(), load.end());

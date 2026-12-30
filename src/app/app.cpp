@@ -494,6 +494,7 @@ std::wstring g_loader32;            // phosphor_load32.exe
 enum class DxState { None, Loading, Loaded, Failed };
 struct DxEntry {
     uint64_t created = 0;
+    ULONGLONG loaded = 0;   // when the module went in
     DxState state = DxState::None;
     DWORD error = 0;
 };
@@ -562,6 +563,7 @@ UINT g_taskbarCreated = 0;
 constexpr UINT kMsgTray = WM_APP + 0x53;
 constexpr UINT_PTR kTipTimer = 1;
 constexpr UINT_PTR kTipHideTimer = 2;
+constexpr UINT_PTR kNoPictureTimer = 4;   // the card says so when a game shows no picture through the filter
 constexpr UINT_PTR kAutoCheckTimer = 3;   // 0.39: once, a few seconds after start
 constexpr UINT kMsgAutoUpdate = WM_APP + 0x6A;   // lParam: UpdateResult* from the start-up check
 constexpr UINT kMsgLibrary = WM_APP + 0x63;      // lParam: LibraryResult* from update.cpp, asked for by the person
@@ -924,7 +926,6 @@ HANDLE g_hdrGuard = nullptr;  // Phosphor.exe --hdr-guard, while HDR is on becau
 
 constexpr wchar_t kSingleInstance[] = L"Local\\PhosphorApp";   // held while Phosphor is open
 
-HWND MainWindowOf(DWORD pid);
 
 // Turns HDR off after a crash or "End task" (0.44): waits for this Phosphor to end, however it ends.
 void StartHdrGuard() {
@@ -1244,6 +1245,8 @@ void OnDxLoaded(DWORD pid, DWORD error) {
         if (id == pid && e.state == DxState::Loading) {
             e.state = error ? DxState::Failed : DxState::Loaded;
             e.error = error;
+            e.loaded = GetTickCount64();
+            if (!error) SetTimer(g_hwnd, kNoPictureTimer, kNoPictureMs + 500, nullptr);   // the card may have news by then
         }
     if (g_hasCurrent && g_current.pid == pid) {
         ProcInfo fresh;   // module list changed: refresh what the card says
@@ -1325,6 +1328,7 @@ int Score(const ProcInfo& p) {
     GameFacts f;
     f.filtered = HasStatus(p.pid);
     f.listed = g_games.Contains(p.path);
+    if (p.small && !f.listed && !f.filtered) return 0;
     f.notGame = IsIgnoredProcess(p.path);
     f.vulkanOrD3D12 = p.vulkan || p.d3d12;
     f.otherApi = p.d3d11 || p.d3d10 || p.opengl || p.d3d9 || p.legacy;
@@ -1332,23 +1336,6 @@ int Score(const ProcInfo& p) {
     f.emulator = IsEmulator(p.path);
     f.evidence = p.evidence;
     return GameScore(f);
-}
-
-HWND MainWindowOf(DWORD pid) {
-    struct Ctx { DWORD pid; HWND found; } ctx{pid, nullptr};
-    EnumWindows(
-        [](HWND w, LPARAM lp) -> BOOL {
-            auto* c = reinterpret_cast<Ctx*>(lp);
-            DWORD p = 0;
-            GetWindowThreadProcessId(w, &p);
-            if (p == c->pid && IsAppWindow(w)) {
-                c->found = w;
-                return FALSE;
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&ctx));
-    return ctx.found;
 }
 
 void Rescan() {
@@ -1377,7 +1364,11 @@ void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND w, LONG idObject, LONG, DW
     DWORD pid = 0;
     GetWindowThreadProcessId(w, &pid);
     if (!pid || pid == GetCurrentProcessId()) return;
-    if (g_hasCurrent && pid == g_current.pid) return;
+    if (g_hasCurrent && pid == g_current.pid) {   // its real window after a splash
+        ProcInfo fresh;
+        if (w != g_current.window && !AppSized(g_current.window) && IsAppWindow(w) && InspectProcess(pid, w, fresh)) g_current = fresh;
+        return;
+    }
     if (!IsAppWindow(w)) return;
     ProcInfo p;
     if (!InspectProcess(pid, w, p)) return;
@@ -1428,7 +1419,8 @@ void OnGameEvent(DWORD pid, int event) {
         NotePlayerHdr(pid);
         return;
     }
-    if (event == kEventTick && g_hasCurrent && g_statusValid) return;   // keep showing the game already shown
+    // Keep showing the game already shown, also while a listed one that just came up has no filter yet.
+    if (event == kEventTick && g_hasCurrent && (g_statusValid || g_games.Contains(g_current.path))) return;
     ProcInfo p;
     if (!InspectProcess(pid, MainWindowOf(pid), p)) return;
     if (IsPlayerApp(p.path)) {
@@ -1539,7 +1531,9 @@ CardView BuildCard() {
             v.dot = col::warn;
             // The Experimental build filters HDR games (DirectX 11 and 12) once HDR is on in Phosphor.
             const bool dx = st.api == kApiD3D11 || st.api == kApiD3D12;
-            v.status = !kExperimentalBuild || !dx
+            v.status = st.api == kApiD3D9
+                           ? L"Phosphor can't filter this game's picture format."
+                       : !kExperimentalBuild || !dx
                            ? L"This game is in HDR. Turn its HDR off to filter it."
                        : st.hdr == kHdrAsk
                            ? L"Phosphor can't tell if this game is in HDR. Pick \"On, HDR game\" or \"On, SDR game\" under CRT filter, Picture, HDR."
@@ -1553,6 +1547,10 @@ CardView BuildCard() {
             v.status = L"The filter isn't showing right now. Phosphor retries by itself; press " +
                        Utf8ToWide(HotkeyName(g_hotkeys.reload)) + L" in game to restart it.";
             v.statusColor = col::warn;
+        } else if (st.filterOn && st.output == kOutputCantDraw) {
+            v.dot = col::bad;
+            v.status = L"The filter can't draw in this game. The reason is in phosphor.log, in Phosphor's Data folder.";
+            v.statusColor = col::bad;
         } else if (!st.filterOn) {
             v.dot = col::muted;
             v.status = L"Filter off. Turn it on with the switch on the right, or press " + Utf8ToWide(HotkeyName(g_hotkeys.toggle)) + L" in game.";
@@ -1624,6 +1622,10 @@ CardView BuildCard() {
         } else if (LegacyOnly(p)) {
             v.dot = col::muted;
             v.status = LegacyHelp(p);
+        } else if (ModuleApi(p) && dx && dx->state == DxState::Loaded && NoPictureComes(false, GetTickCount64() - dx->loaded)) {
+            v.dot = col::warn;
+            v.status = L"No picture from this game yet. If you can see the game, restart it with Phosphor open.";
+            v.statusColor = col::warn;
         } else if (ModuleApi(p)) {
             v.dot = col::muted;
             v.status = L"Starting the filter\u2026";
@@ -5751,6 +5753,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ShowTip();
         } else if (wp == kTipHideTimer) {
             HideTip();
+        } else if (wp == kNoPictureTimer) {
+            KillTimer(hwnd, kNoPictureTimer);
+            ProcInfo fresh;   // the graphics DLLs may have come after the module
+            if (g_hasCurrent && !g_statusValid && InspectProcess(g_current.pid, MainWindowOf(g_current.pid), fresh)) g_current = fresh;
+            InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
     case WM_PAINT: {
