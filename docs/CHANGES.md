@@ -6,7 +6,7 @@ dialog lists them as bullets (six at most). A version for the Experimental chann
 right under its heading.
 
 ## 0.51.1
-- The filter now works in games that come with their own DirectX 12 files (D3D12Core.dll). Some Godot games do.
+- The filter now works in games that come with their own DirectX 12 file (D3D12Core.dll). Godot games can have one.
 - It also works in games that try Vulkan first and then run with OpenGL or DirectX 11. Phosphor used to stay out of those.
 
 ## 0.51.0

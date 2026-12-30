@@ -551,9 +551,9 @@ void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_
 
 // ---------------------------------------------------------------- the pass
 
-// Picks the queue for a swap chain made before Phosphor loaded: the last direct queue on the same device.
 bool HookQueues(ID3D12Device* device);
 
+// Picks the queue for a swap chain made before Phosphor loaded: the last direct queue on the same device.
 bool FindQueue(Chain* c) {
     if (c->queue) return true;
     if (!c->queuesHooked) {
@@ -1095,7 +1095,7 @@ struct ExecuteHook {
 };
 
 // Watches what the device's queues submit, through a throwaway queue. A game can bring a Direct3D 12 runtime of its own
-// (D3D12Core.dll) and make its device there, as Godot games do: its queues then run other code than those of the
+// (D3D12Core.dll) and make its device there, as Godot games can: its queues then run other code than those of the
 // device Phosphor makes, so each game device's code is hooked too.
 bool HookQueues(ID3D12Device* device) {
     static std::mutex mutex;
