@@ -1,6 +1,6 @@
 {
-  "version": "0.52.0",
-  "notes": "- The filter now works in games that come with their own DirectX 12 file (D3D12Core.dll) and in games that try Vulkan first, then run with OpenGL or DirectX 11. Godot games can be either.\n- Resolution has a Custom choice: type any height from 120 to 768 lines, and a width if you like.\n- The Games tab has one row of buttons. The new one, Browse presets, opens your presets with a picture of each and turns blue when there are new ones to add.\n- The daily check looks for new presets too, once you have added some from the library. Nothing is added until you click.\n- Switches sit right next to their names, settings that do nothing right now are hidden, and dialogs stand out from the window behind them. In Options, \"Close to tray\" replaces the To tray and Quit buttons.\n- Fixed: after Phosphor turned Windows HDR off, colors could look dull on screens with Windows 11's \"Automatically manage color for apps\" on.\n",
-  "zip": "Phosphor-0.52.0-portable.zip",
-  "sha256": "09dad3bebbcefcecef2acea0390b6c193c7733098909f78976bb78dbb3a92bd2"
+  "version": "0.52.1",
+  "notes": "- Fixed: the filter didn't show in any DirectX 9 or DirectX 10 game on Windows. The game just looked the same.\n- The filter also reaches games that load Vulkan but draw with DirectX or OpenGL, games in very small windows, and a second game you start while the first is still open.\n- The Games tab now says when the filter isn't showing in a game, and what to do. Before, it could say \"Filter on\" or keep saying \"Starting the filter\".\n",
+  "zip": "Phosphor-0.52.1-portable.zip",
+  "sha256": "dd00711b15106b4b4833153e699befc352ebb56915b1935407749d46fbce653b"
 }
