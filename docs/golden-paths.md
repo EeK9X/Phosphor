@@ -27,7 +27,7 @@ adds a feature or fixes a bug adds or changes its line.
 - After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`
 - A game that brings its own Direct3D 12 files (D3D12Core.dll) is filtered too. `dx12_test`
 - A game that has Vulkan's file loaded but draws with OpenGL or Direct3D 11 is filtered. `games_list_test`
-- On real Windows, Phosphor finds and filters Direct3D 9, 11 and 12 games, 32- and 64-bit, Direct3D 9 also in full screen. `games_test.ps1` (Windows CI)
+- On real Windows, Phosphor finds and filters Direct3D 9 to 12 games, 32- and 64-bit, Direct3D 9 also in full screen. `games_test.ps1` (Windows CI)
 - A listed game in a very small window is filtered, and so is a second listed game while the first is still open. `games_test.ps1` (Windows CI)
 - A game that sets Vulkan up but draws with Direct3D is filtered after a few seconds; one that runs on DXVK is never filtered twice. `dx9_32bit_test`
 - The game card says when no picture comes from a game, or when the filter can't draw in it. unit tests
