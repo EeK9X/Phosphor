@@ -18,7 +18,7 @@ function Run($exe, $arguments) {
 $sm3 = & "$dir\sm3check.exe" | Out-String
 $sm3
 Check "Direct3D 9 shaders: Microsoft's compiler takes every variant" ($sm3 -match 'ps_3_0 ok' -and $sm3 -notmatch 'ps_3_0 refused')
-Check "Direct3D 9 shaders draw the same picture as the others" ($sm3 -match '(?m)^PASS' -and $sm3 -notmatch '(?m)^FAIL')
+Check "Direct3D 9 shaders draw the same picture as the others" ($sm3 -match '(?m)^checked all' -and $sm3 -notmatch '(?m)^FAIL')
 
 $root = "$dir\games-test"
 Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue

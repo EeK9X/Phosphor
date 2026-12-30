@@ -136,14 +136,14 @@ bool FitsRegisters(const std::vector<char>& blob) {
 }
 
 // The next simpler variant to try when one does not compile, or 0 when there is none: the grid's cells are
-// averaged from fewer places, then not blended; the CRT pass drops the misconvergence, the glow, the
+// averaged from fewer places; the CRT pass drops the misconvergence, the glow, the
 // bezel (the picture keeps its place, with black around it), then the horizontal spot (plain bilinear or nearest pixel).
 // The dither goes first of all (it only hides banding), then the soft grille stripes (0.35) and the corner focus (0.44).
 uint32_t Simpler(uint32_t k) {
     if (k & kGridBit) {
         if (k & (3u << 4)) return k - (1u << 4);
         if (k & (3u << 2)) return k - (1u << 2);
-        return k & kGridBlend ? k & ~kGridBlend : 0;
+        return 0;
     }
     if (k & kSignalBit) {
         return 0;
@@ -312,6 +312,12 @@ bool SupportedFormat(D3DFORMAT f) {
     }
 }
 
+// A texture to draw to, in half floats (Y, I and Q go below zero, light above one). Every card since Direct3D 10 has them.
+bool MakeTarget(IDirect3DDevice9* d, UINT w, UINT h, IDirect3DTexture9** texture, IDirect3DSurface9** surface) {
+    return SUCCEEDED(d->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT, texture, nullptr)) &&
+           SUCCEEDED((*texture)->GetSurfaceLevel(0, surface));
+}
+
 bool Build(Pass9* p) {
     IDirect3DDevice9* d = p->device;
     const std::vector<char>* vs = VertexShader30();
@@ -325,19 +331,10 @@ bool Build(Pass9* p) {
     if (FAILED(d->CreateVertexShader((const DWORD*)vs->data(), &p->vs)) ||
         FAILED(d->CreateVertexDeclaration(elements, &p->decl)))
         return false;
-    // Signal texture: half floats where the GPU can draw to and filter them (every Direct3D 10-class GPU), else 10-bit.
-    bool built = false;
-    for (D3DFORMAT f : {D3DFMT_A16B16G16R16F, D3DFMT_A2B10G10R10, D3DFMT_A8R8G8B8}) {
-        if (SUCCEEDED(d->CreateTexture(rt::kSignalTexW, rt::kSignalTexH, 1, D3DUSAGE_RENDERTARGET, f, D3DPOOL_DEFAULT,
-                                       &p->signal, nullptr)) &&
-            SUCCEEDED(p->signal->GetSurfaceLevel(0, &p->signalSurface))) {
-            built = true;
-            if (f != D3DFMT_A16B16G16R16F) Log("Direct3D 9: no half-float render targets; the signal texture is %d.", (int)f);
-            break;
-        }
-        SafeRelease(p->signal);
+    if (!MakeTarget(d, rt::kSignalTexW, rt::kSignalTexH, &p->signal, &p->signalSurface)) {
+        Log("Direct3D 9: this graphics card can't draw to half-float textures.");
+        return false;
     }
-    if (!built) return false;
     for (auto& t : p->timers) {
         if (FAILED(d->CreateQuery(D3DQUERYTYPE_TIMESTAMPDISJOINT, &t.disjoint)) ||
             FAILED(d->CreateQuery(D3DQUERYTYPE_TIMESTAMP, &t.begin)) ||
@@ -370,7 +367,7 @@ IDirect3DPixelShader9* PixelShaderFor(Pass9* p, uint32_t key) {
     return shader;
 }
 
-// The grid textures this frame needs, at the original grid's size. Half floats: Y, I and Q go below zero.
+// The grid textures this frame needs, at the original grid's size.
 bool BuildGrids(Pass9* p, UINT w, UINT h, bool blend) {
     IDirect3DDevice9* d = p->device;
     const ULONG before = DeviceRefs(d);
@@ -379,9 +376,8 @@ bool BuildGrids(Pass9* p, UINT w, UINT h, bool blend) {
     p->gridH = h;
     bool ok = true;
     for (int i = 0; ok && i < (blend ? Pass9::kGrids : 1); ++i)
-        if (!p->grid[i])
-            ok = SUCCEEDED(d->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT, &p->grid[i], nullptr)) &&
-                 SUCCEEDED(p->grid[i]->GetSurfaceLevel(0, &p->gridSurface[i]));
+        if (!p->gridSurface[i]) ok = MakeTarget(d, w, h, &p->grid[i], &p->gridSurface[i]);
+    if (!ok) p->FreeGrids();
     p->refs += DeviceRefs(d) - before;   // can go down too: the old ones are gone
     return ok;
 }
@@ -559,8 +555,9 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
         squaresPs = PixelShaderFor(p, GridKey(sg, !p->srgbRead, 1, true));
         columnsPs = PixelShaderFor(p, GridKey(sg, !p->srgbRead, 2, true));
     }
-    const bool blend = dotsPs && squaresPs && columnsPs;
-    IDirect3DPixelShader9* cellsPs = PixelShaderFor(p, GridKey(sg, !p->srgbRead, 3, blend));
+    IDirect3DPixelShader9* cellsPs = dotsPs && squaresPs && columnsPs ? PixelShaderFor(p, GridKey(sg, !p->srgbRead, 3, true)) : nullptr;
+    const bool blend = cellsPs != nullptr;
+    if (!blend) cellsPs = PixelShaderFor(p, GridKey(sg, !p->srgbRead, 3, false));
     if (RealComposite(sg) && !PixelShaderFor(p, SignalKey(sg))) sg.composite &= ~3;   // too long here: the plain cable
     IDirect3DPixelShader9* signalPs = cellsPs ? PixelShaderFor(p, SignalKey(sg)) : nullptr;
     IDirect3DPixelShader9* ps = signalPs ? PixelShaderFor(p, CrtKey(pp.crt)) : nullptr;

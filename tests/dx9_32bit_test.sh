@@ -137,7 +137,7 @@ done
 check "Direct3D 9: filters a game that set Vulkan up but draws with Direct3D" "ok . d3d9-x64-idle-layer 6 1"
 check "Direct3D 9: stands aside when the Vulkan layer is in the game (DXVK)" \
     "grep -q 'preload phosphor_layer.dll: ok' '$OUT/dxvk/d3d9-x64-layer.txt' && grep -q 'status: none' '$OUT/dxvk/d3d9-x64-layer.txt' && grep -q 'passes stand aside' '$OUT/phosphor.log'"
-check "Direct3D 9 shaders draw the same picture as signal.frag and crt.frag (sm3check)" "grep -q '^PASS' '$OUT/sm3check.txt' && ! grep -q '^FAIL' '$OUT/sm3check.txt'"
+check "Direct3D 9 shaders draw the same picture as signal.frag and crt.frag (sm3check)" "grep -q '^checked all' '$OUT/sm3check.txt' && ! grep -q '^FAIL' '$OUT/sm3check.txt'"
 check "phosphor_load32.exe loads the module into a running 32-bit game" \
     "[ $HELPER = 0 ] && grep -q 'output 1 api 6' '$OUT/x86/d3d9-helper.txt'"
 check "Direct3D 11 x86: filtered picture has scanlines" "awk 'BEGIN{exit !($(spread d3d11-x86-filtered) > 0.15)}'"

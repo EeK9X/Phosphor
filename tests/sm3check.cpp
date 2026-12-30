@@ -121,7 +121,8 @@ void CompileSm3(const char* name, const char* pass, const std::string& src, cons
     ID3DBlob* code = nullptr;
     ID3DBlob* errors = nullptr;
     const ULONGLONG start = GetTickCount64();
-    const HRESULT hr = D3DCompile(src.data(), src.size(), "shader", own.data(), nullptr, "main", "ps_3_0", 0, 0, &code, &errors);
+    const HRESULT hr = D3DCompile(src.data(), src.size(), "shader", own.data(), nullptr, "main", "ps_3_0",
+                                  D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
     const int ms = (int)(GetTickCount64() - start);
     int slots = 0;
     ID3DBlob* text = nullptr;
@@ -566,5 +567,6 @@ int main(int argc, char** argv) {
         sCode->Release();
         cCode->Release();
     }
+    std::printf("checked all %d cases\n", (int)(sizeof(cases) / sizeof(cases[0])));
     return failures ? 1 : 0;
 }

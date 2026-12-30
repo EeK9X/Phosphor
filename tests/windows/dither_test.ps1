@@ -86,5 +86,5 @@ foreach ($c in $cases) {
 }
 $log = Get-Content "$root\phosphor.log" -ErrorAction SilentlyContinue
 $log | Select-Object -Last 60
-if ($log -match 'needs a simpler|pass fits|refused a') { Fail "Direct3D 9: Windows' compiler and driver take every pass as it is" }
+if (!($log -match 'Direct3D 9 back buffer') -or $log -match 'needs a simpler|pass fits|refused a') { Fail "Direct3D 9: Windows' compiler and driver take every pass as it is" }
 exit $script:fail
