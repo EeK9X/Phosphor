@@ -307,10 +307,14 @@ void TestFilter(Window& w) {
             Settle(200);
         }
     };
-    custom([](QDialog* d) {
+    custom([&](QDialog* d) {
         CheckFit(d, "Custom resolution");
         auto* dim = d->parentWidget()->window()->findChild<QWidget*>("dim");
         Check(dim && dim->isVisible() && dim->rect().contains(d->parentWidget()->window()->rect()), "the window behind a dialog is dimmed");
+        w.ShowPage(1);
+        w.ShowPage(0);
+        Settle(200);
+        Check(dim && w.children().last() == dim, "also after the window is drawn again");
         auto* height = Find<QLineEdit>(d, "Height");
         auto* width = Find<QLineEdit>(d, "Width");
         auto* use = Find<QAbstractButton>(d, "mainUse");

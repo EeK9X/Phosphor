@@ -447,6 +447,7 @@ void Window::Render() {
         for (QWidget* w : findChildren<QWidget*>(name))
             if (w->isEnabled() && w != focus) { w->setFocus(Qt::OtherFocusReason); break; }
     if (!focusWidget()) setFocus();
+    if (auto* dim = findChild<QWidget*>("dim", Qt::FindDirectChildrenOnly)) dim->raise();   // a dialog is open
 }
 
 void Window::Header() {

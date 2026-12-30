@@ -987,6 +987,13 @@ void StartColorRefresh() {
     if (g_colorThread) screens.release();
 }
 
+// HDR that couldn't be turned off before, because its screen was away or ColorThread was busy.
+void RetryWindowsHdr() {
+    const size_t before = ColorNote().size();
+    RestoreWindowsHdr();
+    if (ColorNote().size() > before) StartColorRefresh();   // only then: the refresh changes the display too
+}
+
 bool HdrStateWanted(uint32_t hdr) { return hdr == kHdrActive || hdr == kHdrWaiting || hdr == kHdrGame || hdr == kHdrAsk; }
 
 // Called when a game's or player's status changes and when it goes away. The game comes first; a video player has HDR
@@ -5988,16 +5995,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         for (const auto& s : *done) RemoveFromColorNote(s);
         CloseHandle(g_colorThread);
         g_colorThread = nullptr;
-        RestoreWindowsHdr();
+        RetryWindowsHdr();
         SyncWindowsHdr();   // a game or player that came or went meanwhile
         return 0;
     }
     case WM_DISPLAYCHANGE:
-        {   // HDR that couldn't be turned off while its screen was away
-            const size_t before = ColorNote().size();
-            RestoreWindowsHdr();
-            if (ColorNote().size() > before) StartColorRefresh();   // only then: the refresh changes the display too
-        }
+        RetryWindowsHdr();
         break;
     case WM_ENDSESSION:
         // Windows is signing out or shutting down: the process ends as soon as this returns, so the message loop's
