@@ -13,12 +13,14 @@ bool SamePageValues(const Settings& a, const Settings& b);
 void CopyLook(const Settings& from, Settings& to);
 
 // A PC monitor shows a PC mode: picking it for a game still on a TV line count moves the game to VGA 320 x 200, the
-// usual DOS mode, drawn as pixel art. Picking a TV model for a game on a PC mode moves it back to 240p (0.23). Both are
+// usual DOS mode, drawn as pixel art. Picking a TV model for a game on a PC mode moves it back to 240p if Phosphor doesn't know its earlier resolution (0.23). Both are
 // part of the pick, so Undo reverts them. The video look keeps its TV line counts: don't call it there. Leaving the PC
-// monitor for a TV model puts the Game type back as it was before it (0.31, it used to stay Pixel art; unchanged if
+// monitor for a TV model puts the Game type (0.31) and the resolution (0.53) back as they were before it (Game type is unchanged if
 // Phosphor doesn't know, as after a restart).
 struct GameTypeBefore {
     bool known = false, pixelArt = false;
+    int lines = 0, width = 0;
+    bool interlaced = false;
 };
 void ModelResolution(Settings& s, int model, GameTypeBefore& before);
 

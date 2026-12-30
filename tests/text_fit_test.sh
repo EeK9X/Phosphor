@@ -117,7 +117,7 @@ click 714 66
 drive - send 9100 >/dev/null
 dialog "Save preset" "Save preset" 2
 click 1668 579
-drive - pick 8 >/dev/null
+drive - pick 11 >/dev/null
 dialog "Custom resolution" "Custom resolution" 442
 quit
 plain --uninstall

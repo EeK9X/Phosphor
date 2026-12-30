@@ -28,7 +28,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
   every value at once; change anything afterward to make your own look.
 - Scanlines drawn on the game's own line grid (240, 480, 720 lines, or PC modes like VGA and PC-98), aperture grille,
   slot and dot masks, cable looks (RGB, component, S-Video, composite, RF), optional real composite artifacts
-  (rainbows, dot crawl, blended dithering), tube gamma, white point and phosphor
+  (rainbows, dot crawl, blended dithering), dither blending that leaves text sharp, tube gamma, white point and phosphor
   colors, including Japanese TVs (NTSC-J, 9300 K).
 - Optional HDR output for DirectX 11 and 12 SDR games and video players on an HDR screen, so the mask and scanlines don't
   darken the picture. Windows HDR turns on and off by itself.

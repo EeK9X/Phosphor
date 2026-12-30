@@ -1,10 +1,13 @@
 #version 450
+#extension GL_EXT_control_flow_attributes : require
 // Phosphor signal pass (pass 1 of 2), drawn at the original console's resolution into the signal texture.
 //
 // 1. Downsample: every cell of the original grid (one source pixel of one line) is the average of the part of the
 //    game's frame it covers, in linear light. A 3D game rendered at 4K is read back on its real line and pixel
 //    grid, so it neither shimmers nor looks sharper sideways than a tube could show. For a vertical game (TATE) the
 //    grid is the frame turned on its side, so the lines run up and down the screen as on a rotated arcade monitor.
+//    Dither blending (0.53) then turns checkerboards and every-other-dot columns into the see-through or in-between
+//    color they stood for, and leaves text and other fine detail alone.
 // 2. Cable: the picture is turned into the video signal (gamma encoded, luma and chroma) and band-limited the way
 //    RGB, component, S-Video, composite or RF carried it, with optional ringing, RF ghost and noise. Real composite
 //    puts the color on a subcarrier and decodes it like a TV instead: rainbows, dot crawl, and
@@ -35,7 +38,7 @@ layout(push_constant) uniform Params {
     int   limited;      // 1 = the game sends limited-range video (16..235): stretch it to full range
     int   transpose;    // 1 = vertical game (TATE): lines run up and down; the grid is the frame's transpose;
                         // + 2 / + 4 = 480i: this frame is the first / second field (crt.frag's fieldShift)
-    int   composite;    // real composite: 0 off, 1 most consoles, 2 NES/SNES, 3 Mega Drive
+    int   composite;    // real composite: 0 off, 1 most consoles, 2 NES/SNES, 3 Mega Drive; + 4 = dither blending
     int   whiteNits;    // HDR games: the brightness of the game's normal white, 1.0 from here on
 } P;
 
@@ -53,16 +56,26 @@ vec3 toLinear(vec3 c) {
     return mix(hi, lo, lessThanEqual(c, vec3(0.04045)));
 }
 
-// Average light of one cell of the original grid. Bilinear taps two frame pixels apart cover it like a box filter.
-vec3 cellLight(float cx, float cy) {
-    vec2 d = P.inRect.zw / P.srcSize;              // cell size in uv
-    vec2 corner = P.inRect.xy + vec2(cx, cy) * d;
+// Where a cell of the original grid sits in the frame, in uv: its corner and size.
+void cellBox(vec2 cell, out vec2 corner, out vec2 d) {
+    d = P.inRect.zw / P.srcSize;
+    corner = P.inRect.xy + cell * d;
     // 480i: a cell of the grid holds two lines of the picture, and this field draws only the first or the second.
     int field = P.transpose >> 1;
     if (field != 0) {
         d.y *= 0.5;
         corner.y += float(field - 1) * d.y;
     }
+}
+
+vec3 frameLight(vec2 uv) {
+    return toLinear(textureLod(uImage, (P.transpose & 1) != 0 ? uv.yx : uv, 0.0).rgb);
+}
+
+// Average light of one cell. Bilinear taps two frame pixels apart cover it like a box filter.
+vec3 cellLight(float cx, float cy) {
+    vec2 corner, d;
+    cellBox(vec2(cx, cy), corner, d);
     vec2 pixels = d * P.inSize;                     // frame pixels per cell
     int nx = clamp(int(ceil(pixels.x * 0.5)), 1, 4);
     int ny = P.lineAverage != 0 ? clamp(int(ceil(pixels.y * 0.5)), 1, 4) : 1;
@@ -70,15 +83,120 @@ vec3 cellLight(float cx, float cy) {
     for (int j = 0; j < ny; ++j) {
         for (int i = 0; i < nx; ++i) {
             vec2 uv = corner + d * vec2((float(i) + 0.5) / float(nx), (float(j) + 0.5) / float(ny));
-            sum += toLinear(textureLod(uImage, (P.transpose & 1) != 0 ? uv.yx : uv, 0.0).rgb);
+            sum += frameLight(uv);
         }
     }
     return sum / float(nx * ny);
 }
 
+// Dither blending (0.53). Old games drew see-through shadows, waterfalls and extra colors as a checkerboard or as every
+// other column of dots, and the TV's cable blurred them together. A dot takes part when the dots around it alternate
+// between its color and one neighbor's: as a checkerboard with enough complete 2 x 2 squares in one piece, or as columns
+// taller than letters and wider than a window's double border. Such a dot goes halfway to its neighbors, which keeps the
+// light the same. look.cpp BlendDither is the same for the sample picture and the tests: keep them in step.
+
+// The middle of a cell, in steps closer to what the eye sees than light is.
+vec3 dotAt(vec2 cell) {
+    vec2 corner, d;
+    cellBox(clamp(cell, vec2(0.0), P.srcSize - 1.0), corner, d);
+    return sqrt(max(frameLight(corner + 0.5 * d), vec3(0.0)));
+}
+
+bool alike(vec3 a, vec3 b, float limit) {
+    vec3 d = a - b;
+    return dot(d, d) < limit;
+}
+
+// Seven dots around `cell` as bits (its own is 8). x: they alternate own, other from the middle on; y: other, own.
+ivec2 rowBits(vec2 cell, vec3 own, vec3 other, float limit) {
+    ivec2 bits = ivec2(0);
+    [[dont_unroll]] for (int i = 0; i < 7; ++i) {
+        vec3 c = dotAt(cell + vec2(float(i - 3), 0.0));
+        int isOwn = alike(c, own, limit) ? 1 << i : 0, isOther = alike(c, other, limit) ? 1 << i : 0;
+        bits |= (i & 1) != 0 ? ivec2(isOwn, isOther) : ivec2(isOther, isOwn);
+    }
+    return bits;
+}
+
+int bitsSet(int v) {   // of the low 8
+    v -= (v >> 1) & 0x55;
+    v = (v & 0x33) + ((v >> 2) & 0x33);
+    return (v + (v >> 4)) & 15;
+}
+
+// The squares in `now` that are next to one in `seed`, and those next to them along the row.
+int joined(int now, int seed) {
+    int j = now & seed;
+    [[dont_unroll]] for (int i = 0; i < 5; ++i) j |= now & ((j << 1) | (j >> 1));
+    return j;
+}
+
+vec3 blendedLight(float cx, float cy) {
+    vec2 cell = vec2(cx, cy);
+    vec3 light = cellLight(cx, cy), own = dotAt(cell);
+    float best = 0.0, bestLimit = 0.0;
+    vec3 bestOther = vec3(0.0);
+    bool checker = false;
+    [[dont_unroll]] for (int side = -1; side <= 1; side += 2) {
+        vec3 other = dotAt(cell + vec2(float(side), 0.0)), diff = own - other;
+        float limit = 0.25 * dot(diff, diff);   // alike: less than half as far apart as the two colors
+        if (best >= 1.0 || limit < 1e-4) continue;
+        int row = rowBits(cell, own, other, limit).x;
+        int three = (row & 28) == 28 ? 28 : (row & 56) == 56 ? 56 : 14;   // three dots in a row with this one
+        if ((row & three) != three) continue;
+        int squares = 0, tall = 1;
+        [[dont_unroll]] for (int dir = -1; dir <= 1; dir += 2) {
+            int before = row, square = 12;   // the squares that hold this dot; only those joined to them count
+            bool column = true;
+            [[dont_unroll]] for (int j = 1; j <= 12; ++j) {
+                if (j > 4 && !column) break;
+                ivec2 bits = rowBits(cell + vec2(0.0, float(dir * j)), own, other, limit);
+                column = column && (bits.x & three) == three;
+                if (column) ++tall;
+                if (j <= 4) {
+                    int now = (j & 1) != 0 ? bits.y : bits.x, both = now & before;
+                    square = joined(both & (both >> 1), square);
+                    squares += bitsSet(square);
+                    before = now;
+                }
+            }
+        }
+        float sure = smoothstep(4.0, 9.0, float(squares));
+        bool isChecker = sure > 0.0;
+        if (!isChecker && tall > 8) {   // columns: at least six dots must alternate across
+            int wide = 1;
+            [[dont_unroll]] for (int dir = -1; dir <= 1; dir += 2) {
+                [[dont_unroll]] for (int i = 1; i <= 5; ++i) {
+                    if (!alike(dotAt(cell + vec2(float(dir * i), 0.0)), (i & 1) != 0 ? other : own, limit)) break;
+                    ++wide;
+                }
+            }
+            if (wide >= 6) sure = smoothstep(8.0, 16.0, float(tall));
+        }
+        if (sure > best) {
+            best = sure; bestLimit = limit; bestOther = other; checker = isChecker;
+        }
+    }
+    if (best <= 0.0) return light;
+    vec3 sum = vec3(0.0);
+    float n = 0.0;
+    [[dont_unroll]] for (int k = 0; k < (checker ? 4 : 2); ++k) {
+        float s = (k & 1) != 0 ? 1.0 : -1.0;
+        vec3 c = dotAt(cell + (k < 2 ? vec2(s, 0.0) : vec2(0.0, s)));
+        if (alike(c, bestOther, bestLimit)) {
+            sum += c * c;
+            n += 1.0;
+        }
+    }
+    // The middles again, not the cells' averages: where lines aren't a whole number of pixels, those hold some of the next line.
+    return mix(light, 0.5 * (own * own + sum / max(n, 1.0)), best);
+}
+
 // The video signal of a cell: gamma-encoded RGB as the console sent it, as Y (luma), I and Q (chroma).
 vec3 signalYiq(float cx, float cy) {
-    vec3 e = pow(max(cellLight(clamp(cx, 0.0, P.srcSize.x - 1.0), cy), vec3(0.0)), vec3(1.0 / 2.2));
+    cx = clamp(cx, 0.0, P.srcSize.x - 1.0);
+    vec3 light = (P.composite & 4) != 0 ? blendedLight(cx, cy) : cellLight(cx, cy);
+    vec3 e = pow(max(light, vec3(0.0)), vec3(1.0 / 2.2));
     if (P.limited != 0) e = clamp((e - 16.0 / 255.0) * (255.0 / 219.0), 0.0, 1.0);
     return vec3(dot(e, vec3(0.299, 0.587, 0.114)),
                 dot(e, vec3(0.5959, -0.2746, -0.3213)),
@@ -96,13 +214,19 @@ vec3 signalYiq(float cx, float cy) {
 const float kCarrierCycles = 170.667;   // subcarrier cycles across a 4:3 console picture (NES 256 / 1.5, MD 320 / 1.875)
 const int kCompositeReach = 12;         // source pixels each way, at most
 
+// The dots of this line around the one drawn (it is at kCompositeReach); the last one is the RF echo's.
+vec3 px[2 * kCompositeReach + 2];
+
+int compositeReach() {
+    return min(int(ceil(2.5 * P.srcSize.x / kCarrierCycles)) + 1, kCompositeReach);
+}
+
 vec3 compositeYiq(vec2 cell) {
     float pc = P.srcSize.x / kCarrierCycles;    // source pixels per carrier cycle
-    float step = P.composite == 2 ? 1.0 / 3.0 : P.composite == 3 ? 0.0 : 0.5;
+    int timing = P.composite & 3;
+    float step = timing == 2 ? 1.0 / 3.0 : timing == 3 ? 0.0 : 0.5;
     float phase0 = fract(step * (cell.y + float(P.frame % 6)));
-    int reach = min(int(ceil(2.5 * pc)) + 1, kCompositeReach);
-    vec3 px[2 * kCompositeReach + 1];
-    for (int k = -reach; k <= reach; ++k) px[k + kCompositeReach] = signalYiq(cell.x + float(k), cell.y);
+    int reach = compositeReach();
     float x0 = cell.x + 0.5;
     // Brightness: the signal averaged over exactly one carrier cycle, integrated pixel by pixel (a notch at the carrier).
     float lo = x0 - 0.5 * pc, hi = x0 + 0.5 * pc, k2 = pc / 6.28318531;
@@ -151,11 +275,19 @@ void main() {
     float sr = ring > 0.0 ? max(1.0, sy * 1.5) : 0.0;   // width of the blur the ringing overshoots against
     int r = min(int(ceil(2.5 * max(max(sy, sc), sr))), 6);
 
+    // Every dot is worked out here, in one place: the shader compiles much faster than with a copy of it for each use.
+    bool real = (P.composite & 3) != 0;
+    int reach = real ? max(r, compositeReach()) : r, last = reach + (P.cable.w > 0.0 ? 1 : 0);
+    [[dont_unroll]] for (int k = -reach; k <= last; ++k) {
+        bool echo = k > reach;
+        px[echo ? 2 * kCompositeReach + 1 : k + kCompositeReach] = signalYiq(echo ? cell.x - P.cable.z : cell.x + float(k), cell.y);
+    }
+
     float ySum = 0.0, yW = 0.0, rSum = 0.0, rW = 0.0, cW = 0.0;
     vec2 cSum = vec2(0.0);
     for (int k = -r; k <= r; ++k) {
         float fk = float(k);
-        vec3 s = signalYiq(cell.x + fk, cell.y);
+        vec3 s = px[k + kCompositeReach];
         float wy = weight(fk, sy);
         float wc = weight(fk, sc);
         float wr = weight(fk, sr);
@@ -165,13 +297,13 @@ void main() {
     }
     float y = ySum / yW;
     vec2 iq = cSum / cW;
-    if (P.composite != 0) {   // real composite: the TV's own decoding replaces the cable's blur
+    if (real) {   // real composite: the TV's own decoding replaces the cable's blur
         vec3 c = compositeYiq(cell);
         y = c.x;
         iq = c.yz;
     }
     if (ring > 0.0) y += ring * (y - rSum / rW);              // overshoot on both sides of an edge
-    if (P.cable.w > 0.0) y = mix(y, signalYiq(cell.x - P.cable.z, cell.y).x, P.cable.w);   // RF echo
+    if (P.cable.w > 0.0) y = mix(y, px[2 * kCompositeReach + 1].x, P.cable.w);   // RF echo
     if (P.row2.w > 0.0) y += P.row2.w * (hash(cell + vec2(float(P.frame % 1024) * 7.13, 0.0)) - 0.5);
 
     vec3 e = vec3(y + 0.956 * iq.x + 0.619 * iq.y,

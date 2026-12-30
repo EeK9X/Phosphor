@@ -31,5 +31,7 @@ SampleInset MakeSampleInset(const std::vector<uint32_t>& sample, int sampleW, in
 // The test picture at art pixel (x, y) of a grid cols x rows: gray steps, color bars, a skin tone and a small
 // sprite with one-pixel details. sRGB 0..1.
 void SampleArt(int x, int y, int cols, int rows, float rgb[3]);
+// The mist at the sprite's feet, a checkerboard like an old game's see-through effects (0.53): is art pixel (x, y) in it?
+bool SampleMist(int x, int y, int cols, int rows);
 
 }  // namespace phosphor

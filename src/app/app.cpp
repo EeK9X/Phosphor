@@ -270,7 +270,7 @@ enum WidgetId : int {
     W_MODEL_SAMPLE,    // 0.18: the CRT model's sample picture (tooltip only, not a control)
     W_VID_MPV,         // 0.17: Export for mpv...
     W_VID_SCREEN,      // 0.22: Browsers and apps (screen copy)
-    W_TATE,            // Truer CRT: vertical game (Screen), video levels (Signal), black level (Tube)
+    W_TATE,            // Truer CRT: vertical game (Screen), video levels and black level (Tube)
     W_LEVELS,
     W_BLACK,
     W_COMPOSITE,       // 0.26: real composite (Signal page, composite and RF cables)
@@ -281,6 +281,7 @@ enum WidgetId : int {
     W_NOT_GAME,        // 0.31: Games tab, "Not a game" for the program shown
     W_BEZEL_COLOR,     // 0.31: Bezel page, black or dark gray plastic
     W_PAGE_RESET,      // 0.31: "Reset page" under each settings page
+    W_DITHER,          // 0.53: Signal page, dither blending
     W_MASK_SOFT,       // 0.35: Screen page, soft stripes (aperture grille)
     W_SUGGEST_TRY,     // 0.38: Games tab, the suggested preset's "Try it" (or "Get it")
     W_SUGGEST_NOT,     // 0.38: Games tab, "Not now" for the suggestion
@@ -390,13 +391,14 @@ const RowDef kPages[kPageCount][kPageRows] = {
      {W_HIGHLIGHT, kSlider, 0, L"Mask highlights"}, {W_MASK_SOFT, kSwitch, 0, L"Soft stripes"},
      {W_TATE, kSwitch, 0, L"Vertical game"}},
     {{W_CABLE, kDropdown, 0, L"Cable"}, {W_RING, kSlider, 0, L"Edge ringing"}, {W_BLUR, kSlider, 0, L"Blur"},
-     {W_GLOW, kSlider, 0, L"Glow"}, {W_LEVELS, kSegmented, 2, L"Video levels"},
+     {W_GLOW, kSlider, 0, L"Glow"}, {W_DITHER, kSwitch, 0, L"Dither blending"},
      {W_COMPOSITE, kDropdown, 0, L"Real composite"}},
     {{W_GAMMA, kSlider, 0, L"CRT gamma"}, {W_TEMP, kSlider, 0, L"White point"}, {W_SAT, kSlider, 0, L"Saturation"},
      {W_PHOS, kDropdown, 0, L"Phosphors"}, {W_BRIGHT, kSlider, 0, L"Brightness"}, {W_HDR_WHITE, kSlider, 0, L"HDR white"}},
     // Tube and Bezel (0.14): off until switched on, and kept apart from the look values above.
     {{W_CURVE, kSlider, 0, L"Screen curve"}, {W_CURVETYPE, kSegmented, 2, L"Curve shape"},
-     {W_CONVERGE, kSlider, 0, L"Color fringing"}, {W_FOCUS, kSlider, 0, L"Corner softness"}, {W_BLACK, kSlider, 0, L"Black level"}},
+     {W_CONVERGE, kSlider, 0, L"Color fringing"}, {W_FOCUS, kSlider, 0, L"Corner softness"}, {W_BLACK, kSlider, 0, L"Black level"},
+     {W_LEVELS, kSegmented, 2, L"Video levels"}},   // 0.53: next to Black level, was on the Signal page
     {{W_BEZEL, kDropdown, 0, L"Bezel"}, {W_BEZEL_COLOR, kSegmented, 2, L"Bezel color"},
      {W_BEZEL_EXT, kSegmented, 3, L"Picture size"}, {W_BEZEL_SIZE, kSlider, 0, L"Bezel width"},
      {W_BEZEL_REFL, kSlider, 0, L"Reflection"}, {W_BEZEL_GLOW, kSlider, 0, L"Edge glow"}},
@@ -1667,7 +1669,7 @@ bool RowShown(int id) {
     if (id == W_MASK_SOFT) return g_edit.mask == 1;   // grille only (other masks look the same)
     if (id == W_BEZEL_EXT || id == W_BEZEL_COLOR || id == W_BEZEL_SIZE || id == W_BEZEL_REFL || id == W_BEZEL_GLOW) return g_edit.bezel != 0;
     if (id == W_CURVETYPE) return g_edit.curve > 0.0f;
-    return !(IsVideoSection() && (id == W_CONTENT || id == W_EVEN || id == W_TATE || id == W_LEVELS));
+    return !(IsVideoSection() && (id == W_CONTENT || id == W_EVEN || id == W_TATE || id == W_LEVELS || id == W_DITHER));
 }
 
 const SliderDef* SliderFor(int id) {
@@ -1939,7 +1941,7 @@ const SampleBitmap* SampleFor(int m, int w, int h, int insetW) {
     double ppl, cols;
     SampleScale(s, ppl, cols);
     auto same = [&](const SampleBitmap& b) {
-        return b.w == w && b.h == h && b.insetW == insetW && b.ppl == ppl && b.cols == cols && SameLook(b.look, s) && b.look.blackLevel == s.blackLevel && b.look.composite == s.composite &&
+        return b.w == w && b.h == h && b.insetW == insetW && b.ppl == ppl && b.cols == cols && SameLook(b.look, s) && b.look.blackLevel == s.blackLevel && b.look.composite == s.composite && b.look.ditherBlend == s.ditherBlend &&
                b.look.sourceLines == s.sourceLines && b.look.decimateX == s.decimateX;
     };
     for (const auto& b : g_samples)
@@ -2526,6 +2528,7 @@ bool SwitchOn(int id) {
     case W_EVEN: return g_edit.evenLines;
     case W_TATE: return g_edit.verticalGame;
     case W_MASK_SOFT: return g_edit.maskSoft;
+    case W_DITHER: return g_edit.ditherBlend;
     case W_HDR: return g_edit.hdrOutput;
     case W_MODEL_SHAPE: return g_edit.modelShape;
     case W_OPT_CLOSE: return g_closeToTray;
@@ -3352,12 +3355,12 @@ void OpenDropdown(int id) {
                 AppendMenuW(menu, MF_STRING | (IsVideoSection() ? MF_CHECKED : 0), kPickVideo, L"Video players");
             if (i == 0 && rows.size() > 1) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
-    } else if (id == W_LINES) {   // TV line counts, then the PC monitor modes under a line (0.23)
+    } else if (id == W_LINES) {   // TV line counts, consoles with their exact width (0.53) and PC monitor modes (0.23), under lines
         int n = 0;
         const ResolutionChoice* c = ResolutionChoices(IsVideoSection(), &n);
         const int cur = StepperIndex(id);
         for (int i = 0; i < n; ++i) {
-            if (i > 0 && c[i].pc && !c[i - 1].pc) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            if (i > 0 && (c[i].pc != c[i - 1].pc || (c[i].width != 0) != (c[i - 1].width != 0))) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             const std::wstring t = std::wstring(c[i].label) + L"\t" + c[i].hint;
             AppendMenuW(menu, MF_STRING | (i == cur ? MF_CHECKED : 0), 1 + i, t.c_str());
         }
@@ -4965,6 +4968,9 @@ void Activate(int id, int x) {
     } else if (id == W_TATE) {
         g_edit.verticalGame = !g_edit.verticalGame;
         ChangedEdit();
+    } else if (id == W_DITHER) {   // about the game, like Real composite: the model stays
+        g_edit.ditherBlend = !g_edit.ditherBlend;
+        ChangedEdit();
     } else if (id == W_MASK_SOFT) {
         g_edit.maskSoft = !g_edit.maskSoft;
         g_edit.model = kModelCustom;   // a look value: the CRT models leave it off
@@ -5224,6 +5230,7 @@ const wchar_t* TipText(int id) {
     case W_MASK_SOFT: return L"Keeps the stripes visible in bright areas. Grille only.";
     case W_TATE: return L"For vertical arcade games. The scanlines run top to bottom.";
     case W_COMPOSITE: return L"Rainbows and blended dithering, as over a composite cable. Pick the game's console.";
+    case W_DITHER: return L"Turns dotted shadows and waterfalls see-through. Pick the game's exact Resolution first. Not in DirectX 9 games.";
     case W_LEVELS: return L"Pick Limited only if blacks look gray and whites look dull.";
     case W_BLACK: return L"Lifts black a little, to see more in very dark games.";
     case W_GLOW: return L"Light spreading around bright areas.";

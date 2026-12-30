@@ -803,7 +803,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     s.black = std::clamp(st.blackLevel, 0.0f, 0.1f);
     s.limited = st.videoLevels == 1 ? 1 : 0;
     s.transpose = (tate ? 1 : 0) | field << 1;
-    s.composite = cable >= 3 ? std::clamp(st.composite, 0, 3) : 0;   // composite and RF only
+    s.composite = (cable >= 3 ? std::clamp(st.composite, 0, 3) : 0) | (st.ditherBlend ? 4 : 0);   // composite and RF only; any cable
 
     CrtParams& c = pp.crt;
     c.outRect[0] = (float)ox; c.outRect[1] = (float)oy; c.outRect[2] = (float)ow; c.outRect[3] = (float)oh;

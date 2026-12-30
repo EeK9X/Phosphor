@@ -255,6 +255,11 @@ jobs:
         timeout-minutes: 15
         run: bash tests/composite_test.sh
 
+      - name: "Filter and UI test: dither blending"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/dither_test.sh
+
       - name: "Filter test: screen copy under Wine"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10

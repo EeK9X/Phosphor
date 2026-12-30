@@ -30,7 +30,7 @@ Start with a **CRT model**. It sets the whole look at once, and changing any val
 
 ### Picture
 
-- **Resolution** is the number of lines the console or computer drew. Use 240p for most 2D consoles and 480p for later ones. The PC modes are VGA 320 x 200 for most DOS games, EGA 640 x 350, PC-98 640 x 400 and PC-88 640 x 200. **Custom** takes any height from 120 to 768 lines. Leave the width empty to follow the picture's shape, or type it (160 to 1280) if you know it. For pixel art, use the size the game draws in, such as 448 lines and 512 wide.
+- **Resolution** is the number of lines the console or computer drew. Use 240p for most 2D consoles and 480p for later ones. The PC modes are VGA 320 x 200 for most DOS games, EGA 640 x 350, PC-98 640 x 400 and PC-88 640 x 200. **Custom** takes any height from 120 to 768 lines. Leave the width empty to follow the picture's shape, or type it (160 to 1280) if you know it. SNES 256 x 224, Mega Drive 320 x 224 and NES 256 x 240 have the console's exact width, which **Dither blending** needs. For pixel art, use the size the game draws in, such as 448 lines and 512 wide.
 - **Game type:** 3D smooths edges, Pixel art keeps pixels crisp.
 - **Shape:** Auto finds black bars by itself in DirectX 9 and 11, OpenGL and Vulkan. Stretch to 4:3 is for DOS and console games that look too wide or too narrow. With it on, mouse clicks can land a little beside the pointer.
 - **Integer scaling** gives every line the same number of screen pixels. The picture may shrink a little.
@@ -54,11 +54,13 @@ The mask is the pattern of colored stripes or dots on the glass. Grille is the T
 
 ### Signal
 
-**Cable** is how the console was connected, from sharp RGB to soft RF. **Real composite** adds rainbows, crawling dots and dithering that blends into new colors, for the console you pick. Direct3D 9 games get the plain composite look. Leave **Video levels** on Full unless blacks look gray and whites look dull.
+**Cable** is how the console was connected, from sharp RGB to soft RF. **Real composite** adds rainbows, crawling dots and dithering that blends into new colors, for the console you pick. Direct3D 9 games get the plain composite look.
+
+**Dither blending** is for 2D console games. They drew shadows, waterfalls and extra colors as a checkerboard or as thin stripes, and the TV cable blurred those into see-through or new colors. This blends the pattern with any cable and leaves text and other small details sharp. Set **Resolution** to the game's exact size first, or the pattern isn't found. A PlayStation game at 320 x 240 fits 240p with a 4:3 picture; for other sizes use Custom. Leave the emulator's own smoothing off. A fine pattern the artist meant to stay visible, such as a metal grate, can blend too. It doesn't work in Direct3D 9 games.
 
 ### Color, Tube and Bezel
 
-CRT gamma 2.20 keeps the game's contrast; real tubes were about 2.40 to 2.50. White point 6500 K is the standard, and Japanese TVs were bluer at 9300 K. The Tube page curves the glass and softens the corners. The bezel is a frame that reflects the picture.
+Leave **Video levels** on Full unless blacks look gray and whites look dull. CRT gamma 2.20 keeps the game's contrast; real tubes were about 2.40 to 2.50. White point 6500 K is the standard, and Japanese TVs were bluer at 9300 K. The Tube page curves the glass and softens the corners. The bezel is a frame that reflects the picture.
 
 ### Presets
 

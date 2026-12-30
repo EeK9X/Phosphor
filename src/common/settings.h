@@ -59,6 +59,7 @@ struct Settings {
     // line to line and frame to frame. phosphor.ini exp.composite (the name is from the Experimental builds,
     // 0.26 to 0.39, so their setting carries over).
     int   composite = 0;
+    bool  ditherBlend = false;   // 0.53: checkerboards and every-other-dot columns become the color they stood for
     // Tube and bezel (0.14): all off by default, kept apart from the look values, and set by a CRT model only when
     // modelShape is on.
     float curve = 0.0f;          // screen curve 0..1: 0 = flat glass, square corners; more bulges the picture and rounds its corners

@@ -109,6 +109,7 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "hdr_output") s.hdrOutput = ParseBool(value, s.hdrOutput);
     else if (key == "hdr_game") s.hdrGame = ParseInt(value, s.hdrGame, 0, 2);
     else if (key == "hdr_white") s.hdrWhite = ParseFloat(value, s.hdrWhite, 80.f, 480.f);
+    else if (key == "dither_blend") s.ditherBlend = ParseBool(value, s.ditherBlend);
     else if (key == "exp.composite") s.composite = ParseInt(value, s.composite, 0, 3);
     else if (key == "screen_curve") s.curve = ParseFloat(value, s.curve, 0.f, 1.f);
     else if (key == "curve_type") s.curveType = ParseInt(value, s.curveType, 0, 1);
@@ -172,6 +173,7 @@ std::vector<std::pair<std::string, std::string>> SettingsValues(const Settings& 
     put("hdr_output", s.hdrOutput ? "1" : "0");
     put("hdr_game", std::to_string(s.hdrGame));
     put("hdr_white", std::to_string((int)std::lround(s.hdrWhite)));
+    put("dither_blend", s.ditherBlend ? "1" : "0");
     put("exp.composite", std::to_string(s.composite));
     put("screen_curve", num(s.curve));
     put("curve_type", std::to_string(s.curveType));
@@ -590,6 +592,7 @@ const char* DefaultSettingsText() {
         "phosphors = 1             ; 0 modern (sRGB), 1 SMPTE-C (US TVs), 2 EBU (European TVs), 3 NTSC-J (Japanese TVs)\n"
         "brightness = 1.15         ; overall gain\n"
         "black_level = 0.0         ; 0..0.1, lifts black like a tube's brightness knob (0 = true black)\n"
+        "dither_blend = 0          ; 1 = checkerboards and dotted columns blend into the color they stood for\n"
         "video_levels = 0          ; 0 full range (PC), 1 limited range 16-235 (stretched to full)\n"
         "vertical_game = 0         ; 1 = vertical arcade game shown upright (TATE): lines run up and down\n"
         "; Tube and bezel: all off unless you switch them on.\n"
@@ -710,7 +713,7 @@ void CopyPageValues(int page, const Settings& f, Settings& t) {
         t.maskHighlights = f.maskHighlights; t.maskSoft = f.maskSoft; t.verticalGame = f.verticalGame;
         break;
     case kPageSignal:
-        t.cable = f.cable; t.ringing = f.ringing; t.blur = f.blur; t.glow = f.glow; t.videoLevels = f.videoLevels;
+        t.cable = f.cable; t.ringing = f.ringing; t.blur = f.blur; t.glow = f.glow; t.ditherBlend = f.ditherBlend;
         t.composite = f.composite;
         break;
     case kPageColor:
@@ -719,6 +722,7 @@ void CopyPageValues(int page, const Settings& f, Settings& t) {
         break;
     case kPageTube:
         t.curve = f.curve; t.curveType = f.curveType; t.convergence = f.convergence; t.cornerFocus = f.cornerFocus; t.blackLevel = f.blackLevel;
+        t.videoLevels = f.videoLevels;
         break;
     case kPageBezel:
         t.bezel = f.bezel; t.bezelColor = f.bezelColor; t.bezelFit = f.bezelFit; t.bezelExtended = f.bezelExtended;
@@ -743,6 +747,10 @@ const ResolutionChoice* ResolutionChoices(bool video, int* count) {
         {480, 0, L"480i", L"The same on an older TV: it shimmers", false, true},
 #endif
         {720, 0, L"720p", L"HD-era games", false},
+        // The console's exact width (0.53): dither blending needs its dots, and a 4:3 picture has 299 at 224p.
+        {224, 256, L"SNES 256 \u00d7 224", L"Exact dots, for dither blending", false},
+        {224, 320, L"Mega Drive 320 \u00d7 224", L"Exact dots, for dither blending", false},
+        {240, 256, L"NES 256 \u00d7 240", L"Exact dots, for dither blending", false},
         {400, 320, L"VGA 320 \u00d7 200", L"Most DOS games", true},
         {350, 640, L"EGA 640 \u00d7 350", L"Older DOS games", true},
         {400, 640, L"PC-98 640 \u00d7 400", L"Also DOS high-res and text modes", true},

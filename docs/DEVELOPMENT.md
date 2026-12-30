@@ -120,6 +120,13 @@ format, its validation and canonical form are described in [`src/common/preset.h
   (dot crawl). The phase moves half a cycle per line and frame (most consoles), a third (NES and SNES), or not at all
   (Mega Drive). `CompositeDecode` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests. Direct3D
   9 (SM3) keeps the band-limit only.
+- Dither blending (0.53; `dither_blend`, Signal page, per game, not in presets): `signal.frag` `blendedLight`, before the
+  cable. It reads the middle of the cells around a dot and looks for dots that alternate between its color and a
+  neighbor's: a checkerboard with 5 to 9 complete 2 x 2 squares joined to the dot (fading in), or columns 9 to 16 lines
+  tall and at least six dots wide, which text and double borders don't reach. A dot that qualifies goes halfway to the
+  neighbors of the other color in linear light, so the average stays. It needs the game's exact grid, so
+  `ResolutionChoices` has the common console sizes. `composite` + 4 carries the switch (the push constants are full).
+  `BlendDither` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests. Not in SM3.
 - Vertical game (`vertical_game`, per game): `MakeParams` works on the frame turned on its side (width and height
   swapped, the Auto shape's rectangle too), and both passes read their coordinates swapped (`.yx`), so the scanlines
   run top to bottom like an arcade monitor mounted on its side. The picture itself is not rotated.
@@ -307,6 +314,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/games_list_test.sh` | The game list: Remove with two games that share a file name, listed games that have anti-cheat now, and a game still open from before an update |
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
+| `tests/dither_test.sh` | Dither blending in Direct3D 10, 11, 12 and OpenGL: checkerboard, columns and a narrow strip turn flat with the same light, still and scrolled, letters and a plain picture stay identical; UI at 300%: the switch and the SNES's exact size |
 | `tests/interlace_test.sh` | 480i (Experimental build): brightness and line places of both fields, moving lines in a stand-in game, still ones at 480p and in Stable, the Resolution list |
 | `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type, Custom with its limits |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |

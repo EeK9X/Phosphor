@@ -101,17 +101,35 @@ const char* const kSprite[] = {"..HHHH..", ".HHHHHH.", ".HSSSSH.", ".SESSES.", "
                                ".RRRRRR.", "SRRRRRRS", "S.RRRR.S", "..BBBB..", "..B..B.."};
 constexpr int kSpriteW = 8, kSpriteH = 11;
 
+// Where the sprite is drawn: k art pixels per sprite pixel, its corner at x, y.
+struct SpriteBox { int split, k, x, y; };
+SpriteBox SpritePlace(int cols, int rows) {
+    const int split = std::max(1, cols * 62 / 100), areaW = cols - split;
+    const int k = std::max(1, std::min(rows / (kSpriteH + 3), areaW / (kSpriteW + 4)));
+    return {split, k, split + (areaW - kSpriteW * k) / 2, (rows - kSpriteH * k) / 2};
+}
+bool InSprite(const SpriteBox& b, int x, int y) {
+    return x >= b.x && y >= b.y && x < b.x + kSpriteW * b.k && y < b.y + kSpriteH * b.k && kSprite[(y - b.y) / b.k][(x - b.x) / b.k] != '.';
+}
+
 }  // namespace
+
+bool SampleMist(int x, int y, int cols, int rows) {
+    const SpriteBox b = SpritePlace(cols, rows);
+    const int feet = b.y + (kSpriteH - 1) * b.k;
+    return y >= feet && y < feet + 3 * b.k && x >= b.x - b.k && x < b.x + (kSpriteW + 1) * b.k && !InSprite(b, x, y);
+}
 
 void SampleArt(int x, int y, int cols, int rows, float rgb[3]) {
     auto set = [&](float r, float g, float b) { rgb[0] = r; rgb[1] = g; rgb[2] = b; };
     set(0.06f, 0.08f, 0.22f);   // night-blue background
-    const int split = std::max(1, cols * 62 / 100);
+    const SpriteBox b = SpritePlace(cols, rows);
+    const int split = b.split, k = b.k, sx = b.x, sy = b.y;
     if (x < split) {
         if (y < rows / 2) {   // color bars: white, yellow, cyan, green, magenta, red, blue
             static const float bars[7][3] = {{1, 1, 1}, {1, 1, 0}, {0, 1, 1}, {0, 1, 0}, {1, 0, 1}, {1, 0, 0}, {0, 0, 1}};
-            const float* b = bars[std::min(6, x * 7 / split)];
-            set(b[0], b[1], b[2]);
+            const float* bar = bars[std::min(6, x * 7 / split)];
+            set(bar[0], bar[1], bar[2]);
         } else {              // eight gray steps, black to white
             const float v = (float)std::min(7, x * 8 / split) / 7.0f;
             set(v, v, v);
@@ -119,8 +137,6 @@ void SampleArt(int x, int y, int cols, int rows, float rgb[3]) {
         return;
     }
     // Right side: a small made-up character, a one-pixel diagonal and a few stars.
-    const int areaW = cols - split, k = std::max(1, std::min(rows / (kSpriteH + 3), areaW / (kSpriteW + 4)));
-    const int sx = split + (areaW - kSpriteW * k) / 2, sy = (rows - kSpriteH * k) / 2;
     if (x >= sx && y >= sy && x < sx + kSpriteW * k && y < sy + kSpriteH * k) {
         switch (kSprite[(y - sy) / k][(x - sx) / k]) {
             case 'H': set(0.45f, 0.22f, 0.08f); return;
@@ -148,15 +164,29 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
     const int artCols = (cellsW + art - 1) / art, artRows = (cellsH + art - 1) / art;
 
     // ---- signal pass (signal.frag): the cable and the tube
-    std::vector<V3> yiq((size_t)cellsW * cellsH);
+    Signal game;   // its linear light
+    game.w = cellsW; game.h = cellsH;
+    game.cells.resize((size_t)cellsW * cellsH);
     for (int y = 0; y < cellsH; ++y)
         for (int x = 0; x < cellsW; ++x) {
             float c[3];
             SampleArt(x / art, y / art, artCols, artRows, c);
-            V3 e;   // the game's linear light, encoded with gamma 2.2 as the console sent it
-            e.r = std::pow(SrgbToLinear(c[0]), 1.0f / 2.2f);
-            e.g = std::pow(SrgbToLinear(c[1]), 1.0f / 2.2f);
-            e.b = std::pow(SrgbToLinear(c[2]), 1.0f / 2.2f);
+            if (((x + y) & 1) && SampleMist(x / art, y / art, artCols, artRows)) c[0] = 0.55f, c[1] = 0.72f, c[2] = 0.92f;   // dot by dot
+            game.cells[(size_t)y * cellsW + x] = {SrgbToLinear(c[0]), SrgbToLinear(c[1]), SrgbToLinear(c[2])};
+        }
+    std::vector<V3> yiq((size_t)cellsW * cellsH);
+    for (int y = 0; y < cellsH; ++y)
+        for (int x = 0; x < cellsW; ++x) {
+            V3 e = game.At(x, y);   // encoded with gamma 2.2 as the console sent it
+            if (s.ditherBlend) {
+                float c[3];
+                BlendDither([](const void* g, int gx, int gy, float rgb[3]) {
+                    const V3 v = ((const Signal*)g)->At(gx, gy);
+                    rgb[0] = v.r; rgb[1] = v.g; rgb[2] = v.b;
+                }, &game, x, y, c);
+                e = {c[0], c[1], c[2]};
+            }
+            e = {std::pow(e.r, 1.0f / 2.2f), std::pow(e.g, 1.0f / 2.2f), std::pow(e.b, 1.0f / 2.2f)};
             yiq[(size_t)y * cellsW + x] = {0.299f * e.r + 0.587f * e.g + 0.114f * e.b, 0.5959f * e.r - 0.2746f * e.g - 0.3213f * e.b,
                                            0.2115f * e.r - 0.5227f * e.g + 0.3112f * e.b};
         }

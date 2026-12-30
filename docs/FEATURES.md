@@ -29,6 +29,7 @@ real Windows PC can show. Add a row with every new feature.
 | Export look for mpv | mpv_test | |
 | Update check, channels | update_test | GitHub itself |
 | Real composite | composite_test | |
+| Dither blending and the consoles' exact sizes | dither_test (measured pixels in stand-in games), Unit | Real games in an emulator; Vulkan games |
 | HDR output, Windows HDR switching | hdr_output_test, windows_hdr_test (a stand-in for the screen), Unit | An HDR screen; Windows' own HDR switch (Wine has no display settings) |
 | HDR games (Experimental): HDR10 and scRGB in DirectX 11 and 12 | hdr_game_test (stand-in games, patches of known brightness), tests/windows/hdr_game_test.ps1 (a game that turns HDR10 on itself), Unit | An HDR screen, real HDR games |
 | 480i (Experimental) | interlace_test (measured fields, a stand-in game, the Resolution list), dx9_32bit_test (both shader versions agree), Unit | How it looks in motion on a real screen; Vulkan games |

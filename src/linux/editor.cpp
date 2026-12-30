@@ -200,8 +200,8 @@ void Editor::PickModel(int model) {
     const Settings before = look_;
     if (before.model == kModelCustom && model != kModelCustom) custom_[exe_] = before;
     look_ = Sample(model);
-    if (model == kModelPc && !SamePageValues(before, look_) && before.decimateX != look_.decimateX)
-        gameType_[exe_] = {true, before.decimateX};
+    Settings moved = before;   // only to keep what a PC monitor changes
+    ModelResolution(moved, model, gameType_[exe_]);
     Pick(before);
 }
 

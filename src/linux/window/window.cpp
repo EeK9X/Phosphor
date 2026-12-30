@@ -832,9 +832,9 @@ void Window::PageRows(QVBoxLayout* card) {
         slider(kRinging);
         slider(kBlur);
         slider(kGlow);
-        add(Row("Video levels", Segments("Video levels", {"Full", "Limited"}, s.videoLevels == 1, [=](int i) {
-            change(false, [i](Settings& n) { n.videoLevels = i; });
-        }), "Pick Limited only if blacks look gray and whites look dull."));
+        add(Row("Dither blending", MakeSwitch("Dither blending", s.ditherBlend, [=](bool on) {
+            change(false, [on](Settings& n) { n.ditherBlend = on; });
+        }), "Turns dotted shadows and waterfalls see-through. Pick the game's exact Resolution first. Not in DirectX 9 games."));
         if (s.cable >= 3)
             add(Row("Real composite", MakeDropdown("Real composite", {"Off", "PlayStation, Saturn, N64", "NES and SNES", "Mega Drive / Genesis"},
                                                    std::clamp(s.composite, 0, 3), [=](int i) { change(false, [i](Settings& n) { n.composite = i; }); }),
@@ -859,6 +859,9 @@ void Window::PageRows(QVBoxLayout* card) {
         slider(kFringing);
         slider(kFocus);
         slider(kBlack);
+        add(Row("Video levels", Segments("Video levels", {"Full", "Limited"}, s.videoLevels == 1, [=](int i) {
+            change(false, [i](Settings& n) { n.videoLevels = i; });
+        }), "Pick Limited only if blacks look gray and whites look dull."));
         break;
     default: {
         QStringList names;

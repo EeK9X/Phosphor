@@ -5,6 +5,12 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.53.0
+- New: Dither blending, on the Signal page. Shadows, waterfalls and colors that old games drew as dots or thin stripes blend together, as they did over a TV cable. Text stays sharp. It's off until you turn it on, and doesn't work in DirectX 9 games.
+- Dither blending needs the game's exact resolution, so the Resolution list now has SNES 256 × 224, Mega Drive 320 × 224 and NES 256 × 240.
+- After trying the PC monitor model, a TV model gives the game its own resolution back. Before, it was always 240p.
+- Video levels moved to the Tube page, next to Black level.
+
 ## 0.52.0
 - The filter now works in games that come with their own DirectX 12 file (D3D12Core.dll) and in games that try Vulkan first, then run with OpenGL or DirectX 11. Godot games can be either.
 - Resolution has a Custom choice: type any height from 120 to 768 lines, and a width if you like.

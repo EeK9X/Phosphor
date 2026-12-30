@@ -51,6 +51,7 @@ bool CompileHlsl(const char* src, size_t len, const char* target, std::vector<ch
     }
     ID3DBlob* code = nullptr;
     ID3DBlob* errors = nullptr;
+    const ULONGLONG start = GetTickCount64();
     HRESULT hr = compile(src, len, "phosphor", nullptr, nullptr, "main", target, D3DCOMPILE_OPTIMIZATION_LEVEL3 | flags, 0,
                          &code, &errors);
     if (FAILED(hr) || !code) {
@@ -64,6 +65,8 @@ bool CompileHlsl(const char* src, size_t len, const char* target, std::vector<ch
     out.assign((const char*)code->GetBufferPointer(), (const char*)code->GetBufferPointer() + code->GetBufferSize());
     code->Release();
     if (errors) errors->Release();
+    // The game waits for it, so a slow one shows in the log.
+    if (const ULONGLONG ms = GetTickCount64() - start; ms >= 100) Log("%s: shader %s took %llu ms to compile.", api, target, ms);
     return true;
 }
 

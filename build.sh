@@ -36,7 +36,9 @@ for f in crt signal; do
     spirv-cross "$GEN/${f}_frag.spv" --hlsl --shader-model 40 --output "$GEN/${f}_frag40.hlsl"
     spirv-cross "$GEN/${f}_frag.spv" --version 330 --no-es --glsl-emit-push-constant-as-ubo --output "$GEN/${f}_frag.glsl"
     # GLSL 3.30 has no binding qualifier: the sampler is on unit 0 and the block on binding 0 (set by the OpenGL pass).
-    sed -i -e '/GL_ARB_shading_language_420pack/d' -e '/^#endif$/d' -e 's/layout(binding = 0) uniform/uniform/' \
+    # The loop hints (SPIRV_CROSS_LOOP) are for Direct3D's compiler only.
+    sed -i -e '/GL_ARB_shading_language_420pack/d' -e '/GL_EXT_control_flow_attributes/d' -e '/SPIRV_CROSS_/d' \
+        -e '/^#else$/d' -e '/^#endif$/d' -e 's/layout(binding = 0) uniform/uniform/' \
         -e 's/layout(binding = 0, std140) uniform/layout(std140) uniform/' "$GEN/${f}_frag.glsl"
 done
 embed() {  # $1 source, $2 header, $3 array name
