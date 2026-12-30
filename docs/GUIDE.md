@@ -102,7 +102,7 @@ This tab shows up when you turn on **Videos tab** in Options.
 
 To change a shortcut, click its box in Options and press the new keys. Backspace or Delete clears it, so those keys do nothing, and Esc leaves it as it was. **Reset shortcuts** brings back the keys above. A change works at once, also in a game that is already running.
 
-Ctrl+F5 needs Phosphor to be running, in the tray is enough. A game in exclusive full screen may minimize when Phosphor opens. On Linux, pressing it again minimizes Phosphor's window, and some desktops show a notice instead of bringing the window up.
+Ctrl+F5 needs Phosphor to be running, in the tray is enough. A game in exclusive full screen may minimize when Phosphor opens. On Linux, the window has to be open for it and for the preset keys. Pressing it again minimizes Phosphor's window, and some desktops show a notice instead of bringing the window up.
 
 ### DirectX 8 and older (experimental)
 

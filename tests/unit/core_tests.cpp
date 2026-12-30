@@ -1554,7 +1554,7 @@ struct TileGame {
 };
 
 // What "Find" says about that game, `lines` high, on a screen `rows` high. hud: lines of a finer part at the top left.
-rt::LineAnswer FindLines(int lines, int rows, bool smooth = false, int bar = 0, int hud = 0) {
+rt::LineAnswer FindLines(int lines, int rows, bool smooth = false, int bar = 0, int hud = 0, bool dark = false) {
     rt::LineFinder f;
     const int width = rows * 16 / 9, high = rows - 2 * bar;
     const double scale = (double)high / lines, hudScale = hud ? (double)high / hud : 1;
@@ -1570,7 +1570,7 @@ rt::LineAnswer FindLines(int lines, int rows, bool smooth = false, int bar = 0, 
                 if (in >= 0 && in < high)
                     v = hud && in < high * .35 && x < width * .6 ? over.At((x + .5) / hudScale, (in + .5) / hudScale, false)
                                                                  : game.At((x + .5) / scale, (in + .5) / scale, smooth);
-                cols[(size_t)i * rows + y] = (uint8_t)std::clamp(v, 0., 255.);
+                cols[(size_t)i * rows + y] = (uint8_t)std::clamp(dark ? v / 11 : v, 0., 255.);
             }
         }
         f.Add(cols.data(), rows);
@@ -1606,6 +1606,11 @@ TEST("Find: black bars, and a finer part of the picture") {
     const rt::LineAnswer hud = FindLines(217, 2160, false, 0, 360);
     CHECK_EQ(hud.lines, 217);
     CHECK_EQ(hud.finer, 360);
+}
+
+TEST("Find: a scene too dark to tell the bars gets no answer, and bars too thin to crop count as lines") {
+    CHECK_EQ(FindLines(217, 2160, false, 72, 0, true).lines, 0);
+    CHECK_EQ(FindLines(214, 1080, false, 5).lines, 216);   // the filter's lines go over these bars too
 }
 
 TEST("Find: using the answer sets the lines, and Shape only for black bars it would miss") {

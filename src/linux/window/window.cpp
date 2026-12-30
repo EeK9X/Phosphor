@@ -425,6 +425,14 @@ void Window::OpenOverGame() {
     front->activateWindow();
 }
 
+// Back from the game: the answer waited until now.
+void Window::changeEvent(QEvent* e) {
+    QWidget::changeEvent(e);
+    if (e->type() != QEvent::ActivationChange || !find_ || !isActiveWindow()) return;
+    if (!findPaused_) findTimer_.start(4000);   // it stops while the window isn't in front
+    QTimer::singleShot(0, this, [this] { FoundLinesDialog(); });
+}
+
 void Window::FindLines() {
     find_ = edit_.AskLines();
     if (!find_) return;
@@ -437,7 +445,7 @@ void Window::FindLines() {
 
 void Window::FoundLinesDialog() {
     FoundLines f;
-    if (!find_ || !edit_.Found(find_, f) || QApplication::activeModalWidget()) return;
+    if (!find_ || !isActiveWindow() || !edit_.Found(find_, f) || QApplication::activeModalWidget()) return;
     find_ = 0;
     findTimer_.stop();
     Later();
@@ -554,7 +562,7 @@ void Window::Footer() {
         l->addLayout(row);
     } else {
         std::vector<QWidget*> hints = {Text("In a game", "muted", false)};
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 3; ++i) {
             if (!(edit_.Keys().*kKeys[i].key)) continue;
             auto* w = new QWidget;
             auto* h = new QHBoxLayout(w);
@@ -1277,7 +1285,7 @@ void Window::OptionsTab(QVBoxLayout* page) {
     }
     auto* keys = Card(columns[0]);
     keys->addWidget(Text("In-game shortcuts", "heading"));
-    keys->addWidget(Text(captureNote_.isEmpty() ? "Click a box, then press new keys, or Backspace to clear. Open settings and the presets need this window open." : captureNote_,
+    keys->addWidget(Text(captureNote_.isEmpty() ? "Click a box, then press new keys, or Backspace to clear." : captureNote_,
                          captureNote_.isEmpty() ? "caption" : "warn"));
     for (int i = 0; i < (int)std::size(kKeys); ++i) {
         auto* b = Button(capture_ == i ? "Press keys" : KeyText(edit_.Keys().*kKeys[i].key), "", [this, i] {
@@ -1366,7 +1374,7 @@ void Window::keyPressEvent(QKeyEvent* e) {
         return;
     }
     unsigned code = Code(e, vk);
-    if (vk == 0x08 || vk == 0x2E) code = 0;   // Backspace and Delete alone clear it
+    if (code == 0x08 || code == 0x2E) code = 0;   // Backspace and Delete alone clear it
     Hotkeys keys = edit_.Keys();
     for (int i = 0; i < (int)std::size(kKeys); ++i)
         if (code && i != slot && keys.*kKeys[i].key == code) {

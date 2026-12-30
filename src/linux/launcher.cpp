@@ -28,7 +28,7 @@ const char* kUsage =
     "In Steam: the game's Properties, General, Launch options:\n"
     "  \"%s/phosphor\" %%command%%\n"
     "\n"
-    "In the game: Ctrl+F10 turns the filter on and off, Ctrl+F11 changes the mask, Ctrl+F9 reads the settings again.\n"
+    "In the game: Ctrl+F5 opens the settings, Ctrl+F10 turns the filter on and off, Ctrl+F11 changes the mask, Ctrl+F9 reads the settings again.\n"
     "Settings: %s\n";
 
 }  // namespace

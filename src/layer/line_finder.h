@@ -2,7 +2,8 @@
 // "Find" next to Resolution: how many lines a game draws, read from the picture itself. A game that draws 217 lines and
 // enlarges them changes color only where one of its lines ends, so the changes down the picture repeat 217 times. The
 // strength of every possible count is measured in the changes (their Fourier component) and the clear winner is the
-// answer. A game that smooths its enlarged picture, or draws at the screen's own size, has no such rhythm: no answer.
+// answer. Bars too thin for Shape: Auto (under 1%) count as picture, as the filter's own lines go over them too: 214 lines
+// five rows high on a 1080-row screen need 216, or the filter's lines drift against the game's. A game that smooths its enlarged picture, or draws at the screen's own size, has no such rhythm: no answer.
 
 #include <cstdint>
 #include <vector>

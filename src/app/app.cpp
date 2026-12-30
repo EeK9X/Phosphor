@@ -1563,8 +1563,8 @@ CardView BuildCard() {
         } else if (st.filterOn && !st.enabled && st.output == 1 && st.frames > 0) {
             // On, set up before, but the last frames passed through: the pass is rebuilding or gave up.
             v.dot = col::warn;
-            v.status = L"The filter isn't showing right now. Phosphor retries by itself; press " +
-                       Utf8ToWide(HotkeyName(g_hotkeys.reload)) + L" in game to restart it.";
+            v.status = L"The filter isn't showing right now. Phosphor retries by itself" +
+                       (g_hotkeys.reload ? L"; press " + Utf8ToWide(HotkeyName(g_hotkeys.reload)) + L" in game to restart it." : L".");
             v.statusColor = col::warn;
         } else if (st.filterOn && st.output == kOutputCantDraw) {
             v.dot = col::bad;
@@ -1572,7 +1572,8 @@ CardView BuildCard() {
             v.statusColor = col::bad;
         } else if (!st.filterOn) {
             v.dot = col::muted;
-            v.status = L"Filter off. Turn it on with the switch on the right, or press " + Utf8ToWide(HotkeyName(g_hotkeys.toggle)) + L" in game.";
+            v.status = L"Filter off. Turn it on with the switch on the right" +
+                       (g_hotkeys.toggle ? L", or press " + Utf8ToWide(HotkeyName(g_hotkeys.toggle)) + L" in game." : L".");
         } else {
             v.dot = col::ok;
             v.status = L"Filter on.";
@@ -5953,6 +5954,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case kMsgFound:
         ReadStatus();
         ShowAnswer();
+        if (g_find.id && !g_find.waiting) SetTimer(hwnd, kFindTimer, 4000, nullptr);   // it stops while Phosphor isn't in front
         return 0;
     case WM_MOUSEMOVE: {
         const int x = GET_X_LPARAM(lp), y = PageY(GET_Y_LPARAM(lp));

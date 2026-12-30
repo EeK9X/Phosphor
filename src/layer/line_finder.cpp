@@ -61,6 +61,7 @@ bool LineFinder::Step() {
 LineAnswer LineFinder::Answer() const {
     LineAnswer r;
     if (total_ <= 0 || (int)power_.size() <= kLinesMin) return r;
+    if (bar_ * 2 >= n_) return r;   // too dark to tell the picture from its bars
     const int top = (int)power_.size() - 1;
     auto at = [&](int n) { return n < 8 || n > top ? 0.0 : std::sqrt(power_[n] / total_); };
     auto peak = [&](int n) {
@@ -81,7 +82,7 @@ LineAnswer LineFinder::Answer() const {
     for (int n = 8; n < kLinesMin - 3; ++n) low = std::max(low, at(n));
     if (low > 0.85 * at(lines)) return r;
     r.lines = lines;
-    r.bars = bar_ * 2 < n_ && bar_ > 0;
+    r.bars = bar_ > 0;
     // A second, finer rhythm: text or menus drawn at another size. Not twice or three times the lines (nor those counts
     // folded back at the screen's own rows, where uneven line heights show up), and not the tiles the picture is built
     // of, which show as strongly at the distance to one of these.

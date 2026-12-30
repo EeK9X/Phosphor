@@ -77,7 +77,11 @@ struct Game {
             }
             char c = 1;
             if (write(ready[1], &c, 1) != 1) _exit(1);
-            while (read(stop[0], &c, 1) > 0) {}
+            while (read(stop[0], &c, 1) > 0) {
+                if (c == 'o') b->openSettings++;                                                                     // the shortcut
+                if (c == 'f') WriteFound(&b->status, linux_link::OpenControl()->findId, 217, 360, true);              // answers Find
+                if (c == '0') WriteFound(&b->status, linux_link::OpenControl()->findId, 0, 0, false);
+            }
             _exit(0);
         }
         close(stop[0]);
@@ -85,6 +89,10 @@ struct Game {
         if (read(ready[0], &c, 1) != 1) std::exit(2);
         close(ready[0]);
         close(ready[1]);
+    }
+    void Tell(char what) {
+        if (write(stop[1], &what, 1) != 1) std::exit(2);
+        usleep(100000);
     }
     void End() {
         close(stop[1]);
@@ -265,6 +273,79 @@ void TestGames(Window& w) {
     Check(Shows(&w, "No game is running"), "an ended game stays in the list without running");
 }
 
+void Release(QWidget* to, int key, unsigned code) {
+    QKeyEvent e(QEvent::KeyRelease, key, Qt::ControlModifier, code + 8, 0, 0);
+    QApplication::sendEvent(to, &e);
+    Settle();
+}
+
+// The Open settings shortcut and Find, with a running game.
+void TestInGame(Window& w) {
+    w.Show(Window::kGames);
+    w.ShowPage(kPagePicture);
+    Game game("Game.exe");
+    w.Refresh();
+    Settle();
+    w.showMinimized();
+    Settle();
+    game.Tell('o');
+    w.Refresh();
+    Settle();
+    Check(!w.isMinimized() && w.Edit().Selected() == "Game.exe" && Shows(&w, "Resolution"), "Open settings brings the window up on the game's settings");
+    Key(&w, Qt::Key_F5, Qt::ControlModifier, KEY_F5);
+    Check(!w.isMinimized(), "pressing it again waits for the key to come up");
+    Release(&w, Qt::Key_F5, KEY_F5);
+    Check(w.isMinimized(), "and then leaves the screen to the game");
+    w.showNormal();
+    Settle();
+
+    for (int size : {70, 100, 150}) {
+        w.SetTextSize(size);
+        for (int width : {480, 640, 800}) {
+            w.resize(width, 640);
+            Settle();
+            const QString where = QString("Find at %1%, %2 wide").arg(size).arg(width);
+            CheckFit(&w, where);
+            CheckColumns(&w, where);
+        }
+    }
+    w.SetTextSize(100);
+    w.resize(800, 680);
+    Settle();
+
+    Settings s = w.Edit().Look();
+    s.aspect = 0;
+    w.Edit().Change(s, false);
+    w.activateWindow();
+    Settle();
+    Press(&w, "Find");
+    Check(!Find<QPushButton>(&w, "Find")->isEnabled(), "Find waits for the game");
+    QString text;
+    game.Tell('f');
+    OnDialog([&](QDialog* d) {
+        for (const QLabel* l : d->findChildren<QLabel*>()) text += l->text() + "\n";
+        Press(d, "mainUse 217 lines");
+    });
+    w.Refresh();
+    Settle();
+    Check(text.contains("This game draws 217 lines") && text.contains("about 360 lines") && text.contains("Shape changes to Auto"), "Find says what it found: " + text);
+    Check(w.Edit().Look().sourceLines == 217 && w.Edit().Look().aspect == 3 && LoadSettings("Game.exe").sourceLines == 217, "Use saves the lines, and the Shape that finds the bars");
+    w.activateWindow();
+    Settle();
+    Press(&w, "Find");
+    game.Tell('0');
+    OnDialog([&](QDialog* d) { Check(Shows(d, "Couldn't tell the resolution"), "Find says when it can't tell"); });
+    w.Refresh();
+    Settle();
+    Check(w.Edit().Look().sourceLines == 217, "and changes nothing then");
+    game.End();
+    w.Refresh();
+    Settle();
+    bool find = false;
+    for (auto* b : w.findChildren<QPushButton*>("Find")) find |= b->isVisible();
+    Check(!find, "without the game there is no Find");
+}
+
 void TestFilter(Window& w) {
     w.Show(Window::kGames);
     Settle();
@@ -333,7 +414,7 @@ void TestFilter(Window& w) {
     custom([](QDialog* d) { d->reject(); });
     Check(!w.findChild<QWidget*>("dim"), "and bright again when it closes");
     Check(w.Edit().Look().sourceLines == 448, "Cancel keeps it");
-    if (auto* again = Find<QComboBox>(&w, "Resolution")) again->setCurrentIndex(1);
+    if (auto* again = Find<QComboBox>(&w, "Resolution")) again->setCurrentIndex(2);
     Settle(200);
     Check(w.Edit().Look().sourceLines == 240 && w.Edit().Look().sourceWidth == 0, "picking a choice takes its size");
     w.ShowPage(1);
@@ -380,9 +461,17 @@ void TestOptions(Window& w) {
     Press(&w, "Hold to compare");
     Key(&w, Qt::Key_F6, Qt::ControlModifier | Qt::AltModifier, KEY_F6);
     Check(HotkeyName(w.Edit().Keys().compare) == "Ctrl+Alt+F6", "the hold to compare shortcut can be changed");
-    Press(&w, "Next preset");
+    Press(&w, "Reload settings");
     Key(&w, Qt::Key_F6, Qt::ControlModifier | Qt::AltModifier, KEY_F6);
     Check(Shows(&w, "Already used for Hold to compare."), "the last shortcut in the list is there, and none can share keys");
+    for (auto [key, code] : {std::pair{Qt::Key_Backspace, KEY_BACKSPACE}, std::pair{Qt::Key_Delete, KEY_DELETE}}) {
+        Press(&w, "Next preset");
+        Key(&w, key, Qt::NoModifier, code);
+        Check(!w.Edit().Keys().presetNext && ReadIniValue("hotkeys", "preset_next") == "none" && Shows(&w, "In-game shortcuts"), "Backspace and Delete clear a shortcut");
+        Press(&w, "Next preset");
+        Key(&w, key, Qt::ControlModifier, code);
+        Check(w.Edit().Keys().presetNext != 0, "with Ctrl they are keys like any other");
+    }
     if (auto* s = Find<QSlider>(&w, "Text size")) s->setValue(3);
     Settle();
     Check(ReadIniValue("app", "text_size") == "125" && Shows(&w, "125%"), "the text size slider changes the text and is saved");
@@ -581,6 +670,7 @@ int main(int argc, char** argv) {
         TestOptions(w);
         TestPresets(w);
         TestNewPresets(w);
+        TestInGame(w);
         Game game("Game.exe");
         w.Refresh();
         Settle();
