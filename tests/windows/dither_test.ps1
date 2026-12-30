@@ -65,6 +65,7 @@ if ($ours) {
 # name, stand-in game, arguments, API in the status block (src/layer/status.h)
 $load = '--load phosphor_dx.dll --load-at 2'
 $cases = @(
+    @('d3d9', 'x64\dx9game.exe', $load, 6), @('d3d9-32bit', 'x86\dx9game.exe', $load, 6),
     @('d3d11', 'x64\dx11game.exe', $load, 3), @('d3d11-32bit', 'x86\dx11game.exe', $load, 3),
     @('d3d10', 'x64\dx11game.exe', "$load --api d3d10", 4), @('d3d12', 'x64\dx12game.exe', $load, 2),
     @('opengl', 'x64\gl\glgame.exe', $load, 5), @('opengl-32bit', 'x86\gl\glgame.exe', $load, 5),
@@ -83,5 +84,7 @@ foreach ($c in $cases) {
     & $check compare "$root\$($c[0])-0.bmp" "$root\$($c[0])-1.bmp" 5 240
     if ($LASTEXITCODE) { Fail "$($c[0]): dither blending" }
 }
-Get-Content "$root\phosphor.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+$log = Get-Content "$root\phosphor.log" -ErrorAction SilentlyContinue
+$log | Select-Object -Last 60
+if ($log -match 'needs a simpler|pass fits|refused a') { Fail "Direct3D 9: Windows' compiler and driver take every pass as it is" }
 exit $script:fail

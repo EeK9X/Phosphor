@@ -56,8 +56,9 @@ embed "$GEN/signal_frag40.hlsl" "$GEN/signal_ps40_hlsl.h" signal_ps40_hlsl
 embed "$GEN/signal_frag.glsl" "$GEN/signal_frag_glsl.h" signal_frag_glsl
 embed "$GEN/crt_frag40.hlsl" "$GEN/crt_ps40_hlsl.h" crt_ps40_hlsl
 embed "$GEN/crt_frag.glsl" "$GEN/crt_frag_glsl.h" crt_frag_glsl
-# Direct3D 9: a hand-written shader model 3.0 port of crt.frag
+# Direct3D 9: hand-written shader model 3.0 ports of signal.frag (in two parts) and crt.frag
 embed src/shaders/crt_sm3.hlsl "$GEN/crt_ps30_hlsl.h" crt_ps30_hlsl
+embed src/shaders/grid_sm3.hlsl "$GEN/grid_ps30_hlsl.h" grid_ps30_hlsl
 embed src/shaders/signal_sm3.hlsl "$GEN/signal_ps30_hlsl.h" signal_ps30_hlsl
 # The preset suggestions list built into Phosphor.exe (0.38; the library may bring a newer one)
 embed presets/suggest.txt "$GEN/suggest_builtin.h" kSuggestBuiltin

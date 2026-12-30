@@ -54,9 +54,9 @@ The mask is the pattern of colored stripes or dots on the glass. Grille is the T
 
 ### Signal
 
-**Cable** is how the console was connected, from sharp RGB to soft RF. **Real composite** adds rainbows, crawling dots and dithering that blends into new colors, for the console you pick. Direct3D 9 games get the plain composite look.
+**Cable** is how the console was connected, from sharp RGB to soft RF. **Real composite** adds rainbows, crawling dots and dithering that blends into new colors, for the console you pick.
 
-**Dither blending** is for 2D console games. They drew shadows, waterfalls and extra colors as a checkerboard or as thin stripes, and the TV cable blurred those into see-through or new colors. This blends the pattern with any cable and leaves text and other small details sharp. Set **Resolution** to the game's exact size first, or the pattern isn't found. A PlayStation game at 320 x 240 fits 240p with a 4:3 picture; for other sizes use Custom. Leave the emulator's own smoothing off. A fine pattern the artist meant to stay visible, such as a metal grate, can blend too. It doesn't work in Direct3D 9 games.
+**Dither blending** is for 2D console games. They drew shadows, waterfalls and extra colors as a checkerboard or as thin stripes, and the TV cable blurred those into see-through or new colors. This blends the pattern with any cable and leaves text and other small details sharp. Set **Resolution** to the game's exact size first, or the pattern isn't found. A PlayStation game at 320 x 240 fits 240p with a 4:3 picture; for other sizes use Custom. Leave the emulator's own smoothing off. A fine pattern the artist meant to stay visible, such as a metal grate, can blend too.
 
 ### Color, Tube and Bezel
 

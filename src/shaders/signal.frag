@@ -245,7 +245,7 @@ vec3 compositeYiq(vec2 cell) {
     vec2 cSum = vec2(0.0);
     for (int k = -20; k <= 20; ++k) {
         float d = float(k) * h;
-        int p = clamp(int(floor(x0 + d)) - int(cell.x), -reach, reach);
+        int p = clamp(int(floor(0.5 + d)), -reach, reach);   // not from x0: a sample on the edge of a dot would jump with rounding
         vec3 c = px[p + kCompositeReach];
         float theta = 6.28318531 * ((x0 + d) / pc + phase0);
         float ct = cos(theta), st = sin(theta);

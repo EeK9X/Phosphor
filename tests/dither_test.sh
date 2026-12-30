@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Dither blending (0.53) under Wine.
-#  Filter: the stand-in games draw tests/dither_picture.h (256 dots by 240 or 224) in Direct3D 10, 11, 12 and OpenGL. With the
+#  Filter: the stand-in games draw tests/dither_picture.h (256 dots by 240 or 224) in Direct3D 9, 10, 11, 12 and OpenGL. With the
 #  exact resolution, dither blending makes the checkerboard, the columns and the narrow strip flat with the light they had,
 #  also while the picture scrolls, and leaves the letters as they were. Off, or on in a picture without dithering, nothing
 #  changes.
@@ -16,7 +16,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/game" "$OUT/app/Data" /run/user/0 2>/dev/null
 export WINEDEBUG=-all XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
-cp "$BIN"/{dx11game,dx12game,glgame}.exe "$BIN/phosphor_dx.dll" "$OUT/game/"
+cp "$BIN"/{dx9game,dx11game,dx12game,glgame}.exe "$BIN/phosphor_dx.dll" "$OUT/game/"
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
 printf '[app]\r\n[default]\r\ncrt_model=1\r\n' > "$OUT/app/Data/phosphor.ini"
 fail=0
@@ -71,6 +71,16 @@ LINES_NOW=224
 try d3d11-uneven 5 dx11game.exe
 shot bars-off 0 5 dx11game.exe; shot bars-on 1 5 dx11game.exe
 check "a picture without dithering stays exactly as it was" "same bars-off bars-on 1280x720+0+0 && [ \"\$(part bars-on 0 10 250 90 | cut -c1-2)\" = 0. ]"
+# Wine draws Direct3D 9 with OpenGL on a thread of its own; keep Phosphor's OpenGL pass out of it.
+wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d gl /f >/dev/null 2>&1
+export PHOSPHOR_TEST_NO_GL=1
+shot d3d9-first 1 5 dx9game.exe
+try d3d9-uneven 5 dx9game.exe
+LINES_NOW=240
+try d3d9 5 dx9game.exe
+PHOSPHOR_TEST_D3D9_SRGB=0 try d3d9-srgb-in-shader 12 dx9game.exe
+unset PHOSPHOR_TEST_NO_GL
+wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 
 # ---- app (300%)

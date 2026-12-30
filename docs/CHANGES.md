@@ -6,7 +6,8 @@ dialog lists them as bullets (six at most). A version for the Experimental chann
 right under its heading.
 
 ## 0.53.0
-- New: Dither blending, on the Signal page. Shadows, waterfalls and colors that old games drew as dots or thin stripes blend together, as they did over a TV cable. Text stays sharp. It's off until you turn it on, and doesn't work in DirectX 9 games.
+- New: Dither blending, on the Signal page. Shadows, waterfalls and colors that old games drew as dots or thin stripes blend together, as they did over a TV cable. Text stays sharp. It's off until you turn it on.
+- Real composite now works in DirectX 9 games too.
 - Dither blending needs the game's exact resolution, so the Resolution list now has SNES 256 × 224, Mega Drive 320 × 224 and NES 256 × 240.
 - After trying the PC monitor model, a TV model gives the game its own resolution back. Before, it was always 240p.
 - Video levels moved to the Tube page, next to Black level.

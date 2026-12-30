@@ -44,7 +44,7 @@ adds a feature or fixes a bug adds or changes its line.
 - After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
 - While Ctrl+F6 is held in a game, it shows without the filter; after letting go, the filter is back and still on. `quit_test`
 - With Stretch to 4:3, a DOS-shaped picture between side bars shows 4:3 at the same height; widescreen and vertical games keep their shape. `auto_shape_test`, unit tests
-- With Dither blending on and the exact resolution, checkerboards and dotted columns turn flat with the same light, also while scrolling. Letters and pictures without dithering don't change by a single pixel. `dither_test`, unit tests
+- With Dither blending on and the exact resolution, checkerboards and dotted columns turn flat with the same light, also while scrolling. Letters and pictures without dithering don't change by a single pixel. Direct3D 9 to 12, OpenGL and Vulkan. `dither_test`, `dither_test.ps1` (Windows CI), unit tests
 - With the bezel on, its reflection is smooth and the corners stay dark. `bezel_test`
 
 ## Linux

@@ -73,11 +73,14 @@ format, its validation and canonical form are described in [`src/common/preset.h
   multisampling) and draws the shader in a scene of its own. The game's state is captured in a state block, plus the
   render targets and depth buffer, and put back. Direct3D 9 needs two extras: `Reset`/`ResetEx` fail while video
   memory objects exist, so Phosphor frees its own before them; and every object holds its device, so
-  `IDirect3DDevice9::Release` is hooked and Phosphor lets go when only its own references are left. The shader is
-  `src/shaders/signal_sm3.hlsl` and `src/shaders/crt_sm3.hlsl`, hand-written shader model 3.0 ports of `signal.frag`
-  and `crt.frag` without loops, branches or integers; the on/off settings are `#define`s and each combination is
+  `IDirect3DDevice9::Release` is hooked and Phosphor lets go when only its own references are left. The shaders are
+  hand-written shader model 3.0 ports of `signal.frag` and `crt.frag` without loops, branches or integers. `signal.frag` is
+  too long for one, so `grid_sm3.hlsl` first makes a texture with one texel per original dot (four passes with dither
+  blending, else one), and `signal_sm3.hlsl` applies the cable to it with each dot's share worked out by
+  `src/dx/signal_taps.h`; `crt_sm3.hlsl` is the CRT pass. Keep every variant under 512 instruction slots, the least a card
+  has to run (`sm3check` counts them on Windows); the on/off settings are `#define`s and each combination is
   compiled once, when first needed. A variant the computer's compiler can't fit into shader model 3.0 (more than 224
-  constant registers or too long) falls back to a simpler one (narrower cable filter, then no glow or blur). 8-bit
+  constant registers or too long) falls back to a simpler one (fewer places read per dot, no dither blending, no real composite, no glow or blur). 8-bit
   formats decode and encode sRGB in hardware.
 - 32-bit games get `phosphor_dx32.dll`, the same module built for 32-bit. A 64-bit program can't start a 32-bit
   module in another process itself, so the app runs `phosphor_load32.exe <pid> <dll>`, a small 32-bit helper that
@@ -118,15 +121,16 @@ format, its validation and canonical form are described in [`src/common/preset.h
   carrier cycle (a notch, so 1-pixel dithering blends), chroma demodulated with a Gaussian about two cycles wide,
   sampled eight times a cycle. Luma near the carrier reads as color (rainbows), and chroma edges leave carrier in luma
   (dot crawl). The phase moves half a cycle per line and frame (most consoles), a third (NES and SNES), or not at all
-  (Mega Drive). `CompositeDecode` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests. Direct3D
-  9 (SM3) keeps the band-limit only.
+  (Mega Drive). `CompositeDecode` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests.
+  Direct3D 9: `signal_taps.h`.
 - Dither blending (0.53; `dither_blend`, Signal page, per game, not in presets): `signal.frag` `blendedLight`, before the
   cable. It reads the middle of the cells around a dot and looks for dots that alternate between its color and a
   neighbor's: a checkerboard with 5 to 9 complete 2 x 2 squares joined to the dot (fading in), or columns 9 to 16 lines
   tall and at least six dots wide, which text and double borders don't reach. A dot that qualifies goes halfway to the
   neighbors of the other color in linear light, so the average stays. It needs the game's exact grid, so
   `ResolutionChoices` has the common console sizes. `composite` + 4 carries the switch (the push constants are full).
-  `BlendDither` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests. Not in SM3.
+  `BlendDither` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests. Direct3D 9:
+  `grid_sm3.hlsl`.
 - Vertical game (`vertical_game`, per game): `MakeParams` works on the frame turned on its side (width and height
   swapped, the Auto shape's rectangle too), and both passes read their coordinates swapped (`.yx`), so the scanlines
   run top to bottom like an arcade monitor mounted on its side. The picture itself is not rotated.
@@ -315,7 +319,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/games_list_test.sh` | The game list: Remove with two games that share a file name, listed games that have anti-cheat now, and a game still open from before an update |
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
-| `tests/dither_test.sh` | Dither blending in Direct3D 10, 11, 12 and OpenGL: checkerboard, columns and a narrow strip turn flat with the same light, still and scrolled, letters and a plain picture stay identical; UI at 300%: the switch and the SNES's exact size |
+| `tests/dither_test.sh` | Dither blending in Direct3D 9 to 12 and OpenGL: checkerboard, columns and a narrow strip turn flat with the same light, still and scrolled, letters and a plain picture stay identical; UI at 300%: the switch and the SNES's exact size |
 | `tests/interlace_test.sh` | 480i (Experimental build): brightness and line places of both fields, moving lines in a stand-in game, still ones at 480p and in Stable, the Resolution list |
 | `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type, Custom with its limits |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
@@ -334,7 +338,8 @@ New features and settings get tests in the same pull request; a bug fix gets a t
 | `src/dx/d3d11.cpp`, `src/dx/d3d10.cpp` | Direct3D 11 and 10 passes, with the game's pipeline state saved and restored |
 | `src/dx/opengl.cpp` | OpenGL pass: `wglSwapBuffers` hook, shared context, GPU fences |
 | `src/dx/d3d9.cpp` | Direct3D 9 pass: Present/Reset/Release hooks, state block, shader variants |
-| `src/shaders/signal_sm3.hlsl`, `src/shaders/crt_sm3.hlsl` | Shader model 3.0 ports of `signal.frag` and `crt.frag` for Direct3D 9 |
+| `src/shaders/grid_sm3.hlsl`, `src/shaders/signal_sm3.hlsl`, `src/shaders/crt_sm3.hlsl` | Shader model 3.0 ports of `signal.frag` (the first two) and `crt.frag` for Direct3D 9 |
+| `src/dx/signal_taps.h` | Direct3D 9: each dot's share in the cable filter and real composite |
 | `src/app/inject.*` | Loading the Direct3D/OpenGL module into a listed running game |
 | `src/app/load32.cpp` | `phosphor_load32.exe`, the 32-bit helper that loads `phosphor_dx32.dll` into 32-bit games |
 | `third_party/minhook` | MinHook (BSD-2), function hooks for the Direct3D 12 module |

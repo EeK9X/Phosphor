@@ -5232,7 +5232,7 @@ const wchar_t* TipText(int id) {
     case W_MASK_SOFT: return L"Keeps the stripes visible in bright areas. Grille only.";
     case W_TATE: return L"For vertical arcade games. The scanlines run top to bottom.";
     case W_COMPOSITE: return L"Rainbows and blended dithering, as over a composite cable. Pick the game's console.";
-    case W_DITHER: return L"Turns dotted shadows and waterfalls see-through. Pick the game's exact Resolution first. Not in DirectX 9 games.";
+    case W_DITHER: return L"Turns dotted shadows and waterfalls see-through. Pick the game's exact Resolution first.";
     case W_LEVELS: return L"Pick Limited only if blacks look gray and whites look dull.";
     case W_BLACK: return L"Lifts black a little, to see more in very dark games.";
     case W_GLOW: return L"Light spreading around bright areas.";

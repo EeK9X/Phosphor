@@ -835,7 +835,7 @@ void Window::PageRows(QVBoxLayout* card) {
         slider(kGlow);
         add(Row("Dither blending", MakeSwitch("Dither blending", s.ditherBlend, [=](bool on) {
             change(false, [on](Settings& n) { n.ditherBlend = on; });
-        }), "Turns dotted shadows and waterfalls see-through. Pick the game's exact Resolution first. Not in DirectX 9 games."));
+        }), "Turns dotted shadows and waterfalls see-through. Pick the game's exact Resolution first."));
         if (s.cable >= 3)
             add(Row("Real composite", MakeDropdown("Real composite", {"Off", "PlayStation, Saturn, N64", "NES and SNES", "Mega Drive / Genesis"},
                                                    std::clamp(s.composite, 0, 3), [=](int i) { change(false, [i](Settings& n) { n.composite = i; }); }),

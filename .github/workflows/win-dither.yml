@@ -18,7 +18,7 @@ jobs:
           ./build.sh windows | tail -3
           mkdir -p out/games/x86; cp -r dist/Phosphor-*[0-9] out/app
           cp build/win/{dx9game,dx11game,dx12game,glgame,vkgame}.exe out/games/; cp build/win/x86/{dx9game,dx11game,glgame}.exe out/games/x86/
-          cp build/win/dither_check.exe tests/windows/{dither_test,get_drivers}.ps1 out/
+          cp build/win/dither_check.exe tests/windows/{dither_test,get_drivers}.ps1 build/win/sm3check.exe out/
       - uses: actions/upload-artifact@v4
         with: { name: files, path: out }
   run:
@@ -38,6 +38,7 @@ jobs:
         run: ./screen/get_drivers.ps1 drivers
       - shell: powershell
         run: |
+          .\screen\sm3check.exe
           Copy-Item drivers\* screen -Recurse
           powershell -ExecutionPolicy Bypass -File screen\dither_test.ps1 screen
       - uses: actions/upload-artifact@v4
