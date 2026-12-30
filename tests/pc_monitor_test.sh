@@ -86,7 +86,7 @@ sleep 1
 check "and bright again when it closes" "[ '$(page)' = '#1E2127' ]"
 click 1668 579 0.5
 shot 6-custom-set
-drive - pick 8 >/dev/null
+drive - pick last >/dev/null
 drive Phosphor expect "Custom resolution" 442 >/dev/null; sleep 2
 check "opening Custom again starts from the saved size" "[ '$(ini source_lines)' = 448 ] && [ '$(ini source_width)' = 512 ]"
 # After a restart Phosphor doesn't know the Game type from before: Pixel art stays (0.31 review: it went to 3D).

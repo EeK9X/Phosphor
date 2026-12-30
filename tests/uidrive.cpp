@@ -15,7 +15,7 @@
 //   uidrive.exe - clip <file>                   puts a UTF-8 file's text on the clipboard
 //   uidrive.exe - getclip                       prints the clipboard's text
 //   uidrive.exe - menu                          waits for a popup menu to open, prints its items, and closes it
-//   uidrive.exe - pick <n>                      waits for a popup menu and picks its n-th item (from 0) with the keyboard
+//   uidrive.exe - pick <n>                      waits for a popup menu and picks its n-th item (from 0) with the keyboard, or "last"
 //   uidrive.exe - menukeys <vk>...              sends keys (decimal virtual-key codes) to the open popup menu on top
 //   uidrive.exe - key <class> <vk>              sends a key press to the first window of a class (a test game)
 //   uidrive.exe - close                         closes the main window, as its X does
@@ -213,8 +213,9 @@ int wmain(int argc, wchar_t** argv) {
         Sleep(300);
         PostMessageW(m, WM_KEYDOWN, VK_HOME, 0);   // the item under the mouse may be marked already
         Sleep(80);
-        for (int i = 0, n = _wtoi(argv[3]); i < n; ++i) {
-            PostMessageW(m, WM_KEYDOWN, VK_DOWN, 0);
+        const bool last = std::wcscmp(argv[3], L"last") == 0;   // real Windows ignores Home, so only this works there
+        for (int i = 0, n = last ? 1 : _wtoi(argv[3]); i < n; ++i) {
+            PostMessageW(m, WM_KEYDOWN, last ? VK_UP : VK_DOWN, 0);
             Sleep(80);
         }
         PostMessageW(m, WM_KEYDOWN, VK_RETURN, 0);

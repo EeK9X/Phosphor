@@ -54,8 +54,10 @@ foreach ($look in @(@{ name = "dark"; theme = 0; border = 118, 127, 141 }, @{ na
     $main = [F]::Bounds("PhosphorMainWindow")
     $before = Shot $main $null
     & $drive - click 556 193 | Out-Null   # the Resolution list
-    & $drive - pick 8 | Out-Null          # Custom
+    & $drive - pick last | Out-Null       # Custom
     & $drive Phosphor wait | Out-Host
+    $open = $LASTEXITCODE -eq 0
+    Check "$($look.name): the dialog opens" $open
     Start-Sleep 1
     $after = Shot $main "dialog-$($look.name).png"
     $d = [F]::Bounds("PhosphorDialog")
@@ -64,12 +66,14 @@ foreach ($look in @(@{ name = "dark"; theme = 0; border = 118, 127, 141 }, @{ na
     $x = 48; $y = [int](($main.B - $main.T) / 2) + 40
     $b0 = $before.GetPixel($x, $y); $a0 = $after.GetPixel($x, $y)
     "page before $b0, behind the dialog $a0"
-    Check "$($look.name): the window behind the dialog is dimmed by 30%" (Near $a0 @(($b0.R * 0.7), ($b0.G * 0.7), ($b0.B * 0.7)) -and $a0.G -lt $b0.G)
-    $my = [int](($d.T + $d.B) / 2) - $main.T + 40
-    foreach ($side in @(@{ n = "left"; x = $d.L }, @{ n = "right"; x = $d.Rt - 1 })) {
-        $row = -3..3 | ForEach-Object { $after.GetPixel($side.x - $main.L + 40 + $_, $my) }
-        "$($side.n) edge: $(($row | ForEach-Object { "$($_.R)/$($_.G)/$($_.B)" }) -join ' ')"
-        Check "$($look.name): the dialog has a clear $($side.n) border" (@($row | Where-Object { Near $_ $look.border }).Count -ge 1)
+    Check "$($look.name): the window behind the dialog is dimmed by 30%" ((Near $a0 @(($b0.R * 0.7), ($b0.G * 0.7), ($b0.B * 0.7))) -and $a0.G -lt $b0.G)
+    if ($open) {
+        $my = [int](($d.T + $d.B) / 2) - $main.T + 40
+        foreach ($side in @(@{ n = "left"; x = $d.L }, @{ n = "right"; x = $d.Rt - 1 })) {
+            $row = -3..3 | ForEach-Object { $after.GetPixel($side.x - $main.L + 40 + $_, $my) }
+            "$($side.n) edge: $(($row | ForEach-Object { "$($_.R)/$($_.G)/$($_.B)" }) -join ' ')"
+            Check "$($look.name): the dialog has a clear $($side.n) border" (@($row | Where-Object { Near $_ $look.border }).Count -ge 1)
+        }
     }
     $before.Dispose(); $after.Dispose()
     Stop-Process -Id $p.Id -Force
