@@ -96,7 +96,7 @@ void Frame() {
             g_mask = s.mask;
         }
     }
-    phosphor::WriteStatus(g_status, g_on, g_on ? 0.42f : -1.0f, 480, g_frames, g_on, g_mask, g_cantDraw ? 0 : 1,
+    phosphor::WriteStatus(g_status, g_on, g_on ? 0.42f : -1.0f, 480, g_frames, g_on, g_mask, g_cantDraw ? phosphor::kOutputCantDraw : 1,
                           g_hdr && g_hdrOn ? phosphor::kHdrWaiting : phosphor::kHdrOff);
 }
 

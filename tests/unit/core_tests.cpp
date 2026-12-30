@@ -13,6 +13,7 @@
 #include "../../src/common/version.h"
 #include "../../src/dx/hdr_kind.h"
 #include "../../src/layer/runtime.h"
+#include "../../src/layer/status.h"
 #include "../../src/linux/game_info.h"
 #include "../../src/linux/keys.h"
 #include "../../src/linux/link.h"
@@ -1723,11 +1724,15 @@ TEST("the game card says when a game's picture isn't filtered") {
     CHECK(!NoPictureComes(false, 5000));
     CHECK(NoPictureComes(false, 15000));
     CHECK(!NoPictureComes(true, 60000));
-    CHECK(!FilterCantDraw(true, 0, 60));      // still making the shaders
-    CHECK(FilterCantDraw(true, 0, 301));
-    CHECK(!FilterCantDraw(true, 1, 9000));    // drawing
-    CHECK(!FilterCantDraw(true, 2, 9000));    // a format of its own: the card has another line for that
-    CHECK(!FilterCantDraw(false, 0, 9000));   // off
+    uint32_t missed = 0, output = 0;
+    for (int i = 0; i < 1000; ++i) output = OutputAfterFrame(output, false, false, missed);
+    CHECK_EQ(output, 0u);                     // off: nothing to draw
+    for (int i = 0; i < 300; ++i) output = OutputAfterFrame(output, true, false, missed);
+    CHECK_EQ(output, 0u);                     // still making the shaders
+    CHECK_EQ(output = OutputAfterFrame(output, true, false, missed), kOutputCantDraw);
+    CHECK_EQ(OutputAfterFrame(1, true, true, missed), 1u);    // draws after all
+    CHECK_EQ(OutputAfterFrame(2, true, false, missed), 2u);   // a format of its own: the card has another line for that
+    CHECK_EQ(OutputAfterFrame(output, false, false, missed), 0u);   // switched off
 }
 
 TEST("Not a game list: names only, any case, no repeats, removable") {

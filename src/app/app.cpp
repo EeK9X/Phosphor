@@ -1326,7 +1326,7 @@ int Score(const ProcInfo& p) {
     GameFacts f;
     f.filtered = HasStatus(p.pid);
     f.listed = g_games.Contains(p.path);
-    if (p.small && !f.listed) return 0;
+    if (p.small && !f.listed && !f.filtered) return 0;
     f.notGame = IsIgnoredProcess(p.path);
     f.vulkanOrD3D12 = p.vulkan || p.d3d12;
     f.otherApi = p.d3d11 || p.d3d10 || p.opengl || p.d3d9 || p.legacy;
@@ -1362,7 +1362,11 @@ void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND w, LONG idObject, LONG, DW
     DWORD pid = 0;
     GetWindowThreadProcessId(w, &pid);
     if (!pid || pid == GetCurrentProcessId()) return;
-    if (g_hasCurrent && pid == g_current.pid) return;
+    if (g_hasCurrent && pid == g_current.pid) {   // its real window after a splash
+        ProcInfo fresh;
+        if (w != g_current.window && !AppSized(g_current.window) && IsAppWindow(w) && InspectProcess(pid, w, fresh)) g_current = fresh;
+        return;
+    }
     if (!IsAppWindow(w)) return;
     ProcInfo p;
     if (!InspectProcess(pid, w, p)) return;
@@ -1413,7 +1417,8 @@ void OnGameEvent(DWORD pid, int event) {
         NotePlayerHdr(pid);
         return;
     }
-    if (event == kEventTick && g_hasCurrent && g_statusValid) return;   // keep showing the game already shown
+    // Keep showing the game already shown, also while a listed one that just came up has no filter yet.
+    if (event == kEventTick && g_hasCurrent && (g_statusValid || g_games.Contains(g_current.path))) return;
     ProcInfo p;
     if (!InspectProcess(pid, MainWindowOf(pid), p)) return;
     if (IsPlayerApp(p.path)) {
@@ -1540,7 +1545,7 @@ CardView BuildCard() {
             v.status = L"The filter isn't showing right now. Phosphor retries by itself; press " +
                        Utf8ToWide(HotkeyName(g_hotkeys.reload)) + L" in game to restart it.";
             v.statusColor = col::warn;
-        } else if (FilterCantDraw(st.filterOn, st.output, st.frames)) {
+        } else if (st.filterOn && st.output == kOutputCantDraw) {
             v.dot = col::bad;
             v.status = L"The filter can't draw in this game. The reason is in phosphor.log, in Phosphor's Data folder.";
             v.statusColor = col::bad;
@@ -1615,9 +1620,9 @@ CardView BuildCard() {
         } else if (LegacyOnly(p)) {
             v.dot = col::muted;
             v.status = LegacyHelp(p);
-        } else if (dx && dx->state == DxState::Loaded && NoPictureComes(false, GetTickCount64() - dx->loaded)) {
+        } else if (ModuleApi(p) && dx && dx->state == DxState::Loaded && NoPictureComes(false, GetTickCount64() - dx->loaded)) {
             v.dot = col::warn;
-            v.status = L"The filter isn't getting a picture from this game. Restart the game with Phosphor open.";
+            v.status = L"No picture from this game yet. If you can see the game, restart it with Phosphor open.";
             v.statusColor = col::warn;
         } else if (ModuleApi(p)) {
             v.dot = col::muted;
@@ -5743,6 +5748,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             HideTip();
         } else if (wp == kNoPictureTimer) {
             KillTimer(hwnd, kNoPictureTimer);
+            ProcInfo fresh;   // the graphics DLLs may have come after the module
+            if (g_hasCurrent && !g_statusValid && InspectProcess(g_current.pid, MainWindowOf(g_current.pid), fresh)) g_current = fresh;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;

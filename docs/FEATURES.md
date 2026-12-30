@@ -14,7 +14,7 @@ real Windows PC can show. Add a row with every new feature.
 | Text size, window size, fits at 4K/300% | textsize_test, text_fit_test | Other DPI and monitor mixes |
 | Games tab: finds the game in front, Your games, Not a game list | Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
 | Filter in Vulkan games (layer) | vkcube_test | Real games, anti-cheat |
-| Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test; on Windows games_test.ps1 (the whole app with Direct3D 9 games) | Real games and drivers |
+| Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test; on Windows games_test.ps1 (the whole app with Direct3D 9, 11 and 12 games) | Real games and drivers |
 | Linux version: launcher, filter in native, Wine and OpenGL (Zink) games, shortcuts, anti-cheat | linux_test, Unit | Steam, Proton, gamescope, real graphics cards |
 | Quit turns the filter off; games started before the app; Ctrl+F10 and hold to compare (Ctrl+F6) | quit_test | |
 | Linux settings window: games, CRT settings, presets, shortcuts, themes, text sizes, update check, uninstall | linux_window_test, Unit | GNOME, KDE and Steam Deck desktops, the file pickers |

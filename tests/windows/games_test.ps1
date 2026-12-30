@@ -27,10 +27,15 @@ New-Item -ItemType Directory "$app\Data" -Force | Out-Null
 Copy-Item "$dir\app\*" $app -Recurse -Force
 [IO.File]::WriteAllText("$app\Data\install.ini", "mode=portable`r`nbackup=`r`n")
 [IO.File]::WriteAllText("$app\Data\phosphor.ini", "[default]`r`nsource_lines=60`r`n")
-# name, stand-in game, arguments
+# name, stand-in game, arguments, graphics API in the status block (src/layer/status.h). OpenGL and Vulkan have no driver
+# on GitHub's Windows machines. Frames are slow there: the processor draws them.
 $games = @(
-    @('nine32', 'x86\dx9game.exe', ''), @('nine64', 'dx9game.exe', ''), @('nineex', 'x86\dx9game.exe', '--ex'),
-    @('full', 'x86\dx9game.exe', '--size 1024 768 --fullscreen'), @('small', 'dx9game.exe', '--size 240 160'))
+    @('nine32', 'x86\dx9game.exe', '--seconds 12', 6), @('nine64', 'dx9game.exe', '--seconds 12', 6),
+    @('nineex', 'x86\dx9game.exe', '--seconds 12 --ex', 6),
+    @('full', 'x86\dx9game.exe', '--seconds 12 --size 1024 768 --fullscreen', 6),
+    @('small', 'dx9game.exe', '--seconds 12 --size 240 160', 6),
+    @('eleven32', 'x86\dx11game.exe', '--seconds 14', 3), @('eleven64', 'dx11game.exe', '--seconds 14 --flip', 3),
+    @('twelve', 'dx12game.exe', '--seconds 14', 2))
 $list = ''
 foreach ($g in $games + , @('first', 'dx9game.exe', '')) {
     New-Item -ItemType Directory "$root\$($g[0])" | Out-Null
@@ -43,11 +48,11 @@ function Report($name) { Get-Content "$root\$name\out.txt" -Raw -ErrorAction Sil
 $phosphor = Run "$app\Phosphor.exe" ''
 Start-Sleep 5
 foreach ($g in $games) {
-    $p = Run "$root\$($g[0])\$($g[0]).exe" "--seconds 12 --status-out out.txt $($g[2])"
+    $p = Run "$root\$($g[0])\$($g[0]).exe" "--status-out out.txt $($g[2])"
     if (!$p.WaitForExit(60000)) { $p.Kill() }
     $r = Report $g[0]
     $r
-    Check "Direct3D 9 game filtered: $($g[0])" ($r -match 'output 1 api 6')
+    Check "game filtered: $($g[0])" ($r -match "output 1 api $($g[3])")
 }
 # A second listed game comes to the front while the first is still open with its filter
 $first = Run "$root\first\first.exe" '--seconds 40 --status-out out.txt'

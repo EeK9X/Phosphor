@@ -8,6 +8,7 @@
 #   Phosphor leaves the old game's control block alone.
 # Part 4: anti-cheat shows up in a game that has the filter already: the filter stops there.
 # Part 5: games that have vulkan-1.dll loaded but draw with OpenGL or Direct3D 11, as Godot games do on a card without Vulkan.
+# Part 6: the game card when the filter can't draw in a game.
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -122,4 +123,15 @@ for g in gl/glgame.exe dx11/dx11game.exe; do
     wine taskkill /f /im "${g#*/}" >/dev/null 2>&1
     quit
 done
+# ---- part 6: a game the filter can't draw in; until 0.52.0 the card said "Filter on."
+list conker/conker.exe
+for state in drawing cant-draw; do
+    (cd "$OUT/conker" && wine "$(win "$OUT/conker/conker.exe")" --layer --$state >/dev/null 2>&1 &); sleep 4
+    start
+    import -window root "$OUT/card-$state.png" 2>/dev/null
+    wine taskkill /f /im conker.exe >/dev/null 2>&1
+    quit
+done
+red() { convert "$OUT/card-$1.png" -fuzz 12% -fill white -opaque "#F57878" -fill black +opaque white -format '%[fx:int(mean*w*h)]' info:; }
+check "the game card turns red when the filter can't draw" "[ $(red cant-draw) -gt $(($(red drawing) + 200)) ]"
 [ $fail = 0 ] && echo "All good" || exit 1
