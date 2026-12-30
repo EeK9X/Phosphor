@@ -74,4 +74,20 @@ void ResetPageValues(Settings& s, int page, const Settings& base) {
     if (!SameLook(before, s)) s.model = SameLook(s, base) ? base.model : kModelCustom;
 }
 
+bool FoundNeedsAuto(const Settings& s, const FoundLines& f) { return f.bars && s.aspect != 3 && s.aspect != 4; }
+
+std::string FoundText(const Settings& s, const FoundLines& f) {
+    std::string t;
+    if (f.finer) t = "Some parts of the picture are finer, about " + std::to_string(f.finer) + " lines. They will look a little softer.";
+    if (FoundNeedsAuto(s, f)) t += std::string(t.empty() ? "" : " ") + "It leaves black bars around the picture, so Shape changes to Auto.";
+    return t;
+}
+
+void UseFound(Settings& s, const FoundLines& f) {
+    s.sourceLines = f.lines;
+    s.sourceWidth = 0;
+    s.interlaced = false;
+    if (FoundNeedsAuto(s, f)) s.aspect = 3;
+}
+
 }  // namespace phosphor

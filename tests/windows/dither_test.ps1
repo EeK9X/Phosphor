@@ -1,8 +1,8 @@
-# Dither blending (0.53) and real composite on real Windows (GitHub's windows-2025 runner), with the drivers and shader
+# Dither blending (0.53), real composite and Find (0.54) on real Windows (GitHub's windows-2025 runner), with the drivers and shader
 # compilers Windows programs get. The stand-in games draw tests/dither_picture.h in each graphics API, with each effect off
 # and on; dither_check.exe measures the screen. dither_test.sh does the same under Wine, whose shader compiler accepts more.
 # OpenGL and Vulkan have no driver on GitHub's Windows machines, so they run on Mesa's software one, next to the game.
-#   dither_test.ps1 <folder with app\ (Phosphor), games\ (stand-in games), dither_check.exe and, for OpenGL and Vulkan,
+#   dither_test.ps1 <folder with app\ (Phosphor), games\ (stand-in games), dither_check.exe, fakeapp.exe and, for OpenGL and Vulkan,
 #                    mesa\ (Mesa's x64\ and x86\) and loader\vulkan-1.dll>
 param([string]$dir = 'screen')
 $ErrorActionPreference = 'Stop'
@@ -83,6 +83,16 @@ foreach ($c in $cases) {
         if (!$p.HasExited) { $p.Kill() }
         $p.WaitForExit()
     }
+    # "Find" (0.54): the stand-in app asks a game that draws 217 lines how many it draws.
+    Settings 0 0 0
+    $exe = Split-Path $c[1] -Leaf
+    $p = Run "$root\$($c[1])" "--frames 1000000 --dither 217 --status-out $($c[0])-find.txt $($c[2])"
+    & $check wait $p.Id $c[3] 60
+    $found = & "$dir\fakeapp.exe" 60 --find 1 $exe
+    "$($c[0]): $found"
+    if ("$found" -ne 'found lines=217 finer=0 bars=0') { Fail "$($c[0]): Find reads the lines the game draws" }
+    if (!$p.HasExited) { $p.Kill() }
+    $p.WaitForExit()
     & $check differs "$root\$($c[0])-cable.bmp" "$root\$($c[0])-composite.bmp"
     if ($LASTEXITCODE) { Fail "$($c[0]): real composite" }
     & $check compare "$root\$($c[0])-plain.bmp" "$root\$($c[0])-blend.bmp" 5 240

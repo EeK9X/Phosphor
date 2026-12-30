@@ -28,6 +28,16 @@ void ModelResolution(Settings& s, int model, GameTypeBefore& before);
 // white point from before (this session; else the 6500 K standard) if it is still 9300 K.
 void SetPhosphors(Settings& s, int phosphors);
 
+// "Find" beside Resolution (0.54): what the game's answer says, and using it. A picture between black bars also needs a
+// Shape that finds the bars: Auto, unless it is already Auto or Stretch to 4:3.
+struct FoundLines {
+    int lines = 0, finer = 0;   // lines 0: it couldn't tell
+    bool bars = false;
+};
+bool FoundNeedsAuto(const Settings& s, const FoundLines& f);
+std::string FoundText(const Settings& s, const FoundLines& f);
+void UseFound(Settings& s, const FoundLines& f);
+
 // "Reset <page>": the page's values from `base`; the model follows when the look is `base`'s again.
 void ResetPageValues(Settings& s, int page, const Settings& base);
 

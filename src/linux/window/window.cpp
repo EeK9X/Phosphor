@@ -299,8 +299,8 @@ struct KeyRow {
     const char* label;
     unsigned Hotkeys::*key;
 };
-const KeyRow kKeys[] = {{"Filter on/off", &Hotkeys::toggle}, {"Hold to compare", &Hotkeys::compare}, {"Next mask", &Hotkeys::mask}, {"Reload settings", &Hotkeys::reload},
-                        {"Previous preset", &Hotkeys::presetPrev}, {"Next preset", &Hotkeys::presetNext}};
+const KeyRow kKeys[] = {{"Open settings", &Hotkeys::settings}, {"Filter on/off", &Hotkeys::toggle}, {"Hold to compare", &Hotkeys::compare}, {"Next mask", &Hotkeys::mask},
+                        {"Previous preset", &Hotkeys::presetPrev}, {"Next preset", &Hotkeys::presetNext}, {"Reload settings", &Hotkeys::reload}};
 
 QString KeyText(unsigned code) { return code ? Q(HotkeyName(code)) : QString("Not set"); }
 
@@ -346,6 +346,20 @@ Window::Window(const QString& folder) : folder_(folder) {
     });
     QObject::connect(&poll_, &QTimer::timeout, this, [this] { Refresh(); });
     poll_.start(500);
+    findTimer_.setSingleShot(true);
+    QObject::connect(&findTimer_, &QTimer::timeout, this, [this] {
+        if (!find_ || findPaused_ || !isActiveWindow()) return;
+        const unsigned long long frames = edit_.Running().status.frames;
+        if (frames != findFrames_) {   // a slow game
+            findFrames_ = frames;
+            findTimer_.start(4000);
+            return;
+        }
+        findPaused_ = true;
+        Later();
+        Tell("The game is paused", "It shows no new pictures while Phosphor is in front. Play for a few seconds, then come back for the answer.");
+        FoundLinesDialog();   // it may have come meanwhile
+    });
     QTimer::singleShot(10000, this, [this] {
         const long long now = QDateTime::currentSecsSinceEpoch(), last = std::atoll(ReadIniValue("app", "update_last").c_str());
         if (checkAtStart_ && !checking_ && CheckDue(last, now)) CheckUpdates(true);
@@ -389,6 +403,56 @@ void Window::Refresh() {
     const bool wasRunning = edit_.HasRunning();
     if (!edit_.Poll()) return;
     if (edit_.HasRunning() && !wasRunning && !edit_.Running().antiCheat[0]) picked_ = edit_.RunningGame().exe;
+    if (find_ && !edit_.HasRunning()) find_ = 0;
+    if (edit_.TakeOpenSettings()) OpenOverGame();
+    FoundLinesDialog();
+    Later();
+}
+
+// The window comes up on the filter tab with that game; an open dialog comes up as it is.
+void Window::OpenOverGame() {
+    overGame_ = true;
+    QWidget* front = QApplication::activeModalWidget();
+    if (!front) {
+        picked_ = edit_.RunningGame().exe;
+        Show(kFilter);
+        front = this;
+    }
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+    show();
+    raise();
+    front->raise();
+    front->activateWindow();
+}
+
+void Window::FindLines() {
+    find_ = edit_.AskLines();
+    if (!find_) return;
+    findFor_ = edit_.Selected();
+    findPaused_ = false;
+    findFrames_ = edit_.Running().status.frames;
+    findTimer_.start(4000);
+    Later();
+}
+
+void Window::FoundLinesDialog() {
+    FoundLines f;
+    if (!find_ || !edit_.Found(find_, f) || QApplication::activeModalWidget()) return;
+    find_ = 0;
+    findTimer_.stop();
+    Later();
+    if (edit_.Selected() != findFor_) return;
+    if (!f.lines)
+        return Tell("Couldn't tell the resolution",
+                    "The game may smooth its picture. Try again in a busier scene, or pick the console's resolution from the list.");
+    Dialog d(this, QString("This game draws %1 lines").arg(f.lines));
+    const std::string text = FoundText(edit_.Look(), f);
+    if (!text.empty()) d.box->addWidget(Text(Q(text)));
+    d.Buttons({{QString("Use %1 lines").arg(f.lines), 1}, {"Cancel", 0}});
+    if (d.Run() != 1 || edit_.Selected() != findFor_) return;
+    Settings n = edit_.Look();
+    UseFound(n, f);
+    edit_.Change(n, false);
     Later();
 }
 
@@ -490,7 +554,7 @@ void Window::Footer() {
         l->addLayout(row);
     } else {
         std::vector<QWidget*> hints = {Text("In a game", "muted", false)};
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             if (!(edit_.Keys().*kKeys[i].key)) continue;
             auto* w = new QWidget;
             auto* h = new QHBoxLayout(w);
@@ -793,7 +857,20 @@ void Window::PageRows(QVBoxLayout* card) {
         QObject::connect(d, &QComboBox::activated, d, [this, n](int i) {   // also when Custom is picked already
             if (i == n) QTimer::singleShot(0, this, [this] { CustomResolution(); });
         });
-        add(Row("Resolution", d, "The lines of the game's console. For 3D games keep 240p or 480p and raise the "
+        QWidget* resolution = d;
+        if (edit_.CanFind()) {
+            resolution = new QWidget;
+            auto* l = new QHBoxLayout(resolution);
+            l->setContentsMargins(0, 0, 0, 0);
+            l->setSpacing(Px(8));
+            auto* find = Button(find_ ? "Looking" : "Find", "", [this] { FindLines(); });
+            find->setObjectName("Find");
+            find->setToolTip("<p>Reads from the picture how many lines the game draws.</p>");
+            find->setEnabled(!find_ || findPaused_);
+            l->addWidget(d, 1);
+            l->addWidget(find);
+        }
+        add(Row("Resolution", resolution, "The lines of the game's console. For 3D games keep 240p or 480p and raise the "
                                  "emulator's resolution."));
         add(Row("Game type", Segments("Game type", {"3D", "Pixel art"}, s.decimateX ? 1 : 0, [=](int i) {
             change(false, [i](Settings& n) { n.decimateX = i == 1; n.lineAverage = i == 0; });
@@ -1200,7 +1277,7 @@ void Window::OptionsTab(QVBoxLayout* page) {
     }
     auto* keys = Card(columns[0]);
     keys->addWidget(Text("In-game shortcuts", "heading"));
-    keys->addWidget(Text(captureNote_.isEmpty() ? "Click a box, then press the new keys. The preset shortcuts need this window open." : captureNote_,
+    keys->addWidget(Text(captureNote_.isEmpty() ? "Click a box, then press new keys, or Backspace to clear. Open settings and the presets need this window open." : captureNote_,
                          captureNote_.isEmpty() ? "caption" : "warn"));
     for (int i = 0; i < (int)std::size(kKeys); ++i) {
         auto* b = Button(capture_ == i ? "Press keys" : KeyText(edit_.Keys().*kKeys[i].key), "", [this, i] {
@@ -1253,8 +1330,30 @@ void Window::OptionsTab(QVBoxLayout* page) {
     page->addLayout(both);
 }
 
+// Back when the key comes up: a game that sees it still down would open the window again.
+void Window::keyReleaseEvent(QKeyEvent* e) {
+    if (!settingsDown_ || e->isAutoRepeat() || WindowsKey(e->nativeScanCode()) != (edit_.Keys().settings & 0xFFFF)) return QWidget::keyReleaseEvent(e);
+    settingsDown_ = false;
+    if (!overGame_) return;
+    // No program may put another one's window in front here; minimizing gives the screen back to the game.
+    overGame_ = false;
+    showMinimized();
+}
+
+namespace {
+unsigned Code(const QKeyEvent* e, unsigned vk) {
+    return vk | (e->modifiers() & Qt::ControlModifier ? kModCtrl << 16 : 0) | (e->modifiers() & Qt::AltModifier ? kModAlt << 16 : 0) |
+           (e->modifiers() & Qt::ShiftModifier ? kModShift << 16 : 0);
+}
+}  // namespace
+
 void Window::keyPressEvent(QKeyEvent* e) {
-    if (capture_ < 0) return QWidget::keyPressEvent(e);
+    if (capture_ < 0) {
+        const unsigned vk = WindowsKey(e->nativeScanCode());
+        if (!vk || Code(e, vk) != edit_.Keys().settings) return QWidget::keyPressEvent(e);
+        if (!e->isAutoRepeat()) settingsDown_ = true;   // repeats belong to the press that opened the window
+        return;
+    }
     const int key = e->key();
     if (key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_Shift || key == Qt::Key_Meta || key == Qt::Key_AltGr) return;
     const int slot = capture_;
@@ -1266,11 +1365,11 @@ void Window::keyPressEvent(QKeyEvent* e) {
         captureNote_ = "That key can't be a shortcut.";
         return;
     }
-    const unsigned code = vk | (e->modifiers() & Qt::ControlModifier ? kModCtrl << 16 : 0) | (e->modifiers() & Qt::AltModifier ? kModAlt << 16 : 0) |
-                          (e->modifiers() & Qt::ShiftModifier ? kModShift << 16 : 0);
+    unsigned code = Code(e, vk);
+    if (vk == 0x08 || vk == 0x2E) code = 0;   // Backspace and Delete alone clear it
     Hotkeys keys = edit_.Keys();
     for (int i = 0; i < (int)std::size(kKeys); ++i)
-        if (i != slot && keys.*kKeys[i].key == code) {
+        if (code && i != slot && keys.*kKeys[i].key == code) {
             captureNote_ = QString("Already used for ") + kKeys[i].label + ".";
             return;
         }

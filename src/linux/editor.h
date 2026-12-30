@@ -4,6 +4,7 @@
 
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../common/control.h"
@@ -61,6 +62,13 @@ public:
     bool CanUndo() const { return undoOn_; }
     void Undo();
 
+    // "Find" beside Resolution: only while the selected game runs with its filter on.
+    bool CanFind() const;
+    uint32_t AskLines();                               // the question's number, 0 when it can't be asked
+    bool Found(uint32_t id, FoundLines& answer) const; // true once the game answered it
+    // The game's "Open settings" shortcut was pressed since the last call.
+    bool TakeOpenSettings() { return std::exchange(openSettings_, false); }
+
     // ---- presets
     void ReadPresets();
     const std::vector<PresetEntry>& Presets() const { return presets_; }
@@ -92,7 +100,8 @@ private:
 
     ControlBlock* control_ = nullptr;
     std::vector<linux_store::ListedGame> games_;
-    bool running_ = false;
+    bool running_ = false, openSettings_ = false;
+    uint32_t asked_ = 0;
     std::string runningFile_;
     linux_link::GameBlock block_{};
     linux_store::ListedGame runningGame_;

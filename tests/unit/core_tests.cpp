@@ -12,6 +12,7 @@
 #include "../../src/common/suggest.h"
 #include "../../src/common/version.h"
 #include "../../src/dx/hdr_kind.h"
+#include "../../src/layer/line_finder.h"
 #include "../../src/layer/runtime.h"
 #include "../../src/layer/status.h"
 #include "../../src/linux/game_info.h"
@@ -241,6 +242,26 @@ TEST("shortcuts from phosphor.ini; bad ones keep the default") {
     UseIni("[hotkeys]\nmask=Ctrl+F6\n");   // from before 0.43: Hold to compare doesn't take its keys
     CHECK_EQ(HotkeyName(LoadHotkeys().mask), std::string("Ctrl+F6"));
     CHECK_EQ(LoadHotkeys().compare, 0u);
+}
+
+TEST("shortcuts: Open settings is Ctrl+F5, a cleared one stays cleared, and what is saved reads back") {
+    UseIni("");
+    CHECK_EQ(HotkeyName(LoadHotkeys().settings), std::string("Ctrl+F5"));
+    UseIni("[hotkeys]\ntoggle=none\nmask=Ctrl+F5\n");
+    Hotkeys h = LoadHotkeys();
+    CHECK_EQ(h.toggle, 0u);
+    CHECK_EQ(h.settings, 0u);   // taken by a shortcut chosen before 0.54
+    h.toggle = ParseHotkey("Ctrl+Delete");
+    h.settings = ParseHotkey("Alt+Backspace");
+    h.reload = 0;
+    std::string ini = "[hotkeys]\n";
+    for (const auto& [key, value] : HotkeyValues(h)) ini += key + "=" + value + "\n";
+    UseIni(ini);
+    const Hotkeys back = LoadHotkeys();
+    CHECK(HotkeyValues(back) == HotkeyValues(h));
+    CHECK_EQ(back.toggle, h.toggle);
+    CHECK_EQ(back.settings, h.settings);
+    CHECK_EQ(back.reload, 0u);
 }
 
 TEST("shortcut names round-trip through ParseHotkey") {
@@ -1362,36 +1383,37 @@ TEST("PC monitor model: fine dot mask, RGB, 9300 K, its own shape") {
 TEST("Resolution: TV line counts, then PC modes with their own width") {
     int n = 0;
     const ResolutionChoice* c = ResolutionChoices(false, &n);
-    CHECK_EQ(n, 11);
-    CHECK_EQ(c[0].lines, 224);
-    CHECK(!c[6].pc);
-    CHECK(c[7].pc);
+    CHECK_EQ(n, 12);
+    CHECK_EQ(c[0].lines, 144);   // Game Boy (0.54)
+    CHECK_EQ(c[1].lines, 224);
+    CHECK(!c[7].pc);
+    CHECK(c[8].pc);
     Settings s;
-    ApplyResolution(s, false, 5);   // a console's exact dots (0.53)
+    ApplyResolution(s, false, 6);   // a console's exact dots (0.53)
     CHECK_EQ(s.sourceLines, 224);
     CHECK_EQ(s.sourceWidth, 320);
-    CHECK_EQ(ResolutionIndex(s, false), 5);
+    CHECK_EQ(ResolutionIndex(s, false), 6);
     ApplyModel(s, kModelPc);
     GameTypeBefore before;
     ModelResolution(s, kModelPvm, before);   // a TV model leaves it alone
-    CHECK_EQ(ResolutionIndex(s, false), 5);
+    CHECK_EQ(ResolutionIndex(s, false), 6);
     ModelResolution(s, kModelPc, before);   // PC monitor and back: the exact size returns, not 240p
-    CHECK_EQ(ResolutionIndex(s, false), 7);
+    CHECK_EQ(ResolutionIndex(s, false), 8);
     ModelResolution(s, kModelPvm, before);
-    CHECK_EQ(ResolutionIndex(s, false), 5);
-    ApplyResolution(s, false, 7);   // VGA 320 x 200: drawn twice, 400 lines of 320 pixels
+    CHECK_EQ(ResolutionIndex(s, false), 6);
+    ApplyResolution(s, false, 8);   // VGA 320 x 200: drawn twice, 400 lines of 320 pixels
     CHECK_EQ(s.sourceLines, 400);
     CHECK_EQ(s.sourceWidth, 320);
-    CHECK_EQ(ResolutionIndex(s, false), 7);
+    CHECK_EQ(ResolutionIndex(s, false), 8);
     CHECK(ResolutionText(s, false) == L"VGA 320 \u00d7 200");
-    ApplyResolution(s, false, 9);   // 640 x 400 (PC-98): same lines as VGA, told apart by the width
-    CHECK_EQ(ResolutionIndex(s, false), 9);
-    ApplyResolution(s, false, 8);
+    ApplyResolution(s, false, 10);   // 640 x 400 (PC-98): same lines as VGA, told apart by the width
+    CHECK_EQ(ResolutionIndex(s, false), 10);
+    ApplyResolution(s, false, 9);
     CHECK_EQ(s.sourceLines, 350);
-    ApplyResolution(s, false, 10);
+    ApplyResolution(s, false, 11);
     CHECK_EQ(s.sourceLines, 200);
     CHECK_EQ(s.sourceWidth, 640);
-    ApplyResolution(s, false, 1);   // back to a TV count: the width follows the picture's shape again
+    ApplyResolution(s, false, 2);   // back to a TV count: the width follows the picture's shape again
     CHECK_EQ(s.sourceLines, 240);
     CHECK_EQ(s.sourceWidth, 0);
     ApplyResolution(s, false, 99);   // out of range: unchanged
@@ -1498,14 +1520,123 @@ TEST("480i: kept, sent to the game, reset with its page, and shown as 480p by th
     CHECK(!s.interlaced);
 }
 
+namespace {
+// A tile game's picture of any size in dots: flat tiles, tiles with detail, and big areas of one tile.
+struct TileGame {
+    int w, h;
+    std::vector<uint8_t> dots;
+    TileGame(int width, int height, unsigned seed, int scroll) : w(width), h(height), dots((size_t)width * height) {
+        std::mt19937 r(seed);
+        uint8_t tiles[16][64];
+        for (int k = 0; k < 16; ++k) {
+            const int base = 30 + r() % 200;
+            for (uint8_t& d : tiles[k]) d = (uint8_t)(k < 5 || r() % 3 ? base : std::min(255, base + (int)(r() % 90) - 20));
+        }
+        std::vector<int> map((size_t)(w / 8 + 2) * (h / 8 + 4));
+        int area = 0;
+        for (int& m : map) {
+            if (r() % 4 == 0) area = r() % 16;
+            m = r() % 3 ? area : r() % 16;
+        }
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const int yy = y + scroll;
+                dots[(size_t)y * w + x] = tiles[map[(size_t)(yy / 8) * (w / 8 + 2) + x / 8]][(yy % 8) * 8 + x % 8];
+            }
+    }
+    double At(double x, double y, bool smooth) const {
+        auto dot = [&](int a, int b) { return (double)dots[(size_t)std::clamp(b, 0, h - 1) * w + std::clamp(a, 0, w - 1)]; };
+        if (!smooth) return dot((int)std::floor(x), (int)std::floor(y));
+        const int ix = (int)std::floor(x - .5), iy = (int)std::floor(y - .5);
+        const double fx = x - .5 - ix, fy = y - .5 - iy;
+        return (dot(ix, iy) * (1 - fx) + dot(ix + 1, iy) * fx) * (1 - fy) + (dot(ix, iy + 1) * (1 - fx) + dot(ix + 1, iy + 1) * fx) * fy;
+    }
+};
+
+// What "Find" says about that game, `lines` high, on a screen `rows` high. hud: lines of a finer part at the top left.
+rt::LineAnswer FindLines(int lines, int rows, bool smooth = false, int bar = 0, int hud = 0) {
+    rt::LineFinder f;
+    const int width = rows * 16 / 9, high = rows - 2 * bar;
+    const double scale = (double)high / lines, hudScale = hud ? (double)high / hud : 1;
+    const TileGame over(640, std::max(hud, 8), 99, 0);
+    std::vector<uint8_t> cols((size_t)rows * 8);
+    for (int k = 0; !f.Full(); ++k) {
+        const TileGame game((int)(width / scale) + 2, lines, 3, k / 3);
+        for (int i = 0; i < 8; ++i) {
+            const int x = std::clamp((2 * i + 1) * width / 16 + k * 37 % (width / 8) - width / 16, 0, width - 1);
+            for (int y = 0; y < rows; ++y) {
+                const int in = y - bar;
+                double v = 0;
+                if (in >= 0 && in < high)
+                    v = hud && in < high * .35 && x < width * .6 ? over.At((x + .5) / hudScale, (in + .5) / hudScale, false)
+                                                                 : game.At((x + .5) / scale, (in + .5) / scale, smooth);
+                cols[(size_t)i * rows + y] = (uint8_t)std::clamp(v, 0., 255.);
+            }
+        }
+        f.Add(cols.data(), rows);
+    }
+    while (!f.Step()) {}
+    return f.Answer();
+}
+}  // namespace
+
+TEST("Find: the lines a game draws, at any size on the screen") {
+    for (int rows : {720, 1080, 2160})
+        for (int lines : {144, 160, 217, 224, 240, 270, 360}) {
+            if (rows < lines * 2) continue;
+            const rt::LineAnswer a = FindLines(lines, rows);
+            CHECK_EQ(a.lines, lines);
+            CHECK_EQ(a.finer, 0);
+            CHECK(!a.bars);
+        }
+}
+
+TEST("Find: a smoothed picture gets no answer or the right one, and one as fine as the screen gets none") {
+    for (int lines : {144, 217, 240, 360}) {
+        const int found = FindLines(lines, 1080, true).lines;
+        CHECK(found == 0 || found == lines);
+    }
+    CHECK_EQ(FindLines(1080, 1080).lines, 0);
+}
+
+TEST("Find: black bars, and a finer part of the picture") {
+    const rt::LineAnswer bars = FindLines(240, 1080, false, 60);
+    CHECK_EQ(bars.lines, 240);
+    CHECK(bars.bars);
+    const rt::LineAnswer hud = FindLines(217, 2160, false, 0, 360);
+    CHECK_EQ(hud.lines, 217);
+    CHECK_EQ(hud.finer, 360);
+}
+
+TEST("Find: using the answer sets the lines, and Shape only for black bars it would miss") {
+    Settings s;
+    s.sourceWidth = 320;
+    s.interlaced = true;
+    s.aspect = 0;
+    CHECK_EQ(FoundText(s, {217, 0, false}), std::string());
+    CHECK(FoundText(s, {217, 360, false}).find("360 lines") != std::string::npos);
+    CHECK(FoundText(s, {217, 0, true}).find("Shape changes to Auto") != std::string::npos);
+    UseFound(s, {217, 360, false});
+    CHECK_EQ(s.sourceLines, 217);
+    CHECK_EQ(s.sourceWidth, 0);
+    CHECK(!s.interlaced);
+    CHECK_EQ(s.aspect, 0);
+    UseFound(s, {240, 0, true});
+    CHECK_EQ(s.aspect, 3);
+    s.aspect = 4;   // Stretch to 4:3 finds the bars too
+    CHECK_EQ(FoundText(s, {240, 0, true}), std::string());
+    UseFound(s, {240, 0, true});
+    CHECK_EQ(s.aspect, 4);
+}
+
 TEST("Resolution: a PC mode reaches the passes with its own width") {
     Settings st = FactorySettings();
     st.aspect = 1;
-    ApplyResolution(st, false, 7);
+    ApplyResolution(st, false, 8);
     const rt::PassParams p = rt::MakeParamsFor(st, 1920, 1080, true, false);
     CHECK_EQ(p.srcH, 400u);
     CHECK_EQ(p.srcW, 320u);
-    ApplyResolution(st, false, 9);
+    ApplyResolution(st, false, 10);
     const rt::PassParams q = rt::MakeParamsFor(st, 1920, 1080, true, false);
     CHECK_EQ(q.srcW, 640u);
 }

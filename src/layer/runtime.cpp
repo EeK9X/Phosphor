@@ -25,6 +25,7 @@
 
 #include "../common/control.h"
 #include "../common/version.h"
+#include "line_finder.h"
 #include "status.h"
 
 namespace phosphor::rt {
@@ -49,6 +50,7 @@ struct GlobalState {
     std::mutex frameMutex;              // everything below: hotkey edges, timing, status block
     bool keyF9 = false, keyF10 = false, keyF11 = false;   // reload, toggle, mask: key held last frame
     bool keyPrev = false, keyNext = false;                // the preset shortcuts (0.37)
+    bool keySettings = false;                             // opens the app (0.54)
     phosphor::Hotkeys hotkeys;
     double gpuMsSum = 0.0;              // GPU cost of the pass over the current report period
     uint64_t gpuSamples = 0;
@@ -83,6 +85,17 @@ GlobalState& gState = *new GlobalState;
 std::mutex gBarsMutex;
 BarFinder gBars;
 std::atomic<bool> gNoProbeLogged{false};
+
+// "Find" (0.54): probes go to the line finder until it has enough, then each present works through one of them.
+struct Finding {
+    uint32_t id = 0;                    // the app's question, 0: none open
+    uint32_t seen = 0;                  // the last question taken up
+    uint32_t presents = 0;                  // since it came
+    LineFinder finder;
+};
+Finding gFind;                          // gBarsMutex
+std::atomic<bool> gLooking{false};      // it needs more probes
+std::atomic<uint32_t> gProbeShift{0};
 
 
 bool SameNameNoCase(const std::string& a, const std::string& b) {
@@ -248,7 +261,7 @@ void PollControl() {
     if (gen == gState.controlGeneration) return;
     char exe[sizeof(c->exe)];
     phosphor::LiveSettings live;
-    uint32_t keys[6] = {};
+    uint32_t keys[7] = {};
     uint32_t oled = 1;
     bool consistent = false;
     for (int attempt = 0; attempt < 4 && !consistent; ++attempt) {
@@ -262,18 +275,14 @@ void PollControl() {
         keys[3] = c->hotkeyPresetPrev;
         keys[4] = c->hotkeyPresetNext;
         keys[5] = c->hotkeyCompare;
+        keys[6] = c->hotkeySettings;
         oled = c->oledCare;
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         consistent = __atomic_load_n(&c->sequence, __ATOMIC_ACQUIRE) == before;
     }
     if (!consistent) return;   // the app is mid-write: pick it up next frame
     gState.controlGeneration = gen;
-    if (keys[0]) gState.hotkeys.toggle = keys[0];
-    if (keys[1]) gState.hotkeys.mask = keys[1];
-    if (keys[2]) gState.hotkeys.reload = keys[2];
-    if (keys[3]) gState.hotkeys.presetPrev = keys[3];
-    if (keys[4]) gState.hotkeys.presetNext = keys[4];
-    if (keys[5]) gState.hotkeys.compare = keys[5];
+    gState.hotkeys = {keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6]};   // 0: cleared, no shortcut
     gState.oledCare = oled != 0;
     exe[sizeof(exe) - 1] = '\0';
     const std::string self = CurrentExe();
@@ -359,6 +368,40 @@ void NextField() {
 
 int MaskInUse() { return gState.maskOverride >= 0 ? gState.maskOverride.load() : CurrentSettings().mask; }
 
+// "Find": takes up the app's question, and answers it once the line finder is through. frameMutex held.
+void PollFind() {
+    const phosphor::ControlBlock* c = gState.control;
+    if (!c || !gState.status) return;
+    const uint32_t id = __atomic_load_n(&c->findId, __ATOMIC_ACQUIRE);
+    std::lock_guard<std::mutex> lock(gBarsMutex);
+    if (id != gFind.seen) {
+        gFind.seen = id;
+        if (c->findPid != gState.status->pid) return;   // for another game
+        gFind.id = id;
+        gFind.presents = 0;
+        gFind.finder = LineFinder{};
+        gLooking = true;
+        Log("Looking for the game's resolution.");
+    }
+    if (!gFind.id) return;
+    LineAnswer a;
+    if (gFind.finder.Full()) {
+        gLooking = false;
+        if (!gFind.finder.Step()) return;
+        a = gFind.finder.Answer();
+    } else if (++gFind.presents < 900 && gState.enabled && !gNoProbeLogged) {
+        return;
+    }
+    gLooking = false;
+    Log("Resolution: %d lines%s, finer parts %d (clearness %.2f).", a.lines, a.bars ? " between black bars" : "", a.finer, a.strength);
+    phosphor::WriteFound(gState.status, gFind.id, a.lines, a.finer, a.bars);
+    gFind.id = 0;
+    gFind.finder = LineFinder{};
+#ifdef _WIN32
+    NotifyApp(phosphor::kEventFound);
+#endif
+}
+
 // Polled once per present: a few key states, no hooks, no threads.
 void PollHotkeysImpl(uint32_t api) {
     gState.presents++;
@@ -383,6 +426,7 @@ void PollHotkeysImpl(uint32_t api) {
     }
     CheckApp(false);
     PollControl();
+    PollFind();
 #else
     if (!gState.started) {
         // The game was started with Phosphor's launch line, so the filter doesn't wait for an app.
@@ -396,6 +440,7 @@ void PollHotkeysImpl(uint32_t api) {
         if (const char* off = std::getenv("PHOSPHOR_TEST_OFF")) if (off[0] == '1') gState.enabled = false;
     }
     PollControl();
+    PollFind();
     if (!phosphor::keys::Refresh()) return;
 #endif
     const phosphor::Hotkeys& hk = gState.hotkeys;
@@ -404,7 +449,8 @@ void PollHotkeysImpl(uint32_t api) {
     bool cycle = Pressed(hk.mask, gState.keyF11);
     bool prev = Pressed(hk.presetPrev, gState.keyPrev);
     bool next = Pressed(hk.presetNext, gState.keyNext);
-    if ((reload || toggle || cycle || prev || next) && !OurWindowHasFocus()) reload = toggle = cycle = prev = next = false;
+    bool settings = Pressed(hk.settings, gState.keySettings);
+    if ((reload || toggle || cycle || prev || next || settings) && !OurWindowHasFocus()) reload = toggle = cycle = prev = next = settings = false;
     gState.comparing = gState.enabled && Held(hk.compare) && OurWindowHasFocus();
     if (toggle) {
         gState.enabled = !gState.enabled;
@@ -440,10 +486,19 @@ void PollHotkeysImpl(uint32_t api) {
         Log("%s preset (shortcut).", next ? "Next" : "Previous");
         NotifyApp(next ? phosphor::kEventPresetNext : phosphor::kEventPresetPrev);
     }
+    if (settings && gState.control) {
+        // Only the program in front may put another one there, so the game passes that right on.
+        DWORD app = 0;
+        GetWindowThreadProcessId((HWND)(uintptr_t)__atomic_load_n(&gState.control->guiWindow, __ATOMIC_ACQUIRE), &app);
+        if (app) AllowSetForegroundWindow(app);
+        Log("Open settings (shortcut).");
+        NotifyApp(phosphor::kEventSettings);
+    }
 #else
     // The window picks the preset, when it is open, and sends its look like any change.
     if (gState.link && next) gState.link->presetNext++;
     if (gState.link && prev) gState.link->presetPrev++;
+    if (gState.link && settings) gState.link->openSettings++;
 #endif
 }
 
@@ -662,15 +717,28 @@ static bool FindsBars(const Settings& s) { return s.aspect == kShapeAuto || s.as
 
 bool WantProbe() {
     if (!gState.enabled) return false;
+    if (gLooking) {
+        if (gState.presents.load() & 1u) return false;
+        gProbeShift++;
+        return true;
+    }
     if (!FindsBars(CurrentSettings())) return false;
     return (gState.presents.load() & 3u) == 0;
+}
+
+uint32_t ProbeAt(uint32_t i, uint32_t n) {
+    const uint32_t cell = n / kProbeLines;
+    if (!gLooking || cell < 2) return ProbePos(i, n);
+    return std::min(i * cell + gProbeShift.load() * 37u % cell, n - 1);
 }
 
 void FeedProbe(uint32_t width, uint32_t height, const uint8_t* cols, const uint8_t* rows) {
     std::lock_guard<std::mutex> lock(gBarsMutex);
     const uint32_t bx = gBars.barX, by = gBars.barY;
     gBars.Feed(width, height, cols, rows);
-    if (gBars.barX != bx || gBars.barY != by)
+    const Settings s = CurrentSettings();
+    if (gLooking) s.verticalGame ? gFind.finder.Add(rows, width) : gFind.finder.Add(cols, height);
+    if (FindsBars(s) && (gBars.barX != bx || gBars.barY != by))
         Log("Picture area: %ux%u inside %ux%u (Auto shape).", width - 2 * gBars.barX, height - 2 * gBars.barY, width, height);
 }
 
@@ -743,7 +811,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     double ox = ix * W, oy = iy * H, ow = picW, oh = picH;
     // Stretched to 4:3: the height stays, so the scanlines do too, unless the wider picture wouldn't fit. Only from square
     // up to CPS-2's 384 x 224 (1.71): a taller one is a vertical game, a wider one a widescreen game or bars not found
-    // yet. Never where bars can't be looked for (Direct3D 10 and 12): they would count as part of the picture.
+    // yet. Never where bars can't be looked for: they would count as part of the picture.
     if (st.aspect == kShapeStretch && !gNoProbeLogged && picW / picH >= 1.0 && picW / picH < 1.74) {
         const double nw = std::min(picH * 4.0 / 3.0, W), nh = nw * 3.0 / 4.0;
         ox += (ow - nw) * 0.5; oy += (oh - nh) * 0.5;

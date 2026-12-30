@@ -1,10 +1,10 @@
 #pragma once
 
 #define PHOSPHOR_VERSION_MAJOR 0
-#define PHOSPHOR_VERSION_MINOR 53
+#define PHOSPHOR_VERSION_MINOR 54
 #define PHOSPHOR_VERSION_PATCH 0
-#define PHOSPHOR_VERSION_STRING "0.53.0"
-#define PHOSPHOR_VERSION_WSTRING L"0.53.0"
+#define PHOSPHOR_VERSION_STRING "0.54.0"
+#define PHOSPHOR_VERSION_WSTRING L"0.54.0"
 
 // The GitHub repository the app checks for updates (its builds branch).
 #define PHOSPHOR_REPO L"EeK9X/Phosphor"

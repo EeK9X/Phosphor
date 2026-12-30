@@ -107,6 +107,9 @@ struct Slot {
     ID3D12GraphicsCommandList* list = nullptr;
     UINT64 fenceValue = 0;
     bool timed = false;
+    ID3D12Resource* probe = nullptr;    // Auto picture shape and "Find": columns and rows of the frame, for the CPU
+    const uint8_t* probeData = nullptr;
+    bool probePending = false;
 };
 
 // GPU objects for one size and format of a Direct3D 12 swap chain. Rebuilt when ResizeBuffers changes either.
@@ -205,6 +208,8 @@ void FreeObjects(Objects* g) {
         SafeRelease(s.allocator);
         SafeRelease(s.copy);
         SafeRelease(s.signal);
+        if (s.probe && s.probeData) s.probe->Unmap(0, nullptr);
+        SafeRelease(s.probe);
     }
     if (g->readback && g->readbackData) g->readback->Unmap(0, nullptr);
     SafeRelease(g->readback);
@@ -574,6 +579,75 @@ bool FindQueue(Chain* c) {
     return true;
 }
 
+// Where a slot's probe buffer holds the columns (kProbeLines wide) and the rows (kProbeLines high).
+struct ProbeLayout {
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT cols{}, rows{};
+    UINT64 size = 0;
+    explicit ProbeLayout(const Objects* g) {
+        auto pitch = [&](UINT pixels) { return (UINT)((pixels * PixelBytes(g->format) + 255) & ~(size_t)255); };
+        cols.Footprint = {g->format, rt::kProbeLines, g->height, 1, pitch(rt::kProbeLines)};
+        rows.Offset = ((UINT64)cols.Footprint.RowPitch * g->height + 511) & ~(UINT64)511;
+        rows.Footprint = {g->format, g->width, rt::kProbeLines, 1, pitch(g->width)};
+        size = rows.Offset + (UINT64)rows.Footprint.RowPitch * rt::kProbeLines;
+    }
+};
+
+// Copies columns and rows of the back buffer (a copy source now) into the slot's probe buffer. False without memory for it.
+bool TakeProbe(Chain* c, const Objects* g, Slot& s, ID3D12Resource* back) {
+    const ProbeLayout at(g);
+    if (!s.probe) {
+        D3D12_HEAP_PROPERTIES hp{};
+        hp.Type = D3D12_HEAP_TYPE_READBACK;
+        D3D12_RESOURCE_DESC bd{};
+        bd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        bd.Width = at.size;
+        bd.Height = bd.DepthOrArraySize = bd.MipLevels = 1;
+        bd.SampleDesc.Count = 1;
+        bd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        void* mapped = nullptr;
+        if (FAILED(c->device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                      __uuidof(ID3D12Resource), (void**)&s.probe)) ||
+            FAILED(s.probe->Map(0, nullptr, &mapped))) {
+            SafeRelease(s.probe);
+            rt::NoProbe("Direct3D 12");
+            return false;
+        }
+        s.probeData = (const uint8_t*)mapped;
+    }
+    D3D12_TEXTURE_COPY_LOCATION from{}, to{};
+    from.pResource = back;
+    from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    to.pResource = s.probe;
+    to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    for (UINT i = 0; i < rt::kProbeLines; ++i) {
+        const UINT x = rt::ProbeAt(i, g->width), y = rt::ProbeAt(i, g->height);
+        const D3D12_BOX col{x, 0, 0, x + 1, g->height, 1}, row{0, y, 0, g->width, y + 1, 1};
+        to.PlacedFootprint = at.cols;
+        s.list->CopyTextureRegion(&to, i, 0, 0, &from, &col);
+        to.PlacedFootprint = at.rows;
+        s.list->CopyTextureRegion(&to, 0, i, 0, &from, &row);
+    }
+    rt::ProbeStarted("Direct3D 12");
+    return true;
+}
+
+// The slot's finished probe (its fence has passed): brightness of the columns and rows -> the bar and line finders.
+void ReadProbe(const Objects* g, Slot& s) {
+    s.probePending = false;
+    const ProbeLayout at(g);
+    const size_t pixel = PixelBytes(g->format);
+    static thread_local std::vector<uint8_t> cols, rows;
+    cols.resize((size_t)rt::kProbeLines * g->height);
+    rows.resize((size_t)rt::kProbeLines * g->width);
+    for (UINT i = 0; i < rt::kProbeLines; ++i) {
+        for (UINT y = 0; y < g->height; ++y)
+            cols[(size_t)i * g->height + y] = PixelLevel(g->format, s.probeData + (size_t)y * at.cols.Footprint.RowPitch + i * pixel);
+        const uint8_t* line = s.probeData + at.rows.Offset + (size_t)i * at.rows.Footprint.RowPitch;
+        for (UINT x = 0; x < g->width; ++x) rows[(size_t)i * g->width + x] = PixelLevel(g->format, line + x * pixel);
+    }
+    rt::FeedProbe(g->width, g->height, cols.data(), rows.data());
+}
+
 // Returns true if it drew. passOnly (HDR output with the filter off): the game's picture is drawn into the real
 // back buffer unfiltered.
 bool RunPass(Chain* c, bool passOnly = false) {
@@ -645,6 +719,7 @@ bool RunPass(Chain* c, bool passOnly = false) {
         const UINT64 t0 = g->readbackData[2 * index], t1 = g->readbackData[2 * index + 1];
         if (t1 >= t0) gpuMs = (double)(t1 - t0) * c->tickMs;
     }
+    if (s.probePending) ReadProbe(g, s);
 
     if (FAILED(s.allocator->Reset()) || FAILED(s.list->Reset(s.allocator, g->pso))) return false;
     ID3D12GraphicsCommandList* l = s.list;
@@ -695,6 +770,7 @@ bool RunPass(Chain* c, bool passOnly = false) {
     Barrier(l, back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
     if (s.copyState != D3D12_RESOURCE_STATE_COPY_DEST) Barrier(l, s.copy, s.copyState, D3D12_RESOURCE_STATE_COPY_DEST);
     l->CopyResource(s.copy, back);
+    const bool probe = rt::WantProbe() && TakeProbe(c, g, s, back);
     Barrier(l, s.copy, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     s.copyState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     // The pass draws into the back buffer, or with HDR output into the real one (the game's picture goes back to
@@ -717,7 +793,6 @@ bool RunPass(Chain* c, bool passOnly = false) {
     ID3D12DescriptorHeap* heaps[] = {g->srvHeap};
     l->SetDescriptorHeaps(1, heaps);
     l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    if (rt::WantProbe()) rt::NoProbe("Direct3D 12");
     rt::PassParams params = MakeSwapParams(g->viewFormat, g->width, g->height, !g->srgbViews, c->color);
     if (toHdr) rt::ApplyHdrOutput(params, hdrOut.paperNits, hdrOut.peakNits);
     const UINT64 srvBase = g->srvHeap->GetGPUDescriptorHandleForHeapStart().ptr;
@@ -762,6 +837,7 @@ bool RunPass(Chain* c, bool passOnly = false) {
     c->queue->Signal(c->fence, ++c->fenceNext);
     s.fenceValue = c->fenceNext;
     s.timed = g->queries != nullptr;
+    s.probePending = probe;
     rt::SetOutput(1);
     rt::NoteFrame(true, gpuMs);
     return true;

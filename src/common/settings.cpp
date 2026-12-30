@@ -539,22 +539,33 @@ unsigned ParseHotkey(const std::string& text) {
     return vk | (mods << 16);
 }
 
+namespace {
+struct HotkeyKey { const char* key; unsigned Hotkeys::*code; };
+const HotkeyKey kHotkeyKeys[] = {{"toggle", &Hotkeys::toggle}, {"mask", &Hotkeys::mask}, {"reload", &Hotkeys::reload},
+                                 {"preset_prev", &Hotkeys::presetPrev}, {"preset_next", &Hotkeys::presetNext},
+                                 {"compare", &Hotkeys::compare}, {"settings", &Hotkeys::settings}};
+}  // namespace
+
+std::vector<std::pair<std::string, std::string>> HotkeyValues(const Hotkeys& h) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const auto& k : kHotkeyKeys) out.push_back({k.key, h.*k.code ? HotkeyName(h.*k.code) : "none"});
+    return out;
+}
+
 Hotkeys LoadHotkeys() {
     Hotkeys h;
-    bool compareSet = false;
+    unsigned saved = 0;   // one bit for each shortcut the file has
     ForSection(ReadText(SettingsPath()), "hotkeys", [&](const std::string& k, const std::string& v) {
         const unsigned code = ParseHotkey(v);
-        if (!code) return;
-        if (k == "toggle") h.toggle = code;
-        else if (k == "mask") h.mask = code;
-        else if (k == "reload") h.reload = code;
-        else if (k == "preset_prev") h.presetPrev = code;
-        else if (k == "preset_next") h.presetNext = code;
-        else if (k == "compare") h.compare = code, compareSet = true;
+        if (!code && Lower(Trim(v)) != "none") return;
+        for (size_t i = 0; i < std::size(kHotkeyKeys); ++i)
+            if (k == kHotkeyKeys[i].key) h.*kHotkeyKeys[i].code = code, saved |= 1u << i;
     });
-    if (!compareSet && (h.compare == h.toggle || h.compare == h.mask || h.compare == h.reload || h.compare == h.presetPrev ||
-                        h.compare == h.presetNext))
-        h.compare = 0;
+    for (size_t i = 0; i < std::size(kHotkeyKeys); ++i) {
+        if (saved >> i & 1u) continue;
+        for (size_t o = 0; o < std::size(kHotkeyKeys); ++o)
+            if (o != i && (saved >> o & 1u) && h.*kHotkeyKeys[o].code == h.*kHotkeyKeys[i].code) h.*kHotkeyKeys[i].code = 0;
+    }
     return h;
 }
 
@@ -615,7 +626,8 @@ const char* DefaultSettingsText() {
         "reload = Ctrl+F9\n"
         "preset_prev = Ctrl+F7     ; previous and next preset (Phosphor must be open)\n"
         "preset_next = Ctrl+F8\n"
-        "compare = Ctrl+F6         ; hold to see the game without the filter\n";
+        "compare = Ctrl+F6         ; hold to see the game without the filter\n"
+        "settings = Ctrl+F5        ; opens Phosphor over the game (Phosphor must be running). none = no shortcut\n";
 }
 
 
@@ -740,6 +752,7 @@ int ShapeModel(const Settings& s) {
 
 const ResolutionChoice* ResolutionChoices(bool video, int* count) {
     static const ResolutionChoice games[] = {
+        {144, 0, L"144p", L"Game Boy, Game Boy Color", false},
         {224, 0, L"224p", L"SNES, Mega Drive, arcade", false},
         {240, 0, L"240p", L"NES, PS1, N64, Saturn", false},
         {480, 0, L"480p", L"PS2, GameCube, Dreamcast, Xbox", false},

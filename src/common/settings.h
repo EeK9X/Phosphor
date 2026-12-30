@@ -161,8 +161,8 @@ bool VideoPlayersActive();
 // Reads [video] for a listed video player. Otherwise reads [default], then the game's profile (or, from Phosphor 0.6 and older, a [<exe>] section in phosphor.ini).
 Settings LoadSettings(const std::string& exeName);
 
-// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next, compare = e.g. "Ctrl+F10".
-// A shortcut is packed as key code | modifiers << 16 (kModCtrl, kModAlt, kModShift); 0 = none.
+// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next, compare, settings = e.g. "Ctrl+F10",
+// or "none" for one the person cleared. A shortcut is packed as key code | modifiers << 16 (kModCtrl, kModAlt, kModShift); 0 = none.
 constexpr unsigned kModCtrl = 1, kModAlt = 2, kModShift = 4;
 struct Hotkeys {
     unsigned toggle = 0x79 | (kModCtrl << 16);   // Ctrl+F10
@@ -172,10 +172,13 @@ struct Hotkeys {
     unsigned presetPrev = 0x76 | (kModCtrl << 16);   // Ctrl+F7
     unsigned presetNext = 0x77 | (kModCtrl << 16);   // Ctrl+F8
     unsigned compare = 0x75 | (kModCtrl << 16);      // Ctrl+F6 (0.43): shows the game without the filter while held
+    unsigned settings = 0x74 | (kModCtrl << 16);     // Ctrl+F5 (0.54): opens Phosphor over the game, or goes back to it
 };
 // A new shortcut's default never takes keys already given to another one: it stays unset then.
 Hotkeys LoadHotkeys();
 std::string HotkeyName(unsigned code);   // "Ctrl+F10"; empty for 0
+// The [hotkeys] keys and values as they are saved.
+std::vector<std::pair<std::string, std::string>> HotkeyValues(const Hotkeys& h);
 unsigned ParseHotkey(const std::string& text);   // 0 if not understood
 // Reads one value from phosphor.ini ("" if missing). section and key in lower case.
 std::string ReadIniValue(const std::string& section, const std::string& key);

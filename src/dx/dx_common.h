@@ -44,6 +44,10 @@ bool CompileHlsl(const char* src, size_t len, const char* target, std::vector<ch
 // (compiled once, on first use).
 bool Sm4Shaders(const std::vector<char>** vs, const std::vector<char>** signalPs, const std::vector<char>** crtPs);
 
+// Brightness 0..255 of one pixel of a back buffer format the passes take (PlanFormat), for probes; and its size in bytes.
+uint8_t PixelLevel(DXGI_FORMAT format, const uint8_t* px);
+inline size_t PixelBytes(DXGI_FORMAT format) { return format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8 : 4; }
+
 // What the game said about its swap chain's color space. known is false for swap chains made before Phosphor
 // loaded, then the display decides.
 struct ColorInfo {

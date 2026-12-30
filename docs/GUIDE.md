@@ -30,9 +30,10 @@ Start with a **CRT model**. It sets the whole look at once, and changing any val
 
 ### Picture
 
-- **Resolution** is the number of lines the console or computer drew. Use 240p for most 2D consoles and 480p for later ones. The PC modes are VGA 320 x 200 for most DOS games, EGA 640 x 350, PC-98 640 x 400 and PC-88 640 x 200. **Custom** takes any height from 120 to 768 lines. Leave the width empty to follow the picture's shape, or type it (160 to 1280) if you know it. SNES 256 x 224, Mega Drive 320 x 224 and NES 256 x 240 have the console's exact width, which **Dither blending** needs. For pixel art, use the size the game draws in, such as 448 lines and 512 wide.
+- **Resolution** is the number of lines the console or computer drew. Use 144p for Game Boy games, 240p for most 2D consoles and 480p for later ones. The PC modes are VGA 320 x 200 for most DOS games, EGA 640 x 350, PC-98 640 x 400 and PC-88 640 x 200. **Custom** takes any height from 120 to 768 lines. Leave the width empty to follow the picture's shape, or type it (160 to 1280) if you know it. SNES 256 x 224, Mega Drive 320 x 224 and NES 256 x 240 have the console's exact width, which **Dither blending** needs. For pixel art, use the size the game draws in, such as 448 lines and 512 wide.
+- **Find**, next to Resolution, is there while the game runs with the filter on. It looks at the picture for a moment and says how many lines the game draws, for example 217. Try it in a scene with a lot of detail, not a menu or a dark screen. Some games mix sizes, such as a sharper score or map over the playfield: Find then names both, and uses the playfield's. If the game or emulator smooths its picture, or draws as finely as your screen, Find can't tell. If the game pauses while Phosphor is in front, go back to it for a few seconds and the answer is there when you return.
 - **Game type:** 3D smooths edges, Pixel art keeps pixels crisp.
-- **Shape:** Auto finds black bars by itself in DirectX 9 and 11, OpenGL and Vulkan. Stretch to 4:3 is for DOS and console games that look too wide or too narrow. With it on, mouse clicks can land a little beside the pointer.
+- **Shape:** Auto finds black bars by itself. Stretch to 4:3 is for DOS and console games that look too wide or too narrow. With it on, mouse clicks can land a little beside the pointer.
 - **Integer scaling** gives every line the same number of screen pixels. The picture may shrink a little.
 - **Vertical game** turns the scanlines for arcade games made for a monitor on its side.
 
@@ -92,13 +93,16 @@ This tab shows up when you turn on **Videos tab** in Options.
 
 | Keys | What they do |
 | --- | --- |
+| Ctrl+F5 | Open Phosphor over the game, on its settings. Again: back to the game |
 | Ctrl+F10 | Filter on or off |
 | Ctrl+F6 | Hold to see the game without the filter |
 | Ctrl+F11 | Next mask |
 | Ctrl+F7, Ctrl+F8 | Previous and next preset, while Phosphor is open |
 | Ctrl+F9 | Read the settings again and restart the filter |
 
-Click a shortcut in Options, then press the new keys.
+To change a shortcut, click its box in Options and press the new keys. Backspace or Delete clears it, so those keys do nothing, and Esc leaves it as it was. **Reset shortcuts** brings back the keys above. A change works at once, also in a game that is already running.
+
+Ctrl+F5 needs Phosphor to be running, in the tray is enough. A game in exclusive full screen may minimize when Phosphor opens. On Linux, pressing it again minimizes Phosphor's window, and some desktops show a notice instead of bringing the window up.
 
 ### DirectX 8 and older (experimental)
 

@@ -479,7 +479,7 @@ void RunProbe(Pass9* p) {
         return;
     }
     for (UINT i = 0; i < rt::kProbeLines; ++i) {
-        const LONG x = (LONG)rt::ProbePos(i, w), y = (LONG)rt::ProbePos(i, h);
+        const LONG x = (LONG)rt::ProbeAt(i, w), y = (LONG)rt::ProbeAt(i, h);
         const RECT sc{x, 0, x + 1, (LONG)h}, dc{(LONG)i, 0, (LONG)i + 1, (LONG)h};
         d->StretchRect(p->copySurface, &sc, p->probeCols, &dc, D3DTEXF_NONE);
         const RECT sr{0, y, (LONG)w, y + 1}, dr{0, (LONG)i, (LONG)w, (LONG)i + 1};

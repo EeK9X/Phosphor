@@ -97,7 +97,7 @@ shot300() { DISPLAY=:93 import -window root "$OUT/$1.png" 2>/dev/null; }
 click 450 66                                  # CRT filter tab
 click 1668 579 0.7                            # Resolution
 shot300 app-1-resolution
-drive - pick 4 >/dev/null; sleep 1.5          # SNES 256 x 224 (the Stable build's fifth choice)
+drive - pick 5 >/dev/null; sleep 1.5          # SNES 256 x 224 (the Stable build's sixth choice)
 check "app: the SNES's exact resolution is saved" "[ \"\$(ini source_lines)x\$(ini source_width)\" = 224x256 ]"
 click 1360 408                                # Signal page
 check "app: Dither blending starts off" "[ \"\$(ini dither_blend)\" != 1 ]"

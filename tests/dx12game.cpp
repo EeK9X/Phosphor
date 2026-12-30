@@ -1,6 +1,6 @@
 // Test stand-in for a Direct3D 12 game. Runs under Wine (vkd3d on lavapipe) or on Windows.
 //   dx12game.exe [--frames N | --seconds N] [--load PATH --load-at N] [--resize-at N] [--format unorm|bgra|rgb10|fp16]
-//                [--status-out FILE] [--hold-at N] [--load-early] [--ask-hdr-at N] [--hdr10-at N] [--own-runtime] [--dither LINES]
+//                [--status-out FILE] [--hold-at N] [--load-early] [--ask-hdr-at N] [--hdr10-at N] [--own-runtime] [--dither LINES] [--letterbox]
 // Draws color bars and a white box with clears, presents with Present(1, 0) on a flip-discard swap chain.
 // --load loads a DLL after N frames, the way Phosphor.exe injects phosphor_dx.dll into a running game.
 // --load-early loads it before the swap chain exists (Phosphor then sees the swap chain being made).
@@ -46,6 +46,7 @@ UINT64 g_fenceValue;
 UINT64 g_slotValue[kBuffers];
 HANDLE g_event;
 FILE* g_out;
+bool g_letterbox = false;
 int g_dither = 0;   // --dither: lines of dither_picture.h's picture, 0: the bars
 
 void Fail(const char* what, HRESULT hr) {
@@ -113,6 +114,11 @@ void DrawFrame(int frame) {
         D3D12_RECT box{x, g_height / 2 + 60, x + 200, g_height / 2 + 200};
         const float white[4] = {1, 1, 1, 1};
         g_list->ClearRenderTargetView(rtv, white, 1, &box);
+    }
+    if (g_letterbox) {   // black bars above and below, an eighth of the height each (the Auto picture shape test)
+        const float black[4] = {0, 0, 0, 1};
+        const D3D12_RECT bars[] = {{0, 0, g_width, g_height / 8}, {0, g_height - g_height / 8, g_width, g_height}};
+        g_list->ClearRenderTargetView(rtv, black, 2, bars);
     }
     Barrier(g_buffers[i], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
     g_list->Close();
@@ -182,6 +188,7 @@ int main(int argc, char** argv) {
         else if (k == "--seconds") seconds = std::atoi(next().c_str()), frames = 0x7fffffff;
         else if (k == "--load-early") early = true;
         else if (k == "--dither") g_dither = std::atoi(next().c_str());
+        else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--own-runtime") ownRuntime = true;
         else if (k == "--format") {
             std::string f = next();

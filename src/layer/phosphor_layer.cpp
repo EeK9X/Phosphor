@@ -748,12 +748,12 @@ VkSemaphore RunPass(DeviceData* d, SwapchainData* s, VkQueue queue, uint32_t ind
             VkBufferImageCopy& c = regions[i];
             c.bufferOffset = (VkDeviceSize)i * h * 4;
             c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            c.imageOffset = {(int32_t)rt::ProbePos(i, w), 0, 0};
+            c.imageOffset = {(int32_t)rt::ProbeAt(i, w), 0, 0};
             c.imageExtent = {1, h, 1};
             VkBufferImageCopy& r = regions[rt::kProbeLines + i];
             r.bufferOffset = (VkDeviceSize)rt::kProbeLines * h * 4 + (VkDeviceSize)i * w * 4;
             r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            r.imageOffset = {0, (int32_t)rt::ProbePos(i, h), 0};
+            r.imageOffset = {0, (int32_t)rt::ProbeAt(i, h), 0};
             r.imageExtent = {w, 1, 1};
         }
         d->CmdCopyImageToBuffer(slot.cmd, slot.copy, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, slot.probe, 2 * rt::kProbeLines, regions);

@@ -19,14 +19,15 @@
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 15;
+constexpr uint32_t kControlVersion = 16;
 inline std::wstring ControlName() { return L"Local\\PhosphorControl-" + std::to_wstring(kControlVersion); }
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 // App -> phosphor_screen.exe's window: wParam = the old game to filter through the screen copy, 0 for none (0.43).
 constexpr unsigned kMsgScreenGame = 0x8000 + 0x51;
 
 // kEventPresetPrev / kEventPresetNext (0.37): the in-game preset shortcuts; the app applies the preset.
-enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventPresetPrev = 5, kEventPresetNext = 6 };
+// kEventSettings (0.54): the shortcut that opens the app over the game. kEventFound: the answer to findId is in the status block.
+enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventPresetPrev = 5, kEventPresetNext = 6, kEventSettings = 7, kEventFound = 8 };
 
 struct LiveSettings {             // fixed-size copy of phosphor::Settings
     uint32_t enabled;
@@ -142,7 +143,17 @@ struct ControlBlock {
     uint32_t hotkeyPresetPrev;
     uint32_t hotkeyPresetNext;
     uint32_t hotkeyCompare;       // version 12: hold to see the game without the filter
+    // version 16: opens the app over the game; "Find" next to Resolution: a new number asks the game findPid to look
+    uint32_t hotkeySettings;
+    uint32_t findPid;
+    uint32_t findId;
 };
+
+// Asks a running game how many lines it draws. id: any number not used before; the answer carries it (status.h).
+inline void AskLines(ControlBlock* c, uint32_t pid, uint32_t id) {
+    c->findPid = pid;
+    __atomic_store_n(&c->findId, id, __ATOMIC_RELEASE);
+}
 
 // Sends settings to running games: exe = a game's lower-case file name, "video" for every listed video player, or
 // empty for the defaults (they go through the settings file, written first).
@@ -157,6 +168,7 @@ inline void WriteControl(ControlBlock* c, const std::string& exe, const Settings
     c->hotkeyPresetPrev = keys.presetPrev;
     c->hotkeyPresetNext = keys.presetNext;
     c->hotkeyCompare = keys.compare;
+    c->hotkeySettings = keys.settings;
     c->oledCare = oledCare ? 1u : 0u;
     __atomic_fetch_add(&c->sequence, 1u, __ATOMIC_ACQ_REL);
     __atomic_fetch_add(&c->generation, 1u, __ATOMIC_ACQ_REL);

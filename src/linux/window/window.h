@@ -37,6 +37,7 @@ public:
 protected:
     void resizeEvent(QResizeEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
+    void keyReleaseEvent(QKeyEvent* e) override;
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dropEvent(QDropEvent* e) override;
     bool eventFilter(QObject* o, QEvent* e) override;
@@ -66,6 +67,9 @@ private:
     QString PresetsText() const;
     QPushButton* PresetsButton();
     void CustomResolution();
+    void FindLines();             // "Find" beside Resolution
+    void FoundLinesDialog();
+    void OpenOverGame();          // the game's "Open settings" shortcut
     void SavePreset();
     void ImportPreset(const QString& path);
     void ExportPreset(Preset p);   // a copy: a preset shortcut in the game reads the list again meanwhile
@@ -94,6 +98,13 @@ private:
     int newPresets_ = 0;          // new or changed presets in the library, until they are added
     int capture_ = -1;            // the shortcut waiting for its new keys
     QString captureNote_;
+    unsigned long long findFrames_ = 0;   // the game's, when last looked: they stand still in a paused game
+    unsigned find_ = 0;           // "Find": the question the game has yet to answer
+    std::string findFor_;         // whose Resolution it is for
+    QTimer findTimer_;            // no answer: the game shows no new pictures
+    bool findPaused_ = false;     // the person was told so
+    bool overGame_ = false;       // came up over the game
+    bool settingsDown_ = false;   // that shortcut went down in this window
     bool experimental_ = false, checkAtStart_ = true, checking_ = false, newer_ = false;
     QString version_, updateText_;   // the newer version; what the last check said when there was none
 };

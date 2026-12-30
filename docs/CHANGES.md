@@ -5,6 +5,13 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.54.0
+- New: Ctrl+F5 opens Phosphor over your game, on that game's settings. Press it again to go back.
+- New: Find, next to Resolution, counts the lines a running game draws. It can't tell when the game smooths its picture.
+- You can switch a shortcut off: in Options, click its box and press Backspace.
+- Resolution has a 144-line choice for Game Boy games.
+- Shape: Auto now finds black bars in DirectX 10 and 12 games too.
+
 ## 0.53.0
 - New: Dither blending, on the Signal page. Shadows, waterfalls and colors that old games drew as dots or thin stripes blend together, as they did over a TV cable. Text stays sharp. It's off until you turn it on.
 - Real composite now works in DirectX 9 games too.

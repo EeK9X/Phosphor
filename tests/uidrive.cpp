@@ -18,6 +18,9 @@
 //   uidrive.exe - pick <n>                      waits for a popup menu and picks its n-th item (from 0) with the keyboard, or "last"
 //   uidrive.exe - menukeys <vk>...              sends keys (decimal virtual-key codes) to the open popup menu on top
 //   uidrive.exe - key <class> <vk>              sends a key press to the first window of a class (a test game)
+//   uidrive.exe - ctrl <vk>                     holds Ctrl and a key for a second, for whatever window has the keyboard
+//   uidrive.exe - focus <class>                 brings the first window of a class to the front, as a click on it does
+//   uidrive.exe - front                         prints the class of the window in front
 //   uidrive.exe - close                         closes the main window, as its X does
 //   uidrive.exe - visible                       prints whether the main window is shown
 //   uidrive.exe - rect <class>                  prints the screen rectangle of the first window of a class
@@ -241,6 +244,26 @@ int wmain(int argc, wchar_t** argv) {
         for (int i = 0; i < 50 && !(w = FindWindowW(argv[3], nullptr)); ++i) Sleep(100);
         if (!w) return 2;
         PostMessageW(w, WM_KEYDOWN, _wtoi(argv[4]), 0);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"ctrl" && argc > 3) {
+        const BYTE vk = (BYTE)_wtoi(argv[3]);
+        keybd_event(VK_CONTROL, 0, 0, 0);
+        keybd_event(vk, 0, 0, 0);
+        Sleep(1000);   // a game looks once per frame
+        keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
+        keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"focus" && argc > 3) {
+        HWND w = nullptr;
+        for (int i = 0; i < 50 && !(w = FindWindowW(argv[3], nullptr)); ++i) Sleep(100);
+        return w && SetForegroundWindow(w) ? 0 : 2;
+    }
+    if (std::wstring(argv[2]) == L"front") {
+        wchar_t name[128] = {};
+        GetClassNameW(GetForegroundWindow(), name, 128);
+        std::wprintf(L"%ls\n", name);
         return 0;
     }
     if (std::wstring(argv[2]) == L"close") {

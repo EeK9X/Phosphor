@@ -63,7 +63,7 @@ embed src/shaders/signal_sm3.hlsl "$GEN/signal_ps30_hlsl.h" signal_ps30_hlsl
 # The preset suggestions list built into Phosphor.exe (0.38; the library may bring a newer one)
 embed presets/suggest.txt "$GEN/suggest_builtin.h" kSuggestBuiltin
 
-LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
+LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
 LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
@@ -102,7 +102,7 @@ dx_module() {  # $1 x86_64 or i686, $2 output directory, $3 file name
     local rcarch=pe-x86-64; [ "$arch" = i686 ] && rcarch=pe-i386
     x86_64-w64-mingw32-windres -F $rcarch -I src/dx src/dx/dx.rc -O coff -o "$o/dx.res"
     $arch-w64-mingw32-g++-posix $CXXFLAGS -I$MH/include -shared src/dx/phosphor_dx.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/dx/d3d10.cpp \
-        src/dx/hdr_output.cpp src/dx/opengl.cpp src/dx/d3d9.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp $mhobj \
+        src/dx/hdr_output.cpp src/dx/opengl.cpp src/dx/d3d9.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp $mhobj \
         "$o/dx.res" -o "$o/$3" -static -static-libgcc -static-libstdc++ -s -ldxguid -lole32 -lshell32 -luuid -lpsapi
 }
 
@@ -136,7 +136,7 @@ build_windows() {
     dx_module x86_64 "$out" phosphor_dx.dll
     dx_module i686 "$out/x86" phosphor_dx32.dll
     # Screen-copy filter for browsers and Store apps (0.18): the Direct3D 11 pass over a copy of the screen
-    $CXX $CXXFLAGS -DPHOSPHOR_NO_HDR_OUTPUT -municode -mwindows src/screen/phosphor_screen.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/layer/runtime.cpp \
+    $CXX $CXXFLAGS -DPHOSPHOR_NO_HDR_OUTPUT -municode -mwindows src/screen/phosphor_screen.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/layer/runtime.cpp src/layer/line_finder.cpp \
         src/layer/status.cpp src/common/settings.cpp src/common/look.cpp "$out/app.res" -o "$out/phosphor_screen.exe" $LDFLAGS \
         -L"$GEN/delay" -ldelay_d3d11 -ldelay_dxgi -ldxguid -lole32 -lshell32 -luuid -ldelay_dwmapi -lruntimeobject
     # Helper that loads the 32-bit module into 32-bit games (a 64-bit program can't start it there itself)
@@ -145,7 +145,7 @@ build_windows() {
     # Test stand-ins for Vulkan, Direct3D 12, 11, 10, 9 and OpenGL games (not shipped); 32-bit ones in x86/
     $CXX $CXXFLAGS -Ithird_party/minhook/include tests/dx12game.cpp "$out"/{buffer,hook,trampoline,hde64}.o -o "$out/dx12game.exe" $LDFLAGS -ld3d12 -ldxgi -ldxguid
     $CXX $CXXFLAGS tests/sm3check.cpp -o "$out/sm3check.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid
-    $CXX $CXXFLAGS tests/hdrcheck.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp \
+    $CXX $CXXFLAGS tests/hdrcheck.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp \
         -o "$out/hdrcheck.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid -lole32 -lshell32 -luuid
     $CXX $CXXFLAGS tests/vkgame.cpp -o "$out/vkgame.exe" $LDFLAGS
     $CXX $CXXFLAGS tests/dither_check.cpp -o "$out/dither_check.exe" $LDFLAGS -lgdi32

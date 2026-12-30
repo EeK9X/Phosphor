@@ -141,7 +141,10 @@ inline uint8_t LevelFloat(const uint16_t* half) {
     }
     return (uint8_t)(m >= 1.0f ? 255.0f : 255.0f * std::sqrt(m));
 }
-// True when this present should take a probe (Auto shape on, filter on, every 4th present).
+// Where a probe takes column i (or row i): as ProbePos, moved from probe to probe while "Find" looks for the game's lines,
+// so that it sees the whole picture.
+uint32_t ProbeAt(uint32_t i, uint32_t n);
+// True when this present should take a probe (filter on, and Auto shape or "Find" needs one).
 bool WantProbe();
 // A probe of a width x height frame: cols holds kProbeLines columns of height levels (column i at cols + i * height),
 // rows kProbeLines rows of width levels.

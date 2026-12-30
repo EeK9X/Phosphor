@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -104,12 +105,13 @@ bool Editor::Poll() {
         if (mask) look_.mask = is.mask;
         if ((filter || mask) && HasOwn()) Save();
     }
+    if (block_.openSettings != before.openSettings) openSettings_ = true;
     const int steps = (int)(block_.presetNext - before.presetNext) - (int)(block_.presetPrev - before.presetPrev);
     if (steps) {
         Select(runningGame_.exe);
         StepPreset(steps);
     }
-    return listChanged || steps || is.filterOn != was.filterOn || is.mask != was.mask || is.output != was.output ||
+    return listChanged || steps || openSettings_ || is.findId != was.findId || is.filterOn != was.filterOn || is.mask != was.mask || is.output != was.output ||
            is.gpuMs != was.gpuMs || is.pid != was.pid;
 }
 
@@ -233,6 +235,25 @@ void Editor::Undo() {
     undoOn_ = false;
     Save();
     Send(exe_, look_);
+}
+
+bool Editor::CanFind() const {
+    const StatusBlock& s = block_.status;
+    return control_ && IsRunning(exe_) && s.pid && s.version >= 6 && s.filterOn && s.output == 1;
+}
+
+uint32_t Editor::AskLines() {
+    if (!CanFind()) return 0;
+    asked_ = std::max(asked_ + 1, (uint32_t)std::time(nullptr));   // never one the game has answered
+    phosphor::AskLines(control_, block_.status.pid, asked_);
+    return asked_;
+}
+
+bool Editor::Found(uint32_t id, FoundLines& answer) const {
+    const StatusBlock& s = block_.status;
+    if (!running_ || s.findId != id) return false;
+    answer = {(int)s.findLines, (int)s.findFiner, s.findBars != 0};
+    return true;
 }
 
 // ---------------------------------------------------------------- presets
@@ -367,11 +388,7 @@ bool Editor::AddDownloaded(const std::vector<std::pair<std::string, std::string>
 
 void Editor::SetKeys(const Hotkeys& keys) {
     keys_ = keys;
-    const std::vector<std::pair<std::string, std::string>> values = {
-        {"toggle", HotkeyName(keys.toggle)}, {"mask", HotkeyName(keys.mask)}, {"reload", HotkeyName(keys.reload)},
-        {"preset_prev", HotkeyName(keys.presetPrev)}, {"preset_next", HotkeyName(keys.presetNext)},
-        {"compare", HotkeyName(keys.compare)}};
-    saveFailed_ = !linux_store::WriteIni(SettingsPath(), "hotkeys", values);
+    saveFailed_ = !linux_store::WriteIni(SettingsPath(), "hotkeys", HotkeyValues(keys));
     Send(exe_, look_);   // running games pick them up at once
 }
 

@@ -15,18 +15,19 @@
 
 namespace phosphor::linux_link {
 
-constexpr uint32_t kLinkVersion = 1;
+constexpr uint32_t kLinkVersion = 2;
 
 struct GameBlock {
     StatusBlock status;
     alignas(8) uint32_t linkVersion;   // aligned: the same place in 32-bit games and the 64-bit window
     uint32_t presetPrev, presetNext;   // how often the preset shortcuts were pressed: the window applies the preset
+    uint32_t openSettings;             // the same for the shortcut that opens the window (0.54)
     char exe[256];                     // the file name its profile goes by
     char path[1024];
     char steamApp[16];                 // Steam's number for the game, or empty
     char antiCheat[64];                // set: the filter stays out of this game because of it
 };
-static_assert(offsetof(GameBlock, linkVersion) == 72 && sizeof(GameBlock) == 1448, "32-bit and 64-bit must agree");
+static_assert(offsetof(GameBlock, linkVersion) == 88 && sizeof(GameBlock) == 1464, "32-bit and 64-bit must agree");
 static_assert(offsetof(ControlBlock, settings) == 152 && offsetof(ControlBlock, hotkeyToggle) == 152 + sizeof(LiveSettings));
 
 // ---- in games and the launcher
