@@ -6,18 +6,12 @@ dialog lists them as bullets (six at most). A version for the Experimental chann
 right under its heading.
 
 ## 0.54.0
-- New: Ctrl+F5 opens Phosphor over your game, on that game's settings. Press it again to go back.
+- New: Ctrl+F5 opens Phosphor over your game, on that game's settings. Press it again to go back. To switch a shortcut off, click its box in Options and press Backspace.
 - New: Find, next to Resolution, counts the lines a running game draws. It can't tell when the game smooths its picture.
-- You can switch a shortcut off: in Options, click its box and press Backspace.
-- Resolution has a 144-line choice for Game Boy games.
-- Shape: Auto now finds black bars in DirectX 10 and 12 games too.
-
-## 0.53.0
-- New: Dither blending, on the Signal page. Shadows, waterfalls and colors that old games drew as dots or thin stripes blend together, as they did over a TV cable. Text stays sharp. It's off until you turn it on.
-- Real composite now works in DirectX 9 games too.
-- Dither blending needs the game's exact resolution, so the Resolution list now has SNES 256 × 224, Mega Drive 320 × 224 and NES 256 × 240.
-- After trying the PC monitor model, a TV model gives the game its own resolution back. Before, it was always 240p.
-- Video levels moved to the Tube page, next to Black level.
+- New: Dither blending, on the Signal page. Shadows, waterfalls and colors that old games drew as dots or thin stripes blend together, as they did over a TV cable. It's off until you turn it on.
+- Resolution has 144 lines for Game Boy games, and the exact sizes dither blending needs: SNES 256 × 224, Mega Drive 320 × 224 and NES 256 × 240.
+- Real composite now works in DirectX 9 games, and Shape: Auto finds black bars in DirectX 10 and 12 games.
+- Video levels moved to the Tube page. A TV model now gives the game its own resolution back after you try the PC monitor model.
 
 ## 0.52.1
 - Fixed: the filter didn't show in any DirectX 9 or DirectX 10 game on Windows. The game just looked the same.
