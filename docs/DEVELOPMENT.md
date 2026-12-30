@@ -12,9 +12,9 @@ sizes, cable looks (RGB, component, S-Video, composite, RF) with ringing, tube g
 glow, 4:3 picture shape and even line scaling. Version 0.14 adds the tube and bezel, all off until switched on:
 spherical or flat-top (cylindrical) screen curve, color fringing toward the corners, and a bezel (Home TV, PVM,
 Slim, Rounded) that reflects the picture, with an option to fill a 4:3 game's side bars. CRT models set these only when
-"Use the model's tube and bezel" is on. Earlier: profiles per game, custom in-game shortcuts, tray, resizable
+"Tube and bezel" is on. Earlier: profiles per game, custom in-game shortcuts, tray, resizable
 window, self-recovering filter.
-Version 0.16 adds optional video players (Options > "Videos and other apps", off by default): a Videos tab lists
+Version 0.16 adds optional video players (Options > "Videos tab", off by default): a Videos tab lists
 players (VLC, mpv, MPC and others) that get the filter the same way games do, with one shared video look
 (`phosphor.ini [video]`, list in `players.txt`), and the Auto picture shape, which finds black bars around the picture.
 Version 0.17 adds Export for mpv (Videos tab): the video look as an mpv user shader, so mpv draws it with nothing
@@ -22,7 +22,7 @@ loaded into the player, and suggests known players that were already open when P
 Presets (CRT filter > "Presets" on the CRT model card) save the look shown as a small shareable `.phosphor` text file
 in `Presets` (next to `Profiles`), and import presets from a file, the clipboard or a file dropped on the window. The
 format, its validation and canonical form are described in [`src/common/preset.h`](../src/common/preset.h).
-"Get new presets" in the same menu (0.21) adds presets from Phosphor's preset library, only when pressed: the index
+"Get new presets" in the same menu (0.21) adds presets from Phosphor's preset library when pressed: the index
 `presets/library.txt` on the `builds` branch lists each `.phosphor` file with its SHA-256; downloads go to
 `Presets\Downloaded` (never over the person's own presets). Data only, no shaders. See
 [`src/common/library.h`](../src/common/library.h).
@@ -167,7 +167,8 @@ format, its validation and canonical form are described in [`src/common/preset.h
   Experimental zip has its own `phosphor_layer.dll` for it. The screen copy and the mpv export always draw every line.
 - Resolution (0.23, `ResolutionChoices` in `src/common/settings.cpp`): TV line counts, then PC modes that also fix the
   width (`source_width`) so pixel art lands on the real grid: VGA 320 x 200 is 400 lines of 320 pixels (a VGA monitor
-  draws each line twice), EGA 640 x 350, PC-98 640 x 400, PC-88 640 x 200. Picking the PC monitor model for a game on a
+  draws each line twice), EGA 640 x 350, PC-98 640 x 400, PC-88 640 x 200. Custom (0.52, `ApplyCustomResolution`) takes
+  any size the signal texture holds. Picking the PC monitor model for a game on a
   TV count moves it to VGA and pixel art, and a TV model moves a game on a PC mode back to 240p, in the same undoable step.
 - The CRT model card's sample picture (0.18, `src/common/sample.cpp`) is drawn on the CPU with the same math as
   `signal.frag` and `crt.frag` (no curve, misconvergence or bezel), at the screen's real pixels per game line. Each
@@ -201,7 +202,7 @@ removes the registry values, the data folder and Phosphor's own files only (neve
 
 Options > Appearance > **Text size** (70%, 85%, 100%, 125%, 150%: a slider that snaps to these five, 100% in the middle; 175% and 200% saved by 0.33 open as 150%) sets the size of all of Phosphor's text and its window;
 100% is the Windows 11 type ramp: body 14 px Regular, Semibold never below 14 px, captions 12 px Regular, headings 16-20 px Semibold (Segoe UI Variable Text if installed, else Segoe UI). Layout is drawn for 12 px text and scaled by 14/12 (`kUiBase`). Dragging the window's edge or the grip in its
-bottom-right corner scales everything until Phosphor closes; it always opens at the text size, centered. **Reset window size** (Options > Appearance, beside Text size) puts it back to that size at once. When the text
+bottom-right corner scales everything until Phosphor closes; it always opens at the text size, centered. **Reset size** (Options > Appearance, under Text size) puts it back to that size at once. When the text
 size makes the page taller than the screen (for example 125% and up on a 4K screen at 300% scaling), the page scrolls
 under the tab strip: mouse wheel, the thin scroll bar at the right edge, or Page Up and Page Down. The version number
 is in the title bar. `tests/textsize_test.sh` checks this under Wine at 300%.
@@ -209,7 +210,7 @@ is in the title bar. `tests/textsize_test.sh` checks this under Wine at 300%.
 ## Theme, About and updates
 
 Dark is the default; Light and Match Windows (follows `AppsUseLightTheme` and `WM_SETTINGCHANGE`) are on the Options
-tab. The About tab has the version, links, the Ko-fi button, credits, the update channel and the daily check's switch. "Check for updates" is on the Games tab. A check reads
+tab. The About tab has the version, links, the Ko-fi button, credits, the update channel and the daily check's switch. "Check for updates" and "Browse presets" are on the Games tab and turn blue only when there is something new. After its version check, the daily check also reads the library index (0.52), and so does opening the presets list, but only for people who added library presets before and while the daily check is on. A check reads
 `latest.json` (`version`, `notes`, `zip`, `sha256`) from the `builds` branch through GitHub's contents API with WinHTTP,
 then downloads `Phosphor-<version>-portable.zip`, verifies its SHA-256, unpacks it with a built-in zip reader into
 `Data\update\new`, backs up the settings, swaps the files (old ones renamed `*.old`, rolled back on failure) and starts
@@ -291,8 +292,8 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/model_preview_test.sh` | UI at 300%: the CRT model sample picture, pointing at a model changes nothing, the sample shown while pointing is the one you get, Undo, Custom brings its values back, light theme at 150% |
 | `tests/preset_library_test.sh` | UI at 300% against a local stand-in for GitHub: nothing fetched at start, no-token message, new presets listed and added to `Presets\Downloaded`, one needing a newer Phosphor counted, Downloaded group, nothing new, an update, a wrong checksum and an older library refused, Remove and Bring back, own presets untouched; light theme |
 | `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
-| `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset window size, scrolling, reopening |
-| `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the Not a game list, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws (`tests/text_check.h`) |
+| `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset size, scrolling, reopening |
+| `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the Not a game list, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws and the gaps, edges, columns, button widths and word counts of each layout (`tests/text_check.h`) |
 | `tests/update_test.sh` | Update check and install against a local stand-in for GitHub. Like the preset library and suggestion tests it runs `build/win/test/Phosphor.exe`, the only build that can use a local server |
 | `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Shape list |
 | `tests/old_games_test.sh` | DirectX 8 and older (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |
@@ -307,7 +308,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
 | `tests/interlace_test.sh` | 480i (Experimental build): brightness and line places of both fields, moving lines in a stand-in game, still ones at 480p and in Stable, the Resolution list |
-| `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type |
+| `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type, Custom with its limits |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
 | `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve, a smooth reflection |
 | `tests/dx11_gl_test.sh`, `tests/dx12_test.sh`, `tests/dx9_32bit_test.sh`, `tests/vkcube_test.sh` | The filter in Direct3D 9 to 12, OpenGL and Vulkan stand-in games |

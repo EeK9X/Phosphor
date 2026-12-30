@@ -97,11 +97,11 @@ drive - click 450 66                       # CRT filter tab
 drive - click 972 408                      # Picture page (0.31: HDR moved there from the Tube page)
 appshot app-1-picture-off
 check "app: HDR output starts off" "[ \"$(ini hdr_output)\" != 1 ]"
-drive - click 1360 1330                    # HDR, the Picture page's sixth row: on
+drive - click 1275 1330                    # HDR, the Picture page's sixth row: on
 appshot app-2-picture-on
 check "app: HDR output switches on and is saved" "[ \"$(ini hdr_output)\" = 1 ]"
 drive - click 972 408                      # Picture page again (closes the tooltip over the row)
-drive - click 1360 1330                    # and off again
+drive - click 1275 1330                    # and off again
 check "app: HDR output switches off" "[ \"$(ini hdr_output)\" != 1 ]"
 DISPLAY=:94 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null

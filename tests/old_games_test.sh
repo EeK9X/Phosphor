@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(realpath -m "${1:-build/test/old}")
-DIST=$(ls -d dist/Phosphor-*-experimental | head -1)
+DIST=dist/Phosphor-$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/version.h)-experimental   # by version: an older build may be there too
 rm -rf "$OUT"
 mkdir -p "$OUT/app/Data" "$OUT/game" /run/user/0 2>/dev/null
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
@@ -59,7 +59,7 @@ run switch 0 1
 stop oldgame.exe; sleep 3
 timeout 30 wine "$OUT/uidrive.exe" - click 744 66 >/dev/null 2>&1; sleep 1
 import -window root -crop 2240x2000+800+140 "$OUT/options.png" 2>/dev/null
-timeout 30 wine "$OUT/uidrive.exe" - click 942 990 >/dev/null 2>&1; sleep 1
+timeout 30 wine "$OUT/uidrive.exe" - click 588 786 >/dev/null 2>&1; sleep 1
 switched=$(value exp.old_games)
 finish switch
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null

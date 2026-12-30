@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Video players (0.16).
 # Part 1, the filter: a listed video player gets the shared [video] look (Auto shape finds the stand-in's black bars),
-#   only while Options > "Videos and other apps" is on, and a game that isn't listed keeps the [default] look.
+#   only while Options > "Videos tab" is on, and a game that isn't listed keeps the [default] look.
 # Part 2, the app under Wine on a 4K screen at 300%: the Options switch shows the Videos tab, the players switch and
-#   Remove write their settings, "Add a player..." opens a file dialog, and "Edit video look" edits [video] (not
+#   Remove write their settings, "Add a player..." opens a file dialog, and the video look's Edit button changes [video] (not
 #   [default]) on the CRT filter tab. 0.17: "Export for mpv..." opens a save dialog, and a known player already open
 #   before Phosphor starts is suggested. Screenshots in both themes go to the output folder for the design review.
 # 0.22: "Filter browsers and Store apps" (screen copy): off by default, and on again after a restart with the settings an
@@ -93,8 +93,8 @@ start
 shot 1-games-before 3840x420+0+0
 click 744 66                                    # Options (Videos off: the fourth tab is About)
 shot 2-options-dark
-click 942 960                                   # Options > General > Videos and other apps
-check "Videos and other apps is off by default, on after a click" "[ '$(value app videos)' = 1 ]"
+click 588 753                                   # Options > General > Videos tab
+check "Videos tab is off by default, on after a click" "[ '$(value app videos)' = 1 ]"
 shot 3-options-videos-on
 click 168 66                                    # Games, to compare the tab strip
 shot 3b-tabs-after 3840x420+0+0
@@ -103,22 +103,22 @@ check "a Videos tab appears in the tab strip" \
 click 426 66                                    # Videos tab
 shot 4-videos-dark
 check "the Videos tab draws" "[ \$(convert '$OUT/4-videos-dark.png' -format '%k' info:) -gt 20 ]"
-click 1890 264                                  # Filter video players: off
+click 1674 282                                  # Video players: off
 check "the players switch turns off" "[ '$(value app video_players)' = 0 ]"
-click 1890 264
+click 1674 282
 check "the players switch turns on again" "[ '$(value app video_players)' = 1 ]"
 click 270 1506 0                                # Add a player...
 drive "Add a video player to Phosphor" cancel-window > "$OUT/add.txt"
 check "Add a player... opens a file dialog" "grep -q '^window' '$OUT/add.txt'"
 sleep 2
-click 678 1506 0                                # Export for mpv...
+click 1590 1506 0                                # Export for mpv...
 drive "Export the video look for mpv" cancel-window > "$OUT/mpv.txt"
 check "Export for mpv... opens a save dialog" "grep -q '^window' '$OUT/mpv.txt'"
 sleep 2
 # Saved into the shaders folder of a portable mpv (portable_config next to mpv.exe): Phosphor offers to add the line.
 M="$OUT/mpv/portable_config"
 mkdir -p "$M/shaders" && printf 'volume=80' > "$M/mpv.conf"
-click 678 1506 0
+click 1590 1506 0
 drive "Export the video look for mpv" save-as "Z:$(echo "$M/shaders/phosphor-crt.glsl" | tr '/' '\\')" > /dev/null
 drive Phosphor wait > "$OUT/mpv-saved.txt"
 shot 4b-mpv-saved-dark
@@ -139,21 +139,21 @@ shot 5-videos-empty-dark
 running() { wine tasklist 2>/dev/null | grep -qi phosphor_screen.exe; }
 check "the zip has the filter program" "[ -f '$A/phosphor_screen.exe' ]"
 check "Screen copy is off by default" "[ -z '$(value app exp.screen_filter)' ] || [ '$(value app exp.screen_filter)' = 0 ]"
-click 1890 384 2                                # Filter browsers and Store apps: on
+click 1674 402 2                                # Browsers and apps: on
 check "the screen copy switch turns on" "[ '$(value app exp.screen_filter)' = 1 ]"
 check "with no apps listed, nothing runs" "! running"
 click 1920 828 3                                # Add, on the first suggestion (Photos, which comes with Windows)
 check "Photos is suggested and Add lists it by name" "grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
 check "the screen-copy filter runs while on with an app listed" "running"
 shot 5b-videos-screen-dark
-click 1890 384 4                                # off
+click 1674 402 4                                # off
 check "the switch turns it off, and the filter program quits" "[ '$(value app exp.screen_filter)' = 0 ] && ! running"
 click 1920 828                                  # Remove Photos
 check "Remove takes the app off the list" "! grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
 click 1265 66                                   # About: the update channel (0.20)
 shot 5c-about-dark
 click 426 66                                    # Videos again
-click 1830 528 2                                # Edit video look: the CRT filter tab, video section
+click 1824 522 2                                # Video look, Edit: the CRT filter tab, video section
 shot 6-filter-video-dark
 click 1575 579                                  # Resolution: opens its list (the video line counts)
 drive - pick 1 >/dev/null; sleep 1             # 288p
@@ -170,14 +170,14 @@ click 1575 729
 drive - pick 3 >/dev/null; sleep 1
 check "Shape: Auto" "[ '$(value video picture_shape)' = 3 ]"
 click 1008 66                                   # Options
-click 942 960                                   # Videos and other apps: off again
-check "Videos and other apps turns off" "[ '$(value app videos)' = 0 ]"
+click 588 753                                   # Videos tab: off again
+check "Videos tab turns off" "[ '$(value app videos)' = 0 ]"
 click 168 66                                    # Games
 shot 7-tabs-off 3840x420+0+0
 check "the Videos tab is gone again" \
     "[ \$(compare -metric AE '$OUT/1-games-before.png' '$OUT/7-tabs-off.png' null: 2>&1 | cut -d' ' -f1) -lt 50 ]"
 click 744 66                                    # Options (four tabs again)
-click 942 960                                   # on, for the light screenshots
+click 588 753                                   # on, for the light screenshots
 quit
 # Light theme, reopened: the Videos tab stays (the switch is saved).
 sed -i 's/^\[app\]\r\?$/[app]\r\ntheme=1\r/' "$A/Data/phosphor.ini"

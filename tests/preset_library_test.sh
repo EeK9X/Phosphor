@@ -5,7 +5,9 @@
 # added) and "Add them" writes them to Presets\Downloaded; the Presets menu shows them under "Downloaded"; a second check
 # finds nothing new; a changed preset is offered as an update; a download that fails its SHA-256 adds nothing; an older
 # library is refused; Remove keeps a preset out of later checks until "Bring back"; the person's own presets are never
-# touched. Screenshots (dark 300%, light 300%) go to the output folder (default build/test/preset-library).
+# touched. The Games tab's presets button (0.52): the daily check turns it blue, it opens the list, Use goes to the
+# CRT filter tab, and the library is left alone with the daily check off or when it was never used. Screenshots (dark
+# 300%, light 300%) go to the output folder (default build/test/preset-library).
 # Needs: wine, xvfb, imagemagick, python3. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -71,8 +73,8 @@ check "the new presets are named" "echo \"\$OUTTXT\" | grep -q 'Test grille' && 
 check "a preset needing a newer Phosphor is counted, not listed" "echo \"\$OUTTXT\" | grep -q '1 more preset needs a newer Phosphor' && ! echo \"\$OUTTXT\" | grep -q 'From the future'"
 check "it says the person's own presets are never changed" "echo \"\$OUTTXT\" | grep -q 'never changed'"
 expect "2 new presets" 471 >/dev/null                   # Add them
-OUTTXT=$(expect "Downloaded" 1)
-check "Add them confirms where to find them" "echo \"\$OUTTXT\" | grep -q 'Presets added'"
+OUTTXT=$(drive "Browse presets" expect "Groups:" 2)
+check "Add them opens the list with them in it" "echo \"\$OUTTXT\" | grep -q 'Test slot: .*Downloaded'"
 check "Add them writes both into Presets\\Downloaded" "[ -f '$D/test-grille.phosphor' ] && [ -f '$D/test-slot.phosphor' ] && [ ! -f '$D/test-future.phosphor' ]"
 check "downloaded files are the exact published bytes" "[ \"\$(sha256sum '$D/test-slot.phosphor' | cut -d' ' -f1)\" = \"\$(sha test-slot.phosphor)\" ]"
 check "library.ini remembers version 1 and the date" "grep -q '^version=1' '$D/library.ini' && grep -q '^checked=20' '$D/library.ini'"
@@ -102,16 +104,17 @@ check "a second check finds nothing new" "echo \"\$OUTTXT\" | grep -q 'every pre
 # A changed preset is offered as an update.
 preset test-slot.phosphor "Test slot" 'mask_type=2
 glow=0.25'
-index 2 test-grille.phosphor test-slot.phosphor test-future.phosphor
+index 3 test-grille.phosphor test-slot.phosphor test-future.phosphor
 getnew
 OUTTXT=$(expect "Updated presets" 471)
 check "a changed preset is offered as an update" "echo \"\$OUTTXT\" | grep -q 'Update it'"
-expect "Downloaded" 1 >/dev/null
-check "Update them replaces the file" "grep -q 'glow=0.25' '$D/test-slot.phosphor' && grep -q '^version=2' '$D/library.ini'"
+drive "Browse presets" expect "Groups:" 2 >/dev/null
+check "a preset that needs a newer Phosphor is looked for again after an update" "grep -q '^version=2' '$D/library.ini'"
+check "Update them replaces the file" "grep -q 'glow=0.25' '$D/test-slot.phosphor'"
 
 # A download that doesn't match its SHA-256 adds nothing.
 preset test-bad.phosphor "Tampered" 'mask_type=3'
-index 3 test-grille.phosphor test-slot.phosphor test-bad.phosphor
+index 4 test-grille.phosphor test-slot.phosphor test-bad.phosphor
 echo "glow=0.90" >> "$OUT/srv/test-bad.phosphor"
 getnew
 OUTTXT=$(expect "safety check" 1)
@@ -131,7 +134,7 @@ drive - send 9103 >/dev/null
 OUTTXT=$(browse 0)
 echo "$OUTTXT" | sed 's/^/    /'
 check "Browse presets marks downloaded presets" "echo \"\$OUTTXT\" | grep -q 'Test slot: .*Downloaded'"
-check "Browse presets shows when the library was last checked" "echo \"\$OUTTXT\" | grep -q 'last checked'"
+check "Browse presets shows when the library was last checked" "echo \"\$OUTTXT\" | grep -qE 'last checked|checked just now'"
 shot 5-browse
 browse 602 >/dev/null                                   # Test slot (own Test grille, Test grille, Test slot)
 browse 471 >/dev/null                                   # More...
@@ -149,7 +152,7 @@ getnew
 OUTTXT=$(expect "Bring back 1 preset" 0)
 check "a removed preset isn't added again" "[ ! -f '$D/test-slot.phosphor' ]"
 expect "Bring back 1 preset" 472 >/dev/null
-expect "Downloaded" 1 >/dev/null
+drive "Browse presets" expect "Groups:" 2 >/dev/null
 check "Bring back adds it and forgets the removal" "[ -f '$D/test-slot.phosphor' ] && ! grep -q '^removed=' '$D/library.ini'"
 check "the own preset is still untouched" "[ \"\$(sha256sum '$OUT/app/Presets/Test grille.phosphor' | cut -d' ' -f1)\" = '$OWN' ]"
 
@@ -174,6 +177,59 @@ index 4 test-grille.phosphor test-slot.phosphor
 check "no library request carried a token, and the leftover token is gone" \
     "! grep -q 'auth=yes' '$OUT/server.log' && grep -q 'contents/presets/library.txt?ref=builds' '$OUT/server.log' && ! grep -q Token '$OUT/app/Data/update.ini' 2>/dev/null"
 quit
+
+# The presets button on the Games tab (0.52), and the look for new presets nobody asked for.
+printf '{"version": "%s", "notes": "x", "zip": "x.zip", "sha256": ""}' "$VERSION" > "$OUT/srv/latest.json"
+start_auto() { rm -f "$OUT/app/Data/update.ini"; [ -z "${1:-}" ] || printf "$1" > "$OUT/app/Data/update.ini"
+    n=$(wc -l < "$OUT/server.log")
+    (cd "$OUT/app" && env -u PHOSPHOR_TEST_NO_AUTO_CHECK PHOSPHOR_TEST_AUTO_CHECK_DELAY_MS=500 DISPLAY=:96 PHOSPHOR_TEST_UPDATE_SERVER=127.0.0.1:$PORT wine Phosphor.exe >/dev/null 2>&1 &); sleep 11
+    ORIGIN=$(drive - origin | sed -n 's/origin //p'); }
+# Accent-colored pixels in an area of the window: size, x, y (screen pixels; clicks use 6/7 of them), color.
+pixels() { shot button; convert "$OUT/button.png" -crop "$1+$(( ${ORIGIN% *} + $2 ))+$(( ${ORIGIN#* } + $3 ))" +repage -fuzz 6% -fill 'rgb(255,0,255)' -opaque "rgb($4)" \
+    -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null; }
+button_blue() { pixels 540x90 1875 1866 36,113,204; }
+PRESETS="$(( 613 * S )) $(( 546 * S ))"
+start_auto
+b=$(button_blue)
+check "nothing changed in the library: the daily check reads the index only, and the button stays plain ($b blue)" "[ \$(asked 'library.txt') -eq 1 ] && [ \$(asked '[.]phosphor') -eq 0 ] && [ \${b:-9} -lt 100 ]"
+n=$(wc -l < "$OUT/server.log")
+drive - click $PRESETS >/dev/null
+sleep 3
+OUTTXT=$(browse 0)
+shot 8-browse-from-games
+check "the button opens the presets list, which says there is nothing new" "echo \"\$OUTTXT\" | grep -q 'No new presets, checked just now' && [ \$(asked 'library.txt') -eq 1 ]"
+browse 602 >/dev/null                                   # Test slot
+browse 470 >/dev/null                                   # Use
+sleep 2
+b=$(pixels 300x16 400 142 74,166,255)
+check "Use goes to the CRT filter tab with the look ($b pixels under its name)" "[ \${b:-0} -gt 300 ] && tr -d '\r' < '$OUT/app/Data/phosphor.ini' | grep -q '^mask_type=2'"
+quit
+preset test-more.phosphor "Test more" 'mask_type=1'
+index 5 test-grille.phosphor test-slot.phosphor test-more.phosphor
+start_auto
+b=$(button_blue)
+shot 9-new-presets-button
+check "a new preset: the daily check turns the button blue ($b blue), adds nothing" "[ \${b:-0} -gt 15000 ] && [ ! -f '$D/test-more.phosphor' ]"
+drive - click $PRESETS >/dev/null
+OUTTXT=$(expect "1 new preset" 471)                     # Add
+drive "Browse presets" expect "Groups:" 2 >/dev/null
+sleep 2
+b=$(button_blue)
+check "a click shows it and asks; once added, the button is plain again ($b blue)" "echo \"\$OUTTXT\" | grep -q 'Test more' && [ -f '$D/test-more.phosphor' ] && [ \${b:-9} -lt 100 ]"
+quit
+start_auto 'AutoCheck=0\r\n'
+drive - click $PRESETS >/dev/null
+OUTTXT=$(browse 2)
+check "with the daily check off, neither the start nor opening the list asks GitHub" "[ -n \"\$OUTTXT\" ] && [ \$(wc -l < '$OUT/server.log') -eq $n ]"
+quit
+mv "$D" "$OUT/kept"; mv "$OUT/app/Presets/Test grille.phosphor" "$OUT/"
+start_auto
+check "someone who never used the library isn't asked about: only the version is read" "[ \$(asked 'latest.json') -eq 1 ] && [ \$(asked 'library.txt') -eq 0 ]"
+drive - click $PRESETS >/dev/null
+OUTTXT=$(expect "3 new presets" 2)
+check "with no presets the button gets them" "[ -n \"\$OUTTXT\" ]"
+quit
+rm -rf "$D"; mv "$OUT/kept" "$D"; mv "$OUT/Test grille.phosphor" "$OUT/app/Presets/"
 
 # Light theme: the "no new presets" message at 300%.
 printf '[app]\r\ntheme=1\r\n[default]\r\ncrt_model=1\r\n' > "$OUT/app/Data/phosphor.ini"

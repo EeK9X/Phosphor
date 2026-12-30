@@ -6,7 +6,7 @@
 #  a dark frame with the picture's reflection on its bevel; the frame stays dark (OLED care); "Fill bars" lights the bars
 #  a little. 0.31 (EeK: a big gray area wasted the screen): by default the picture keeps its full size, and the plastic
 #  is black (pure black away from the picture), dark gray only when chosen.
-#  App: on a 4K screen at 300%, the model card's "Use the model's tube and bezel" switch is off on first start, switching it on
+#  App: on a 4K screen at 300%, the model card's "Tube and bezel" switch is off on first start, switching it on
 #  writes the model's curve, misconvergence and bezel, and switching it off takes them away again.
 # Screenshots go to the output folder (default build/test/bezel).
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
@@ -102,8 +102,8 @@ appshot() { DISPLAY=:95 import -window root -crop 2200x1600+830+200 "$OUT/$1.png
 (cd "$OUT/app" && DISPLAY=:95 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
 drive - click 450 66                       # CRT filter tab
 appshot app-1-model
-check "app: Use the model's tube and bezel is off on first start" "[ \"$(ini model_shape)\" != 1 ] && [ \"$(ini bezel)\" != 1 ] && [ \"$(ini bezel)\" != 2 ]"
-drive - click 594 1548                     # Use the model's tube and bezel: on (Sony PVM is the factory model)
+check "app: Tube and bezel is off on first start" "[ \"$(ini model_shape)\" != 1 ] && [ \"$(ini bezel)\" != 1 ] && [ \"$(ini bezel)\" != 2 ]"
+drive - click 510 1548                     # Tube and bezel: on (Sony PVM is the factory model)
 appshot app-2-switch-on
 check "app: switching it on sets the PVM's bezel and flat-top curve" \
     "[ \"$(ini model_shape)\" = 1 ] && [ \"$(ini bezel)\" = 2 ] && [ \"$(ini curve_type)\" = 1 ] && [ \"$(ini screen_curve)\" = 0.20 ]"
@@ -111,7 +111,7 @@ drive - click 1749 408                     # Tube page
 appshot app-3-tube
 drive - click 1944 408                     # Bezel page
 appshot app-4-bezel
-drive - click 594 1548                     # switch off again
+drive - click 510 1548                     # switch off again
 check "app: switching it off takes the bezel and curve away" \
     "[ \"$(ini model_shape)\" = 0 ] && [ \"$(ini bezel)\" = 0 ] && [ \"$(ini screen_curve)\" = 0.00 ]"
 appshot app-5-switch-off

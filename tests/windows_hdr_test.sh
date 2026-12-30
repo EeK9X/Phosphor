@@ -38,8 +38,13 @@ reset() {
     end_game; end_app
     printf '[default]\r\nhdr_output=1\r\n[app]\r\nclose_to_tray=0\r\n' > "$OUT/app/Data/phosphor.ini"
     printf '%s\n' "${1:-off}" > "$SCREEN"
-    rm -f "$SCREEN.refuse"
+    rm -f "$SCREEN".*
 }
+# "Automatically manage color for apps" of the stand-in screen, and the changes in the order they came.
+color() { tr -d '\r\n' < "$SCREEN.color" 2>/dev/null; }
+color_note() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | sed -n 's/^exp.color_restore *= *//p'; }
+changes() { tr -d '\r' < "$SCREEN.log" 2>/dev/null | paste -sd, ; }
+settled() { for _ in $(seq 60); do [ -z "$(color_note)$(note)" ] && [ "$(color)" = on ] && return 0; sleep 0.25; done; return 1; }
 
 reset; game; app
 check "a game with HDR on: Windows HDR goes on, and Phosphor notes the screen" "becomes on && [ -n \"\$(note)\" ]"
@@ -100,11 +105,35 @@ player; becomes on; echo off > "$SCREEN"
 (cd "$OUT/game" && wine conker.exe --layer >/dev/null 2>&1 &); sleep 5; end_game; sleep 5
 check "HDR the user turned off while the player runs stays off when a game comes and goes" "[ \"\$(screen)\" = off ]"
 end_player; sleep 3; player; becomes on; sleep 1
-wine "$OUT/uidrive.exe" - click 142 22 >/dev/null 2>&1; sleep 1; wine "$OUT/uidrive.exe" - click 630 88 >/dev/null 2>&1
+wine "$OUT/uidrive.exe" - click 142 22 >/dev/null 2>&1; sleep 1; wine "$OUT/uidrive.exe" - click 558 88 >/dev/null 2>&1
 check "Filter video players off: Windows HDR goes off while the player runs" "becomes off && no_note && tr -d '\r' < '$OUT/app/Data/phosphor.ini' | grep -q '^video_players *= *0'"
 end_player
 reset; app; sleep 8; player; sleep 6
-check "Videos and other apps off: a player changes nothing" "[ \"\$(screen)\" = off ] && [ -z \"\$(note)\" ]"
+check "Videos tab off: a player changes nothing" "[ \"\$(screen)\" = off ] && [ -z \"\$(note)\" ]"
 end_player; end_app
+
+# Windows 11 24H2 and later with "Automatically manage color for apps" on (0.52): switched off and on once after HDR.
+CYCLE="hdr on,hdr off,color off,color on"
+managed() { reset; echo "${1:-on}" > "$SCREEN.color"; game; app; becomes on; sleep 1; }
+managed; end_game
+check "colors managed by Windows: refreshed once after HDR goes off, in that order" "becomes off && sleep 1 && settled && [ \"\$(changes)\" = '$CYCLE' ]"
+check "and the guard ends" "sleep 1; [ \$(processes) = 1 ]"
+managed off; end_game; becomes off; sleep 3
+check "color setting off: never touched" "[ \"\$(changes)\" = 'hdr on,hdr off' ] && [ \"\$(color)\" = off ] && [ -z \"\$(color_note)\" ]"
+managed; touch "$SCREEN.late"; end_game
+check "every change shows late: the same order, and the setting ends on" "becomes off && sleep 3 && settled && [ \"\$(changes)\" = '$CYCLE' ]"
+managed; touch "$SCREEN.color.refuse"; end_game; becomes off; sleep 4
+check "turning it on again is refused: the note stays" "[ \"\$(color)\" = off ] && [ -n \"\$(color_note)\" ]"
+rm "$SCREEN.color.refuse"; end_app
+check "and the guard turns it on after Phosphor ends" "settled"
+managed; wine "$OUT/uidrive.exe" - close >/dev/null 2>&1
+check "Phosphor quits while the game runs: refreshed by the guard, which then ends" "becomes off && settled && [ \"\$(changes)\" = '$CYCLE' ] && sleep 1 && [ \$(processes) = 0 ]"
+managed; wine taskkill /f /pid "$(pids | head -1)" >/dev/null 2>&1
+check "Phosphor ended by force: refreshed too" "becomes off && settled && [ \"\$(changes)\" = '$CYCLE' ]"
+reset; printf 'exp.color_restore=\\\\?\\DISPLAY#TEST#1\r\n' >> "$OUT/app/Data/phosphor.ini"; echo off > "$SCREEN.color"; app
+check "a crash halfway: the next start only turns the setting on" "settled && [ \"\$(changes)\" = 'color on' ]"
+managed; touch "$SCREEN.late"; end_game; sleep 1; game
+check "a game starts during the refresh: HDR waits for it, then goes on" "sleep 5; [ \"\$(changes)\" = '$CYCLE,hdr on' ] && [ \"\$(color)\" = on ]"
+end_game; end_app
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

@@ -15,7 +15,7 @@ SETUP
 
 TURN IT ON FOR A GAME
 Start the game, then open Phosphor (or open Phosphor first; it finds the game when it starts).
-Switch on "Use Phosphor in this game".
+Switch on "Use Phosphor".
 - Vulkan games: restart the game once. From then on the game loads the filter by itself, however you
   start it (Steam, a shortcut, a frontend), while Phosphor is open.
 - Quitting Phosphor switches the filter off in games that are running, straight away. Open Phosphor
@@ -24,7 +24,7 @@ Switch on "Use Phosphor in this game".
 - DirectX 9, 10, 11, 12 and OpenGL games (64-bit and 32-bit): the filter starts straight away, no restart. Keep Phosphor open
   while you play (minimized is fine). If you open Phosphor after the game, it starts the filter as soon as
   it sees the game.
-You can also add a game that isn't running with "Add a game...".
+You can also add a game that isn't running with "Add a game".
 
 CHANGE THE LOOK
 On the CRT filter tab, pick the game under "Settings for" and a CRT model. Changes show in the running game
@@ -40,7 +40,7 @@ IN GAME (change them on the Options tab)
     Ctrl+F7    previous preset, Ctrl+F8 next preset (in the Presets menu's order; Phosphor must be open)
 
 VIDEO PLAYERS (optional, off by default)
-Switch on Options > General > "Videos and other apps", then add your player on the Videos tab. Browsers and Store
+Switch on Options > General > "Videos tab", then add your player on the Videos tab. Browsers and Store
 apps are filtered in full screen only. Copy-protected videos, such as Netflix, aren't filtered.
 
 FILES
@@ -107,12 +107,13 @@ UPDATES
 if you say so. The download is checked, your settings are kept, and if anything goes wrong the old files are put
 back. Restart running games afterward.
 Phosphor also looks by itself when it starts, at most once a day. That asks GitHub, so GitHub sees your IP address.
-Turn it off with "Check once a day at startup" on the About tab.
+Once you have added presets from the library, it looks for new ones too, and again when you open the presets list.
+Turn all of this off with "Check at startup" on the About tab.
 The About tab also has the update channel. Experimental gets new features early, and they may not work. Its features
 now: DirectX 8 and older games, games in their own HDR, and 480i. All are off until you turn them on.
 
 UNINSTALL
-Click "Uninstall..." at the bottom right of Phosphor (standard: or use Windows' Apps list). Close your
+Click "Uninstall" at the bottom right of Phosphor (standard: or use Windows' Apps list). Close your
 games first. Choose "Uninstall and keep my settings" (they go to your settings copy, AppData\Roaming\Phosphor
 Settings, or a folder you choose) or "Uninstall and delete everything". Phosphor then removes its files, its data folder and everything it added to
 Windows. It deletes only its own files: anything else you put in this folder stays.

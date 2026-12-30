@@ -92,7 +92,7 @@ drive - send 9101 >/dev/null
 drive "Import a Phosphor preset" save-as "$(winpath "$OUT/files/shared.phosphor")" >/dev/null
 OUTTXT=$(expect "Shadow mask, soft glow" 0)
 check "the import question shows the description and author" "echo \"\$OUTTXT\" | grep -q 'By Someone'"
-check "the import question mentions its tube and bezel" "echo \"\$OUTTXT\" | grep -q 'Includes its own tube and bezel'"
+check "the import question mentions its tube and bezel" "echo \"\$OUTTXT\" | grep -q 'Has its own tube and bezel'"
 shot 4-import-dialog
 drive Phosphor button 430 >/dev/null
 waitfile "$P/Shared one.phosphor"; sleep 1
@@ -201,7 +201,7 @@ check "a preset that changes only the Black level is applied" "waitset ini black
 drive - send 9202 >/dev/null
 check "a preset with a Game type sets it for games" "waitset ini mask_type 3 && waitset ini decimate_x 1"
 drive - click 426 66 >/dev/null                         # Videos tab
-drive - click 1830 528 >/dev/null                       # Edit video look
+drive - click 1824 522 >/dev/null                       # Video look, Edit
 drive - send 9202 >/dev/null
 check "in the video look the same preset leaves Game type alone" "waitset invideo mask_type 3 && [ \"\$(invideo decimate_x)\" != 1 ]"
 drive - send 9100 >/dev/null

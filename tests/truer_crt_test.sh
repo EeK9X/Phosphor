@@ -73,7 +73,7 @@ drive - click 450 66                       # CRT filter tab
 check "app: the new settings start off" \
     "[ \"$(ini vertical_game)\" != 1 ] && [ \"$(ini video_levels)\" != 1 ] && awk 'BEGIN{exit !(\"$(ini black_level)\"+0 == 0)}'"
 drive - click 1166 408                     # Screen page
-drive - click 1360 1330                    # Vertical game: on (sixth row since 0.35)
+drive - click 1275 1330                    # Vertical game: on (sixth row since 0.35)
 appshot app-1-screen
 check "app: Vertical game switches on" "[ \"$(ini vertical_game)\" = 1 ]"
 drive - click 1360 408                     # Signal page
@@ -81,7 +81,7 @@ drive - click 1854 1180                    # Video levels: Limited
 appshot app-2-signal
 check "app: Video levels Limited is saved" "[ \"$(ini video_levels)\" = 1 ]"
 drive - click 1748 408                     # Tube page
-drive - click 1800 1180                    # Black level (fifth row since 0.44), near the right end
+drive - click 1800 1030                    # Black level (fourth row: Curve shape is hidden on a flat screen), near the right end
 appshot app-3-tube
 check "app: Black level is saved (5..10 %)" "awk 'BEGIN{v=\"$(ini black_level)\"+0; exit !(v >= 0.05 && v <= 0.1)}'"
 check "app: a CRT model is still selected (these rows are not look settings)" "[ \"$(ini crt_model)\" = 1 ]"

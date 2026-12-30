@@ -4,12 +4,13 @@ Phosphor's tabs, in the order you see them. The Guide link in the app opens the 
 
 ## Games
 
-Start a game and switch on **Use Phosphor in this game**. DirectX and OpenGL games get the filter straight away; Vulkan games need one restart. The filter runs while Phosphor is open, in its window or in the tray.
+Start a game and switch on **Use Phosphor**. DirectX and OpenGL games get the filter straight away; Vulkan games need one restart. The filter runs while Phosphor is open, in its window or in the tray.
 
 - **Add a game** lists a game that isn't running.
-- **Edit CRT settings**, or a double-click on a game, opens its look.
+- **CRT settings**, or a double-click on a game, opens its look.
 - **Not a game** hides a program for good. Options has the list, in case you change your mind.
 - **Check for updates** turns blue and says "Update to" when there is a new version. It shows what's new and asks before it downloads anything. Your settings are kept.
+- **Browse presets** opens your presets with a picture of each. **Use** puts one on the game selected in the list. The button turns blue when the library has new ones, and asks before it adds them.
 
 ### If the filter doesn't start
 
@@ -29,7 +30,7 @@ Start with a **CRT model**. It sets the whole look at once, and changing any val
 
 ### Picture
 
-- **Resolution** is the number of lines the console or computer drew. Use 240p for most 2D consoles and 480p for later ones. The PC modes are VGA 320 x 200 for most DOS games, EGA 640 x 350, PC-98 640 x 400 and PC-88 640 x 200.
+- **Resolution** is the number of lines the console or computer drew. Use 240p for most 2D consoles and 480p for later ones. The PC modes are VGA 320 x 200 for most DOS games, EGA 640 x 350, PC-98 640 x 400 and PC-88 640 x 200. **Custom** takes any height from 120 to 768 lines. Leave the width empty to follow the picture's shape, or type it (160 to 1280) if you know it. For pixel art, use the size the game draws in, such as 448 lines and 512 wide.
 - **Game type:** 3D smooths edges, Pixel art keeps pixels crisp.
 - **Shape:** Auto finds black bars by itself in DirectX 9 and 11, OpenGL and Vulkan. Stretch to 4:3 is for DOS and console games that look too wide or too narrow. With it on, mouse clicks can land a little beside the pointer.
 - **Integer scaling** gives every line the same number of screen pixels. The picture may shrink a little.
@@ -39,9 +40,9 @@ Start with a **CRT model**. It sets the whole look at once, and changing any val
 
 A CRT look makes the picture darker. On an HDR screen, HDR makes up for it. It works for DirectX 11 and 12 games, and for video players through the video look.
 
-Phosphor turns Windows HDR on when the game or player starts and off again when it closes. If you had HDR on already, it stays on. If the Games tab doesn't say "HDR on", press Alt+Enter twice in the game. It stays off when Flatline, RenoDX, Luma or Special K already make the game HDR.
+Phosphor turns Windows HDR on when the game or player starts and off again when it closes. If you had HDR on already, it stays on. With "Automatically manage color for apps" on in Windows 11, the screen may flicker once more after HDR goes off: Phosphor refreshes that setting so colors stay right. If the Games tab doesn't say "HDR on", press Alt+Enter twice in the game. It stays off when Flatline, RenoDX, Luma or Special K already make the game HDR.
 
-The Experimental build also filters DirectX 11 and 12 games in their own HDR. If the Games tab asks whether the game is in HDR, answer with **On, HDR game** or **On, SDR game**. Then set **HDR game white** on the Color page to the game's own paper white or UI brightness.
+The Experimental build also filters DirectX 11 and 12 games in their own HDR. If the Games tab asks whether the game is in HDR, answer with **On, HDR game** or **On, SDR game**. Then set **HDR white** on the Color page to the game's own paper white or UI brightness.
 
 ### 480i
 
@@ -69,7 +70,7 @@ The **Presets** menu saves a look under a name, so you can use it on other games
 
 ## Videos
 
-This tab shows up when you turn on **Videos and other apps** in Options.
+This tab shows up when you turn on **Videos tab** in Options.
 
 **Video players** such as VLC, mpv, MPC-HC and PotPlayer: add the player's .exe file, or pick one Phosphor suggests. All players share one video look, apart from your games. With HDR on in the video look, Windows HDR comes on with the player and goes off when you close it.
 
@@ -80,6 +81,10 @@ This tab shows up when you turn on **Videos and other apps** in Options.
 **Export look for mpv** saves the video look as a shader, so mpv draws it without Phosphor. Phosphor can add the line that loads it to mpv.conf. Use either the export or the filter for mpv, or the look is drawn twice. Export again after you change the look.
 
 ## Options
+
+**Close to tray** keeps Phosphor running when you close its window, so the filter stays on. Off, closing the window quits Phosphor.
+
+**Not a game** is the list of programs you hid from the Games tab.
 
 ### In-game shortcuts
 
@@ -107,4 +112,4 @@ Turn off **Start with Windows** before you delete a portable Phosphor folder you
 
 **Update channel:** Stable is the default. Experimental gets new features early, and they may not work. Picking a channel looks for its newest build at once and asks before it installs. You can go back to Stable at any time and keep your settings.
 
-**Check once a day at startup** asks GitHub for a newer version, so GitHub sees your IP address. Nothing is downloaded or installed by itself. Turn it off and Phosphor only checks when you click.
+**Check at startup** asks GitHub for a newer version once a day, so GitHub sees your IP address. Once you have added presets from the library, it looks for new ones too, and again when you open the presets list. Nothing is added or installed by itself. Turn it off and Phosphor only checks when you click.

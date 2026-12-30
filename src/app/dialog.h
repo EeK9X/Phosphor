@@ -87,6 +87,9 @@ void ShowMessage(HWND owner, DlgIcon icon, const std::wstring& heading, const st
 
 // Shared with the preset windows (picker.cpp) and the main window.
 void ApplyFrame(HWND hwnd);   // title bar and border in the dialogs' colors
+// The window behind an open dialog is dimmed, so the dialog stands out: its page (last step of WM_PAINT) and single colors.
+void DimBehindDialog(HWND hwnd, HDC dc, const RECT& r);
+COLORREF BehindDialog(HWND hwnd, COLORREF c);
 void CenterOver(HWND hwnd, const RECT& around, const RECT& work, int w, int h);   // kept inside work
 bool CopyToClipboard(HWND owner, const std::wstring& text);
 

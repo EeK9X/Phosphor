@@ -96,7 +96,7 @@ void ApplyPresetLook(Settings& s, const Settings& look, bool withShape);
 // or, for a preset made without them (model_shape=0 and a flat screen), the tube and bezel of the model it was made
 // from (crt_model). s.baseModel becomes that model.
 void UsePresetOn(Settings& s, const Preset& p, bool withShape);
-// The preset's file sets the tube and bezel itself (made with "Use the model's tube and bezel" on, or a curve or bezel).
+// The preset's file sets the tube and bezel itself (made with "Tube and bezel" on, or a curve or bezel).
 bool PresetCarriesShape(const Settings& look);
 // The look of s equals the preset's, as written in a file (two decimals). withShape: the tube and bezel values too.
 bool PresetLookEquals(const Settings& s, const Settings& look, bool withShape);

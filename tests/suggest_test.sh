@@ -58,7 +58,7 @@ S=3
 TRY="$(( 424 * S )) $(( 152 * S ))"      # "Try it" on the game card (left of "Not now", the status area's right end)
 NOTNOW="$(( 492 * S )) $(( 152 * S ))"
 SAVE="$(( 605 * S )) $(( 516 * S ))"     # "Save for this game" on the CRT filter tab
-TOGGLE="$(( 658 * S )) $(( 88 * S ))"    # "Use Phosphor in this game"
+TOGGLE="$(( 558 * S )) $(( 88 * S ))"    # "Use Phosphor"
 GENESIS=$(look console-genesis-composite.phosphor)
 
 start

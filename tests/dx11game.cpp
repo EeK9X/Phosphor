@@ -1,7 +1,7 @@
 // Test stand-in for a Direct3D 11 or 10 game. Runs under Wine or on Windows.
 //   dx11game.exe [--api d3d11|d3d10] [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N]
 //                [--format unorm|srgb|bgra|rgb10|fp16] [--msaa N] [--flip] [--status-out FILE] [--hold-at N]
-//                [--minimize-at N] [--hdr10-at N] [--small]
+//                [--minimize-at N] [--hdr10-at N] [--small] [--slow]
 // Draws color bars and a moving white box (uploaded from the CPU), presents with Present(1, 0).
 // Before each present it binds a render target, viewport and topology of its own, and checks after the present
 // that they are still bound: Phosphor must put the game's pipeline state back exactly.
@@ -234,7 +234,7 @@ struct Game10 {
 int main(int argc, char** argv) {
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, minimizeAt = -1, hdr10At = -1;
     std::string load, statusOut;
-    bool early = false, flip = false;
+    bool early = false, flip = false, slow = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
@@ -250,6 +250,7 @@ int main(int argc, char** argv) {
         else if (k == "--load-early") early = true;
         else if (k == "--flip") flip = true;
         else if (k == "--small") g_width = 400, g_height = 300;   // fast enough for 60 fps on a software driver
+        else if (k == "--slow") slow = true;   // under 20 fps on any machine
         else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--pillarbox") g_pillarbox = true;
         else if (k == "--msaa") g_msaa = (UINT)std::atoi(next().c_str());
@@ -364,6 +365,7 @@ int main(int argc, char** argv) {
             g11.Draw(shown);
             g11.BindOwnState();
         }
+        if (slow) Sleep(50);
         hr = swap->Present(1, 0);
         if (FAILED(hr)) ++presentFails;
         if (!(g_d3d10 ? g10.OwnStateKept() : g11.OwnStateKept())) ++stateLost;

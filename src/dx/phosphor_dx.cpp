@@ -88,10 +88,6 @@ float4 main(float2 uv : TEXCOORD0, float4 pos : SV_Position) : SV_Target {
 
 // ---------------------------------------------------------------- hooked functions
 
-using ExecuteFn = void(STDMETHODCALLTYPE*)(ID3D12CommandQueue*, UINT, ID3D12CommandList* const*);
-ExecuteFn oExecute = nullptr;
-void ExecuteOriginal(ID3D12CommandQueue* q, UINT n, ID3D12CommandList* const* lists) { oExecute(q, n, lists); }
-
 // The last direct queue the game submitted work on: the queue for swap chains created before Phosphor loaded.
 std::atomic<ID3D12CommandQueue*> gLastDirectQueue{nullptr};
 std::atomic<ID3D12CommandQueue*> gLastOtherQueue{nullptr};
@@ -161,6 +157,7 @@ struct Chain final : IUnknown {
     // Direct3D 12
     ID3D12Device* device = nullptr;
     ID3D12CommandQueue* queue = nullptr;
+    bool queuesHooked = false;        // FindQueue has hooked the queues of this device's runtime
     ID3D12Fence* fence = nullptr;
     UINT64 fenceNext = 0;
     HANDLE event = nullptr;
@@ -554,9 +551,15 @@ void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_
 
 // ---------------------------------------------------------------- the pass
 
+bool HookQueues(ID3D12Device* device);
+
 // Picks the queue for a swap chain made before Phosphor loaded: the last direct queue on the same device.
 bool FindQueue(Chain* c) {
     if (c->queue) return true;
+    if (!c->queuesHooked) {
+        c->queuesHooked = true;
+        if (HookQueues(c->device)) EnableHooks();
+    }
     ID3D12CommandQueue* q = gLastDirectQueue.load(std::memory_order_acquire);
     if (!q) return false;
     ID3D12Device* d = nullptr;
@@ -679,7 +682,7 @@ bool RunPass(Chain* c, bool passOnly = false) {
         Barrier(l, back, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_PRESENT);
         if (FAILED(l->Close())) return false;
         ID3D12CommandList* plists[] = {l};
-        ExecuteOriginal(c->queue, 1, plists);
+        c->queue->ExecuteCommandLists(1, plists);
         c->queue->Signal(c->fence, ++c->fenceNext);
         s.fenceValue = c->fenceNext;
         s.timed = false;
@@ -754,7 +757,7 @@ bool RunPass(Chain* c, bool passOnly = false) {
 
     // On the game's queue, ahead of the present: runs after the game's frame and before it is shown.
     ID3D12CommandList* lists[] = {l};
-    ExecuteOriginal(c->queue, 1, lists);
+    c->queue->ExecuteCommandLists(1, lists);
     c->queue->Signal(c->fence, ++c->fenceNext);
     s.fenceValue = c->fenceNext;
     s.timed = g->queries != nullptr;
@@ -1077,12 +1080,33 @@ bool HookDxgi(IDXGISwapChain* swap, IDXGIFactory* factory) {
     return true;
 }
 
-void STDMETHODCALLTYPE HookExecute(ID3D12CommandQueue* q, UINT n, ID3D12CommandList* const* lists) {
-    if (q != gLastDirectQueue.load(std::memory_order_relaxed) && q != gLastOtherQueue.load(std::memory_order_relaxed)) {
-        D3D12_COMMAND_QUEUE_DESC d = q->GetDesc();
-        (d.Type == D3D12_COMMAND_LIST_TYPE_DIRECT ? gLastDirectQueue : gLastOtherQueue).store(q, std::memory_order_release);
+using ExecuteFn = void(STDMETHODCALLTYPE*)(ID3D12CommandQueue*, UINT, ID3D12CommandList* const*);
+
+template <int N>
+struct ExecuteHook {
+    static inline ExecuteFn original = nullptr;
+    static void STDMETHODCALLTYPE Detour(ID3D12CommandQueue* q, UINT n, ID3D12CommandList* const* lists) {
+        if (q != gLastDirectQueue.load(std::memory_order_relaxed) && q != gLastOtherQueue.load(std::memory_order_relaxed)) {
+            D3D12_COMMAND_QUEUE_DESC d = q->GetDesc();
+            (d.Type == D3D12_COMMAND_LIST_TYPE_DIRECT ? gLastDirectQueue : gLastOtherQueue).store(q, std::memory_order_release);
+        }
+        original(q, n, lists);
     }
-    oExecute(q, n, lists);
+};
+
+// Watches what the device's queues submit, through a throwaway queue. A game can bring a Direct3D 12 runtime of its own
+// (D3D12Core.dll) and make its device there, as Godot games can: its queues then run other code than those of the
+// device Phosphor makes, so each game device's code is hooked too.
+bool HookQueues(ID3D12Device* device) {
+    static std::mutex mutex;
+    std::lock_guard<std::mutex> lock(mutex);
+    D3D12_COMMAND_QUEUE_DESC qd{};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    ID3D12CommandQueue* queue = nullptr;
+    if (FAILED(device->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&queue)) || !queue) return false;
+    const bool ok = HookAt<ExecuteHook>(VTable(queue)[10], "ExecuteCommandLists");
+    queue->Release();
+    return ok;
 }
 
 struct ProbeWindow {
@@ -1144,9 +1168,7 @@ bool InstallD3D12Hooks() {
         }
     }
     if (ok) {
-        // ID3D12CommandQueue::ExecuteCommandLists 10.
-        ok = Hook(VTable(queue)[10], (void*)&HookExecute, (void**)&oExecute, "ExecuteCommandLists") &&
-             HookDxgi(swap, factory);
+        ok = HookQueues(device) && HookDxgi(swap, factory);
     } else {
         Log("Direct3D 12: could not create a probe swap chain; the filter stays off.");
     }

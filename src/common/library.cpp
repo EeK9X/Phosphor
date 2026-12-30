@@ -118,6 +118,8 @@ std::string WriteLibraryState(const LibraryState& s) {
     return out;
 }
 
+long LibraryVersionToKeep(long version, bool leftSomeOut) { return leftSomeOut && version > 1 ? version - 1 : version; }
+
 LibraryPlan PlanLibrary(const LibraryIndex& index, const std::map<std::string, std::string>& have, const LibraryState& state) {
     LibraryPlan plan;
     for (const auto& e : index.presets) {

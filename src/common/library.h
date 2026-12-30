@@ -1,6 +1,7 @@
 #pragma once
 // Preset library (0.21): presets published by Phosphor's own repository, added when the person presses
-// "Get new presets..." in the Presets menu. Never checked on its own.
+// "Get new presets". 0.52: after that, the daily check and opening the presets list look for new ones too, unless
+// "Check at startup" is off. Nothing is added without a click.
 //
 // On the `builds` branch, next to latest.json:
 //   presets/library.txt     the index (below)
@@ -75,6 +76,9 @@ struct LibraryState {
     std::vector<std::string> removed;   // files the person removed
 };
 LibraryState ParseLibraryState(const std::string& text);
+// The version to remember once an index's presets were added. One lower when some were left out because they need a
+// newer Phosphor, so that Phosphor finds them after it is updated.
+long LibraryVersionToKeep(long version, bool leftSomeOut);
 std::string WriteLibraryState(const LibraryState& s);
 
 // What a check would change, given the files already downloaded (file -> SHA-256 of its bytes).

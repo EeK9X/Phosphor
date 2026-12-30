@@ -198,7 +198,6 @@ enum { kHitNone = 0, kHitUse, kHitMore, kHitClose, kHitFolder, kHitThumb, kHitGr
 struct Browse {
     BrowseHost* host = nullptr;
     HWND hwnd = nullptr, edit = nullptr;
-    HBRUSH editBrush = nullptr;
     Ui ui;
     int group = -1;              // -1: All
     std::wstring query;
@@ -399,7 +398,7 @@ std::wstring AllText(const Browse& b) {
              L" · " + p.description + L"\r\n";
     }
     if (const int e = Entry(b); e >= 0) t += L"Selected: " + b.host->entries[e].name + L"\r\n";
-    t += b.host->footnote + L"\r\n[Use] [More…] [Close]";
+    t += b.host->footnote + L"\r\n[Use] [More] [Close]";
     return t;
 }
 
@@ -513,6 +512,7 @@ void PaintBrowse(Browse& b, HDC target) {
                    b.keyboard && b.focus == kFUse + i, enabled);
     }
 
+    DimBehindDialog(b.hwnd, dc, c);
     BitBlt(target, 0, 0, c.right, c.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, oldFont);
     SelectObject(dc, oldBmp);
@@ -708,11 +708,15 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COPY: CopyToClipboard(hwnd, AllText(*b)); return 0;
     case WM_CTLCOLOREDIT: {
         HDC edc = (HDC)wp;
-        SetTextColor(edc, Pal().text);
-        SetBkColor(edc, Pal().page);
-        if (!b->editBrush) b->editBrush = CreateSolidBrush(Pal().page);
-        return (LRESULT)b->editBrush;
+        SetTextColor(edc, BehindDialog(hwnd, Pal().text));
+        SetBkColor(edc, BehindDialog(hwnd, Pal().page));
+        SetDCBrushColor(edc, BehindDialog(hwnd, Pal().page));
+        return (LRESULT)GetStockObject(DC_BRUSH);
     }
+    case WM_ENABLE:   // a dialog opened or closed over this window
+        ApplyFrame(hwnd);
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        return 0;
     case WM_COMMAND: {
         if (lp) {   // the search box
             if (HIWORD(wp) == EN_CHANGE) {
@@ -1152,7 +1156,7 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
     Browse b;
     b.host = &host;
     b.buttons[0] = {{}, L"Use", true, kBrowseUse};
-    b.buttons[1] = {{}, L"More…", false, kBrowseMore};
+    b.buttons[1] = {{}, L"More", false, kBrowseMore};
     b.buttons[2] = {{}, L"Close", false, IDCANCEL};
     b.group = startGroup >= 0 && startGroup < (int)host.groups.size() ? startGroup : -1;
     Filter(b);
@@ -1172,6 +1176,7 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
         gp::GdiplusShutdown(gdiplus);
         return -1;
     }
+    host.window = hwnd;
     MakeUi(b.ui, GetDpiForWindow(hwnd));
     ApplyFrame(hwnd);
     b.edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd,
@@ -1202,7 +1207,6 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
     if (ownerShown) SetActiveWindow(owner);
     DestroyWindow(hwnd);
     FreeUi(b.ui);
-    if (b.editBrush) DeleteObject(b.editBrush);
     gp::GdiplusShutdown(gdiplus);
     return ok ? b.result : -1;
 }

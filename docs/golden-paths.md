@@ -7,6 +7,10 @@ adds a feature or fixes a bug adds or changes its line.
 
 - Always: a first start asks how to keep the settings and writes nothing outside the app folder unless you say so. `firstrun_uninstall_test`
 - Always: no text is cut off, on any tab or settings page, at 70, 100 and 150% text size on a 4K screen at 300%. `text_fit_test`
+- Boxes keep 8 pixels between them, dialog text and choices share a left edge, tooltips stay within 20 words and dialogs within 35. `text_fit_test`
+- Controls start in one column right after their names, a switch says On or Off beside it, and buttons in a row are equally wide. `text_fit_test`, `linux_window_test`
+- An open dialog has a clear border and dims the window behind it. `pc_monitor_test`, `linux_window_test`, `tests/windows/dialog_frame_test.ps1`
+- A setting that does nothing right now is hidden: mask, bezel, curve and tray settings show only when they apply. `soft_stripes_test`, `text_fit_test`, `linux_window_test`
 - If a settings copy keeps game profiles on another computer, they come back in Phosphor's own folder and Phosphor says so. `firstrun_uninstall_test`
 - If files named like Windows' DLLs sit next to Phosphor, it still starts and uses Windows' own. `system_dll_test`, `tests/windows/system_dll_test.ps1`
 - After uninstall: Cancel removes nothing, "keep" leaves only the settings, "delete" leaves nothing. `firstrun_uninstall_test`
@@ -21,9 +25,12 @@ adds a feature or fixes a bug adds or changes its line.
 ## The filter in a game
 
 - After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`
+- A game that brings its own Direct3D 12 files (D3D12Core.dll) is filtered too. `dx12_test`
+- A game that has Vulkan's file loaded but draws with OpenGL or Direct3D 11 is filtered. `games_list_test`
 - If a game asks whether the screen can do HDR10 but doesn't use it, the filter stays on. `dx12_test`
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
 - Windows HDR goes on with a game that has HDR on, and off when the game closes, Phosphor closes or Phosphor crashes. HDR the user turned on stays on. `windows_hdr_test`
+- After HDR goes off, colors stay right with "Automatically manage color for apps" on: Phosphor refreshes that setting, never leaves it off, and never touches it where it was off. `windows_hdr_test`
 - The same for a listed video player with HDR on in the video look. A game that needs HDR comes first. `windows_hdr_test`
 - If a game runs in its own HDR, the filter keeps its brightness and colors; if Phosphor can't tell, it leaves the picture alone and asks. Stable leaves it unfiltered. `hdr_game_test`
 - With 480i (Experimental), the lines take turns 60 times a second and the picture keeps its brightness. Slow games get all lines. `interlace_test`
@@ -48,6 +55,7 @@ adds a feature or fixes a bug adds or changes its line.
 
 ## Looks and presets
 
+- Resolution > Custom takes any size within its limits, saves it and refuses the rest. `pc_monitor_test`, `linux_window_test`, unit tests
 - After picking PC monitor and then a TV model, or pressing Undo, Game type is what it was before. `pc_monitor_test`
 - After Reset or Discard on a settings page, only that page changes. `page_reset_test`
 - While a slider is dragged, running games get each step and the window shows it at once. Letting go saves it, and so does Windows shutting down. `slider_drag_test`, unit tests
@@ -59,6 +67,9 @@ adds a feature or fixes a bug adds or changes its line.
 - A preset used in the video look leaves Game type alone. `presets_test`
 - If a pasted or imported preset is damaged, it's refused and nothing is added. `presets_test`
 - If a downloaded preset has the wrong checksum, it's refused. Your own presets are never changed. `preset_library_test`
+- The presets button on the Games tab opens the list, and Use puts the look on the selected game and goes to the CRT filter tab. `preset_library_test`
+- When the library has a new preset, the daily check turns that button blue and adds nothing until you click. `preset_library_test`
+- If you never added a library preset, or turned the daily check off, Phosphor doesn't ask GitHub about presets by itself. `preset_library_test`
 
 ## Videos and browsers
 

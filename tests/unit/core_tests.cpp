@@ -645,7 +645,7 @@ TEST("video players share the [video] look over the video factory settings, apar
     CHECK(!IsVideoPlayer("mpv.exe"));
 }
 
-TEST("a listed player stays unfiltered unless Videos and other apps and the players switch are on") {
+TEST("a listed player stays unfiltered unless the Videos tab and the players switch are on") {
     Write(g_dir / "players.txt", "133000000000000000\tC:\\Players\\mpv.exe\tmpv\n");
     UseIni("[video]\nenabled_at_start=1\n");
     CHECK(!VideoPlayersActive());                          // off by default
@@ -1290,6 +1290,12 @@ TEST("library: plan adds new presets, updates changed ones, leaves removed ones 
     CHECK_EQ(p.removed[0].file, std::string("gone.phosphor"));
 }
 
+TEST("library: presets that need a newer Phosphor are found again after an update") {
+    CHECK_EQ(LibraryVersionToKeep(5, false), 5L);
+    CHECK_EQ(LibraryVersionToKeep(5, true), 4L);
+    CHECK_EQ(LibraryVersionToKeep(1, true), 1L);   // 0 means the library was never used
+}
+
 TEST("library: state reads back what was written, unsafe names dropped") {
     LibraryState s;
     s.version = 12;
@@ -1379,6 +1385,23 @@ TEST("Resolution: TV line counts, then PC modes with their own width") {
     s.sourceLines = 300;   // a line count from phosphor.ini that no choice has
     CHECK_EQ(ResolutionIndex(s, false), -1);
     CHECK(ResolutionText(s, false) == L"300p");
+    // Custom (0.52): whole numbers within what the filter can draw, the width optional.
+    s.interlaced = true;
+    CHECK(ApplyCustomResolution(s, " 448 ", "512"));
+    CHECK_EQ(s.sourceLines, 448);
+    CHECK_EQ(s.sourceWidth, 512);
+    CHECK(!s.interlaced);
+    CHECK_EQ(ResolutionIndex(s, false), -1);
+    CHECK(ResolutionText(s, false) == L"512 \u00d7 448");
+    for (const char* bad : {"", "0", "119", "769", "-240", "24o", "240.5", "99999999999"}) CHECK(!ApplyCustomResolution(s, bad, "512"));
+    for (const char* bad : {"0x", "159", "1281", "-1"}) CHECK(!ApplyCustomResolution(s, "448", bad));
+    CHECK_EQ(s.sourceLines, 448);   // a refused one changes nothing
+    CHECK_EQ(s.sourceWidth, 512);
+    CHECK(ApplyCustomResolution(s, "768", "1280") && ApplyCustomResolution(s, "120", "160"));
+    CHECK(ApplyCustomResolution(s, "256", ""));
+    CHECK(ResolutionText(s, false) == L"256p");
+    CHECK(ApplyCustomResolution(s, "480", ""));   // the same as a choice: that one shows as picked
+    CHECK(ResolutionText(s, false) == L"480p");
     const ResolutionChoice* v = ResolutionChoices(true, &n);   // the video look: TV counts only
     CHECK_EQ(n, 4);
     for (int i = 0; i < n; ++i) CHECK(!v[i].pc);
@@ -1704,7 +1727,7 @@ TEST("Not a game list: names only, any case, no repeats, removable") {
 // ---------------------------------------------------------------- presets and the model's tube and bezel (0.31)
 
 TEST("a preset made without a tube gets its model's tube and bezel when the switch is on") {
-    // EeK 0.30: "Use the model's tube and bezel" did nothing for presets (every starter preset is flat, model_shape=0).
+    // EeK 0.30: "Tube and bezel" did nothing for presets (every starter preset is flat, model_shape=0).
     const PresetRead r = ReadPreset("[preset]\nformat=1\nname=P\n[look]\ncrt_model=2\nmodel_shape=0\nbezel=0\n", "0.31.0");
     CHECK(r.ok());
     Settings s = FactorySettings();

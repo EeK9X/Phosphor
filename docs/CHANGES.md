@@ -5,6 +5,14 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.52.0
+- The filter now works in games that come with their own DirectX 12 file (D3D12Core.dll) and in games that try Vulkan first, then run with OpenGL or DirectX 11. Godot games can be either.
+- Resolution has a Custom choice: type any height from 120 to 768 lines, and a width if you like.
+- The Games tab has one row of buttons. The new one, Browse presets, opens your presets with a picture of each and turns blue when there are new ones to add.
+- The daily check looks for new presets too, once you have added some from the library. Nothing is added until you click.
+- Switches sit right next to their names, settings that do nothing right now are hidden, and dialogs stand out from the window behind them. In Options, "Close to tray" replaces the To tray and Quit buttons.
+- Fixed: after Phosphor turned Windows HDR off, colors could look dull on screens with Windows 11's "Automatically manage color for apps" on.
+
 ## 0.51.0
 - Check for updates is now on the Games tab. It turns blue and says "Update to" when a new version is out.
 - Windows HDR now turns on and off by itself for video players too, when HDR is on in the video look.

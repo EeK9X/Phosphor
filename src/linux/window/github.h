@@ -15,6 +15,7 @@ namespace phosphor::linux_app {
 
 class Github {
 public:
+    static inline QString testServer;   // only the tests set this: "http://127.0.0.1:<port>/" in place of GitHub
     // file: a path on the builds branch. status 0: no connection.
     void Get(const QString& file, std::function<void(int status, const QByteArray& body)> done);
 
@@ -31,6 +32,7 @@ public:
         bool ok = false;
         QString text;                                               // !ok: one line that says why
         long version = 0;
+        bool needsNewer = false;                                    // left some out that need a newer Phosphor
         std::vector<std::pair<std::string, std::string>> files;     // new and changed presets, checked: name, bytes
     };
     void CheckLibrary(std::function<void(const Library&)> done);

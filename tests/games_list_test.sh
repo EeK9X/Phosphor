@@ -7,6 +7,7 @@
 # Part 3: a game that is still open from before an update. A game started after the update gets the filter, and the new
 #   Phosphor leaves the old game's control block alone.
 # Part 4: anti-cheat shows up in a game that has the filter already: the filter stops there.
+# Part 5: games that have vulkan-1.dll loaded but draw with OpenGL or Direct3D 11, as Godot games do on a card without Vulkan.
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -41,7 +42,7 @@ list() { local g; for g in "$@"; do printf '1\t%s\t%s\r\n' "$(win "$OUT/$g")" "$
 listed() { grep -qF "$(win "$OUT/$1")" "$APP/Data/games.txt"; }
 loader() { grep -q "$1" "$APP/Data/vk_loader_settings.json" 2>/dev/null; }
 row() { drive - click 600 $(((206 + 44 * $1 + 22) * 3)) >/dev/null; }   # the list's n-th row (0: Default settings)
-REMOVE="648 $((501 * 3))"
+REMOVE="540 $((546 * 3))"
 printf 'mode=portable\r\nbackup=\r\n' > "$APP/Data/install.ini"
 printf '[app]\r\noled_care=0\r\n[default]\r\nsource_lines=120\r\n' > "$APP/Data/phosphor.ini"
 
@@ -107,4 +108,18 @@ settle "grep -q 'Filter off: this game uses anti-cheat' '$APP/Data/phosphor.log'
 check "anti-cheat in a game that has the filter: the filter stops" "grep -q 'dx11game.exe.*Filter off: this game uses anti-cheat' '$APP/Data/phosphor.log'"
 wine taskkill /f /im dx11game.exe >/dev/null 2>&1
 quit
+
+# ---- part 5: until 0.51.0, vulkan-1.dll alone counted as a Vulkan game, and the filter never went in
+rmdir "$OUT/dx11/BattlEye"
+mkdir "$OUT/gl"; cp build/win/glgame.exe "$OUT/gl/"
+list gl/glgame.exe dx11/dx11game.exe
+for g in gl/glgame.exe dx11/dx11game.exe; do
+    rm -f "$APP/Data/phosphor.log"
+    (cd "$OUT/${g%/*}" && timeout 100 wine "$(win "$OUT/$g")" --frames 1000000 --load vulkan-1.dll --load-early >/dev/null 2>&1 &); sleep 6
+    start 4
+    settle "grep -q '${g#*/}.* ready' '$APP/Data/phosphor.log'"
+    check "${g#*/} with vulkan-1.dll loaded gets the filter" "grep -q '${g#*/}.* ready' '$APP/Data/phosphor.log'"
+    wine taskkill /f /im "${g#*/}" >/dev/null 2>&1
+    quit
+done
 [ $fail = 0 ] && echo "All good" || exit 1

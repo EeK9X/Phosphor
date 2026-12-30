@@ -18,7 +18,7 @@ enum KeyType { kFloat2, kFloat3, kInt, kBool, kKelvin };
 struct LookKey {
     const char* key;
     KeyType type;
-    bool shape;   // tube and bezel: used only with "Use the model's tube and bezel"
+    bool shape;   // tube and bezel: used only with "Tube and bezel"
     float Settings::*f;
     int Settings::*i;
     bool Settings::*b;

@@ -61,7 +61,11 @@ private:
     void RemoveGameDialog();
     void UninstallDialog();
     void PresetsMenu(QPushButton* from);
-    void BrowsePresets();
+    bool BrowsePresets();   // true when a preset was used
+    void FindNewPresets(std::function<void()> done = {});
+    QString PresetsText() const;
+    QPushButton* PresetsButton();
+    void CustomResolution();
     void SavePreset();
     void ImportPreset(const QString& path);
     void ExportPreset(Preset p);   // a copy: a preset shortcut in the game reads the list again meanwhile
@@ -87,6 +91,7 @@ private:
     std::string picked_;          // the game picked in the list, "" for the default settings
     bool steam_ = true;           // "Add a game": Steam or other games
     bool wide_ = true, stack_ = false, pending_ = false, told_ = false;
+    int newPresets_ = 0;          // new or changed presets in the library, until they are added
     int capture_ = -1;            // the shortcut waiting for its new keys
     QString captureNote_;
     bool experimental_ = false, checkAtStart_ = true, checking_ = false, newer_ = false;

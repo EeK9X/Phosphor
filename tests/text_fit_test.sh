@@ -32,7 +32,7 @@ start() {   # $1 log name; the app writes each text it draws there
     LOG="$OUT/$1.log"
     : > "$LOG"
     (cd "$OUT/app" && PHOSPHOR_TEST_TEXT_LOG="Z:$(echo "$LOG" | tr '/' '\\')" wine Phosphor.exe --screenshot-demo videos >/dev/null 2>&1 &)
-    drawn "Filter browsers and Store apps" || { kill $XPID; exit 1; }
+    drawn "Browsers and apps" || { kill $XPID; exit 1; }
 }
 quit() {
     wine taskkill /f /im Phosphor.exe >/dev/null 2>&1
@@ -48,9 +48,9 @@ settled() {   # waits until the page is drawn to the end: no new text for a seco
     local n=-1 now
     for _ in $(seq 30); do now=$(wc -l < "$LOG"); [ "$now" = "$n" ] && return; n=$now; sleep 1; done
 }
-fits() {   # $1 name, $2 what counts as cut off (default: also a line that ends in an ellipsis), $3 texts expected at least
+fits() {   # $1 name, $2 what counts as cut off (default: also a line that ends in an ellipsis), $3 texts expected at least; layout faults always count
     settled
-    check "$1: every text fits ($(wc -l < "$LOG") texts)" "[ \$(wc -l < '$LOG') -gt ${3:-100} ] && ! grep -E '^(${2:-CUT|DOTS}) ' '$LOG' | sed 's/^/    /' | grep ."
+    check "$1: every text fits ($(wc -l < "$LOG") texts)" "[ \$(wc -l < '$LOG') -gt ${3:-100} ] && ! grep -E '^(${2:-CUT|DOTS}|LAYOUT) ' '$LOG' | sed 's/^/    /' | grep ."
 }
 ini() { printf "[app]\r\ntext_size=$SIZE\r\nvideos=1\r\n$1" > "$OUT/app/Data/phosphor.ini"; }
 
@@ -60,16 +60,20 @@ for SIZE in ${SIZES:-100 70 150}; do
     ini "not_games=${names%, }\r\n"
     start "size-$SIZE"
     click 168 66;   drawn "Your games"
-    click 1265 66;  drawn "Check once a day at startup"
+    click 1265 66;  drawn "Check at startup"
     click 400 858;  drawn "MinHook"
     [ $SIZE = 100 ] && shot 1-about
     click 1008 66;  drawn "OLED pixel shift"
     # Programs that aren't games: the dialog has room for 12 and says there are more (0.31 review).
-    click 780 846
+    click 780 633
     text=$(drive Phosphor expect "Programs that aren't games" 1)
     check "text size $SIZE%: the Not a game list says when it shows only 12 of them" "echo \"\$text\" | grep -q 'Showing 12 of 14'"
+    # Start in the tray shows only while Start with Windows is on.
+    click 588 873;  drawn "Start in the tray"
+    click 588 873
     click 714 66;   drawn "Resolution"
-    for page in "1166 Mask strength" "1361 Edge ringing" "1555 White point" "1749 Screen curve" "1944 Picture size"; do
+    click 510 1548   # the model's tube and bezel: shows the settings that need a curve or a bezel
+    for page in "1166 Mask strength" "1361 Edge ringing" "1555 White point" "1749 Curve shape" "1944 Picture size"; do
         click "${page%% *}" 408
         drawn "${page#* }"
     done
@@ -96,5 +100,29 @@ for SIZE in ${SIZES:-100 70 150}; do
     fi
     quit
 done
+
+# The dialogs a person meets first and last, and those with text boxes or rows to click.
+dialog() {   # $1 name, $2 text to wait for, $3 button
+    drive Phosphor expect "$2" "$3" > "$OUT/dialog.txt"
+    check "the $1 dialog opens" "grep -qF \"$2\" '$OUT/dialog.txt'"
+}
+plain() { (cd "$OUT/app" && PHOSPHOR_TEST_TEXT_LOG="Z:$(echo "$LOG" | tr '/' '\\\\')" wine Phosphor.exe "$@" >/dev/null 2>&1 &); }
+LOG="$OUT/dialogs.log"; : > "$LOG"
+rm -rf "$OUT/app/Data"
+plain
+dialog "first start" "How should Phosphor keep its settings?" 101
+dialog "settings copy" "Keep a copy of your settings?" 300
+drawn "Your games"
+click 714 66
+drive - send 9100 >/dev/null
+dialog "Save preset" "Save preset" 2
+click 1668 579
+drive - pick 8 >/dev/null
+dialog "Custom resolution" "Custom resolution" 442
+quit
+plain --uninstall
+dialog Uninstall "Uninstall Phosphor?" 2
+fits "the first start, Save preset, Custom resolution and Uninstall dialogs" CUT 30
+quit
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail
