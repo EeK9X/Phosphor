@@ -1,12 +1,14 @@
 // Test stand-in for a Direct3D 12 game. Runs under Wine (vkd3d on lavapipe) or on Windows.
 //   dx12game.exe [--frames N] [--load PATH --load-at N] [--resize-at N] [--format unorm|bgra|rgb10|fp16]
-//                [--status-out FILE] [--hold-at N] [--load-early] [--ask-hdr-at N] [--hdr10-at N]
+//                [--status-out FILE] [--hold-at N] [--load-early] [--ask-hdr-at N] [--hdr10-at N] [--own-runtime]
 // Draws color bars and a white box with clears, presents with Present(1, 0) on a flip-discard swap chain.
 // --load loads a DLL after N frames, the way Phosphor.exe injects phosphor_dx.dll into a running game.
 // --load-early loads it before the swap chain exists (Phosphor then sees the swap chain being made).
 // --resize-at calls ResizeBuffers mid-run (fails if anything still holds the old back buffers).
 // --ask-hdr-at N asks whether the swap chain could show HDR10, as many games do, without turning HDR on.
 // --hdr10-at N says that the picture is HDR10, as a game that turns its own HDR on does.
+// --own-runtime draws the way a game with a Direct3D 12 runtime of its own does (D3D12Core.dll next to a Godot game):
+// its queues run ExecuteCommandLists at another address than those of a device made with Windows' own runtime.
 // --hold-at N stops drawing new content at frame N and re-presents (so a screenshot sees a steady picture).
 // At the end it writes the Phosphor status block (if any) and the results to --status-out.
 
@@ -20,6 +22,7 @@
 #include <string>
 
 #include "../src/layer/status.h"
+#include "MinHook.h"
 #include "game_status.h"
 
 namespace {
@@ -115,12 +118,43 @@ void Pump() {
     }
 }
 
+// A stand-in for a second runtime: this device and its queues get function tables of their own, and in the queues'
+// table ExecuteCommandLists is a copy of the real one that a hook on the real one doesn't see.
+template <int Slot>
+void* OwnTable(void* object, void* replacement) {
+    static void* table[100];
+    void**& current = *(void***)object;
+    void* old = current[Slot];
+    std::memcpy(table, current, sizeof(table));
+    table[Slot] = replacement;
+    current = table;
+    return old;
+}
+
+using CreateQueueFn = HRESULT(STDMETHODCALLTYPE*)(ID3D12Device*, const D3D12_COMMAND_QUEUE_DESC*, REFIID, void**);
+CreateQueueFn g_createQueue = nullptr;
+void* g_ownExecute = nullptr;
+
+HRESULT STDMETHODCALLTYPE OwnCreateQueue(ID3D12Device* device, const D3D12_COMMAND_QUEUE_DESC* desc, REFIID iid, void** out) {
+    const HRESULT hr = g_createQueue(device, desc, iid, out);
+    if (SUCCEEDED(hr)) OwnTable<10>(*out, g_ownExecute);
+    return hr;
+}
+
+void UseOwnRuntime(ID3D12Device* device, ID3D12CommandQueue* queue) {
+    void* real = (*(void***)queue)[10];   // MinHook copies the function's start to make a hook; the hook itself stays off
+    if (MH_Initialize() != MH_OK || MH_CreateHook(real, real, &g_ownExecute) != MH_OK) Fail("own ExecuteCommandLists", E_FAIL);
+    OwnTable<10>(queue, g_ownExecute);
+    g_createQueue = (CreateQueueFn)OwnTable<8>(device, (void*)&OwnCreateQueue);
+    std::fprintf(g_out, "own runtime\n");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, askHdrAt = -1, hdr10At = -1;
     std::string load, statusOut;
-    bool early = false;
+    bool early = false, ownRuntime = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
@@ -133,6 +167,7 @@ int main(int argc, char** argv) {
         else if (k == "--hold-at") holdAt = std::atoi(next().c_str());
         else if (k == "--status-out") statusOut = next();
         else if (k == "--load-early") early = true;
+        else if (k == "--own-runtime") ownRuntime = true;
         else if (k == "--format") {
             std::string f = next();
             g_format = f == "bgra" ? DXGI_FORMAT_B8G8R8A8_UNORM : f == "rgb10" ? DXGI_FORMAT_R10G10B10A2_UNORM
@@ -179,6 +214,7 @@ int main(int argc, char** argv) {
     if (FAILED(hr)) Fail("CreateSwapChainForHwnd", hr);
     sc1->QueryInterface(__uuidof(IDXGISwapChain3), (void**)&g_swap);
     sc1->Release();
+    if (ownRuntime) UseOwnRuntime(g_device, g_queue);
 
     D3D12_DESCRIPTOR_HEAP_DESC hd{};
     hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;

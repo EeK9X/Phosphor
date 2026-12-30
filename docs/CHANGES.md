@@ -5,6 +5,10 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.51.1
+- The filter now works in games that come with their own DirectX 12 files (D3D12Core.dll). Some Godot games do.
+- It also works in games that try Vulkan first and then run with OpenGL or DirectX 11. Phosphor used to stay out of those.
+
 ## 0.51.0
 - Check for updates is now on the Games tab. It turns blue and says "Update to" when a new version is out.
 - Windows HDR now turns on and off by itself for video players too, when HDR is on in the video look.

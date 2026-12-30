@@ -1179,9 +1179,11 @@ void ScanPlayers() {
 
 void StartDx(const ProcInfo& p) {
     const std::wstring& module = p.is32bit ? g_dxModule32 : g_dxModule;
-    // The loader brings the layer. A game that also has Direct3D 12 gets the module too: it stands aside when the
-    // layer is in the game (an NVIDIA Vulkan game presents through DXGI), and filters the game otherwise.
-    if (p.vulkan && !p.d3d12 && !p.is32bit) return;
+    // The loader brings the layer. A game with Windows' Direct3D or OpenGL too gets the module as well: vulkan-1.dll may be
+    // left from a try at Vulkan (Godot goes on to Direct3D 12 or OpenGL when the card has no Vulkan). The module stands
+    // aside when the layer is in the game, and idles in one that shows its picture with Vulkan alone.
+    const bool other = p.d3d12 || p.opengl || (!p.wrapper && (p.d3d11 || p.d3d10 || p.d3d9));
+    if (p.vulkan && !other && !p.is32bit) return;
     if (DxEntry* e = FindDx(p))
         if (e->state == DxState::Loading || e->state == DxState::Loaded) return;
     DxEntry entry;

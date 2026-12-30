@@ -58,6 +58,7 @@ run bgra --frames 240 --format bgra --load phosphor_dx.dll --load-at 10   # as m
 run early --frames 120 --load phosphor_dx.dll --load-early
 run rgb10 --frames 120 --format rgb10 --load phosphor_dx.dll --load-early
 run fp16 --frames 120 --format fp16 --load phosphor_dx.dll --load-at 10
+run ownlate --frames 240 --own-runtime --load phosphor_dx.dll --load-at 60
 run askhdr --frames 240 --load phosphor_dx.dll --load-early --ask-hdr-at 60   # filtered to the end
 
 # Rows 0..359 hold the color bars; x=1200 is the gray bar. With 120 source lines on 720 output lines each line is 6 pixels high:
@@ -68,6 +69,8 @@ check "filtered picture has scanlines" "awk 'BEGIN{exit !($(spread filtered) > 0
 check "status block reports Direct3D 12, filtered" "grep -q 'output 1 api 2' '$OUT/late.txt'"
 check "ResizeBuffers works with the filter loaded" "grep -q 'resize at frame 150: hr=0x00000000' '$OUT/resize.txt' && grep -q 'present failures 0' '$OUT/resize.txt'"
 check "swap chains made after loading are filtered (exact queue)" "grep -q 'output 1 api 2' '$OUT/early.txt'"
+# Before 0.51.1 the filter watched only Windows' own Direct3D 12, so these games never got it.
+check "a game with a Direct3D 12 runtime of its own is filtered" "grep -q 'own runtime' '$OUT/ownlate.txt' && grep -q 'output 1 api 2' '$OUT/ownlate.txt' && grep -q 'present failures 0' '$OUT/ownlate.txt'"
 check "10-bit SDR swap chains are filtered" "grep -q 'output 1 api 2' '$OUT/rgb10.txt'"
 check "BGRA swap chains are filtered" "grep -q 'output 1 api 2' '$OUT/bgra.txt'"
 # Before 0.25 a game that only asked whether HDR10 works counted as an HDR game, and the filter stepped aside.

@@ -21,6 +21,8 @@ adds a feature or fixes a bug adds or changes its line.
 ## The filter in a game
 
 - After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`
+- A game that brings its own Direct3D 12 files (Godot and others) is filtered too. `dx12_test`
+- A game that has Vulkan's file loaded but draws with OpenGL or Direct3D 11 is filtered. `games_list_test`
 - If a game asks whether the screen can do HDR10 but doesn't use it, the filter stays on. `dx12_test`
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
 - Windows HDR goes on with a game that has HDR on, and off when the game closes, Phosphor closes or Phosphor crashes. HDR the user turned on stays on. `windows_hdr_test`
