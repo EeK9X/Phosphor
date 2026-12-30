@@ -106,6 +106,8 @@ struct RetryGate {
 };
 void NoteFailure(RetryGate& gate, const char* what);
 bool ShouldRetry(RetryGate& gate);
+// True once a frame has come by in this process.
+bool FramesSeen();
 
 // "Auto" picture shape (Settings::aspect == kShapeAuto): finds black bars around the picture (a 4:3 video in a
 // 16:9 player, a widescreen film letterboxed in a 16:9 frame), so the line grid covers the picture, not the bars.

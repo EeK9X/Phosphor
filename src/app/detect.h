@@ -34,6 +34,7 @@ struct ProcInfo {
     bool dxModule = false;       // Phosphor's Direct3D/OpenGL module (phosphor_dx.dll or phosphor_dx32.dll) is already in the game
     bool is32bit = false;
     bool fullscreen = false;     // window covers its whole monitor
+    bool small = false;          // only a window smaller than AppSized() was found: a game only if Phosphor is on for it
     uint64_t created = 0;        // process start, FILETIME
     std::wstring core;           // 0.38: the libretro core RetroArch has loaded ("genesis_plus_gx"), or empty
     std::wstring antiCheat;      // anti-cheat found, or empty
@@ -61,5 +62,9 @@ std::wstring ScreenTextFixNote(bool running, bool gameFullscreen);
 
 // A window that is a plausible game window (visible, top-level, not a tool window, not cloaked, not tiny).
 bool IsAppWindow(HWND w);
+// Big enough for a game nobody has said is one (320 x 200, or minimized). A listed game may be smaller.
+bool AppSized(HWND w);
+// The process's app window, a big enough one first.
+HWND MainWindowOf(DWORD pid);
 
 }  // namespace phosphor

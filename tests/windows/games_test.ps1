@@ -1,0 +1,61 @@
+# The whole app with stand-in games on real Windows: Phosphor.exe finds each listed game as it comes to the front and the
+# filter draws in it. Wine can't show these: its shader compiler accepts names Microsoft's refuses (until 0.52.0 no
+# Direct3D 9 game was filtered on Windows, and every Wine test passed), and it sends no foreground events.
+# games_test.ps1 <folder with app\ (Phosphor), games\ (stand-in games) and sm3check.exe>
+param([string]$dir = 'screen')
+$ErrorActionPreference = 'Stop'
+$dir = (Resolve-Path $dir).Path
+$env:PHOSPHOR_TEST_NO_AUTO_CHECK = '1'
+$script:fail = 0
+function Check($what, $ok) { if ($ok) { "PASS $what" } else { "FAIL $what"; $script:fail = 1 } }
+function Run($exe, $arguments) {
+    $s = New-Object Diagnostics.ProcessStartInfo $exe, $arguments
+    $s.UseShellExecute = $false
+    $s.WorkingDirectory = Split-Path $exe
+    [Diagnostics.Process]::Start($s)
+}
+
+$sm3 = & "$dir\sm3check.exe" | Out-String
+$sm3
+Check "Direct3D 9 shaders: Microsoft's compiler takes every variant" ($sm3 -match 'ps_3_0 ok' -and $sm3 -notmatch 'ps_3_0 refused')
+Check "Direct3D 9 shaders draw the same picture as the others" ($sm3 -match '(?m)^PASS' -and $sm3 -notmatch '(?m)^FAIL')
+
+$root = "$dir\games-test"
+Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+$app = "$root\Phosphor"
+New-Item -ItemType Directory "$app\Data" -Force | Out-Null
+Copy-Item "$dir\app\*" $app -Recurse -Force
+[IO.File]::WriteAllText("$app\Data\install.ini", "mode=portable`r`nbackup=`r`n")
+[IO.File]::WriteAllText("$app\Data\phosphor.ini", "[default]`r`nsource_lines=60`r`n")
+# name, stand-in game, arguments
+$games = @(
+    @('nine32', 'x86\dx9game.exe', ''), @('nine64', 'dx9game.exe', ''), @('nineex', 'x86\dx9game.exe', '--ex'),
+    @('full', 'x86\dx9game.exe', '--size 1024 768 --fullscreen'), @('small', 'dx9game.exe', '--size 240 160'))
+$list = ''
+foreach ($g in $games + , @('first', 'dx9game.exe', '')) {
+    New-Item -ItemType Directory "$root\$($g[0])" | Out-Null
+    Copy-Item "$dir\games\$($g[1])" "$root\$($g[0])\$($g[0]).exe"
+    $list += "130000000000000000`t$root\$($g[0])\$($g[0]).exe`t$($g[0])`r`n"
+}
+[IO.File]::WriteAllText("$app\Data\games.txt", $list)
+function Report($name) { Get-Content "$root\$name\out.txt" -Raw -ErrorAction SilentlyContinue }
+
+$phosphor = Run "$app\Phosphor.exe" ''
+Start-Sleep 5
+foreach ($g in $games) {
+    $p = Run "$root\$($g[0])\$($g[0]).exe" "--seconds 12 --status-out out.txt $($g[2])"
+    if (!$p.WaitForExit(60000)) { $p.Kill() }
+    $r = Report $g[0]
+    $r
+    Check "Direct3D 9 game filtered: $($g[0])" ($r -match 'output 1 api 6')
+}
+# A second listed game comes to the front while the first is still open with its filter
+$first = Run "$root\first\first.exe" '--seconds 40 --status-out out.txt'
+Start-Sleep 8
+$second = Run "$root\nine64\nine64.exe" '--seconds 14 --status-out second.txt'
+if (!$second.WaitForExit(60000)) { $second.Kill() }
+Check "a second listed game gets the filter too" ((Get-Content "$root\nine64\second.txt" -Raw) -match 'output 1 api 6')
+if (!$first.HasExited) { $first.Kill() }
+$phosphor.Kill()
+Get-Content "$app\Data\phosphor.log"
+exit $script:fail

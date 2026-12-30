@@ -32,11 +32,14 @@ BOOL CALLBACK EnumProc(HWND w, LPARAM lp) {
     DWORD pid = 0;
     GetWindowThreadProcessId(w, &pid);
     if (pid == 0 || pid == ctx->self) return TRUE;
-    for (const auto& p : *ctx->out)
-        if (p.pid == pid) return TRUE;
+    const bool small = !AppSized(w);
+    for (auto& p : *ctx->out)
+        if (p.pid == pid) {
+            if (p.small && !small) InspectProcess(pid, w, p);
+            return TRUE;
+        }
     ProcInfo info;
-    if (!InspectProcess(pid, w, info)) return TRUE;
-    ctx->out->push_back(info);
+    if (InspectProcess(pid, w, info)) ctx->out->push_back(info);
     return TRUE;
 }
 
@@ -78,16 +81,34 @@ bool IsAppWindow(HWND w) {
     if (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) return false;
     BOOL cloaked = FALSE;
     if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
-    RECT r;
-    if (!GetWindowRect(w, &r)) return false;
-    if (!IsIconic(w) && (r.right - r.left < 320 || r.bottom - r.top < 200)) return false;
     return true;
+}
+
+bool AppSized(HWND w) {
+    RECT r;
+    return IsIconic(w) || (GetWindowRect(w, &r) && r.right - r.left >= 320 && r.bottom - r.top >= 200);
+}
+
+HWND MainWindowOf(DWORD pid) {
+    struct Ctx { DWORD pid; HWND found; } ctx{pid, nullptr};
+    EnumWindows(
+        [](HWND w, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<Ctx*>(lp);
+            DWORD p = 0;
+            GetWindowThreadProcessId(w, &p);
+            if (p != c->pid || !IsAppWindow(w)) return TRUE;
+            if (!c->found || AppSized(w)) c->found = w;
+            return !AppSized(w);
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+    return ctx.found;
 }
 
 bool InspectProcess(DWORD pid, HWND window, ProcInfo& out) {
     out = ProcInfo{};
     out.pid = pid;
     out.window = window;
+    out.small = window && !AppSized(window);
     if (window) {
         wchar_t title[256] = {};
         GetWindowTextW(window, title, 256);

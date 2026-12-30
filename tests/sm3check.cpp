@@ -91,7 +91,8 @@ ID3D11DeviceContext* gCtx;
 ID3DBlob* Compile(const std::string& src, const char* target, const D3D_SHADER_MACRO* defines) {
     ID3DBlob* code = nullptr;
     ID3DBlob* errors = nullptr;
-    HRESULT hr = D3DCompile(src.data(), src.size(), "shader", defines, nullptr, "main", target, 0, 0, &code, &errors);
+    HRESULT hr = D3DCompile(src.data(), src.size(), "shader", defines, nullptr, "main", target,
+                            D3DCOMPILE_ENABLE_BACKWARDS_COMPATIBILITY, 0, &code, &errors);   // tex2Dlod in the SM3 passes
     if (FAILED(hr)) {
         std::printf("FAIL compile %s failed 0x%08lx: %.*s\n", target, (unsigned long)hr,
                     errors ? (int)errors->GetBufferSize() : 0, errors ? (const char*)errors->GetBufferPointer() : "");

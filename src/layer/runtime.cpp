@@ -587,6 +587,8 @@ void NoteFailure(RetryGate& gate, const char* what) {
     Log("%s; frames pass through for now. Phosphor tries again by itself, or press the reload shortcut.", what);
 }
 
+bool FramesSeen() { return gState.presents.load() > 0; }
+
 bool ShouldRetry(RetryGate& gate) {
     if (gate.epoch != gState.rebuildEpoch) {
         gate.tries = 0;

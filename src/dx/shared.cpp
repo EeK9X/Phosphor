@@ -28,14 +28,45 @@ VSOut main(uint id : SV_VertexID) {
 }
 )";
 
+namespace {
+using SwapchainsFn = unsigned(*)();
+std::atomic<SwapchainsFn> gLayerSwapchains{nullptr};
+
+// Finds the layer once it is in the game, and keeps it there: it's asked again at every present.
+SwapchainsFn LayerSwapchains() {
+    SwapchainsFn fn = gLayerSwapchains.load(std::memory_order_acquire);
+    if (fn) return fn;
+    HMODULE layer = GetModuleHandleW(L"phosphor_layer.dll");
+    if (!layer || !(fn = (SwapchainsFn)GetProcAddress(layer, "PhosphorLayerSwapchains")) ||
+        !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)fn, &layer))
+        return nullptr;
+    gLayerSwapchains.store(fn, std::memory_order_release);
+    return fn;
+}
+}  // namespace
+
+bool VulkanLayerDraws() {
+    const SwapchainsFn fn = LayerSwapchains();
+    return fn && fn() > 0;
+}
+
 bool VulkanLayerActive() {
-    static std::atomic<bool> active{false};
-    if (active.load(std::memory_order_relaxed)) return true;
-    if (!GetModuleHandleW(L"phosphor_layer.dll")) return false;
-    active.store(true, std::memory_order_relaxed);
-    Log("Phosphor's Vulkan layer is in this game (DXVK or similar): it filters the picture; the Direct3D/OpenGL "
-        "passes stand aside.");
-    return true;
+    static std::atomic<ULONGLONG> waitUntil{0};
+    static std::atomic<int> said{0};
+    if (!LayerSwapchains()) return false;
+    if (VulkanLayerDraws()) {
+        if (said.exchange(1) != 1)
+            Log("Phosphor's Vulkan layer is in this game (DXVK or similar): it filters the picture; the Direct3D/OpenGL "
+                "passes stand aside.");
+        return true;
+    }
+    // Vulkan is set up but shows nothing. DXVK makes its swap chain after the game's first presents, so give it time.
+    ULONGLONG none = 0;
+    const ULONGLONG now = GetTickCount64();
+    waitUntil.compare_exchange_strong(none, now + 3000);
+    if (now < waitUntil.load()) return true;
+    if (said.exchange(2) != 2) Log("This game set Vulkan up but doesn't draw with it: the Direct3D/OpenGL passes filter it.");
+    return false;
 }
 
 bool CompileHlsl(const char* src, size_t len, const char* target, std::vector<char>& out, const char* api,

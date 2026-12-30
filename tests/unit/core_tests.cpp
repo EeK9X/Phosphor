@@ -1712,7 +1712,8 @@ TEST("the game shown follows the program in front unless a game Phosphor is on r
     CHECK(FollowForeground(1, 2));
     CHECK(FollowForeground(0, 1));
     CHECK(!FollowForeground(3, 2));   // a listed game stays shown
-    CHECK(!FollowForeground(4, 3));
+    CHECK(!FollowForeground(4, 2));
+    CHECK(FollowForeground(4, 3));    // a second listed game, the first still open with its filter: it gets the filter too
     CHECK(FollowForeground(3, 3));    // another listed game comes up
     CHECK(!FollowForeground(1, 0));   // never a non-game
 }

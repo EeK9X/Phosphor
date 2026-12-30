@@ -212,7 +212,7 @@ int GameScore(const GameFacts& f) {
 
 bool FollowForeground(int shownScore, int newScore) {
     if (newScore <= 0) return false;
-    return shownScore < 3 || newScore >= shownScore;
+    return shownScore < 3 || newScore >= 3;
 }
 
 }  // namespace phosphor

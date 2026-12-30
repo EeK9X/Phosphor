@@ -1085,6 +1085,9 @@ bool Filterable(DeviceData* d, VkFormat f, VkFormatFeatureFlags need) {
     return (fp.optimalTilingFeatures & need) == need;
 }
 
+// How many swapchains this process has made. phosphor_dx.dll asks: above zero, the picture is the layer's to filter.
+std::atomic<unsigned> gSwapchainsMade{0};
+
 VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateSwapchainKHR(VkDevice device, const VkSwapchainCreateInfoKHR* ci,
                                                            const VkAllocationCallbacks* alloc, VkSwapchainKHR* out) {
     DeviceData* d = GetDevice(Key(device));
@@ -1128,6 +1131,7 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateSwapchainKHR(VkDevice device, cons
             (int)ci->imageFormat, (int)ci->imageColorSpace, (int)ci->presentMode);
     }
 
+    ++gSwapchainsMade;   // before the call: a driver may make a DXGI swap chain inside it
     VkResult r = d->CreateSwapchainKHR(device, &mod, alloc, out);
     if (r != VK_SUCCESS && s->usable && ci->oldSwapchain == VK_NULL_HANDLE) {
         // Retry with the game's own request, unfiltered. Not possible with an old swapchain: the failed call retired it.
@@ -1135,6 +1139,7 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateSwapchainKHR(VkDevice device, cons
         r = d->CreateSwapchainKHR(device, ci, alloc, out);
     }
     if (r != VK_SUCCESS) {
+        --gSwapchainsMade;
         delete s;
         return r;
     }
@@ -1270,6 +1275,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL Phosphor_GetInstanceProcAddr(VkInstance
 }
 
 }  // namespace
+
+PHOSPHOR_EXPORT unsigned PhosphorLayerSwapchains() { return gSwapchainsMade; }
 
 PHOSPHOR_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVersion(VkNegotiateLayerInterface* v) {
     if (!v || v->sType != LAYER_NEGOTIATE_INTERFACE_STRUCT) return VK_ERROR_INITIALIZATION_FAILED;

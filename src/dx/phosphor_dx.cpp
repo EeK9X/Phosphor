@@ -20,6 +20,7 @@
 #include <d3d11.h>
 #include <d3d12.h>
 #include <d3dcompiler.h>
+#include <psapi.h>
 
 #include <atomic>
 #include <cstring>
@@ -259,7 +260,7 @@ Chain* GetChain(IDXGISwapChain* swap, ID3D12CommandQueue* queue = nullptr, bool 
     c->swap = swap;
     c->color.known = fresh;
     ID3D12Device* device = nullptr;
-    if (GetModuleHandleW(L"phosphor_layer.dll")) {
+    if (VulkanLayerDraws()) {
         // A Vulkan game with Phosphor's layer: its driver may present through DXGI underneath. The layer already
         // filters it, so this swap chain is left alone (no double filter).
         static bool logged = false;
@@ -275,7 +276,7 @@ Chain* GetChain(IDXGISwapChain* swap, ID3D12CommandQueue* queue = nullptr, bool 
             c->device = device;
         }
     }
-    if (c->api == Api::None && !GetModuleHandleW(L"phosphor_layer.dll")) {
+    if (c->api == Api::None && !VulkanLayerDraws()) {
         IUnknown* unknown = nullptr;
         if (SUCCEEDED(swap->GetDevice(__uuidof(IUnknown), (void**)&unknown)) && unknown) {
             // Some runtimes hand out the queue rather than the device.
@@ -1303,10 +1304,38 @@ void StartLoaded() {
         if (GetModuleHandleW(name)) Start((LPVOID)(INT_PTR)WhichFor(name, wcslen(name)));
 }
 
+// For phosphor.log when no picture has come by: which graphics DLLs the game uses, and whether they are Windows' own
+// (ReShade, DXVK and others put theirs in the game's folder).
+void LogNoFrames() {
+    wchar_t windows[MAX_PATH] = {};
+    const UINT n = GetWindowsDirectoryW(windows, MAX_PATH);
+    std::string found;
+    HMODULE mods[1024];
+    DWORD bytes = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), mods, sizeof(mods), &bytes)) return;
+    for (DWORD i = 0; i < std::min<DWORD>(bytes, sizeof(mods)) / sizeof(HMODULE); ++i) {
+        wchar_t path[MAX_PATH] = {};
+        if (!GetModuleFileNameW(mods[i], path, MAX_PATH)) continue;
+        const wchar_t* slash = wcsrchr(path, L'\\');
+        const wchar_t* name = slash ? slash + 1 : path;
+        for (const wchar_t* known : {L"d3d12.dll", L"d3d11.dll", L"d3d10.dll", L"d3d10_1.dll", L"d3d9.dll", L"d3d8.dll", L"ddraw.dll",
+                                     L"dxgi.dll", L"opengl32.dll", L"vulkan-1.dll", L"phosphor_layer.dll", L"libEGL.dll"}) {
+            if (_wcsicmp(name, known)) continue;
+            char item[80];
+            std::snprintf(item, sizeof(item), "%s%ls%s", found.empty() ? "" : ", ", known,
+                          n && _wcsnicmp(path, windows, n) == 0 ? "" : " (not Windows' own)");
+            found += item;
+        }
+    }
+    Log("No picture from this game yet. Graphics files in it: %s.", found.empty() ? "none" : found.c_str());
+}
+
 DWORD WINAPI Attach(LPVOID) {
     StartLoaded();
     auto reg = (RegisterFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
     if (reg && reg(0, OnDllLoaded, nullptr, &gCookie) == 0) StartLoaded();   // anything that loaded in between
+    Sleep(15000);
+    if (!rt::FramesSeen() && !VulkanLayerDraws()) LogNoFrames();
     return 0;
 }
 

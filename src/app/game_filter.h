@@ -55,8 +55,9 @@ struct GameFacts {
 };
 int GameScore(const GameFacts& f);
 
-// The game shown changes to the program that came to the front when it is at least as likely a game, or when the
-// game shown is not on (score below 3): so Alt+Tab from one unlisted program to another follows the person.
+// The game shown changes to the program that came to the front when Phosphor is on for that program (score 3 and up),
+// even if a game with the filter is still open behind it, or when the game shown is not on: so Alt+Tab from one
+// unlisted program to another follows the person.
 bool FollowForeground(int shownScore, int newScore);
 
 }  // namespace phosphor
