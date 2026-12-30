@@ -65,8 +65,8 @@ LineAnswer LineFinder::Answer() const {
     const int top = (int)power_.size() - 1;
     auto at = [&](int n) { return n < 8 || n > top ? 0.0 : std::sqrt(power_[n] / total_); };
     auto peak = [&](int n) {
-        for (int d = -3; d <= 3; ++d)
-            if (at(n + d) > at(n)) return false;
+        for (int d = 1; d <= 3; ++d)   // not 0: 32-bit code may round the same value twice, once each way
+            if (at(n + d) > at(n) || at(n - d) > at(n)) return false;
         return true;
     };
     double best = 0, low = 0;

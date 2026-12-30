@@ -13,7 +13,12 @@ x86_64-w64-mingw32-g++-posix $FLAGS -municode tests/unit/app_tests.cpp src/app/g
     src/app/game_filter.cpp src/app/inject.cpp src/app/install.cpp src/app/windows_hdr.cpp src/app/dialog.cpp src/app/update.cpp src/common/settings.cpp src/common/look.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp -o "$OUT/app_tests.exe" \
     -static -static-libgcc -static-libstdc++ -lgdiplus -lgdi32 -ldwmapi -lcomdlg32 -lversion -lpsapi -lole32 -lshell32 -luuid \
     -lcomctl32 -lwinhttp -lcrypt32 -lbcrypt -ldxgi
+FIND="tests/unit/find_tests.cpp src/layer/line_finder.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
+g++ $FLAGS $FIND src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/app/anticheat.cpp -o "$OUT/find_tests" -lpthread -ldl
+i686-w64-mingw32-g++-posix ${FLAGS/-O1/-O2} $FIND src/app/anticheat.cpp -o "$OUT/find_tests32.exe" -static -static-libgcc -static-libstdc++ -lole32 -lshell32 -luuid -lversion -lpsapi
 fail=0
 echo "--- core_tests (Linux)"; "$OUT/core_tests" || fail=1
 echo "--- app_tests (Wine)"; WINEDEBUG=-all wine "$OUT/app_tests.exe" | tr -d '\r'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+echo "--- find_tests (Linux)"; "$OUT/find_tests" || fail=1
+echo "--- find_tests (32-bit, Wine)"; WINEDEBUG=-all wine "$OUT/find_tests32.exe" | tr -d '\r'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 exit $fail
