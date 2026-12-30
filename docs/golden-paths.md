@@ -28,6 +28,7 @@ adds a feature or fixes a bug adds or changes its line.
 - If a game asks whether the screen can do HDR10 but doesn't use it, the filter stays on. `dx12_test`
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
 - Windows HDR goes on with a game that has HDR on, and off when the game closes, Phosphor closes or Phosphor crashes. HDR the user turned on stays on. `windows_hdr_test`
+- After HDR goes off, colors stay right with "Automatically manage color for apps" on: Phosphor refreshes that setting, never leaves it off, and never touches it where it was off. `windows_hdr_test`
 - The same for a listed video player with HDR on in the video look. A game that needs HDR comes first. `windows_hdr_test`
 - If a game runs in its own HDR, the filter keeps its brightness and colors; if Phosphor can't tell, it leaves the picture alone and asks. Stable leaves it unfiltered. `hdr_game_test`
 - With 480i (Experimental), the lines take turns 60 times a second and the picture keeps its brightness. Slow games get all lines. `interlace_test`

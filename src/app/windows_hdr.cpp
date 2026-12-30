@@ -20,37 +20,76 @@ std::wstring TestScreen() {
     return f;
 }
 std::wstring MonitorDeviceName(HMONITOR) { return L"\\\\?\\DISPLAY#TEST#1"; }
-bool WindowsHdrOn(HMONITOR) {
+bool WindowsHdrSupported(HMONITOR) { return !TestScreen().empty(); }
+namespace {
+// "<file>.color" is "Automatically manage color for apps" ("on" or "off"; no file: Windows older than 24H2).
+// "<file>.log" gets every change in order. While "<file>.color.refuse" exists, turning that setting on is refused.
+// While "<file>.late" exists, a change shows only 700 ms after it was accepted.
+bool Exists(const wchar_t* suffix) { return GetFileAttributesW((TestScreen() + suffix).c_str()) != INVALID_FILE_ATTRIBUTES; }
+bool FileSaysOn(const std::wstring& file) {
     char text[8] = {};
-    if (FILE* f = _wfopen(TestScreen().c_str(), L"r")) {
+    if (FILE* f = _wfopen(file.c_str(), L"r")) {
         std::fgets(text, sizeof(text), f);
         std::fclose(f);
     }
     return std::strncmp(text, "on", 2) == 0;
 }
-bool WindowsHdrSupported(HMONITOR) { return !TestScreen().empty(); }
-bool SetWindowsHdrByName(const std::wstring& device, bool on) {
-    if (device != MonitorDeviceName(nullptr) || TestScreen().empty()) return false;
-    if (GetFileAttributesW((TestScreen() + L".refuse").c_str()) != INVALID_FILE_ATTRIBUTES) return false;
-    FILE* f = _wfopen(TestScreen().c_str(), L"w");
-    if (!f) return false;
-    std::fputs(on ? "on\n" : "off\n", f);
-    return std::fclose(f) == 0;
+void Write(const std::wstring& file, const char* text, const wchar_t* mode) {
+    if (FILE* f = _wfopen(file.c_str(), mode)) {
+        std::fputs(text, f);
+        std::fclose(f);
+    }
 }
+struct Late {   // a change that was accepted and doesn't show yet
+    bool set, on;
+    ULONGLONG at;
+} g_late[2];
+bool Change(int which, bool on) {   // 0 HDR, 1 color
+    const std::wstring file = TestScreen() + (which ? L".color" : L"");
+    Write(TestScreen() + L".log", which ? on ? "color on\n" : "color off\n" : on ? "hdr on\n" : "hdr off\n", L"a");
+    if (Exists(L".late")) g_late[which] = {true, on, GetTickCount64() + 700};
+    else Write(file, on ? "on\n" : "off\n", L"w");
+    return true;
+}
+bool ReadScreen(const std::wstring& device, bool& hdr, bool& color) {
+    if (device != MonitorDeviceName(nullptr) || !Exists(L".color")) return false;
+    for (int i = 0; i < 2; ++i)
+        if (g_late[i].set && GetTickCount64() >= g_late[i].at) {
+            Write(TestScreen() + (i ? L".color" : L""), g_late[i].on ? "on\n" : "off\n", L"w");
+            g_late[i].set = false;
+        }
+    hdr = FileSaysOn(TestScreen());
+    color = FileSaysOn(TestScreen() + L".color");
+    return true;
+}
+bool RequestHdr(const std::wstring& device, bool on) {
+    return device == MonitorDeviceName(nullptr) && !TestScreen().empty() && !Exists(L".refuse") && Change(0, on);
+}
+bool RequestColor(const std::wstring& device, bool on) {
+    if (device != MonitorDeviceName(nullptr)) return false;
+    if (!on || !Exists(L".color.refuse")) return Change(1, on);
+    Write(TestScreen() + L".log", "refused\n", L"a");
+    return false;
+}
+}  // namespace
+bool WindowsHdrOn(HMONITOR) { return FileSaysOn(TestScreen()); }
 #else
 namespace {
 
 // Windows 11 24H2 (build 26100) names, not in every SDK's wingdi.h yet.
 constexpr int kGetAdvancedColorInfo2 = 15;   // DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2
 constexpr int kSetHdrState = 16;             // DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE
+constexpr int kSetWcgState = 17;             // DISPLAYCONFIG_DEVICE_INFO_SET_WCG_STATE
 struct AdvancedColorInfo2 {
     DISPLAYCONFIG_DEVICE_INFO_HEADER header;
-    UINT32 value;   // bit 0 advanced color supported, 1 active, 3 limited by policy, 4 HDR supported, 5 HDR user enabled
-    UINT32 colorEncoding, bitsPerColorChannel, activeColorMode;
+    UINT32 value;   // bit 0 advanced color supported, 1 active, 3 limited by policy, 4 HDR supported, 5 HDR user enabled,
+                    // 6 wide color supported, 7 wide color user enabled ("Automatically manage color for apps")
+    UINT32 colorEncoding, bitsPerColorChannel;
+    UINT32 activeColorMode;   // 0 SDR, 1 wide color, 2 HDR
 };
-struct SetHdrStateInfo {
+struct SetStateInfo {   // for HDR and for wide color
     DISPLAYCONFIG_DEVICE_INFO_HEADER header;
-    UINT32 value;   // bit 0: enable HDR
+    UINT32 value;   // bit 0: on
 };
 
 DWORD WindowsBuild() {
@@ -135,41 +174,52 @@ bool WindowsHdrOn(HMONITOR monitor) {
     return on;
 }
 
-bool WindowsHdrSupported(HMONITOR monitor) {
-    LUID adapter{};
-    UINT32 target = 0;
-    if (!FindTarget(GdiName(monitor), adapter, target)) return false;
-    if (WindowsBuild() >= 26100) {
-        AdvancedColorInfo2 info{};
-        info.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE)kGetAdvancedColorInfo2;
-        info.header.size = sizeof(info);
-        info.header.adapterId = adapter;
-        info.header.id = target;
-        if (DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS) return (info.value >> 4) & 1;
-    }
-    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO info{};
-    info.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+namespace {
+
+bool GetInfo2(LUID adapter, UINT32 target, AdvancedColorInfo2& info) {
+    if (WindowsBuild() < 26100) return false;
+    info = {};
+    info.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE)kGetAdvancedColorInfo2;
     info.header.size = sizeof(info);
     info.header.adapterId = adapter;
     info.header.id = target;
-    return DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS && info.advancedColorSupported &&
-           !info.advancedColorForceDisabled;
+    return DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS;
 }
 
-bool SetWindowsHdrByName(const std::wstring& device, bool on) {
+bool SetState(int type, LUID adapter, UINT32 target, bool on) {
+    SetStateInfo s{};
+    s.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE)type;
+    s.header.size = sizeof(s);
+    s.header.adapterId = adapter;
+    s.header.id = target;
+    s.value = on ? 1u : 0u;
+    return DisplayConfigSetDeviceInfo(&s.header) == ERROR_SUCCESS;
+}
+
+// Whether the screen shows HDR and whether "Automatically manage color for apps" is on. False if the screen isn't
+// connected or Windows is older than 24H2, which can't tell the two apart.
+bool ReadScreen(const std::wstring& device, bool& hdr, bool& color) {
+    LUID adapter{};
+    UINT32 target = 0;
+    AdvancedColorInfo2 info;
+    if (device.empty() || !FindTarget(device, adapter, target) || !GetInfo2(adapter, target, info)) return false;
+    hdr = info.activeColorMode == 2;
+    color = (info.value >> 7) & 1;
+    return true;
+}
+
+bool RequestColor(const std::wstring& device, bool on) {
+    LUID adapter{};
+    UINT32 target = 0;
+    return FindTarget(device, adapter, target) && SetState(kSetWcgState, adapter, target, on);
+}
+
+bool RequestHdr(const std::wstring& device, bool on) {
     LUID adapter{};
     UINT32 target = 0;
     if (device.empty() || !FindTarget(device, adapter, target)) return false;
-    if (WindowsBuild() >= 26100) {
-        // 24H2: the old call switches "advanced color", which with Auto color management on is not HDR.
-        SetHdrStateInfo s{};
-        s.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE)kSetHdrState;
-        s.header.size = sizeof(s);
-        s.header.adapterId = adapter;
-        s.header.id = target;
-        s.value = on ? 1u : 0u;
-        if (DisplayConfigSetDeviceInfo(&s.header) == ERROR_SUCCESS) return true;
-    }
+    // From 24H2 on only the new call: the old one switches "advanced color", which can be the color setting, not HDR.
+    if (WindowsBuild() >= 26100) return SetState(kSetHdrState, adapter, target, on);
     DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE s{};
     s.header.type = DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE;
     s.header.size = sizeof(s);
@@ -179,47 +229,111 @@ bool SetWindowsHdrByName(const std::wstring& device, bool on) {
     return DisplayConfigSetDeviceInfo(&s.header) == ERROR_SUCCESS;
 }
 
+}  // namespace
+
+bool WindowsHdrSupported(HMONITOR monitor) {
+    LUID adapter{};
+    UINT32 target = 0;
+    if (!FindTarget(GdiName(monitor), adapter, target)) return false;
+    AdvancedColorInfo2 info2;
+    if (GetInfo2(adapter, target, info2)) return (info2.value >> 4) & 1;
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO info{};
+    info.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+    info.header.size = sizeof(info);
+    info.header.adapterId = adapter;
+    info.header.id = target;
+    return DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS && info.advancedColorSupported &&
+           !info.advancedColorForceDisabled;
+}
+
 #endif
 
-bool SetWindowsHdr(HMONITOR monitor, bool on) { return SetWindowsHdrByName(MonitorDeviceName(monitor), on); }
+bool SetWindowsHdr(HMONITOR monitor, bool on) { return RequestHdr(MonitorDeviceName(monitor), on); }
 
 namespace {
-std::vector<std::wstring> HdrNote() {
+constexpr wchar_t kHdrNote[] = L"exp.hdr_restore", kColorNote[] = L"exp.color_restore";
+
+std::vector<std::wstring> ReadNote(const wchar_t* key) {
     std::vector<std::wstring> screens;
-    std::wstringstream note(ReadAppValue(L"exp.hdr_restore", L""));
+    std::wstringstream note(ReadAppValue(key, L""));
     for (std::wstring s; std::getline(note, s, L'|');)
         if (!s.empty()) screens.push_back(s);
     return screens;
 }
-void WriteHdrNote(const std::vector<std::wstring>& screens) {
+void WriteNote(const wchar_t* key, const std::vector<std::wstring>& screens) {
     std::wstring note;
     for (const auto& s : screens) note += (note.empty() ? L"" : L"|") + s;
-    WriteAppValue(L"app", L"exp.hdr_restore", note);
+    WriteAppValue(L"app", key, note);
 }
-}  // namespace
-
-void RemoveFromHdrNote(const std::wstring& device) {
-    auto screens = HdrNote();
+void AddToNote(const wchar_t* key, const std::wstring& device) {
+    auto screens = ReadNote(key);
+    if (std::find(screens.begin(), screens.end(), device) != screens.end()) return;
+    screens.push_back(device);
+    WriteNote(key, screens);
+}
+void RemoveFromNote(const wchar_t* key, const std::wstring& device) {
+    auto screens = ReadNote(key);
     const auto end = std::remove(screens.begin(), screens.end(), device);
     if (end == screens.end()) return;
     screens.erase(end, screens.end());
-    WriteHdrNote(screens);
+    WriteNote(key, screens);
 }
 
-void AddToHdrNote(const std::wstring& device) {
-    auto screens = HdrNote();
-    if (std::find(screens.begin(), screens.end(), device) != screens.end()) return;
-    screens.push_back(device);
-    WriteHdrNote(screens);
+// HDR off, with the screen on the color note first if Windows manages its colors.
+bool TurnHdrOff(const std::wstring& device, bool refreshColors) {
+    bool hdr = false, color = false;
+    const bool refresh = refreshColors && ReadScreen(device, hdr, color) && hdr && color;
+    if (refresh) AddToNote(kColorNote, device);
+    if (RequestHdr(device, false)) return true;
+    if (refresh) RemoveFromNote(kColorNote, device);
+    return false;
 }
+}  // namespace
 
-bool RestoreHdrNote(const std::wstring& keep) {
-    const auto screens = HdrNote();
+void AddToHdrNote(const std::wstring& device) { AddToNote(kHdrNote, device); }
+void RemoveFromHdrNote(const std::wstring& device) { RemoveFromNote(kHdrNote, device); }
+
+bool RestoreHdrNote(const std::wstring& keep, bool refreshColors) {
+    const auto screens = ReadNote(kHdrNote);
     std::vector<std::wstring> left;
     for (const auto& s : screens)
-        if (s == keep || !SetWindowsHdrByName(s, false)) left.push_back(s);
-    if (left.size() != screens.size()) WriteHdrNote(left);
+        if (s == keep || !TurnHdrOff(s, refreshColors)) left.push_back(s);
+    if (left.size() != screens.size()) WriteNote(kHdrNote, left);
     return left.empty();
 }
+
+std::vector<std::wstring> ColorNote() { return ReadNote(kColorNote); }
+
+bool RefreshColors(const std::wstring& device) {
+    bool hdr = false, color = false;
+    const auto wait = [&](auto done) {   // up to 3 seconds
+        for (int i = 0; i < 60; ++i, Sleep(50))
+            if (ReadScreen(device, hdr, color) && done()) return true;
+        return false;
+    };
+    if (!ReadScreen(device, hdr, color)) return false;   // not connected right now
+    if (!wait([&] { return !hdr; })) return color;   // HDR is on again: nothing looks dull
+    bool sawOff = !color;   // off already: a crash came in between last time
+    if (color) {
+        Sleep(500);   // Windows settles the new mode
+        if (!RequestColor(device, false)) return true;   // refused: it is still on
+        sawOff = wait([&] { return !color; });
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (!RequestColor(device, true) || !wait([&] { return color; })) continue;
+        if (sawOff) return true;
+        Sleep(1000);   // "off" may still be on its way
+        if (ReadScreen(device, hdr, color) && color) return true;
+    }
+    return false;
+}
+
+bool RestoreColorNote() {
+    for (const auto& s : ColorNote())
+        if (RefreshColors(s)) RemoveFromNote(kColorNote, s);
+    return ColorNote().empty();
+}
+
+void RemoveFromColorNote(const std::wstring& device) { RemoveFromNote(kColorNote, device); }
 
 }  // namespace phosphor

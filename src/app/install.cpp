@@ -658,6 +658,7 @@ bool Uninstall(HWND owner) {
         Sleep(1000);
         hdrOff = RestoreHdrNote();
     }
+    RestoreColorNote();
     if (kept.empty() && !backup.empty()) DeleteKept(backup);
     // A copy kept somewhere other than the old backup: the old one is out of date, so remove it.
     if (!kept.empty() && !backup.empty() && !SamePath(kept, backup)) DeleteKept(backup);

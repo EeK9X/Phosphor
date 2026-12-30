@@ -916,6 +916,8 @@ DWORD g_hdrFor = 0;           // the process SyncWindowsHdr last acted on: the g
 constexpr DWORD kHdrRetry = ~0u;   // g_hdrFor: act again, also when nothing needs HDR
 DWORD g_hdrPlayer = 0;        // a video player that has HDR on (0.51)
 HANDLE g_hdrPlayerProc = nullptr, g_hdrPlayerWait = nullptr;
+HANDLE g_colorThread = nullptr;   // while ColorThread runs, nothing else changes HDR
+constexpr UINT kMsgColorsDone = WM_APP + 0x6C;
 HANDLE g_hdrGuard = nullptr;  // Phosphor.exe --hdr-guard, while HDR is on because of Phosphor
 
 constexpr wchar_t kSingleInstance[] = L"Local\\PhosphorApp";   // held while Phosphor is open
@@ -951,7 +953,8 @@ int RunHdrGuard(DWORD pid) {
             CloseHandle(open);
             return 0;
         }
-        if (RestoreHdrNote()) return 0;
+        // Not while Windows shuts down, which could leave the color setting off; the next start does it.
+        if (RestoreHdrNote() && (GetSystemMetrics(SM_SHUTTINGDOWN) || RestoreColorNote())) return 0;
         Sleep(1000);
     }
     return 1;
@@ -960,8 +963,28 @@ int RunHdrGuard(DWORD pid) {
 // Turns HDR off on every screen Phosphor turned it on for, except the current game's. What Windows refuses is tried
 // again when the screens change, by the guard and at the next start.
 void RestoreWindowsHdr() {
-    if (RestoreHdrNote(g_hdrScreen)) StopHdrGuard();
+    if (g_colorThread) return;   // changing now: kMsgColorsDone calls this again
+    const bool hdrDone = RestoreHdrNote(g_hdrScreen);
+    if (hdrDone && ColorNote().empty()) StopHdrGuard();
     else if (!g_hdrGuard) StartHdrGuard();
+}
+
+// On another thread, because the window would stand still meanwhile. lParam: the screens that are done.
+DWORD WINAPI ColorThread(PVOID param) {
+    std::unique_ptr<std::vector<std::wstring>> screens((std::vector<std::wstring>*)param);
+    auto* done = new std::vector<std::wstring>;
+    for (const auto& s : *screens)
+        if (RefreshColors(s)) done->push_back(s);
+    if (!PostMessageW(g_hwnd, kMsgColorsDone, 0, (LPARAM)done)) delete done;
+    return 0;
+}
+// Tried when HDR goes off, when a game changes and at a start; what is left after that, the guard does when Phosphor ends.
+void StartColorRefresh() {
+    if (g_colorThread) return;
+    auto screens = std::make_unique<std::vector<std::wstring>>(ColorNote());
+    if (screens->empty()) return;
+    g_colorThread = CreateThread(nullptr, 0, ColorThread, screens.get(), 0, nullptr);
+    if (g_colorThread) screens.release();
 }
 
 bool HdrStateWanted(uint32_t hdr) { return hdr == kHdrActive || hdr == kHdrWaiting || hdr == kHdrGame || hdr == kHdrAsk; }
@@ -974,18 +997,19 @@ void SyncWindowsHdr() {
     const uint32_t hdr = g_hasCurrent && g_statusValid ? g_lastStatus.hdr : kHdrOff;
     const bool game = HdrStateWanted(hdr) || (kExperimentalBuild && hdr == kHdrNotThisGame);
     const DWORD pid = game ? g_current.pid : g_hdrPlayer;
-    if (pid == g_hdrFor) return;
+    if (pid == g_hdrFor || g_colorThread) return;
     g_hdrFor = pid;
     if (!pid) {
         g_hdrScreen.clear();
         RestoreWindowsHdr();
+        StartColorRefresh();
         return;
     }
     HWND w = game && g_current.window ? g_current.window : MainWindowOf(pid);
     HMONITOR m = MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY);
     g_hdrScreen = MonitorDeviceName(m);   // if HDR is still on there because of Phosphor, it stays on
     RestoreWindowsHdr();
-    if (WindowsHdrOn(m) || !WindowsHdrSupported(m)) return;   // on already, or can't
+    if (WindowsHdrOn(m) || !WindowsHdrSupported(m)) return StartColorRefresh();   // on already, or can't
     // The note first: a crash between the two is undone as well.
     AddToHdrNote(g_hdrScreen);
     if (SetWindowsHdr(m, true)) {
@@ -993,6 +1017,7 @@ void SyncWindowsHdr() {
     } else {
         RemoveFromHdrNote(g_hdrScreen);
     }
+    StartColorRefresh();   // for another screen, whose game or player gave way to this one
 }
 
 VOID CALLBACK OnProcessExit(PVOID ctx, BOOLEAN);
@@ -4695,6 +4720,7 @@ void UninstallFromApp() {
     g_hdrScreen.clear();
     RestoreWindowsHdr();
     if (!Uninstall(g_hwnd)) {
+        StartColorRefresh();
         SyncWindowsHdr();
         SyncScreenFilter();
         return;
@@ -5957,8 +5983,21 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         DestroyWindow(hwnd);
         return 0;
+    case kMsgColorsDone: {
+        std::unique_ptr<std::vector<std::wstring>> done((std::vector<std::wstring>*)lp);
+        for (const auto& s : *done) RemoveFromColorNote(s);
+        CloseHandle(g_colorThread);
+        g_colorThread = nullptr;
+        RestoreWindowsHdr();
+        SyncWindowsHdr();   // a game or player that came or went meanwhile
+        return 0;
+    }
     case WM_DISPLAYCHANGE:
-        RestoreWindowsHdr();   // HDR that couldn't be turned off while its screen was away
+        {   // HDR that couldn't be turned off while its screen was away
+            const size_t before = ColorNote().size();
+            RestoreWindowsHdr();
+            if (ColorNote().size() > before) StartColorRefresh();   // only then: the refresh changes the display too
+        }
         break;
     case WM_ENDSESSION:
         // Windows is signing out or shutting down: the process ends as soon as this returns, so the message loop's
@@ -5967,8 +6006,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_quitting = true;
             SetControlWindow(nullptr);
             if (!g_uninstalled) UnregisterAll();
-            g_hdrScreen.clear();
-            RestoreWindowsHdr();
+            // No color refresh: a shutdown could cut it in half, and Windows sets the colors up again at the next sign-in.
+            if (g_colorThread) WaitForSingleObject(g_colorThread, 4000);
+            RestoreHdrNote(L"", false);
             if (g_dirty && !g_uninstalled) CommitEdit();   // last: a settings copy on a slow drive may not finish in time
         }
         return 0;
@@ -6212,6 +6252,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         ShowWindow(hwnd, show);
         UpdateWindow(hwnd);
     }
+    StartColorRefresh();   // left by a crash; it reports to the window
     SetTimer(hwnd, kAutoCheckTimer, AutoCheckDelayMs(), nullptr);   // one look at the newest version, once a day (0.39)
     if (updated) {
         ShowWindow(hwnd, SW_SHOW);

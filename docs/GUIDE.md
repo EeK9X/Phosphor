@@ -40,7 +40,7 @@ Start with a **CRT model**. It sets the whole look at once, and changing any val
 
 A CRT look makes the picture darker. On an HDR screen, HDR makes up for it. It works for DirectX 11 and 12 games, and for video players through the video look.
 
-Phosphor turns Windows HDR on when the game or player starts and off again when it closes. If you had HDR on already, it stays on. If the Games tab doesn't say "HDR on", press Alt+Enter twice in the game. It stays off when Flatline, RenoDX, Luma or Special K already make the game HDR.
+Phosphor turns Windows HDR on when the game or player starts and off again when it closes. If you had HDR on already, it stays on. With "Automatically manage color for apps" on in Windows 11, the screen may flicker once more after HDR goes off: Phosphor refreshes that setting so colors stay right. If the Games tab doesn't say "HDR on", press Alt+Enter twice in the game. It stays off when Flatline, RenoDX, Luma or Special K already make the game HDR.
 
 The Experimental build also filters DirectX 11 and 12 games in their own HDR. If the Games tab asks whether the game is in HDR, answer with **On, HDR game** or **On, SDR game**. Then set **HDR white** on the Color page to the game's own paper white or UI brightness.
 

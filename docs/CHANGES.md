@@ -9,9 +9,9 @@ right under its heading.
 - Resolution has a Custom choice: type any height from 120 to 768 lines, and a width if you like.
 - The Games tab has one row of buttons. The new one, Browse presets, opens your presets with a picture of each and turns blue when there are new ones to add.
 - The daily check looks for new presets too, once you have added some from the library. Nothing is added until you click.
-- "Close to tray" in Options replaces the To tray and Quit buttons.
-- Settings that do nothing right now are hidden, such as Mask strength without a mask, and dialogs stand out more from the window behind them.
-- Every switch now sits right next to its name, and some names are shorter: "Videos and other apps" in Options is now "Videos tab".
+- In Options, "Close to tray" replaces the To tray and Quit buttons, and "Videos and other apps" is now "Videos tab".
+- Switches sit right next to their names, settings that do nothing right now are hidden, and dialogs stand out from the window behind them.
+- Fixed: after Phosphor turned Windows HDR off, colors could look dull on screens with Windows 11's "Automatically manage color for apps" on.
 
 ## 0.51.0
 - Check for updates is now on the Games tab. It turns blue and says "Update to" when a new version is out.

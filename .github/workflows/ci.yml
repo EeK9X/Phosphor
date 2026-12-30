@@ -175,10 +175,6 @@ jobs:
         timeout-minutes: 10
         run: bash tests/textsize_test.sh
 
-      - name: "Dialogs stand out: border, dimmed window behind"
-        if: always()
-        shell: powershell
-        run: powershell -ExecutionPolicy Bypass -File screen\dialog_frame_test.ps1 screen
       - name: "Programs use Windows' own DLLs"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 5
@@ -429,6 +425,10 @@ jobs:
         if: always()
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File screen\hdr_game_test.ps1 screen
+      - name: "Dialogs stand out: border, dimmed window behind"
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\dialog_frame_test.ps1 screen
       - name: "Programs use Windows' own DLLs"
         if: always()
         shell: powershell
