@@ -7,6 +7,7 @@ $cases = @(
  @('9-32-late','x86\dx9game.exe','--seconds 25',8), @('9ex-32','x86\dx9game.exe','--seconds 14 --ex',0),
  @('11-32','x86\dx11game.exe','--frames 100000',0), @('11-64','dx11game.exe','--frames 100000',0), @('11-64-flip','dx11game.exe','--frames 100000 --flip',0),
  @('11-64-late','dx11game.exe','--frames 100000 --flip',8), @('12-64','dx12game.exe','--frames 100000',0))
+"=== sm3check"; & p\win\sm3check.exe --save-prefix "$root\res\sm3-" 2>&1
 foreach ($c in $cases) {
   $n=$c[0]; "=== $n"; $d="$root\t-$n"; mkdir "$d\Mega Man + é" | Out-Null; Copy-Item -r p\app "$d\ph"; mkdir "$d\ph\Data" -Force | Out-Null
   $exe="$d\Mega Man + é\My Game.exe"; Copy-Item "p\win\$($c[1])" $exe

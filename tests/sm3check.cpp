@@ -101,6 +101,24 @@ ID3DBlob* Compile(const std::string& src, const char* target, const D3D_SHADER_M
     return code;
 }
 
+// Compiles a pass for shader model 3.0, as d3d9.cpp does in a game. Says whether it compiled and how long it took.
+// The game itself falls back to a simpler variant when one is too long, so only the Windows test insists on all of them
+// (Wine's compiler can't fit some). Microsoft's compiler refuses names Wine's accepts, such as "line" (0.52.0 and before).
+void CompileSm3(const char* name, const char* pass, const std::string& src, const D3D_SHADER_MACRO* defines) {
+    std::vector<D3D_SHADER_MACRO> own;   // without the shader model 4 names
+    for (const D3D_SHADER_MACRO* d = defines; d->Name; ++d)
+        if (std::strncmp(d->Name, "PIXEL_", 6)) own.push_back(*d);
+    own.push_back({nullptr, nullptr});
+    ID3DBlob* code = nullptr;
+    ID3DBlob* errors = nullptr;
+    const ULONGLONG start = GetTickCount64();
+    const HRESULT hr = D3DCompile(src.data(), src.size(), "shader", own.data(), nullptr, "main", "ps_3_0", 0, 0, &code, &errors);
+    std::printf("ps_3_0 %s: %s, %s pass, %d ms\n", SUCCEEDED(hr) ? "ok" : "refused", name, pass, (int)(GetTickCount64() - start));
+    if (FAILED(hr) && errors) std::printf("  %.*s\n", (int)errors->GetBufferSize(), (const char*)errors->GetBufferPointer());
+    if (code) code->Release();
+    if (errors) errors->Release();
+}
+
 // The stand-in games' picture: color bars on the top half, a white box below, with a fine checker in the box's
 // corner so blur and decimation have something to work on.
 std::vector<uint32_t> Picture() {
@@ -379,6 +397,8 @@ int main(int argc, char** argv) {
             {"TATE", cd[11]},      {"DITHER", cd[12]},   {"SOFT", cd[13]},   {"FOCUS", cd[14]},
             {"PIXEL_POS_TYPE", "float4"},            {"PIXEL_OUT", "SV_Target"},   {nullptr, nullptr},
         };
+        CompileSm3(c.name, "signal", signal_ps30_hlsl, sdefs);
+        CompileSm3(c.name, "CRT", crt_ps30_hlsl, cdefs);
         ID3DBlob* sCode = Compile(signal_ps30_hlsl, "ps_4_0", sdefs);
         ID3DBlob* cCode = Compile(crt_ps30_hlsl, "ps_4_0", cdefs);
         ID3D11PixelShader* sPs = nullptr;
