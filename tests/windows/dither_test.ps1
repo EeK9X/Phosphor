@@ -44,18 +44,22 @@ Copy-Item "$dir\games\vkgame.exe", "$dir\loader\vulkan-1.dll" "$root\vk"
 Copy-Item "$dir\app\*" "$root\Phosphor" -Recurse -Force
 [IO.File]::WriteAllText("$root\Phosphor\Data\install.ini", "mode=portable`r`nbackup=`r`n")
 [IO.File]::WriteAllText("$root\Phosphor\Data\games.txt", "130000000000000000`t$root\vk\vkgame.exe`tVulkan Test Game`r`n")
-Settings 0
+$config = $env:PHOSPHOR_CONFIG
+$env:PHOSPHOR_CONFIG = ''   # the app reads its own Data folder
 $phosphor = Run "$root\Phosphor\Phosphor.exe" ''
-Start-Sleep 6
+Start-Sleep 8
 $phosphor.Kill()
+$env:PHOSPHOR_CONFIG = $config
 $khronos = 'SOFTWARE\Khronos\Vulkan'
 $ours = (Get-Item "HKCU:\$khronos\LoaderSettings" -ErrorAction SilentlyContinue).Property | Where-Object { $_ -like "$root\*" }
-if (!$ours) { Fail 'Phosphor registers its Vulkan layer for the listed game' }
-else {
-    "PASS Phosphor registers its Vulkan layer for the listed game"
-    New-Item "HKLM:\$khronos\LoaderSettings", "HKLM:\$khronos\Drivers" -Force | Out-Null
+New-Item "HKLM:\$khronos\LoaderSettings", "HKLM:\$khronos\Drivers" -Force | Out-Null
+New-ItemProperty "HKLM:\$khronos\Drivers" "$dir\mesa\x64\lvp_icd.x86_64.json" -PropertyType DWord -Value 0 -Force | Out-Null
+if ($ours) {
+    'PASS Phosphor registers its Vulkan layer for the listed game'
     New-ItemProperty "HKLM:\$khronos\LoaderSettings" $ours -PropertyType DWord -Value 0 -Force | Out-Null
-    New-ItemProperty "HKLM:\$khronos\Drivers" "$dir\mesa\x64\lvp_icd.x86_64.json" -PropertyType DWord -Value 0 -Force | Out-Null
+} else {
+    Fail 'Phosphor registers its Vulkan layer for the listed game'
+    Get-ChildItem "$root\Phosphor\Data" | ForEach-Object { $_.Name }
 }
 
 # name, stand-in game, arguments, API in the status block (src/layer/status.h)
