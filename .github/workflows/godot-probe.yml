@@ -10,11 +10,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - run: |
           sudo apt-get update -q >/dev/null
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix g++-mingw-w64-i686-posix mingw-w64 glslang-tools spirv-cross libvulkan-dev zip >/dev/null
           ./build.sh windows | tail -3
           mkdir out; cp build/win/phosphor_dx.dll out/
+          git worktree add -q ../old origin/main; (cd ../old; ./build.sh windows | tail -1); cp ../old/build/win/phosphor_dx.dll out/old_dx.dll
           x86_64-w64-mingw32-g++-posix -O2 -std=c++17 -municode -mwindows src/app/load32.cpp src/app/inject.cpp -o out/inject.exe -static -s
           cp -r dist/Phosphor-*[0-9] out/app; x86_64-w64-mingw32-g++-posix -O2 tmp-godot/evlog.cpp -o out/evlog.exe -static -s
           cp -r tmp-godot out/
