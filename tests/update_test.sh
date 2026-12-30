@@ -82,7 +82,8 @@ sleep 5
 failed > "$OUT/dialog-bad-refused.txt"
 shot 3-bad-checksum
 ORIGIN=$(drive - origin | sed -n 's/origin //p'); OX=${ORIGIN% *}; OY=${ORIGIN#* }
-button=$(blue 150x24 452 624 36,113,204)
+# The window is dimmed until the message has closed, which takes Wine 2 seconds without a window manager.
+for _ in $(seq 20); do button=$(blue 150x24 452 624 36,113,204); [ "${button:-0}" -gt 1500 ] && break; sleep 0.3; done
 check "after a failed download the button still offers the version ($button blue pixels)" "[ \${button:-0} -gt 1500 ]"
 check "wrong checksum: a message says so" "grep -q \"Couldn't update\" '$OUT/dialog-bad-refused.txt'"
 check "newer version offered with its notes" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-bad.txt' && grep -q 'Test notes line one' '$OUT/dialog-bad.txt'"
