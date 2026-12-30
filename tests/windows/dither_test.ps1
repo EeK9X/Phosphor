@@ -1,6 +1,6 @@
-# Dither blending (0.53) on real Windows (GitHub's windows-2025 runner), with the drivers and shader compilers Windows
-# programs get. The stand-in games draw tests/dither_picture.h in each graphics API, once with the switch off and once on;
-# dither_check.exe measures the screen. dither_test.sh does the same under Wine, whose shader compiler accepts more.
+# Dither blending (0.53) and real composite on real Windows (GitHub's windows-2025 runner), with the drivers and shader
+# compilers Windows programs get. The stand-in games draw tests/dither_picture.h in each graphics API, with each effect off
+# and on; dither_check.exe measures the screen. dither_test.sh does the same under Wine, whose shader compiler accepts more.
 # OpenGL and Vulkan have no driver on GitHub's Windows machines, so they run on Mesa's software one, next to the game.
 #   dither_test.ps1 <folder with app\ (Phosphor), games\ (stand-in games), dither_check.exe and, for OpenGL and Vulkan,
 #                    mesa\ (Mesa's x64\ and x86\) and loader\vulkan-1.dll>
@@ -31,10 +31,10 @@ foreach ($arch in 'x64', 'x86') {
     Copy-Item "$games\glgame.exe", "$root\$arch\phosphor_dx.dll", "$dir\mesa\$arch\*.dll" "$root\$arch\gl"
 }
 $env:PHOSPHOR_CONFIG = "$root\phosphor.ini"
-function Settings($blend) {
+function Settings($blend, $cable, $composite) {
     [IO.File]::WriteAllText($env:PHOSPHOR_CONFIG, "[app]`ntest.filter_without_app = 1`noled_care = 0`n[default]`nsource_lines = 240`n" +
-        "source_width = 256`nmask_type = 0`nscanline_strength = 0`nblur = 0`nglow = 0`nringing = 0`nbrightness = 1`ncable = 0`n" +
-        "game_type = 1`ndither_blend = $blend`n")
+        "source_width = 256`nmask_type = 0`nscanline_strength = 0`nblur = 0`nglow = 0`nringing = 0`nbrightness = 1`ncable = $cable`n" +
+        "game_type = 1`ndither_blend = $blend`nexp.composite = $composite`n")
 }
 
 # Vulkan: Phosphor registers its layer for the listed game. The runner's programs run as administrator, and for those the
@@ -72,16 +72,20 @@ $cases = @(
     @('vulkan', 'vk\vkgame.exe', '', 1))
 foreach ($c in $cases) {
     "===== $($c[0])"
-    foreach ($blend in 0, 1) {
-        Settings $blend
-        $p = Run "$root\$($c[1])" "--frames 1000000 --hold-at 5 --dither 240 --status-out $($c[0])-$blend.txt $($c[2])"
+    # name, dither blending, cable (3 composite), real composite
+    foreach ($s in @('plain', 0, 0, 0), @('blend', 1, 0, 0), @('cable', 0, 3, 0), @('composite', 0, 3, 2)) {
+        $name = "$($c[0])-$($s[0])"
+        Settings $s[1] $s[2] $s[3]
+        $p = Run "$root\$($c[1])" "--frames 1000000 --hold-at 5 --dither 240 --status-out $name.txt $($c[2])"
         & $check wait $p.Id $c[3] 60
-        if ($LASTEXITCODE) { Fail "$($c[0]): filtered"; Get-Content "$(Split-Path "$root\$($c[1])")\$($c[0])-$blend.txt" -ErrorAction SilentlyContinue }
-        & $check grab "$root\$($c[0])-$blend.bmp"
+        if ($LASTEXITCODE) { Fail "$($name): filtered"; Get-Content "$(Split-Path "$root\$($c[1])")\$name.txt" -ErrorAction SilentlyContinue }
+        & $check grab "$root\$name.bmp"
         if (!$p.HasExited) { $p.Kill() }
         $p.WaitForExit()
     }
-    & $check compare "$root\$($c[0])-0.bmp" "$root\$($c[0])-1.bmp" 5 240
+    & $check differs "$root\$($c[0])-cable.bmp" "$root\$($c[0])-composite.bmp"
+    if ($LASTEXITCODE) { Fail "$($c[0]): real composite" }
+    & $check compare "$root\$($c[0])-plain.bmp" "$root\$($c[0])-blend.bmp" 5 240
     if ($LASTEXITCODE) { Fail "$($c[0]): dither blending" }
 }
 $log = Get-Content "$root\phosphor.log" -ErrorAction SilentlyContinue

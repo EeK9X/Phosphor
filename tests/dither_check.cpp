@@ -3,6 +3,7 @@
 //   dither_check.exe wait PID API SECONDS          waits until Phosphor filters that game in that graphics API (status.h)
 //   dither_check.exe grab FILE                     saves the screen's first 1280x720 pixels
 //   dither_check.exe compare OFF ON FRAME LINES    PASS or FAIL per part of the picture: the same limits as dither_test.sh
+//   dither_check.exe differs A B                  PASS if the two pictures aren't the same (Real composite on and off)
 #include <windows.h>
 
 #include <algorithm>
@@ -112,6 +113,16 @@ int Compare(const char* offFile, const char* onFile, int frame, int lines) {
     return g_fail;
 }
 
+int Differs(const char* a, const char* b) {
+    const Picture x = Read(a), y = Read(b);
+    double sum = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+        for (int s = 0; s < 24; s += 8) sum += std::abs((int)(x[i] >> s & 255) - (int)(y[i] >> s & 255));
+    std::printf("average difference %.3f of 255\n", sum / (x.size() * 3.0));
+    Check("real composite changes the picture", sum / (x.size() * 3.0) > 0.25);
+    return g_fail;
+}
+
 int Wait(DWORD pid, uint32_t api, int seconds) {
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
@@ -150,6 +161,7 @@ int main(int argc, char** argv) {
     if (what == "wait" && argc == 5) return Wait((DWORD)std::atoi(argv[2]), (uint32_t)std::atoi(argv[3]), std::atoi(argv[4]));
     if (what == "grab" && argc == 3) return Grab(argv[2]);
     if (what == "compare" && argc == 6) return Compare(argv[2], argv[3], std::atoi(argv[4]), std::atoi(argv[5]));
+    if (what == "differs" && argc == 4) return Differs(argv[2], argv[3]);
     std::printf("FAIL dither_check: unknown arguments\n");
     return 1;
 }

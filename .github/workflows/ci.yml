@@ -413,7 +413,7 @@ jobs:
     needs: build-and-test
     if: needs.build-and-test.outputs.windows == 'true'
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -458,7 +458,7 @@ jobs:
         if: always() && steps.drivers.outputs.cache-hit != 'true'
         shell: pwsh
         run: ./screen/get_drivers.ps1 drivers
-      - name: "Dither blending in every graphics API"   # last: it registers the Vulkan driver and layer
+      - name: "Dither blending and real composite in every graphics API"   # last: it registers the Vulkan driver and layer
         if: always()
         shell: powershell
         run: |

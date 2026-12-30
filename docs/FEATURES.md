@@ -28,7 +28,7 @@ real Windows PC can show. Add a row with every new feature.
 | Video players, Videos tab, Auto shape, Stretch to 4:3 | videos_test, auto_shape_test, Unit (bar finder) | Real players and videos |
 | Export look for mpv | mpv_test | |
 | Update check, channels | update_test | GitHub itself |
-| Real composite | composite_test (Direct3D 11 and 9), dx9_32bit_test (the Direct3D 9 shaders agree with the others) | |
+| Real composite | composite_test (Direct3D 11 and 9), dx9_32bit_test (the Direct3D 9 shaders agree with the others); on Windows, dither_test.ps1 in every graphics API | |
 | Dither blending and the consoles' exact sizes | dither_test and, on Windows, dither_test.ps1 (measured pixels in stand-in games of every graphics API), Unit | Real games in an emulator |
 | HDR output, Windows HDR switching | hdr_output_test, windows_hdr_test (a stand-in for the screen), Unit | An HDR screen; Windows' own HDR switch (Wine has no display settings) |
 | HDR games (Experimental): HDR10 and scRGB in DirectX 11 and 12 | hdr_game_test (stand-in games, patches of known brightness), tests/windows/hdr_game_test.ps1 (a game that turns HDR10 on itself), Unit | An HDR screen, real HDR games |
