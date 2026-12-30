@@ -123,7 +123,6 @@ void CompileSm3(const char* name, const char* pass, const std::string& src, cons
     const ULONGLONG start = GetTickCount64();
     const HRESULT hr = D3DCompile(src.data(), src.size(), "shader", own.data(), nullptr, "main", "ps_3_0", 0, 0, &code, &errors);
     const int ms = (int)(GetTickCount64() - start);
-    // Every Direct3D 9 card runs 512 instruction slots; some no more.
     int slots = 0;
     ID3DBlob* text = nullptr;
     if (code && SUCCEEDED(D3DDisassemble(code->GetBufferPointer(), code->GetBufferSize(), 0, nullptr, &text)) && text) {
@@ -132,7 +131,7 @@ void CompileSm3(const char* name, const char* pass, const std::string& src, cons
         if (at != std::string::npos) slots = std::atoi(all.c_str() + at + 17);
         text->Release();
     }
-    std::printf("ps_3_0 %s: %s, %s pass, %d ms, %d instruction slots\n", FAILED(hr) ? "refused" : slots > 512 ? "too long" : "ok", name,
+    std::printf("ps_3_0 %s: %s, %s pass, %d ms, %d instruction slots\n", FAILED(hr) ? "refused" : "ok", name,
                 pass, ms, slots);
     if (FAILED(hr) && errors) std::printf("  %.*s\n", (int)errors->GetBufferSize(), (const char*)errors->GetBufferPointer());
     if (code) code->Release();

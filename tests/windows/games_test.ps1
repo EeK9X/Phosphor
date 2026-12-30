@@ -17,7 +17,7 @@ function Run($exe, $arguments) {
 
 $sm3 = & "$dir\sm3check.exe" | Out-String
 $sm3
-Check "Direct3D 9 shaders: Microsoft's compiler takes every variant, short enough for every card" ($sm3 -match 'ps_3_0 ok' -and $sm3 -notmatch 'ps_3_0 (refused|too long)')
+Check "Direct3D 9 shaders: Microsoft's compiler takes every variant" ($sm3 -match 'ps_3_0 ok' -and $sm3 -notmatch 'ps_3_0 refused')
 Check "Direct3D 9 shaders draw the same picture as the others" ($sm3 -match '(?m)^PASS' -and $sm3 -notmatch '(?m)^FAIL')
 
 $root = "$dir\games-test"
@@ -27,8 +27,8 @@ New-Item -ItemType Directory "$app\Data" -Force | Out-Null
 Copy-Item "$dir\app\*" $app -Recurse -Force
 [IO.File]::WriteAllText("$app\Data\install.ini", "mode=portable`r`nbackup=`r`n")
 [IO.File]::WriteAllText("$app\Data\phosphor.ini", "[default]`r`nsource_lines=60`r`nbrightness=0.7`r`n")
-# name, stand-in game, arguments, graphics API in the status block (src/layer/status.h). OpenGL and Vulkan have no driver
-# on GitHub's Windows machines. Frames are slow there: the processor draws them.
+# name, stand-in game, arguments, graphics API in the status block (src/layer/status.h). OpenGL and Vulkan are in
+# dither_test.ps1, which brings a driver for them. Frames are slow there: the processor draws them.
 $games = @(
     @('nine32', 'x86\dx9game.exe', '--seconds 12', 6), @('nine64', 'dx9game.exe', '--seconds 12', 6),
     @('nineex', 'x86\dx9game.exe', '--seconds 12 --ex', 6),

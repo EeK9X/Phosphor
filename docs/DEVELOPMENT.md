@@ -77,8 +77,8 @@ format, its validation and canonical form are described in [`src/common/preset.h
   hand-written shader model 3.0 ports of `signal.frag` and `crt.frag` without loops, branches or integers. `signal.frag` is
   too long for one, so `grid_sm3.hlsl` first makes a texture with one texel per original dot (four passes with dither
   blending, else one), and `signal_sm3.hlsl` applies the cable to it with each dot's share worked out by
-  `src/dx/signal_taps.h`; `crt_sm3.hlsl` is the CRT pass. Keep every variant under 512 instruction slots, the least a card
-  has to run (`sm3check` counts them on Windows); the on/off settings are `#define`s and each combination is
+  `src/dx/signal_taps.h`; `crt_sm3.hlsl` is the CRT pass. `sm3check` counts the instruction slots on Windows: a
+  Direct3D 9 card has to run 512, and cards since Direct3D 10 run far more, which some CRT variants need; the on/off settings are `#define`s and each combination is
   compiled once, when first needed. A variant the computer's compiler can't fit into shader model 3.0 (more than 224
   constant registers or too long) falls back to a simpler one (fewer places read per dot, no dither blending, no real composite, no glow or blur). 8-bit
   formats decode and encode sRGB in hardware.
@@ -310,6 +310,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/old_games_test.sh` | DirectX 8 and older (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |
 | `tests/screen_test.sh` | Screen copy under Wine (test card in place of the screen copy): the filter starts for a listed full-screen app, draws scanlines, keeps the picture in place over time, steps aside while the picture is black and comes back, and leaves windowed and unlisted apps alone |
 | `tests/windows/games_test.ps1` | The whole app on a real Windows runner with Direct3D 9 to 12 stand-in games: Microsoft's compiler takes every shader variant, and each listed game gets the filter (32- and 64-bit, 9Ex, full screen, a very small window, a second game while the first is open) |
+| `tests/windows/dither_test.ps1` | Dither blending on a real Windows runner in Direct3D 9 to 12, OpenGL and Vulkan, measured on the screen; `get_drivers.ps1` fetches the software driver OpenGL and Vulkan need there |
 | `tests/windows/screen_test.ps1` | Screen copy on a real Windows runner with a stand-in app (job "Screen copy on Windows", full set or `windows_only`): the overlay shows over a full-screen app, has scanlines, lets clicks through, is left out of screenshots, and goes away when the app closes |
 | `tests/system_dll_test.sh`, `tests/windows/system_dll_test.ps1` | Phosphor.exe and phosphor_screen.exe start with junk files named like Windows' DLLs next to them, under Wine and on real Windows; a program linked the usual way doesn't |
 | `tests/windows/browser_test.ps1` | Screen copy with a real VP9 video (`video.html`) in full-screen Edge and Firefox on the Windows runner, mouse still: the filter keeps drawing, the video keeps playing and the page stays visible under the overlay, the picture holds still (the video's frame at the same place in every saved picture), scanlines, clicks through, steps aside on a black picture and comes back, no new frames on a still page, hides behind another window and when the browser closes |
