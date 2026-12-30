@@ -141,11 +141,13 @@ build_windows() {
     # Helper that loads the 32-bit module into 32-bit games (a 64-bit program can't start it there itself)
     i686-w64-mingw32-g++-posix $CXXFLAGS -municode -mwindows src/app/load32.cpp src/app/inject.cpp \
         -o "$out/phosphor_load32.exe" $LDFLAGS -lshell32
-    # Test stand-ins for Direct3D 12, 11, 10, 9 and OpenGL games (not shipped); 32-bit ones in x86/
+    # Test stand-ins for Vulkan, Direct3D 12, 11, 10, 9 and OpenGL games (not shipped); 32-bit ones in x86/
     $CXX $CXXFLAGS -Ithird_party/minhook/include tests/dx12game.cpp "$out"/{buffer,hook,trampoline,hde64}.o -o "$out/dx12game.exe" $LDFLAGS -ld3d12 -ldxgi -ldxguid
     $CXX $CXXFLAGS tests/sm3check.cpp -o "$out/sm3check.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid
     $CXX $CXXFLAGS tests/hdrcheck.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp \
         -o "$out/hdrcheck.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid -lole32 -lshell32 -luuid
+    $CXX $CXXFLAGS tests/vkgame.cpp -o "$out/vkgame.exe" $LDFLAGS
+    $CXX $CXXFLAGS tests/dither_check.cpp -o "$out/dither_check.exe" $LDFLAGS -lgdi32
     for arch in x86_64 i686; do
         local o=$out; [ $arch = i686 ] && o=$out/x86
         local C=$arch-w64-mingw32-g++-posix

@@ -1,0 +1,155 @@
+// Measures the dither blending test's picture (tests/dither_picture.h) on real Windows, for tests/windows/dither_test.ps1.
+//   dither_check.exe size                          sets the display to at least 1280x720
+//   dither_check.exe wait PID API SECONDS          waits until Phosphor filters that game in that graphics API (status.h)
+//   dither_check.exe grab FILE                     saves the screen's first 1280x720 pixels
+//   dither_check.exe compare OFF ON FRAME LINES    PASS or FAIL per part of the picture: the same limits as dither_test.sh
+#include <windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../src/layer/status.h"
+
+namespace {
+
+constexpr int W = 1280, H = 720;
+using Picture = std::vector<uint32_t>;   // 0x00rrggbb, from the top
+int g_fail = 0;
+
+void Check(const char* what, bool ok) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) g_fail = 1;
+}
+
+BITMAPINFO Info() {
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = W;
+    bi.bmiHeader.biHeight = -H;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    return bi;
+}
+
+int Grab(const char* file) {
+    Picture px((size_t)W * H);
+    HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
+    HBITMAP bmp = CreateCompatibleBitmap(screen, W, H);
+    SelectObject(dc, bmp);
+    if (!BitBlt(dc, 0, 0, W, H, screen, 0, 0, SRCCOPY)) return 1;
+    BITMAPINFO bi = Info();
+    if (GetDIBits(dc, bmp, 0, H, px.data(), &bi, DIB_RGB_COLORS) != H) return 1;
+    BITMAPFILEHEADER fh{};
+    fh.bfType = 0x4d42;
+    fh.bfOffBits = sizeof(fh) + sizeof(BITMAPINFOHEADER);
+    fh.bfSize = fh.bfOffBits + W * H * 4;
+    FILE* f = std::fopen(file, "wb");
+    if (!f) return 1;
+    std::fwrite(&fh, sizeof(fh), 1, f);
+    std::fwrite(&bi.bmiHeader, sizeof(BITMAPINFOHEADER), 1, f);
+    std::fwrite(px.data(), 4, px.size(), f);
+    std::fclose(f);
+    return 0;
+}
+
+Picture Read(const char* file) {
+    Picture px((size_t)W * H);
+    FILE* f = std::fopen(file, "rb");
+    if (!f || std::fseek(f, sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER), SEEK_SET) ||
+        std::fread(px.data(), 4, px.size(), f) != px.size()) {
+        std::printf("FAIL no picture in %s\n", file);
+        std::exit(1);
+    }
+    std::fclose(f);
+    for (auto& p : px) p &= 0xffffffu;
+    return px;
+}
+
+struct Light {
+    double mean, spread;
+};
+Light Part(const Picture& px, int x0, int y0, int w, int h) {
+    auto linear = [](uint32_t v) {
+        const double c = v / 255.0;
+        return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+    };
+    double sum = 0, sq = 0;
+    for (int y = y0; y < y0 + h; ++y)
+        for (int x = x0; x < x0 + w; ++x) {
+            const uint32_t p = px[(size_t)y * W + x];
+            const double v = (linear(p >> 16) + linear(p >> 8 & 255) + linear(p & 255)) / 3;
+            sum += v;
+            sq += v * v;
+        }
+    const double n = (double)w * h, mean = sum / n;
+    return {mean, std::sqrt(std::max(0.0, sq / n - mean * mean))};
+}
+
+int Compare(const char* offFile, const char* onFile, int frame, int lines) {
+    const Picture off = Read(offFile), on = Read(onFile);
+    // In dots; light: half of each of the two colors', from the values in dither_picture.h
+    const struct { const char* name; int x, y, w, h; double light; } parts[] = {
+        {"checkerboard", 23, 23, 34, 34, 0.1225}, {"columns", 103, 23, 34, 64, 0.538}, {"strip", 161, 24, 1, 32, 0.1225}};
+    for (const auto& p : parts) {
+        const int x = (p.x + frame) * 5, y = p.y * H / lines, w = p.w * 5, h = p.h * H / lines;
+        const Light a = Part(off, x, y, w, h), b = Part(on, x, y, w, h);
+        std::printf("%s: pattern %.4f -> %.4f, light %.4f of %.4f\n", p.name, a.spread, b.spread, b.mean, p.light);
+        Check((std::string("the ") + p.name + " blends").c_str(), a.spread > 0.05 && b.spread < a.spread * 0.05);
+        Check((std::string("the ") + p.name + " has the light of its two colors").c_str(),
+              b.mean > p.light * 0.95 && b.mean < p.light * 1.05);
+    }
+    int changed = 0;
+    const int x0 = (18 + frame) * 5, y0 = 118 * H / lines;
+    for (int y = y0; y < y0 + 36; ++y)
+        for (int x = x0; x < x0 + 1000; ++x) changed += off[(size_t)y * W + x] != on[(size_t)y * W + x];
+    const Light letters = Part(off, x0, y0, 1000, 36);
+    Check("the letters stay exactly as they were", changed == 0 && letters.spread > 0.05);
+    return g_fail;
+}
+
+int Wait(DWORD pid, uint32_t api, int seconds) {
+    wchar_t name[64];
+    std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
+    const phosphor::StatusBlock* s = nullptr;
+    uint64_t from = 0;
+    for (const ULONGLONG end = GetTickCount64() + seconds * 1000ull; GetTickCount64() < end; Sleep(100)) {
+        if (!s)
+            if (HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name)) s = (const phosphor::StatusBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, 0);
+        if (!s || s->output != 1 || !s->enabled) continue;
+        if (!from) from = s->frames;
+        if (s->frames >= from + 10) break;   // the held picture is on screen, filtered
+    }
+    if (s)
+        std::printf("status: enabled %u output %u api %u frames %llu gpuMs %.1f\n", s->enabled, s->output, s->api,
+                    (unsigned long long)s->frames, s->gpuMs);
+    Check("the game is filtered", s && from && s->frames >= from + 10 && s->api == api);
+    return g_fail;
+}
+
+int Size() {
+    DEVMODEW best{}, m{};
+    m.dmSize = best.dmSize = sizeof(DEVMODEW);
+    for (DWORD i = 0; EnumDisplaySettingsW(nullptr, i, &m); ++i)
+        if (m.dmBitsPerPel == 32 && m.dmPelsWidth >= W && m.dmPelsHeight >= H && (!best.dmPelsWidth || m.dmPelsWidth < best.dmPelsWidth)) best = m;
+    const LONG r = best.dmPelsWidth ? ChangeDisplaySettingsW(&best, 0) : -99;
+    std::printf("display %dx%d (%ld)\n", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), r);
+    return GetSystemMetrics(SM_CXSCREEN) >= W && GetSystemMetrics(SM_CYSCREEN) >= H ? 0 : 1;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    SetProcessDPIAware();
+    const std::string what = argc > 1 ? argv[1] : "";
+    if (what == "size") return Size();
+    if (what == "wait" && argc == 5) return Wait((DWORD)std::atoi(argv[2]), (uint32_t)std::atoi(argv[3]), std::atoi(argv[4]));
+    if (what == "grab" && argc == 3) return Grab(argv[2]);
+    if (what == "compare" && argc == 6) return Compare(argv[2], argv[3], std::atoi(argv[4]), std::atoi(argv[5]));
+    std::printf("FAIL dither_check: unknown arguments\n");
+    return 1;
+}
