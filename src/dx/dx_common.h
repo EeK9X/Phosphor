@@ -85,8 +85,10 @@ bool InstallGlHooks();
 // DXGI swap chain underneath; that swap chain is then left alone so the picture isn't filtered twice.
 bool GlRecentlyPresented();
 
-// True once Phosphor's Vulkan layer is in this process (a 64-bit game running on DXVK or another Vulkan
-// translation): the layer filters the picture there, so the Direct3D and OpenGL passes stay out of the way.
+// True once the game (or DXVK under it) shows its picture through Vulkan, where Phosphor's layer filters it.
+bool VulkanLayerDraws();
+// Asked at every present: true while the Direct3D and OpenGL passes must stay out of the layer's way. Some games only
+// ask Vulkan about the graphics card and draw with something else: those are left to the passes after a few seconds.
 bool VulkanLayerActive();
 
 // Direct3D 9 and 9Ex: hooks the device's Present, Reset and Release. Called once d3d9.dll is in the game.

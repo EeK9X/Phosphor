@@ -93,8 +93,8 @@ float3 toEncoded(float3 c) {
 #endif
 }
 
-float3 fetch(float x, float line) {
-    float2 t = float2(clamp(x, 0.5, SRC_SIZE.x - 0.5), line + 0.5);
+float3 fetch(float x, float row) {
+    float2 t = float2(clamp(x, 0.5, SRC_SIZE.x - 0.5), row + 0.5);
     return tex2Dlod(uSignal, float4(t / TEX_SIZE, 0.0, 0.0)).rgb;
 }
 
@@ -143,10 +143,10 @@ Taps spotTaps(float u) {
     return t;
 }
 
-float3 lineColor(float line, float u, Taps t) {
+float3 lineColor(float row, float u, Taps t) {
 #if SPOT
     // The four nearest source pixels, each a spot integrated over its own width (see crt.frag).
-    float v = (line + 0.5) / TEX_SIZE.y;
+    float v = (row + 0.5) / TEX_SIZE.y;
     float4 tu = clamp(t.left + t.xs.x + 0.5, 0.5, SRC_SIZE.x - 0.5) / TEX_SIZE.x;
     float3 a0 = tex2Dlod(uSignal, float4(tu.x, v, 0.0, 0.0)).rgb;
     float3 a1 = tex2Dlod(uSignal, float4(tu.y, v, 0.0, 0.0)).rgb;
@@ -164,7 +164,7 @@ float3 lineColor(float line, float u, Taps t) {
 #if DECIMATE_X
     x = floor(x) + 0.5;
 #endif
-    return fetch(x, line);
+    return fetch(x, row);
 #endif
 }
 

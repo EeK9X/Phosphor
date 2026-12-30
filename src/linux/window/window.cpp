@@ -585,6 +585,7 @@ void Window::GamesTab(QVBoxLayout* page) {
         left->addWidget(Text(Q(g.name), "title"));
         left->addWidget(Text(Q(g.exe) + (g.windows ? " \u00b7 Windows game" : " \u00b7 Linux game"), "muted"));
         if (s.output == 2) left->addWidget(Text("Can't filter this game: it draws in HDR or an unusual format.", "warn"));
+        else if (s.filterOn && s.output == kOutputCantDraw) left->addWidget(Text("The filter can't draw in this game. The reason is in phosphor.log.", "warn"));
         else if (!on) left->addWidget(Text("Filter off", "muted"));
         else left->addWidget(Text(s.gpuMs >= 0 ? QString("Filter on (%1 ms per frame)").arg(s.gpuMs, 0, 'f', 2) : QString("Filter on"), "good"));
         row->addLayout(left, 1);

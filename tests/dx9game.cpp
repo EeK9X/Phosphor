@@ -1,6 +1,7 @@
 // Test stand-in for a Direct3D 9 game. Runs under Wine or on Windows, 32-bit or 64-bit.
 //   dx9game.exe [--ex] [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N] [--msaa N]
 //               [--swapchain] [--format x8r8g8b8|a8r8g8b8|r5g6b5|a2r10g10b10] [--status-out FILE] [--hold-at N]
+//               [--size W H] [--fullscreen] (exclusive full screen)
 //               [--seconds N]   (run for N seconds instead of a frame count)
 //               [--preload PATH] (load PATH at start, e.g. phosphor_layer.dll to stand in for a DXVK game)
 // Draws color bars and a moving white box with rectangle clears. Presents with IDirect3DDevice9::Present, or
@@ -136,7 +137,7 @@ void Pump() {
 int main(int argc, char** argv) {
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, msaa = 0, seconds = 0;
     std::string load, statusOut, format = "x8r8g8b8", preload;
-    bool early = false, ex = false, viaSwapChain = false;
+    bool early = false, ex = false, viaSwapChain = false, fullscreen = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
@@ -146,6 +147,8 @@ int main(int argc, char** argv) {
         else if (k == "--load-at") loadAt = std::atoi(next().c_str());
         else if (k == "--resize-at") resizeAt = std::atoi(next().c_str());
         else if (k == "--hold-at") holdAt = std::atoi(next().c_str());
+        else if (k == "--size") g_width = std::atoi(next().c_str()), g_height = std::atoi(next().c_str());
+        else if (k == "--fullscreen") fullscreen = true;
         else if (k == "--msaa") msaa = std::atoi(next().c_str());
         else if (k == "--seconds") seconds = std::atoi(next().c_str());
         else if (k == "--preload") preload = next();
@@ -189,7 +192,7 @@ int main(int argc, char** argv) {
     else if (format == "r5g6b5") fmt = D3DFMT_R5G6B5;
     else if (format == "a2r10g10b10") fmt = D3DFMT_A2R10G10B10;
     D3DPRESENT_PARAMETERS pp{};
-    pp.Windowed = TRUE;
+    pp.Windowed = !fullscreen;
     pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
     pp.BackBufferFormat = fmt;
     pp.BackBufferWidth = g_width;

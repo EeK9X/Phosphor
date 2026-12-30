@@ -5,6 +5,11 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.52.1
+- Fixed: the filter didn't show in any DirectX 9 or DirectX 10 game on Windows. The game just looked the same.
+- The filter also reaches games that load Vulkan but draw with DirectX or OpenGL, games in very small windows, and a second game you start while the first is still open.
+- The Games tab now says when the filter isn't showing in a game, and what to do. Before, it could say "Filter on" or keep saying "Starting the filter".
+
 ## 0.52.0
 - The filter now works in games that come with their own DirectX 12 file (D3D12Core.dll) and in games that try Vulkan first, then run with OpenGL or DirectX 11. Godot games can be either.
 - Resolution has a Custom choice: type any height from 120 to 768 lines, and a width if you like.

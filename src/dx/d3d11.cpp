@@ -6,6 +6,7 @@
 
 #include "dx_common.h"
 
+#include <d3d10_1.h>
 #include <d3d11_1.h>
 
 #include <cstring>
@@ -625,9 +626,35 @@ private:
 
 }  // namespace
 
+namespace {
+// On Windows, a game's Direct3D 10 device also answers as Direct3D 11, but its Direct3D 11 context ignores every call.
+// A viewport that doesn't stick tells the two apart. Only asked of devices that answer as Direct3D 10 too.
+bool IgnoresD3D11(IUnknown* device, ID3D11Device* d) {
+    ID3D10Device* ten = nullptr;
+    if (FAILED(device->QueryInterface(__uuidof(ID3D10Device), (void**)&ten)) || !ten) return false;
+    ten->Release();
+    ID3D11DeviceContext* ctx = nullptr;
+    d->GetImmediateContext(&ctx);
+    if (!ctx) return true;
+    D3D11_VIEWPORT before[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {}, after{};
+    UINT count = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE, one = 1;
+    ctx->RSGetViewports(&count, before);
+    const D3D11_VIEWPORT mark{3, 5, 17, 19, 0, 1};
+    ctx->RSSetViewports(1, &mark);
+    ctx->RSGetViewports(&one, &after);
+    ctx->RSSetViewports(count, count ? before : nullptr);
+    ctx->Release();
+    return one != 1 || after.TopLeftX != mark.TopLeftX || after.Width != mark.Width || after.Height != mark.Height;
+}
+}  // namespace
+
 Backend* NewD3D11Backend(IUnknown* device) {
     ID3D11Device* d = nullptr;
     if (!device || FAILED(device->QueryInterface(__uuidof(ID3D11Device), (void**)&d)) || !d) return nullptr;
+    if (IgnoresD3D11(device, d)) {
+        d->Release();
+        return nullptr;
+    }
     return new D3D11Pass(d);   // keeps the reference
 }
 
