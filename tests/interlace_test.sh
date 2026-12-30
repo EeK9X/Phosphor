@@ -44,7 +44,7 @@ pictures() {
 moving=$(pictures exp-480i exp 1 1500 --small)
 plain=$(pictures exp-480p exp 0 1500 --small)
 stable=$(pictures stable-480i stable 1 1500 --small)
-slow=$(pictures exp-slow exp 1 400)
+slow=$(pictures exp-slow exp 1 400 --small --slow)   # slow on purpose: a fast machine drew the big window at over 40 fps
 echo "different pictures: 480i $moving, 480p $plain, Stable build $stable, slow game $slow"
 check "480i in a game: the lines move" "[ $moving -ge 2 ] && grep -q '480i: every other line each frame' '$OUT/exp-480i.log'"
 check "480p: a held picture stays still" "[ $plain = 1 ]"
