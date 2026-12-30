@@ -92,7 +92,7 @@ function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must, [bool]$minimi
     else {
         Check "${name}: the filter starts by itself with the game's settings" ($text -match "settings of oldgame.exe" -and $text -match "Screen copy started")
         Check "${name}: the overlay shows" $shown
-        if ($minimize) { Check "${name}: the filter stopped and started again" ([regex]::Matches($text, "Screen copy started").Count -ge 2) }
+        if ($minimize) { Check "${name}: the filter stopped and started again" ($text -match "(?s)no listed app or old game fills a screen.*Screen copy started") }
         Check "${name}: the game's picture gets scanlines" ($step -gt 4)
         Check "${name}: nothing is loaded into the game" (-not ($text -match "\[oldgame.exe\]"))
     }
