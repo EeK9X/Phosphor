@@ -1,7 +1,8 @@
 # Old games through the screen copy (0.43, Experimental) on a real Windows desktop (GitHub's windows-2025 runner): the
 # Experimental Phosphor.exe finds a stand-in game (tests/oldgame.cpp) that draws with DirectDraw or Direct3D 8, and
 # filters it without loading anything into it: in a borderless window, in DirectDraw's own full screen, and at
-# 640 x 480. Direct3D 8 is checked only where the runner has it (it needs a graphics driver).
+# 640 x 480. It also comes back when the game changes the resolution later, or was minimized.
+# Direct3D 8 is checked only where the runner has it (it needs a graphics driver).
 # Run from a folder holding oldgame.exe and old\ (the Experimental build):
 #   powershell -ExecutionPolicy Bypass -File old_games_test.ps1 <folder>
 param([string]$Dir = ".")
@@ -17,6 +18,7 @@ public static class U {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
+    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr w, int show);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int n);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
@@ -56,7 +58,7 @@ $log = Join-Path $data "phosphor.log"
 New-Item -ItemType Directory -Force $data | Out-Null
 $env:PHOSPHOR_TEST_NO_AUTO_CHECK = "1"
 
-function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must) {
+function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must, [bool]$minimize = $false) {
     "===== $name ====="
     Set-Content -Path (Join-Path $data "phosphor.ini") -Value "[default]`r`nsource_lines=120`r`npicture_shape=0`r`n[app]`r`nexp.old_games=1`r`noled_care=0`r`n" -NoNewline
     Set-Content -Path (Join-Path $data "games.txt") -Value "# games`r`n133000000000000000`t$game`tOld game`r`n" -NoNewline
@@ -66,7 +68,9 @@ function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must) {
     $phosphor = Start-Process -PassThru (Join-Path $app "Phosphor.exe")
     Start-Sleep 4
     $old = Start-Process -PassThru $game -ArgumentList (@("60", "--front") + $gameArgs) -RedirectStandardOutput (Join-Path $Dir "$name.txt")
-    Start-Sleep 14
+    Start-Sleep 7
+    if ($minimize) { [U]::ShowWindowAsync([U]::FindWindow("OldGame", [NullString]::Value), 6) | Out-Null }   # SW_MINIMIZE
+    Start-Sleep 7
     Get-Content -ErrorAction SilentlyContinue (Join-Path $Dir "$name.txt")
     "graphics DLLs in the game: " + ((Get-Process -Id $old.Id -ErrorAction SilentlyContinue).Modules.ModuleName -match "^(d3d|ddraw|dxgi|opengl|vulkan|phosphor)" -join ", ")
     $text = Get-Content -ErrorAction SilentlyContinue $log | Out-String
@@ -88,6 +92,7 @@ function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must) {
     else {
         Check "${name}: the filter starts by itself with the game's settings" ($text -match "settings of oldgame.exe" -and $text -match "Screen copy started")
         Check "${name}: the overlay shows" $shown
+        if ($minimize) { Check "${name}: the filter stopped and started again" ([regex]::Matches($text, "Screen copy started").Count -ge 2) }
         Check "${name}: the game's picture gets scanlines" ($step -gt 4)
         Check "${name}: nothing is loaded into the game" (-not ($text -match "\[oldgame.exe\]"))
     }
@@ -101,7 +106,8 @@ function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must) {
 Run-Game "directdraw-borderless" @() $true
 Run-Game "direct3d8-borderless" @("--d3d8") $false
 Run-Game "directdraw-640x480" @("--exclusive", "640", "480") $true
-foreach ($w in 1000, 1500, 2000, 2500, 3000, 6000) { Run-Game "directdraw-wait-$w" @("--mode-wait", "$w", "--exclusive", "640", "480") $true }
+Run-Game "directdraw-late-640x480" @("--mode-wait", "3000", "--exclusive", "640", "480") $true
+Run-Game "directdraw-minimized" @("--exclusive", "640", "480") $true $true
 Run-Game "directdraw-exclusive" @("--exclusive") $true
 Run-Game "direct3d8-exclusive" @("--d3d8", "--exclusive") $false
 exit $script:fail

@@ -1,7 +1,8 @@
 // Stands in for an old game (tests/old_games_test.sh, tests/windows/old_games_test.ps1): draws colored bars and a
 // moving block with DirectDraw 7, or with Direct3D 8, in a borderless window over the whole screen or in real
 // (exclusive) full screen. Prints what it uses, then runs until the time is up.
-// --front: comes back to the front whenever another window is there.
+// --front: comes back to the front whenever another window is there. DirectDraw minimizes a full-screen game that loses
+// the front, so that means restoring it too, 1.5 s later.
 // --mode-wait: DirectDraw full screen first, at the desktop's size, and the game's own size only after that long.
 //   oldgame.exe <seconds> [--d3d8] [--front] [--mode-wait <ms>] [--exclusive [<width> <height>]]
 #define DIRECTDRAW_VERSION 0x0700
@@ -25,7 +26,11 @@ RECT Block(int frame, int w, int h) {   // moves along the bottom, so every fram
 HWND g_front;   // --front
 
 bool Pump() {
-    if (g_front && GetForegroundWindow() != g_front) SetForegroundWindow(g_front);
+    static DWORD minimized = 0;
+    if (!g_front || !IsIconic(g_front)) minimized = 0;
+    else if (!minimized) minimized = GetTickCount();
+    else if (GetTickCount() - minimized > 1500) ShowWindow(g_front, SW_RESTORE);
+    if (g_front && !minimized && GetForegroundWindow() != g_front) SetForegroundWindow(g_front);
     MSG m;
     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
         if (m.message == WM_QUIT) return false;

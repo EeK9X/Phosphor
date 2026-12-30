@@ -88,6 +88,7 @@ adds a feature or fixes a bug adds or changes its line.
 ## DirectX 8 and older (Experimental)
 
 - Off until you turn it on. Then an old DirectDraw or Direct3D 8 game you listed gets the filter with its own settings when it fills the screen, with nothing loaded into it, and the filter goes when the game ends. `old_games_test`, `tests/windows/old_games_test.ps1`
+- An old game keeps the filter after it changes the resolution or was minimized. `tests/windows/old_games_test.ps1`
 - An old game with anti-cheat, or one Phosphor isn't on for, is left alone. `old_games_test`
 
 ## Updates
