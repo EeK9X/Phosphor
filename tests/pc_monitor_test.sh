@@ -72,12 +72,18 @@ drive Phosphor field 0 900 >/dev/null
 drive Phosphor button 442 >/dev/null; sleep 1
 drive Phosphor expect "within the limits" 0 > "$OUT/custom-refused.txt"
 shot 5-custom
+# The window behind a dialog is dimmed (30% black over the page's 30, 33, 39), and bright again after it.
+read -r ox oy < <(drive - origin | tr -dc '0-9 \n')
+page() { DISPLAY=:93 import -window root -crop "1x1+$((ox + 12))+$((oy + 900))" -depth 8 txt:- 2>/dev/null | grep -o '#[0-9A-F]\{6\}' | head -1; }
+check "the window behind a dialog is dimmed" "[ '$(page)' = '#15171B' ]"
 check "Custom: 900 lines are refused and nothing is saved" "grep -q 'within the limits' '$OUT/custom-refused.txt' && [ '$(ini source_lines)' = 480 ]"
 drive Phosphor field 0 448 >/dev/null
 drive Phosphor field 1 512 >/dev/null
 drive Phosphor button 442 >/dev/null
 for _ in $(seq 40); do [ "$(ini source_lines)" = 448 ] && break; sleep 0.25; done   # Wine takes 2 s to close a dialog with text boxes
 check "Custom: 512 x 448 is saved" "[ '$(ini source_lines)' = 448 ] && [ '$(ini source_width)' = 512 ]"
+sleep 1
+check "and bright again when it closes" "[ '$(page)' = '#1E2127' ]"
 click 1668 579 0.5
 shot 6-custom-set
 drive - pick 8 >/dev/null

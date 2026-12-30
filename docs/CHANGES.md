@@ -10,7 +10,7 @@ right under its heading.
 - The Games tab has one row of buttons. The new one, Browse presets, opens your presets with a picture of each and turns blue when there are new ones to add.
 - The daily check looks for new presets too, once you have added some from the library. Nothing is added until you click.
 - "Close to tray" in Options replaces the To tray and Quit buttons.
-- Settings that do nothing right now are hidden, such as Mask strength without a mask.
+- Settings that do nothing right now are hidden, such as Mask strength without a mask, and dialogs stand out more from the window behind them.
 - Every switch now sits right next to its name, and some names are shorter: "Videos and other apps" in Options is now "Videos tab".
 
 ## 0.51.0

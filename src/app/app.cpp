@@ -130,7 +130,7 @@ void ApplyTheme(HWND hwnd) {
     if (!hwnd) return;
     BOOL dark = g_dark;
     DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-    COLORREF caption = col::page;
+    COLORREF caption = BehindDialog(hwnd, col::page);
     DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
     InvalidateRect(hwnd, nullptr, FALSE);
 }
@@ -3086,6 +3086,7 @@ void Paint(HDC target, const RECT& client, const RECT& dirty) {
         }
         DrawGrip(g);
     }
+    DimBehindDialog(g_hwnd, dc, dirty);
     BitBlt(target, dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top, dc, dirty.left, dirty.top, SRCCOPY);
     SelectObject(dc, oldBmp);
     DeleteObject(bmp);
@@ -5719,6 +5720,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         EndPaint(hwnd, &ps);
         return 0;
     }
+    case WM_ENABLE:   // a dialog opened or closed over this window
+        ApplyTheme(hwnd);
+        return 0;
     case WM_ACTIVATE:
         if (LOWORD(wp) != WA_INACTIVE) {
             g_foreign = ForeignLoaderSettings();

@@ -201,6 +201,7 @@ QPushButton* Link(const QString& text, const QString& url) {
 // A dialog in the window's own look, as wide as its text needs. Returns its layout; buttons go in last.
 struct Dialog : QDialog {
     QVBoxLayout* box;
+    QWidget* dim;
     Dialog(QWidget* parent, const QString& title) : QDialog(parent) {
         setWindowTitle(title);
         setModal(true);
@@ -208,7 +209,15 @@ struct Dialog : QDialog {
         box->setContentsMargins(Px(20), Px(18), Px(20), Px(18));
         box->setSpacing(Px(12));
         box->addWidget(Text(title, "title"));
+        // The window behind is dimmed as on Windows (30% black), so the dialog stands out.
+        dim = new QWidget(parent->window());
+        dim->setObjectName("dim");
+        dim->setAttribute(Qt::WA_StyledBackground);
+        dim->setStyleSheet("background: rgba(0, 0, 0, 77);");
+        dim->resize(QGuiApplication::primaryScreen()->virtualSize());   // cut off at the window's edges, whatever its size
+        dim->show();
     }
+    ~Dialog() override { delete dim; }
     // The first button is the one Enter presses.
     // deletes: the first button is red, and Enter means the last one, Cancel.
     void Buttons(const std::vector<std::pair<QString, int>>& buttons, bool deletes = false) {

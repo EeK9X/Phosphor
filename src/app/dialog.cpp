@@ -58,7 +58,6 @@ struct State {
     std::vector<RECT> itemRc;   // text; the marker sits left of it
     std::vector<RECT> fieldLabel, fieldRc;   // label line, and the box around the text box (0.20)
     std::vector<HWND> edits;
-    HBRUSH editBrush = nullptr;
     RECT imageRc{};
     std::vector<unsigned> imagePx;
     int imagePxW = 0, imagePxH = 0;
@@ -613,6 +612,7 @@ void Paint(State& st, HDC target) {
              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 
+    DimBehindDialog(st.hwnd, dc, client);
     BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, oldFont);
     SelectObject(dc, oldBmp);
@@ -732,11 +732,15 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COPY: CopyText(*st); return 0;
     case WM_CTLCOLOREDIT: {
         HDC edc = (HDC)wp;
-        SetTextColor(edc, g_pal.text);
-        SetBkColor(edc, g_pal.page);
-        if (!st->editBrush) st->editBrush = CreateSolidBrush(g_pal.page);
-        return (LRESULT)st->editBrush;
+        SetTextColor(edc, BehindDialog(hwnd, g_pal.text));
+        SetBkColor(edc, BehindDialog(hwnd, g_pal.page));
+        SetDCBrushColor(edc, BehindDialog(hwnd, g_pal.page));
+        return (LRESULT)GetStockObject(DC_BRUSH);
     }
+    case WM_ENABLE:   // another dialog opened or closed over this one
+        ApplyFrame(hwnd);
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        return 0;
     case WM_COMMAND: {   // tests (and anyone else) can press an id
         if (lp) {   // a text box: keep the focus ring on the one that has the keyboard
             if (HIWORD(wp) == EN_SETFOCUS)
@@ -795,12 +799,28 @@ void Register() {
 void SetDialogPalette(const DialogPalette& p) { g_pal = p; }
 const DialogPalette& DialogColors() { return g_pal; }
 
+// Windows 11's own dialogs put a 30% black layer over the window behind them (WinUI ContentDialogSmokeFill, #4D000000).
+constexpr BYTE kSmoke = 0x4D;
+
+COLORREF BehindDialog(HWND hwnd, COLORREF c) {
+    if (IsWindowEnabled(hwnd)) return c;
+    const auto dim = [](int v) { return v * (255 - kSmoke) / 255; };
+    return RGB(dim(GetRValue(c)), dim(GetGValue(c)), dim(GetBValue(c)));
+}
+
+void DimBehindDialog(HWND hwnd, HDC dc, const RECT& r) {
+    if (IsWindowEnabled(hwnd)) return;
+    gp::Graphics g(dc);
+    gp::SolidBrush smoke(gp::Color(kSmoke, 0, 0, 0));
+    g.FillRectangle(&smoke, (INT)r.left, (INT)r.top, (INT)(r.right - r.left), (INT)(r.bottom - r.top));
+}
+
 void ApplyFrame(HWND hwnd) {
     BOOL dark = g_pal.dark;
     DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-    COLORREF caption = g_pal.surface;
+    COLORREF caption = BehindDialog(hwnd, g_pal.surface);
     DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
-    COLORREF border = g_pal.divider;
+    COLORREF border = BehindDialog(hwnd, g_pal.border);   // clearly visible (3:1) on any window behind
     DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof(border));
 }
 
@@ -912,7 +932,6 @@ int ShowDialog(HWND owner, DlgSpec& spec) {
     if (ownerShown) SetActiveWindow(owner);
     DestroyWindow(hwnd);
     FreeFonts(st);
-    if (st.editBrush) DeleteObject(st.editBrush);
     gp::GdiplusShutdown(gdiplus);
     if (quit) PostQuitMessage((int)quitCode);
     return quit ? spec.cancelId : st.result;

@@ -175,6 +175,10 @@ jobs:
         timeout-minutes: 10
         run: bash tests/textsize_test.sh
 
+      - name: "Dialogs stand out: border, dimmed window behind"
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\dialog_frame_test.ps1 screen
       - name: "Programs use Windows' own DLLs"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 5
@@ -351,7 +355,8 @@ jobs:
         if: env.WINDOWS_TESTS == 'true'
         run: |
           mkdir -p build/screen-win
-          cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 tests/windows/browser_test.ps1 tests/windows/video.html tests/windows/system_dll_test.ps1 build/screen-win/
+          cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 tests/windows/browser_test.ps1 tests/windows/video.html tests/windows/system_dll_test.ps1 tests/windows/dialog_frame_test.ps1 build/screen-win/
+          x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o build/screen-win/uidrive.exe -static -luser32
           mkdir -p build/screen-win/app
           cp -r dist/Phosphor-*[0-9]/* build/screen-win/app/   # not the Linux folder
           cp build/win/dx11game.exe build/screen-win/app/control.exe

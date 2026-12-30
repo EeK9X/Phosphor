@@ -198,7 +198,6 @@ enum { kHitNone = 0, kHitUse, kHitMore, kHitClose, kHitFolder, kHitThumb, kHitGr
 struct Browse {
     BrowseHost* host = nullptr;
     HWND hwnd = nullptr, edit = nullptr;
-    HBRUSH editBrush = nullptr;
     Ui ui;
     int group = -1;              // -1: All
     std::wstring query;
@@ -513,6 +512,7 @@ void PaintBrowse(Browse& b, HDC target) {
                    b.keyboard && b.focus == kFUse + i, enabled);
     }
 
+    DimBehindDialog(b.hwnd, dc, c);
     BitBlt(target, 0, 0, c.right, c.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, oldFont);
     SelectObject(dc, oldBmp);
@@ -708,11 +708,15 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COPY: CopyToClipboard(hwnd, AllText(*b)); return 0;
     case WM_CTLCOLOREDIT: {
         HDC edc = (HDC)wp;
-        SetTextColor(edc, Pal().text);
-        SetBkColor(edc, Pal().page);
-        if (!b->editBrush) b->editBrush = CreateSolidBrush(Pal().page);
-        return (LRESULT)b->editBrush;
+        SetTextColor(edc, BehindDialog(hwnd, Pal().text));
+        SetBkColor(edc, BehindDialog(hwnd, Pal().page));
+        SetDCBrushColor(edc, BehindDialog(hwnd, Pal().page));
+        return (LRESULT)GetStockObject(DC_BRUSH);
     }
+    case WM_ENABLE:   // a dialog opened or closed over this window
+        ApplyFrame(hwnd);
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        return 0;
     case WM_COMMAND: {
         if (lp) {   // the search box
             if (HIWORD(wp) == EN_CHANGE) {
@@ -1203,7 +1207,6 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
     if (ownerShown) SetActiveWindow(owner);
     DestroyWindow(hwnd);
     FreeUi(b.ui);
-    if (b.editBrush) DeleteObject(b.editBrush);
     gp::GdiplusShutdown(gdiplus);
     return ok ? b.result : -1;
 }

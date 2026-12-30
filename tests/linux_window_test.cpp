@@ -309,6 +309,8 @@ void TestFilter(Window& w) {
     };
     custom([](QDialog* d) {
         CheckFit(d, "Custom resolution");
+        auto* dim = d->parentWidget()->window()->findChild<QWidget*>("dim");
+        Check(dim && dim->isVisible() && dim->rect().contains(d->parentWidget()->window()->rect()), "the window behind a dialog is dimmed");
         auto* height = Find<QLineEdit>(d, "Height");
         auto* width = Find<QLineEdit>(d, "Width");
         auto* use = Find<QAbstractButton>(d, "mainUse");
@@ -325,6 +327,7 @@ void TestFilter(Window& w) {
     auto* list = Find<QComboBox>(&w, "Resolution");
     Check(list && list->currentText().startsWith("Custom") && list->currentText().contains("512"), "the list shows it as Custom");
     custom([](QDialog* d) { d->reject(); });
+    Check(!w.findChild<QWidget*>("dim"), "and bright again when it closes");
     Check(w.Edit().Look().sourceLines == 448, "Cancel keeps it");
     if (auto* again = Find<QComboBox>(&w, "Resolution")) again->setCurrentIndex(1);
     Settle(200);
