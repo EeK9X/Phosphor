@@ -9,6 +9,7 @@
 # Part 4: anti-cheat shows up in a game that has the filter already: the filter stops there.
 # Part 5: games that have vulkan-1.dll loaded but draw with OpenGL or Direct3D 11, as Godot games do on a card without Vulkan.
 # Part 6: the game card when the filter can't draw in a game.
+# Part 7: the game card when the filter hasn't shown, and Save report after the game has closed.
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -134,4 +135,24 @@ for state in drawing cant-draw; do
 done
 red() { convert "$OUT/card-$1.png" -fuzz 12% -fill white -opaque "#F57878" -fill black +opaque white -format '%[fx:int(mean*w*h)]' info:; }
 check "the game card turns red when the filter can't draw" "[ $(red cant-draw) -gt $(($(red drawing) + 200)) ]"
+
+# ---- part 7: a game whose picture Phosphor saw once and never filtered; until 0.54.0 the card said "Filter on."
+# Then Save report, after the game has closed: a click at the right end of "Your games".
+rm -f "$APP/Data/Phosphor report.txt"
+printf '[conker.exe] made up: C:\\\\Users\\\\Somebody Private\\\\x.dll\r\n' >> "$APP/Data/phosphor.log"
+(cd "$OUT/conker" && wine "$(win "$OUT/conker/conker.exe")" --layer --one-picture >/dev/null 2>&1 &); sleep 4
+start
+import -window root "$OUT/card-not-shown.png" 2>/dev/null
+orange() { convert "$OUT/card-$1.png" -fuzz 12% -fill white -opaque "#F5C242" -fill black +opaque white -format '%[fx:int(mean*w*h)]' info:; }
+check "the game card warns when the filter hasn't shown" "[ $(orange not-shown) -gt $(($(orange drawing) + 200)) ]"
+wine taskkill /f /im conker.exe >/dev/null 2>&1; sleep 2
+drive - click 652 187 >/dev/null
+settle "[ -s '$APP/Data/Phosphor report.txt' ]"
+REPORT="$OUT/report.txt"
+tr -d '\r' < "$APP/Data/Phosphor report.txt" > "$REPORT"
+import -window root "$OUT/after-report.png" 2>/dev/null
+check "Save report: the closed game and what the card said" "grep -q '(conker.exe), closed' '$REPORT' && grep -q \"Games tab: The filter hasn't shown\" '$REPORT'"
+check "Save report: version, Windows and the log" "grep -q 'Phosphor: $VERSION' '$REPORT' && grep -q 'System: Windows' '$REPORT' && grep -q 'made up: x.dll' '$REPORT'"
+check "Save report: no folder names" "[ -s '$REPORT' ] && ! grep -qE 'Private|[A-Z]:\\\\|$(basename "$HOME")/' '$REPORT'"
+quit
 [ $fail = 0 ] && echo "All good" || exit 1

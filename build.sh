@@ -67,7 +67,7 @@ LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/line_fin
 LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
-    src/app/update.cpp src/common/settings.cpp src/common/edit.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
+    src/app/pc_info.cpp src/app/update.cpp src/common/settings.cpp src/common/edit.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp src/common/report.cpp"
 # Windows looks for a program's DLLs in the program's own folder first, except for the KnownDLLs, and does so before any
 # of its code runs. The others (delay_*) load on first use instead, after UseSystemDllsOnly() (src/common/system_dll.h).
 APP_LIBS="-L$GEN/delay -lgdiplus -lgdi32 -ldelay_dxgi -ldelay_dwmapi -lcomdlg32 -ldelay_version -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -ldelay_winhttp -lcrypt32 -ldelay_bcrypt"

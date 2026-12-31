@@ -75,6 +75,7 @@ struct GlobalState {
     uint32_t missedFrames = 0;                  // OutputAfterFrame
     std::atomic<uint32_t> rebuildEpoch{1};      // bumped by Ctrl+F9 and by the app switching the filter on
     std::atomic<uint64_t> presents{0};          // every present seen, for RetryGate
+    std::atomic<uint64_t> drawn{0};             // those with the filter on them
     FieldClock fieldClock;                      // 480i: PollHotkeysImpl moves it on once a frame
     std::chrono::steady_clock::time_point fieldTime{};
     std::atomic<int> field{0};
@@ -512,6 +513,7 @@ void NoteFrameImpl(bool drawing, double gpuMs) {
         gState.gpuSamples++;
     }
     gState.frames++;
+    if (drawing) gState.drawn++;
     auto now = std::chrono::steady_clock::now();
     if (now - gState.lastReport >= std::chrono::seconds(10)) {
         if (gState.gpuSamples) {
@@ -635,6 +637,11 @@ void PollHotkeys(uint32_t api) {
 }
 void NoteFrame(bool drawing, double gpuMs) { NoteFrameImpl(drawing, gpuMs); }
 void SetOutput(uint32_t output) { gState.output = output; }
+void CantDraw() {
+    gState.output = phosphor::kOutputCantDraw;
+    gState.missedFrames = phosphor::kCantDrawFrames + 1;
+    NoteFrame(false, -1.0);
+}
 void SetHdrState(uint32_t hdr) { gState.hdr = hdr; }
 
 void NoteFailure(RetryGate& gate, const char* what) {
@@ -645,6 +652,8 @@ void NoteFailure(RetryGate& gate, const char* what) {
 }
 
 bool FramesSeen() { return gState.presents.load() > 0; }
+uint64_t FramesDrawn() { return gState.drawn.load(); }
+uint64_t FrameCount() { return gState.presents.load(); }
 
 bool ShouldRetry(RetryGate& gate) {
     if (gate.epoch != gState.rebuildEpoch) {

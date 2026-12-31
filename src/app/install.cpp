@@ -33,7 +33,7 @@ const wchar_t* kAppFiles[] = {L"phosphor_layer.dll", L"phosphor_layer.json", L"p
                               L"phosphor_load32.exe", L"phosphor_screen.exe", L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt"};
 // Everything Phosphor writes to its data folder.
 const wchar_t* kDataFiles[] = {L"phosphor.ini",           L"phosphor.ini.tmp",     L"games.txt",
-                               L"games.txt.tmp",          L"phosphor.log",         L"vk_loader_settings.json",
+                               L"games.txt.tmp",          L"phosphor.log",         L"Phosphor report.txt",  L"Phosphor report.txt.tmp", L"vk_loader_settings.json",
                                L"vk_loader_settings.json.tmp", L"install.ini", L"install.ini.tmp", L"update.ini",
                                L"settings.pre-update.ini", L"settings.pre-update.games.txt",
                                L"players.txt", L"players.txt.tmp", L"settings.pre-update.players.txt",

@@ -76,6 +76,12 @@ foreach ($g in $games) {
         Check "the picture on screen is filtered: $($g[0]) (white is $white)" ($white -gt 20 -and $white -lt 245)
     }
 }
+# A game that loses its graphics device: the Games tab must not say "Filter on" (status output 3)
+$p = Run "$root\twelve\twelve.exe" '--seconds 14 --lose-at 40 --status-out lost.txt'
+if (!$p.WaitForExit(60000)) { $p.Kill() }
+$r = Get-Content "$root\twelve\lost.txt" -Raw
+$r
+Check 'a game that lost its graphics device is not called filtered' ($r -match 'output 3 api 2' -and $r -notmatch 'present failures 0\b')
 # A second listed game comes to the front while the first is still open with its filter
 $first = Run "$root\first\first.exe" '--seconds 40 --status-out out.txt'
 Start-Sleep 8

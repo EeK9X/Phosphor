@@ -40,6 +40,16 @@
 namespace phosphor::dx {
 
 
+// Every hooked function and its first bytes once Phosphor's jump is in: another tool may write its own over it later.
+struct Hooked {
+    void* target;
+    const char* name;
+    unsigned char jump[5];
+    bool on;
+};
+std::mutex gHookedMutex;
+std::vector<Hooked>& gHooked = *new std::vector<Hooked>;
+
 bool Hook(void* target, void* detour, void** original, const char* name) {
     MH_STATUS st = MH_CreateHook(target, detour, original);
     if (st == MH_ERROR_ALREADY_CREATED) return true;
@@ -47,6 +57,8 @@ bool Hook(void* target, void* detour, void** original, const char* name) {
         Log("Could not hook %s (MinHook %d).", name, (int)st);
         return false;
     }
+    std::lock_guard<std::mutex> lock(gHookedMutex);
+    gHooked.push_back({target, name, {}, false});
     return true;
 }
 
@@ -56,7 +68,22 @@ bool EnableHooks() {
         Log("Could not switch the hooks on (MinHook %d).", (int)st);
         return false;
     }
+    std::lock_guard<std::mutex> lock(gHookedMutex);
+    for (Hooked& h : gHooked) {
+        if (h.on) continue;
+        std::memcpy(h.jump, h.target, sizeof(h.jump));
+        h.on = true;
+    }
     return true;
+}
+
+// The hooks that no longer hold what Phosphor wrote, for phosphor.log.
+std::string ChangedHooks() {
+    std::string out;
+    std::lock_guard<std::mutex> lock(gHookedMutex);
+    for (const Hooked& h : gHooked)
+        if (h.on && std::memcmp(h.jump, h.target, sizeof(h.jump)) != 0) out += (out.empty() ? "" : ", ") + std::string(h.name);
+    return out;
 }
 
 namespace {
@@ -947,6 +974,8 @@ void UpdateHdrKind(Chain* c, const DXGI_SWAP_CHAIN_DESC& d, const rt::HdrSetting
     c->loggedUnsupported = false;
 }
 
+std::atomic<bool> gDeviceLost{false};   // the game's last present failed because its graphics device is gone (AfterPresent)
+
 // Called from the present hooks, before the game's present goes ahead.
 void OnPresent(IDXGISwapChain* swap, UINT flags) {
     if (flags & (DXGI_PRESENT_TEST | DXGI_PRESENT_DO_NOT_SEQUENCE)) return;
@@ -991,6 +1020,10 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
         c->hdrNudges++;
         c->hdrNudgeAt = now + 4000;
     }
+    if (gDeviceLost) {
+        rt::NoteFrame(false, -1.0);
+        return;
+    }
     if (!rt::Enabled() || c->failed) {
         // A converted swap chain shows only what Phosphor draws into it: the game's picture, unfiltered.
         if (converted && c->api == Api::D3D11) c->other->PassThrough(swap);
@@ -1034,6 +1067,17 @@ void NoteNewSwapChain(IUnknown* deviceOrQueue, IUnknown* swap) {
     sc->Release();
 }
 
+// After a present: a game whose graphics device is gone shows nothing new, so the Games tab must not say "Filter on".
+void AfterPresent(HRESULT hr) {
+    if (hr != DXGI_ERROR_DEVICE_REMOVED && hr != DXGI_ERROR_DEVICE_RESET && hr != DXGI_ERROR_DEVICE_HUNG) {
+        if (SUCCEEDED(hr)) gDeviceLost = false;
+        return;
+    }
+    if (gDeviceLost.exchange(true)) return;
+    Log("The game lost its graphics device (0x%08lx).", (unsigned long)hr);
+    rt::CantDraw();
+}
+
 // ---------------------------------------------------------------- hooks
 //
 // DXGI may hand out swap chains with different code for different APIs, so each DXGI function can be hooked at up
@@ -1057,7 +1101,7 @@ struct PresentHook {
         if (tDepth == 0) OnPresent(swap, flags);
         ++tDepth;
         HRESULT hr = original(swap, sync, flags);
-        --tDepth;
+        if (--tDepth == 0) AfterPresent(hr);
         return hr;
     }
 };
@@ -1069,7 +1113,7 @@ struct Present1Hook {
         if (tDepth == 0) OnPresent(swap, flags);
         ++tDepth;
         HRESULT hr = original(swap, sync, flags, p);
-        --tDepth;
+        if (--tDepth == 0) AfterPresent(hr);
         return hr;
     }
 };
@@ -1421,12 +1465,12 @@ void StartLoaded() {
         if (GetModuleHandleW(name)) Start((LPVOID)(INT_PTR)WhichFor(name, wcslen(name)));
 }
 
-// For phosphor.log when no picture has come by: which graphics DLLs the game uses, and whether they are Windows' own
-// (ReShade, DXVK and others put theirs in the game's folder).
-void LogNoFrames() {
+// For phosphor.log: how many pictures came by and got the filter, which graphics DLLs the game uses, whether they are
+// Windows' own (ReShade, DXVK and others put theirs in the game's folder), and which other tools are in the game.
+void LogPictures() {
     wchar_t windows[MAX_PATH] = {};
     const UINT n = GetWindowsDirectoryW(windows, MAX_PATH);
-    std::string found;
+    std::string found, tools;
     HMODULE mods[1024];
     DWORD bytes = 0;
     if (!K32EnumProcessModules(GetCurrentProcess(), mods, sizeof(mods), &bytes)) return;
@@ -1436,23 +1480,40 @@ void LogNoFrames() {
         const wchar_t* slash = wcsrchr(path, L'\\');
         const wchar_t* name = slash ? slash + 1 : path;
         for (const wchar_t* known : {L"d3d12.dll", L"d3d11.dll", L"d3d10.dll", L"d3d10_1.dll", L"d3d9.dll", L"d3d8.dll", L"ddraw.dll",
-                                     L"dxgi.dll", L"opengl32.dll", L"vulkan-1.dll", L"phosphor_layer.dll", L"libEGL.dll"}) {
+                                     L"dxgi.dll", L"opengl32.dll", L"vulkan-1.dll", L"phosphor_layer.dll", L"libEGL.dll", L"D3D12Core.dll"}) {
             if (_wcsicmp(name, known)) continue;
             char item[80];
             std::snprintf(item, sizeof(item), "%s%ls%s", found.empty() ? "" : ", ", known,
                           n && _wcsnicmp(path, windows, n) == 0 ? "" : " (not Windows' own)");
             found += item;
         }
+        // RivaTuner, ReShade, Special K, Steam, Discord, NVIDIA (overlay, Smooth Motion), AMD, OBS, Flatline.
+        for (const wchar_t* known : {L"RTSSHooks", L"ReShade", L"SpecialK", L"GameOverlayRenderer", L"DiscordHook", L"nvspcap", L"nvpresent",
+                                     L"amdxc", L"graphics-hook", L"FlatlinePacer", L"dgVoodoo"})
+            if (_wcsnicmp(name, known, wcslen(known)) == 0) {
+                char item[80];
+                std::snprintf(item, sizeof(item), "%s%ls", tools.empty() ? "" : ", ", name);
+                tools += item;
+            }
     }
-    Log("No picture from this game yet. Graphics files in it: %s.", found.empty() ? "none" : found.c_str());
+    if (rt::FramesSeen())
+        Log("%llu pictures so far, %llu with the filter. Graphics files in it: %s.", (unsigned long long)rt::FrameCount(),
+            (unsigned long long)rt::FramesDrawn(), found.empty() ? "none" : found.c_str());
+    else
+        Log("No picture from this game yet. Graphics files in it: %s.", found.empty() ? "none" : found.c_str());
+    if (!tools.empty()) Log("Other tools in the game: %s.", tools.c_str());
+    if (const std::string changed = ChangedHooks(); !changed.empty())
+        Log("Another program changed these after Phosphor: %s.", changed.c_str());
 }
 
 DWORD WINAPI Attach(LPVOID) {
     StartLoaded();
     auto reg = (RegisterFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
     if (reg && reg(0, OnDllLoaded, nullptr, &gCookie) == 0) StartLoaded();   // anything that loaded in between
-    Sleep(15000);
-    if (!rt::FramesSeen() && !VulkanLayerDraws()) LogNoFrames();
+    for (const DWORD wait : {15000, 105000}) {   // the second time for games that start slowly or with a launcher
+        Sleep(wait);
+        if (!VulkanLayerDraws()) LogPictures();
+    }
     return 0;
 }
 
