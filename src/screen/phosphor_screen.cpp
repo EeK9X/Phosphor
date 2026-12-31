@@ -1073,7 +1073,18 @@ void Recheck() {
     if (t) StartCapture(t, m, r, game);
     else if (g_capture) {
         rt::Log("Screen copy stopped: no listed app or old game fills a screen.");
+        const ULONGLONG from = GetTickCount64();
         StopCapture();
+        HWND w = GetForegroundWindow();   // why, for reports: the window in front and its screen
+        wchar_t cls[64] = L"";
+        RECT wr{}, seen{};
+        MONITORINFO mi{sizeof(mi)};
+        if (w) GetClassNameW(w, cls, 64), GetWindowRect(w, &wr), DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &seen, sizeof(seen));
+        GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY), &mi);
+        rt::Log("Screen copy: ended after %llu ms; in front %ls %ldx%ld at %ld,%ld, drawn %ldx%ld at %ld,%ld, on a %ldx%ld screen.",
+                (unsigned long long)(GetTickCount64() - from), cls, wr.right - wr.left, wr.bottom - wr.top, wr.left, wr.top,
+                seen.right - seen.left, seen.bottom - seen.top, seen.left, seen.top, mi.rcMonitor.right - mi.rcMonitor.left,
+                mi.rcMonitor.bottom - mi.rcMonitor.top);
     }
     // An old game that isn't in full screen yet: look again every second, as some change windows without a word.
     if (g_game && !g_capture) SetTimer(g_main, kTimerRecheck, 1000, nullptr);
