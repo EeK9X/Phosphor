@@ -69,7 +69,9 @@ x11() {
     check "the preset shortcuts reach the window" "wait_link '^vkcube running .* presets=0/1'"
     key F5
     check "Open settings reaches the window" "wait_link '^vkcube running .* settings=1'"
-    key equal
+    key equal                                  # the filter is off since the first Ctrl+F10
+    check "the shortcuts for lines do nothing while the filter is off" "wait_link '^vkcube running .* steps=0 '"
+    key F10; key equal
     check "the shortcut for more lines reaches the window" "wait_link '^vkcube running .* steps=1 '"
     key minus; key minus
     check "and the one for fewer lines" "wait_link '^vkcube running .* steps=-1 '"
