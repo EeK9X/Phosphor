@@ -77,7 +77,7 @@ foreach ($g in $games) {
     }
 }
 # A game that loses its graphics device: the Games tab must not say "Filter on" (status output 3)
-$p = Run "$root\twelve\twelve.exe" '--seconds 14 --lose-at 40 --status-out lost.txt'
+$p = Run "$root\twelve\twelve.exe" '--seconds 14 --lose-after 3 --status-out lost.txt'
 if (!$p.WaitForExit(60000)) { $p.Kill() }
 $r = Get-Content "$root\twelve\lost.txt" -Raw
 $r
