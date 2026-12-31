@@ -1,7 +1,8 @@
 # <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> Phosphor
 
-Phosphor adds a real-looking CRT picture (scanlines, phosphor mask, tube glow and the signal of the cable) to PC games
-and emulators on Windows, with a preview for Linux. You switch it on per game, and the filter runs inside the game itself.
+Phosphor makes PC games and emulators look like they're on a CRT, with scanlines, a phosphor mask, tube glow and even
+the signal of the cable. You switch it on for each game, and the filter runs inside the game. It's for Windows, and there's
+a Linux preview.
 
 ## Screenshots
 
@@ -24,8 +25,8 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 
 ## What it does
 
-- CRT models from real tubes: Sony PVM, Sony BVM, Trinitron TV, home TV, arcade monitor and PC monitor. Each one sets
-  every value at once; change anything afterward to make your own look.
+- Pick a real tube (Sony PVM or BVM, Trinitron TV, home TV, arcade or PC monitor) and every setting follows. Change
+  any of them to make your own look.
 - Scanlines drawn on the game's own line grid (240, 480, 720 lines, or PC modes like VGA and PC-98), aperture grille,
   slot and dot masks, cable looks (RGB, component, S-Video, composite, RF), optional real composite artifacts
   (rainbows, dot crawl, blended dithering), dither blending that leaves text sharp, tube gamma, white point and phosphor
@@ -33,7 +34,8 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - Optional HDR output for DirectX 11 and 12 SDR games and video players on an HDR screen, so the mask and scanlines don't
   darken the picture. Windows HDR turns on and off by itself.
 - Optional screen curve, color fringing and bezels that reflect the picture.
-- Profiles per game, presets you can save, share as small `.phosphor` files and import, and a preset library.
+- Each game keeps its own settings. You can save presets, share them as small `.phosphor` files, or get more from the
+  library.
 - Pick over the game: a small panel over the running game to try presets and CRT models live, then keep one or undo.
 - Preset suggestions for emulators and retro collections (the console is recognized on your PC; nothing is sent anywhere), and a saved look per console inside RetroArch.
 - Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
