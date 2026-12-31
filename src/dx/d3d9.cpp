@@ -767,10 +767,7 @@ struct PresentHook {
     static inline PresentFn original = nullptr, next = nullptr;
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r) {
         if (tDepth == 0) OnPresent(d, nullptr);
-        ++tDepth;
-        HRESULT hr = GoOn(original, next)(d, s, t, w, r);
-        if (--tDepth == 0) KeepHooks();
-        return hr;
+        return GoOn(original, next, d, s, t, w, r);
     }
 };
 
@@ -780,10 +777,7 @@ struct PresentExHook {
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9Ex* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r,
                                             DWORD flags) {
         if (tDepth == 0 && !(flags & 0x00000004L /* D3DPRESENT_DONOTFLIP */)) OnPresent(d, nullptr);
-        ++tDepth;
-        HRESULT hr = GoOn(original, next)(d, s, t, w, r, flags);
-        if (--tDepth == 0) KeepHooks();
-        return hr;
+        return GoOn(original, next, d, s, t, w, r, flags);
     }
 };
 
@@ -804,34 +798,25 @@ struct SwapPresentHook {
                 --tDepth;
             }
         }
-        ++tDepth;
-        HRESULT hr = GoOn(original, next)(sc, s, t, w, r, flags);
-        if (--tDepth == 0) KeepHooks();
-        return hr;
+        return GoOn(original, next, sc, s, t, w, r, flags);
     }
 };
 
 template <int N>
 struct ResetHook {
-    static inline ResetFn original = nullptr;
+    static inline ResetFn original = nullptr, next = nullptr;
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* pp) {
         DropPass(d);   // Reset fails while our D3DPOOL_DEFAULT objects exist
-        ++tDepth;
-        HRESULT hr = original(d, pp);
-        --tDepth;
-        return hr;
+        return GoOn(original, next, d, pp);
     }
 };
 
 template <int N>
 struct ResetExHook {
-    static inline ResetExFn original = nullptr;
+    static inline ResetExFn original = nullptr, next = nullptr;
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9Ex* d, D3DPRESENT_PARAMETERS* pp, D3DDISPLAYMODEEX* mode) {
         DropPass(d);
-        ++tDepth;
-        HRESULT hr = original(d, pp, mode);
-        --tDepth;
-        return hr;
+        return GoOn(original, next, d, pp, mode);
     }
 };
 

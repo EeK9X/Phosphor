@@ -39,9 +39,11 @@ $games = @(
     @('engine', 'dx12game.exe', '--seconds 14 --engine --format bgra', 2), @('beam', 'dx12game.exe', '--seconds 14 --beam --format bgra', 2),
     @('mixed', 'dx12game.exe', '--seconds 14 --mixed', 2),
     # next to an overlay that keeps writing over the function that shows the picture (old_overlay.h)
-    @('over9', 'dx9game.exe', '--seconds 14 --old-overlay', 6), @('over932', 'x86\dx9game.exe', '--seconds 14 --old-overlay', 6),
-    @('over10', 'dx11game.exe', '--seconds 14 --api d3d10 --old-overlay', 4), @('over11', 'dx11game.exe', '--seconds 14 --flip --old-overlay', 3),
-    @('over1132', 'x86\dx11game.exe', '--seconds 14 --old-overlay', 3), @('over12', 'dx12game.exe', '--seconds 14 --old-overlay', 2))
+    @('over9', 'dx9game.exe', '--seconds 14 --old-overlay hold', 6), @('over932', 'x86\dx9game.exe', '--seconds 14 --old-overlay again', 6),
+    @('over10', 'dx11game.exe', '--seconds 14 --api d3d10 --old-overlay hold', 4),
+    @('over11', 'dx11game.exe', '--seconds 14 --flip --old-overlay hold', 3), @('over11again', 'dx11game.exe', '--seconds 14 --flip --old-overlay again', 3),
+    @('over1132', 'x86\dx11game.exe', '--seconds 14 --old-overlay again', 3),
+    @('over12', 'dx12game.exe', '--seconds 14 --old-overlay hold', 2), @('over12again', 'dx12game.exe', '--seconds 14 --old-overlay again', 2))
 $list = ''
 foreach ($g in $games + , @('first', 'dx9game.exe', '')) {
     New-Item -ItemType Directory "$root\$($g[0])" | Out-Null

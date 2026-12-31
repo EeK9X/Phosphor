@@ -31,18 +31,23 @@ inline void** VTable(void* object) { return *static_cast<void***>(object); }
 extern thread_local int tDepth;
 
 // MinHook wrapper that logs failures. Hooks are switched on in one go by EnableHooks().
-// next, for the functions that show a picture: what the outermost call goes on to when it isn't the original (KeepHooks).
+// next, for functions that show a picture or prepare for one: Phosphor stays in front there, next to other tools in the game
+// (hooks.cpp). The outermost call then goes on to *next when it is set, and `original` is always Windows' own function.
 bool Hook(void* target, void* detour, void** original, const char* name, void** next = nullptr);
 bool EnableHooks();
+void KeepHooks(void** next);   // after the outermost call of such a function
+void WatchHooks();             // once a second
 
-// Another tool in the game may write its own jump over Phosphor's: overlays that put the function's first bytes back,
-// call it and write their jump again do that on every picture. Call after the outermost present: puts Phosphor's back.
-void KeepHooks();
-
-// Around a present, inside its detour: the function to go on to.
-template <typename F>
-F GoOn(F original, F next) { return tDepth == 1 && next ? next : original; }
-// A detour class's `next` for Hook, null when it has none (it shows no picture).
+// Inside a detour with a `next`, for the call to the function itself.
+template <typename F, typename... A>
+auto GoOn(F original, F& next, A... args) {
+    ++tDepth;
+    F to = tDepth == 1 ? __atomic_load_n(&next, __ATOMIC_ACQUIRE) : nullptr;
+    const auto result = (to ? to : original)(args...);
+    if (--tDepth == 0) KeepHooks((void**)&next);
+    return result;
+}
+// A detour class's `next` for Hook, null when it has none.
 template <typename H>
 auto NextOf(int) -> decltype((void**)&H::next) { return (void**)&H::next; }
 template <typename H>

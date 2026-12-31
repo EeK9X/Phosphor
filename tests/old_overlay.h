@@ -2,6 +2,10 @@
 // For the stand-in games, --old-overlay: an overlay or frame tool in the game that watches a function the old way. It writes
 // a jump over the function's first bytes; on each call it puts the original bytes back, calls the function and writes its jump
 // again. A jump written over its own in between (Phosphor's) is gone after one call.
+//   --old-overlay plain    just that
+//   --old-overlay hold     is in the middle of a present when Phosphor's jump goes in, as with V-sync: it waits for that
+//   --old-overlay again    when it finds other bytes than its jump, takes those for the function's own and writes its jump
+//                          over them, every 30 calls
 #include <windows.h>
 
 #include <atomic>
@@ -18,6 +22,7 @@ struct OldOverlay<R(WINAPI*)(A...)> {
     static inline unsigned char* target = nullptr;
     static inline unsigned char clean[kSize], jump[kSize];
     static inline std::atomic<long> calls{0};
+    static inline bool hold = false, again = false;
 
     static void Write(const unsigned char* bytes) {
         DWORD old = 0;
@@ -29,11 +34,24 @@ struct OldOverlay<R(WINAPI*)(A...)> {
     static R WINAPI Watch(A... args) {
         ++calls;
         Write(clean);
+        const bool here = hold && (GetModuleHandleW(L"phosphor_dx.dll") || GetModuleHandleW(L"phosphor_dx32.dll"));
+        for (int i = 0; here && hold && i < 15000; ++i) {
+            if (std::memcmp(target, clean, 5) != 0) hold = false;
+            else Sleep(1);
+        }
         R r = ((Fn)target)(args...);
         Write(jump);
         return r;
     }
-    static void Install(void* function) {
+    // Once per picture, outside the present.
+    static void Tick() {
+        if (!again || calls % 30 || std::memcmp(target, jump, kSize) == 0) return;
+        std::memcpy(clean, target, kSize);
+        Write(jump);
+    }
+    static void Install(void* function, const char* mode) {
+        hold = std::strcmp(mode, "hold") == 0;
+        again = std::strcmp(mode, "again") == 0;
         target = (unsigned char*)function;
         std::memcpy(clean, target, kSize);
         const uintptr_t to = (uintptr_t)&Watch;

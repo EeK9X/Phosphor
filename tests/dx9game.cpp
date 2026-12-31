@@ -4,7 +4,7 @@
 //               [--size W H] [--fullscreen] (exclusive full screen)
 //               [--dither LINES] (dither_picture.h's picture instead of the bars and box)
 //               [--seconds N]   (run for N seconds instead of a frame count)
-//               [--old-overlay] (old_overlay.h: another tool in the game that keeps writing over Present)
+//               [--old-overlay MODE] (old_overlay.h: another tool in the game that keeps writing over Present)
 //               [--preload PATH] (load PATH at start, e.g. phosphor_layer.dll to stand in for a DXVK game)
 // Draws color bars and a moving white box with rectangle clears. Presents with IDirect3DDevice9::Present, or
 // PresentEx with --ex (a Direct3D 9Ex device), or IDirect3DSwapChain9::Present with --swapchain.
@@ -148,8 +148,8 @@ void Pump() {
 
 int main(int argc, char** argv) {
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, msaa = 0, seconds = 0;
-    std::string load, statusOut, format = "x8r8g8b8", preload;
-    bool early = false, ex = false, viaSwapChain = false, fullscreen = false, oldOverlay = false;
+    std::string oldOverlay, load, statusOut, format = "x8r8g8b8", preload;
+    bool early = false, ex = false, viaSwapChain = false, fullscreen = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
         else if (k == "--hold-at") holdAt = std::atoi(next().c_str());
         else if (k == "--size") g_width = std::atoi(next().c_str()), g_height = std::atoi(next().c_str());
         else if (k == "--fullscreen") fullscreen = true;
-        else if (k == "--old-overlay") oldOverlay = true;
+        else if (k == "--old-overlay") oldOverlay = next();
         else if (k == "--msaa") msaa = std::atoi(next().c_str());
         else if (k == "--seconds") seconds = std::atoi(next().c_str());
         else if (k == "--preload") preload = next();
@@ -242,7 +242,7 @@ int main(int argc, char** argv) {
     if (viaSwapChain && FAILED(d->GetSwapChain(0, &sc))) Fail("GetSwapChain", E_FAIL);
 
     using PresentFn = HRESULT(WINAPI*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
-    if (oldOverlay) OldOverlay<PresentFn>::Install((*(void***)d)[17]);
+    if (!oldOverlay.empty()) OldOverlay<PresentFn>::Install((*(void***)d)[17], oldOverlay.c_str());
 
     int presentFails = 0, stateLost = 0;
     HRESULT resetHr = S_FALSE;
@@ -273,6 +273,7 @@ int main(int argc, char** argv) {
             if (viaSwapChain) d->GetSwapChain(0, &sc);
             resized = true;
         }
+        if (!oldOverlay.empty()) OldOverlay<PresentFn>::Tick();
         Draw(d, holdAt >= 0 && f >= holdAt ? holdAt : f);
         IDirect3DSurface9* rt = nullptr;
         IDirect3DSurface9* depth = nullptr;
@@ -290,7 +291,7 @@ int main(int argc, char** argv) {
 
     std::fprintf(g_out, "frames %d, present failures %d, resized %d, state lost %d\n", f, presentFails,
                  resized ? 1 : 0, stateLost);
-    if (oldOverlay) std::fprintf(g_out, "old overlay calls %ld\n", OldOverlay<PresentFn>::calls.load());
+    if (!oldOverlay.empty()) std::fprintf(g_out, "old overlay calls %ld\n", OldOverlay<PresentFn>::calls.load());
     if (resized) std::fprintf(g_out, "resize: hr=0x%08lx\n", (unsigned long)resetHr);
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)GetCurrentProcessId());

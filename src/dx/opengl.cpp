@@ -598,18 +598,12 @@ SwapLayerBuffersFn oSwapLayerBuffers = nullptr, nextSwapLayerBuffers = nullptr;
 
 BOOL WINAPI HookSwapBuffers(HDC dc) {
     if (tDepth == 0) OnSwap(dc);
-    ++tDepth;
-    BOOL ok = GoOn(oSwapBuffers, nextSwapBuffers)(dc);
-    if (--tDepth == 0) KeepHooks();
-    return ok;
+    return GoOn(oSwapBuffers, nextSwapBuffers, dc);
 }
 
 BOOL WINAPI HookSwapLayerBuffers(HDC dc, UINT planes) {
     if (tDepth == 0 && (planes & WGL_SWAP_MAIN_PLANE)) OnSwap(dc);
-    ++tDepth;
-    BOOL ok = GoOn(oSwapLayerBuffers, nextSwapLayerBuffers)(dc, planes);
-    if (--tDepth == 0) KeepHooks();
-    return ok;
+    return GoOn(oSwapLayerBuffers, nextSwapLayerBuffers, dc, planes);
 }
 
 }  // namespace

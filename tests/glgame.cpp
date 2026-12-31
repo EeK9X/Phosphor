@@ -81,8 +81,8 @@ void Pump() {
 
 int main(int argc, char** argv) {
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1;
-    std::string load, statusOut;
-    bool early = false, core = false, wgl = false, oldOverlay = false;
+    std::string oldOverlay, load, statusOut;
+    bool early = false, core = false, wgl = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
         else if (k == "--status-out") statusOut = next();
         else if (k == "--load-early") early = true;
         else if (k == "--core") core = true;
-        else if (k == "--old-overlay") oldOverlay = true;   // old_overlay.h
+        else if (k == "--old-overlay") oldOverlay = next();   // old_overlay.h
         else if (k == "--wgl") wgl = true;
         else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--dither") g_dither = std::atoi(next().c_str());
@@ -148,7 +148,7 @@ int main(int argc, char** argv) {
     std::fprintf(g_out, "context: %s\n", (const char*)glGetString(GL_VERSION));
 
     using SwapFn = BOOL(WINAPI*)(HDC);
-    if (oldOverlay) OldOverlay<SwapFn>::Install((void*)GetProcAddress(GetModuleHandleW(L"opengl32.dll"), "wglSwapBuffers"));
+    if (!oldOverlay.empty()) OldOverlay<SwapFn>::Install((void*)GetProcAddress(GetModuleHandleW(L"opengl32.dll"), "wglSwapBuffers"), oldOverlay.c_str());
 
     int swapFails = 0, stateLost = 0;
     bool resized = false;
@@ -161,6 +161,7 @@ int main(int argc, char** argv) {
             SetWindowPos(hwnd, nullptr, 0, 0, g_width, g_height, SWP_NOZORDER);
             resized = true;
         }
+        if (!oldOverlay.empty()) OldOverlay<SwapFn>::Tick();
         Draw(holdAt >= 0 && f >= holdAt ? holdAt : f);
         SetOwnState();
         if (!(wgl ? wglSwapLayerBuffers(dc, WGL_SWAP_MAIN_PLANE) : SwapBuffers(dc))) ++swapFails;
@@ -171,7 +172,7 @@ int main(int argc, char** argv) {
 
     std::fprintf(g_out, "frames %d, present failures %d, resized %d, state lost %d\n", frames, swapFails, resized ? 1 : 0,
                  stateLost);
-    if (oldOverlay) std::fprintf(g_out, "old overlay calls %ld\n", OldOverlay<SwapFn>::calls.load());
+    if (!oldOverlay.empty()) std::fprintf(g_out, "old overlay calls %ld\n", OldOverlay<SwapFn>::calls.load());
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)GetCurrentProcessId());
     HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);

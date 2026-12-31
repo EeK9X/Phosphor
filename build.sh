@@ -101,7 +101,7 @@ dx_module() {  # $1 x86_64 or i686, $2 output directory, $3 file name
     done
     local rcarch=pe-x86-64; [ "$arch" = i686 ] && rcarch=pe-i386
     x86_64-w64-mingw32-windres -F $rcarch -I src/dx src/dx/dx.rc -O coff -o "$o/dx.res"
-    $arch-w64-mingw32-g++-posix $CXXFLAGS -I$MH/include -shared src/dx/phosphor_dx.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/dx/d3d10.cpp \
+    $arch-w64-mingw32-g++-posix $CXXFLAGS -I$MH/include -shared src/dx/phosphor_dx.cpp src/dx/hooks.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/dx/d3d10.cpp \
         src/dx/hdr_output.cpp src/dx/opengl.cpp src/dx/d3d9.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp $mhobj \
         "$o/dx.res" -o "$o/$3" -static -static-libgcc -static-libstdc++ -s -ldxguid -lole32 -lshell32 -luuid -lpsapi
 }

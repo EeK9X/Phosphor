@@ -61,6 +61,10 @@ ok() {  # $1 dir, $2 report name, $3 api code, $4 output (1 filtered, 2 passed t
     local f="$OUT/$1/$2.txt"
     grep -q "output $4 api $3" "$f" && grep -q 'present failures 0' "$f" && grep -q 'state lost 0' "$f"
 }
+keeps() {  # $1 report: the overlay was called for every picture (at least once), and the filter drew to the end
+    grep -q 'output 1 api' "$1" && grep -q 'present failures 0' "$1" &&
+        [ "$(sed -n 's/^old overlay calls \([0-9]*\).*/\1/p' "$1")" -ge "$(sed -n 's/^frames \([0-9]*\).*/\1/p' "$1")" ]
+}
 released() { grep -q 'device refs after release 0' "$OUT/$1/$2.txt"; }
 
 renderer gl
@@ -71,7 +75,8 @@ for arch in x64 x86; do
     [ $arch = x86 ] && { d=x86; L="--load phosphor_dx32.dll"; }
     shot d3d9-$arch-plain $d dx9game.exe
     shot d3d9-$arch-filtered $d dx9game.exe $L --load-at 2
-    shot d3d9-$arch-overlay $d dx9game.exe --old-overlay $L --load-at 2
+    for m in hold again; do shot d3d9-$arch-$m $d dx9game.exe --old-overlay $m $L --load-at 2; done
+    run d3d9-$arch-beside $d dx9game.exe --seconds 8 --old-overlay again $L --load-at 10
     run d3d9-$arch-late $d dx9game.exe --frames 240 $L --load-at 60
     run d3d9-$arch-reset $d dx9game.exe --frames 300 $L --load-at 20 --resize-at 150
     run d3d9-$arch-ex $d dx9game.exe --frames 120 --ex $L --load-at 10
@@ -111,8 +116,8 @@ run d3d11-x86-late x86 dx11game.exe --frames 240 --load phosphor_dx32.dll --load
 run d3d11-x86-resize x86 dx11game.exe --frames 300 --load phosphor_dx32.dll --load-at 20 --resize-at 150
 (cd "$OUT" && DISPLAY=:98 timeout 120 wine sm3check.exe > sm3check.txt 2>/dev/null); cat "$OUT/sm3check.txt"
 shot gl-x86-filtered x86 glgame.exe --load phosphor_dx32.dll --load-at 2
-shot gl-x86-overlay x86 glgame.exe --old-overlay --load phosphor_dx32.dll --load-at 2
-shot d3d11-x86-overlay x86 dx11game.exe --old-overlay --load phosphor_dx32.dll --load-at 2
+for m in hold again; do shot gl-x86-$m x86 glgame.exe --old-overlay $m --load phosphor_dx32.dll --load-at 2; done
+for m in hold again; do shot d3d11-x86-$m x86 dx11game.exe --old-overlay $m --load phosphor_dx32.dll --load-at 2; done
 run gl-x86-late x86 glgame.exe --frames 240 --load phosphor_dx32.dll --load-at 60
 renderer gl
 
@@ -123,7 +128,11 @@ for arch in x64 x86; do
     # This checks only that the filter drew lines; sm3check below compares the shaders' math with signal.frag and
     # crt.frag.
     check "Direct3D 9 $arch: filtered picture has lines" "awk 'BEGIN{exit !($(spread d3d9-$arch-filtered) > 0.04)}'"
-    check "Direct3D 9 $arch: the filter stays next to an overlay that keeps writing over Present" "awk 'BEGIN{exit !($(spread d3d9-$arch-overlay) > 0.04)}'"
+    d=.; [ $arch = x86 ] && d=x86
+    for m in hold again; do
+        check "Direct3D 9 $arch: the filter stays next to an overlay that keeps writing over Present ($m)" "awk 'BEGIN{exit !($(spread d3d9-$arch-$m) > 0.04)}'"
+    done
+    check "Direct3D 9 $arch: and the overlay keeps working" "keeps '$OUT/$d/d3d9-$arch-beside.txt'"
     check "Direct3D 9 $arch: filtered picture is upright" "awk 'BEGIN{exit !($(upright d3d9-$arch-filtered) > 0.3)}'"
     d=.; [ $arch = x86 ] && d=x86
     check "Direct3D 9 $arch: filtered, state kept (late load)" "ok $d d3d9-$arch-late 6 1"
@@ -144,11 +153,15 @@ check "Direct3D 9: stands aside when the Vulkan layer is in the game (DXVK)" \
 check "Direct3D 9 shaders draw the same picture as signal.frag and crt.frag (sm3check)" "grep -q '^checked all' '$OUT/sm3check.txt' && ! grep -q '^FAIL' '$OUT/sm3check.txt'"
 check "phosphor_load32.exe loads the module into a running 32-bit game" \
     "[ $HELPER = 0 ] && grep -q 'output 1 api 6' '$OUT/x86/d3d9-helper.txt'"
-check "Direct3D 11 x86: the filter stays next to an overlay that keeps writing over Present" "awk 'BEGIN{exit !($(spread d3d11-x86-overlay) > 0.15)}'"
+for m in hold again; do
+    check "Direct3D 11 x86: the filter stays next to an overlay that keeps writing over Present ($m)" "awk 'BEGIN{exit !($(spread d3d11-x86-$m) > 0.15)}'"
+done
 check "Direct3D 11 x86: filtered picture has scanlines" "awk 'BEGIN{exit !($(spread d3d11-x86-filtered) > 0.15)}'"
 check "Direct3D 11 x86: filtered, state kept (late load)" "ok x86 d3d11-x86-late 3 1"
 check "Direct3D 11 x86: ResizeBuffers works" "ok x86 d3d11-x86-resize 3 1 && grep -q 'resize: hr=0x00000000' '$OUT/x86/d3d11-x86-resize.txt'"
-check "OpenGL x86: the filter stays next to an overlay that keeps writing over Present" "awk 'BEGIN{exit !($(spread gl-x86-overlay) > 0.15)}'"
+for m in hold again; do
+    check "OpenGL x86: the filter stays next to an overlay that keeps writing over Present ($m)" "awk 'BEGIN{exit !($(spread gl-x86-$m) > 0.15)}'"
+done
 check "OpenGL x86: filtered picture has scanlines" "awk 'BEGIN{exit !($(spread gl-x86-filtered) > 0.15)}'"
 check "OpenGL x86: filtered, context state kept (late load)" "ok x86 gl-x86-late 5 1"
 
