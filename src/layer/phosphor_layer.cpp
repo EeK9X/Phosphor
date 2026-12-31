@@ -200,6 +200,10 @@ struct SwapchainData {
     std::vector<StandIn> standIns;     // one per image while the swapchain is HDR, else empty
     VkFormat outFormat = VK_FORMAT_UNDEFINED;   // the swapchain's own format: `format`, or the HDR one
     display::Output screen;
+    bool hdrPossible = false;  // the swapchain's flags allow stand-ins
+    bool hdrNoFormat = false;  // the driver offered no HDR swapchain on this HDR screen
+    int asked = 0;             // how often the game was asked for a new swapchain, and when again
+    std::chrono::steady_clock::time_point askAt{};
     bool Hdr() const { return !standIns.empty(); }
 };
 
@@ -228,9 +232,6 @@ struct DeviceData {
     VkShaderModule signalFrag = VK_NULL_HANDLE;
     VkShaderModule passFrag = VK_NULL_HANDLE;
 
-    // HDR output: how often a game was asked for a new swapchain, and when again
-    int asked = 0;
-    std::chrono::steady_clock::time_point askAt{};
     bool hdrFailed = false;   // the passes couldn't be set up: SDR from the next swapchain on
 
     std::unordered_map<VkQueue, uint32_t> queueFamily;
@@ -1382,10 +1383,10 @@ bool CreateHdrSwapchain(DeviceData* d, SwapchainData* s, const VkSwapchainCreate
 
 // An HDR frame that can't be drawn: the game's picture isn't in the swapchain's image, so the game has to make a new
 // swapchain, which stays SDR. The semaphores it gave the present are waited on all the same.
-VkResult AbandonFrame(DeviceData* d, VkQueue queue, const VkPresentInfoKHR* info) {
+VkResult AbandonFrame(DeviceData* d, VkQueue queue, const VkPresentInfoKHR* info, bool noted = false) {
     if (!d->hdrFailed) Log("HDR output: could not draw; asked the game for a new swapchain, which stays SDR.");
     d->hdrFailed = true;
-    NoteFrame(false, -1.0);
+    if (!noted) NoteFrame(false, -1.0);
     std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = info->waitSemaphoreCount;
@@ -1408,7 +1409,7 @@ VkResult AbandonFrame(DeviceData* d, VkQueue queue, const VkPresentInfoKHR* info
 bool HdrTick(DeviceData* d, SwapchainData* s) {
     if (!kHdrOutput) return false;   // PollHotkeys said it already
     const bool on = rt::HdrOutputOn();
-    if (!s || !s->usable || d->hdrFailed) {
+    if (!s) {
         rt::SetHdrState(!on ? phosphor::kHdrOff : phosphor::kHdrUnsupported);
         return false;
     }
@@ -1416,21 +1417,34 @@ bool HdrTick(DeviceData* d, SwapchainData* s) {
         rt::SetHdrState(phosphor::kHdrRestart);
         return false;
     }
+    const bool possible = s->usable && s->hdrPossible && !d->hdrFailed;
     display::Output screen;
-    const bool show = on && display::DisplayHdrNow(s->window, screen);
-    rt::SetHdrState(!on ? phosphor::kHdrOff : s->Hdr() ? phosphor::kHdrActive : phosphor::kHdrWaiting);
+    const bool hdrScreen = (possible || s->Hdr()) && display::DisplayHdrNow(s->window, screen);
+    const bool show = on && possible && hdrScreen;
+    if (s->Hdr()) {
+        // The screen it is on now. Until a game that has to go back to SDR does so: white as SDR has it, and no higher.
+        if (!hdrScreen) screen.paperNits = 80.0f;
+        if (!show) screen.peakNits = screen.paperNits;
+        s->screen = screen;
+    }
+    if (!show) s->hdrNoFormat = false;
+    rt::SetHdrState(!on                                  ? phosphor::kHdrOff
+                    : s->Hdr()                           ? phosphor::kHdrActive
+                    : possible && !s->hdrNoFormat        ? phosphor::kHdrWaiting
+                                                         : phosphor::kHdrNotThisGame);
     if (show == s->Hdr()) {
-        d->asked = 0;
+        s->asked = 0;
         return false;
     }
     // Three times at most, some seconds apart: Windows HDR may still be switching on, and not every game listens.
     const auto now = std::chrono::steady_clock::now();
-    if (d->asked >= 3 || now < d->askAt) return false;
+    if (s->asked >= 3 || now < s->askAt) return false;
+    ++s->asked;
+    s->askAt = now + std::chrono::seconds(4);
     VkSurfaceFormatKHR format{};
-    if (show && !HdrScreen(d, s->surface, s->window, format, screen)) return false;
-    ++d->asked;
-    d->askAt = now + std::chrono::seconds(4);
-    Log("HDR output: asked the game for a new swapchain (%d).", d->asked);
+    s->hdrNoFormat = show && !HdrScreen(d, s->surface, s->window, format, screen);
+    if (s->hdrNoFormat) return false;
+    Log("HDR output: asked the game for a new swapchain (%d).", s->asked);
     return true;
 }
 
@@ -1487,18 +1501,27 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateSwapchainKHR(VkDevice device, cons
             (int)ci->imageFormat, (int)ci->imageColorSpace, (int)ci->presentMode);
     }
 
+    s->hdrPossible = !(ci->flags & ~(VkSwapchainCreateFlagsKHR)VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR) &&
+                     Filterable(d, kHdrFormat.format, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT);
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        if (auto it = d->swapchains.find((uint64_t)ci->oldSwapchain); it != d->swapchains.end()) {
+            s->asked = it->second->asked;
+            s->askAt = it->second->askAt;
+        }
+    }
     ++gSwapchainsMade;   // before the call: a driver may make a DXGI swap chain inside it
     VkSurfaceFormatKHR hdr{ci->imageFormat, ci->imageColorSpace};
     bool made = false;
-    if (kHdrOutput && s->usable && !d->hdrFailed && rt::HdrOutputOn() &&
-        !(ci->flags & ~(VkSwapchainCreateFlagsKHR)VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR) &&
-        HdrScreen(d, ci->surface, s->window, hdr, s->screen) && Filterable(d, hdr.format, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) {
-        if (display::OtherHdrLoaded()) Log("HDR output: another HDR tool runs in this game; Phosphor stays SDR.");
-        else made = CreateHdrSwapchain(d, s, ci, hdr, alloc, out);
-        if (!made) {
-            d->hdrFailed = true;
-            mod.oldSwapchain = VK_NULL_HANDLE;   // spent by the call above, if there was one
+    if (kHdrOutput && s->usable && s->hdrPossible && !d->hdrFailed && rt::HdrOutputOn() &&
+        HdrScreen(d, ci->surface, s->window, hdr, s->screen)) {
+        if (display::OtherHdrLoaded()) {
+            Log("HDR output: another HDR tool runs in this game; Phosphor stays SDR.");
+        } else {
+            made = CreateHdrSwapchain(d, s, ci, hdr, alloc, out);
+            if (!made) mod.oldSwapchain = VK_NULL_HANDLE;   // spent by that call
         }
+        d->hdrFailed = !made;
     }
     VkResult r = made ? VK_SUCCESS : d->CreateSwapchainKHR(device, &mod, alloc, out);
     if (r != VK_SUCCESS && s->usable && ci->oldSwapchain == VK_NULL_HANDLE) {
@@ -1637,7 +1660,7 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_QueuePresentKHR(VkQueue queue, const VkP
     if (index >= s->gpu->slots.size()) return unfiltered();
     VkSemaphore done = RunPass(d, s, queue, index, info, filter);
     if (!done) {   // RunPass noted the frame
-        if (anyHdr) return AbandonFrame(d, queue, info);
+        if (anyHdr) return AbandonFrame(d, queue, info, true);
         return d->QueuePresentKHR(queue, info);
     }
 

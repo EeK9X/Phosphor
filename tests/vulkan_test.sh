@@ -80,6 +80,9 @@ for a in 64 32; do
     check "$a-bit, HDR turned off in the game: back to SDR with a new swapchain" "status end$a 1 0 && fresh end$a 1 && varies end$a"
     play late$a exp$a 0 1 16 1
     check "$a-bit, HDR turned on in a game that started without: says to restart it" "status late$a 1 7 && fresh late$a 0 && varies late$a"
+    play flags$a exp$a 1 1 9 - --deferred 1
+    check "$a-bit, a swapchain HDR can't take over: filtered in SDR, says so, never asked for a new one" \
+        "status flags$a 1 6 && fresh flags$a 0 && varies flags$a"
     play deaf$a exp$a 1 1 16 0 --stubborn 1
     check "$a-bit, a game that keeps its swapchain: still drawn, asked at most three times" \
         "shown deaf$a && varies deaf$a && [ \$(grep -c 'asked the game' '$OUT/deaf$a.log') -le 3 ] && grep -q 'present failures 0' '$OUT/deaf$a.txt'"

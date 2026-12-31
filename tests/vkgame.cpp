@@ -1,10 +1,11 @@
 // A Vulkan stand-in game for the tests on real Windows: draws tests/dither_picture.h into its swapchain, one dot further
 // each frame. Phosphor comes in the way it does in real games, as a Vulkan layer the loader puts in when the game starts.
-//   vkgame.exe [--frames N] [--seconds N] [--hold-at N] [--dither LINES] [--status-out FILE] [--mutable 1] [--stubborn 1] [--layer DLL]
+//   vkgame.exe [--frames N] [--seconds N] [--hold-at N] [--dither LINES] [--status-out FILE] [--mutable 1] [--stubborn 1] [--layer DLL] [--deferred 1]
 // --hold-at N keeps presenting frame N's picture (so a screenshot sees a steady one). --mutable 1 makes the swapchain with
 // a list of view formats, as DXVK does. It makes a new swapchain when a present says "suboptimal", as games do, unless
 // --stubborn 1. "sees" in the results: the color spaces the driver's list holds.
 // --layer DLL puts Phosphor's layer in by itself, as the loader would: Wine's own vulkan-1.dll loads no layers.
+// --deferred 1 makes the swapchain with a flag HDR output can't take over (VK_EXT_swapchain_maintenance1).
 // It ends after --frames or --seconds, whichever comes first. At the end it writes the Phosphor status block (if any) and the results to --status-out.
 // vulkan-1.dll is loaded when the program starts, so it can sit next to it: GitHub's Windows machines have none.
 
@@ -77,7 +78,7 @@ VkResult MakeDevice(VkPhysicalDevice gpu, VkDeviceCreateInfo ci, VkDevice* devic
 }  // namespace
 
 int main(int argc, char** argv) {
-    int frames = 300, seconds = 0, holdAt = -1, lines = 240, viewFormats = 0, stubborn = 0;
+    int frames = 300, seconds = 0, holdAt = -1, lines = 240, viewFormats = 0, stubborn = 0, deferred = 0;
     const char* layer = nullptr;
     const int width = 1280, height = 720;
     for (int a = 1; a + 1 < argc; a += 2) {
@@ -87,6 +88,7 @@ int main(int argc, char** argv) {
         else if (k == "--dither") lines = std::atoi(argv[a + 1]);
         else if (k == "--mutable") viewFormats = std::atoi(argv[a + 1]);
         else if (k == "--stubborn") stubborn = std::atoi(argv[a + 1]);
+        else if (k == "--deferred") deferred = std::atoi(argv[a + 1]);
         else if (k == "--seconds") seconds = std::atoi(argv[a + 1]), frames = 1000000;
         else if (k == "--layer") layer = argv[a + 1];
         else if (k == "--status-out") g_out = std::fopen(argv[a + 1], "w");
@@ -218,6 +220,7 @@ int main(int argc, char** argv) {
         sci.flags = VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
         sci.pNext = &list;
     }
+    if (deferred) sci.flags |= VK_SWAPCHAIN_CREATE_DEFERRED_MEMORY_ALLOCATION_BIT_EXT;
     VkSwapchainKHR swapchain{};
     std::vector<VkImage> images;
     auto newSwapchain = [&] {

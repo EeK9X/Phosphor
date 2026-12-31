@@ -5392,7 +5392,7 @@ const wchar_t* TipText(int id) {
     case W_HIGHLIGHT: return L"Higher keeps the pattern in near-white areas too.";
     case W_HDR:
         return kExperimentalBuild
-                   ? L"Keeps the picture bright under the mask. DirectX 11, 12 and Vulkan only. Windows HDR turns on and off by itself."
+                   ? L"Keeps the picture bright under the mask. DirectX 11, 12 and Vulkan only. Windows HDR switches by itself."
                    : L"Keeps the picture bright under the mask. DirectX 11 and 12 only. Windows HDR turns on and off by itself.";
     case W_MASK_SOFT: return L"Keeps the stripes visible in bright areas. Grille only.";
     case W_TATE: return L"For vertical arcade games. The scanlines run top to bottom.";
