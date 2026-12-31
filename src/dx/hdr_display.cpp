@@ -50,14 +50,6 @@ float SdrWhiteNits(const wchar_t* gdiName) {
     return 0.0f;
 }
 
-// Tests under Wine (PHOSPHOR_TEST_HDR_DISPLAY=1), which has no HDR displays; Windows never sets it.
-bool TestDisplay(Output& out) {
-    if (GetEnvironmentVariableW(L"PHOSPHOR_TEST_HDR_DISPLAY", nullptr, 0) == 0) return false;
-    out.paperNits = 203.0f;
-    out.peakNits = 1000.0f;
-    return true;
-}
-
 IDXGIFactory1* NewFactory() {
     using CreateFn = HRESULT(WINAPI*)(REFIID, void**);
     // Windows' own by its full path: a dxgi.dll from the game's folder (DXVK, ReShade) may tell another story, and a
@@ -101,10 +93,18 @@ bool LookUpDisplay(IDXGIFactory1* factory, HMONITOR monitor, Output& out) {
 
 }  // namespace
 
+bool TestDisplay() {
+    static const bool on = GetEnvironmentVariableW(L"PHOSPHOR_TEST_HDR_DISPLAY", nullptr, 0) != 0;
+    return on;
+}
+
 // Whether the display under the swap chain's window has Windows HDR on; its peak and paper white.
 // The game's own DXGI factory may still know the displays as they were before Windows HDR went on, so not that one.
 bool DisplayHdr(HWND window, Output& out) {
-    if (TestDisplay(out)) return true;
+    if (TestDisplay()) {
+        out = {};
+        return true;
+    }
     IDXGIFactory1* factory = NewFactory();
     if (!factory) return false;
     const bool hdr = LookUpDisplay(factory, MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), out);
@@ -113,7 +113,10 @@ bool DisplayHdr(HWND window, Output& out) {
 }
 
 bool DisplayHdrNow(HWND window, Output& out) {
-    if (TestDisplay(out)) return true;
+    if (TestDisplay()) {
+        out = {};
+        return true;
+    }
     static std::mutex lock;
     static IDXGIFactory1* factory = nullptr;   // kept while the screens stay as they are
     static HMONITOR seen = nullptr;

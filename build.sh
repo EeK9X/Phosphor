@@ -234,8 +234,7 @@ build_experimental() {
     # The Linux layer with HDR in Vulkan, for vkcube_test.sh only: Khronos' validation layer runs on Linux
     if [ -f build/linux/layer.map ]; then
         mkdir -p build/linux/exp
-        g++ -m64 $CXXFLAGS -fPIC -shared -fvisibility=hidden $LAYER_SRC $LINUX_SRC -o build/linux/exp/libphosphor_layer.so \
-            -Wl,--version-script=build/linux/layer.map -Wl,-z,defs -s -lpthread -ldl
+        linux_layer 64 build/linux/exp/libphosphor_layer.so
     fi
     CXXFLAGS="$saved"
     package experimental "$out/exp/Phosphor.exe"
@@ -287,6 +286,11 @@ build_textcheck() {
     echo "Built $out/Phosphor.exe (test build, not for release)"
 }
 
+linux_layer() {  # $1 64 or 32, $2 output file
+    g++ -m$1 $CXXFLAGS -fPIC -shared -fvisibility=hidden $LAYER_SRC $LINUX_SRC -o "$2" \
+        -static-libgcc -static-libstdc++ -Wl,--version-script=build/linux/layer.map -Wl,-z,defs -s -lpthread -ldl
+}
+
 build_linux() {
     local out=build/linux
     mkdir -p "$out"
@@ -294,8 +298,7 @@ build_linux() {
     printf '{ global: vkNegotiateLoaderLayerInterfaceVersion; vkGetInstanceProcAddr; vkGetDeviceProcAddr; local: *; };\n' > "$out/layer.map"
     local arch
     for arch in 64 32; do
-        g++ -m$arch $CXXFLAGS -fPIC -shared -fvisibility=hidden $LAYER_SRC $LINUX_SRC -o "$out/libphosphor_layer$arch.so" \
-            -static-libgcc -static-libstdc++ -Wl,--version-script="$out/layer.map" -Wl,-z,defs -s -lpthread -ldl
+        linux_layer $arch "$out/libphosphor_layer$arch.so"
     done
     g++ $CXXFLAGS src/linux/launcher.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp src/common/settings.cpp \
         -o "$out/phosphor" -static-libgcc -static-libstdc++ -s

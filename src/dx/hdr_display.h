@@ -15,6 +15,8 @@ struct Output {
 bool DisplayHdr(HWND window, Output& out);
 // The same for checking often: looks again only when Windows says the screens changed or the window is on another one.
 bool DisplayHdrNow(HWND window, Output& out);
+// The tests' stand-in for an HDR display (PHOSPHOR_TEST_HDR_DISPLAY=1): no test machine has one. Nothing else sets it.
+bool TestDisplay();
 // Another HDR conversion is in the game: RenoDX, Luma, Special K or the AutoHDR add-on (by their files' names).
 bool OtherHdrLoaded();
 

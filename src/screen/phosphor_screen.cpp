@@ -699,9 +699,10 @@ struct SdrPicture {
     dx::hdr::Output screen;
 
     bool Init(ID3D11Device* dev, UINT w, UINT h) {
-        std::vector<char> v, p;
-        if (!dx::CompileHlsl(dx::kVertexHlsl, std::strlen(dx::kVertexHlsl), "vs_4_0", v, "Screen copy") ||
-            !dx::CompileHlsl(kToSdrHlsl, sizeof(kToSdrHlsl) - 1, "ps_4_0", p, "Screen copy"))
+        const std::vector<char>*v, *signal, *crt;
+        static std::vector<char> p;
+        if (!dx::Sm4Shaders(&v, &signal, &crt) ||
+            (p.empty() && !dx::CompileHlsl(kToSdrHlsl, sizeof(kToSdrHlsl) - 1, "ps_4_0", p, "Screen copy")))
             return false;
         D3D11_TEXTURE2D_DESC d{};
         d.Width = w;
@@ -718,7 +719,7 @@ struct SdrPicture {
         r.CullMode = D3D11_CULL_NONE;
         r.DepthClipEnable = TRUE;
         return SUCCEEDED(dev->CreateTexture2D(&d, nullptr, &tex)) && SUCCEEDED(dev->CreateRenderTargetView(tex, nullptr, &rtv)) &&
-               SUCCEEDED(dev->CreateVertexShader(v.data(), v.size(), nullptr, &vs)) && SUCCEEDED(dev->CreateRasterizerState(&r, &rs)) &&
+               SUCCEEDED(dev->CreateVertexShader(v->data(), v->size(), nullptr, &vs)) && SUCCEEDED(dev->CreateRasterizerState(&r, &rs)) &&
                SUCCEEDED(dev->CreatePixelShader(p.data(), p.size(), nullptr, &ps)) && SUCCEEDED(dev->CreateBuffer(&b, nullptr, &cb));
     }
     // white: where SDR white is in the copy.
@@ -798,7 +799,6 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
     dx::Backend* pass = nullptr;
     SdrPicture sdr;
     const bool hdr = WantHdr(window, sdr.screen);
-    float white = 1.0f;   // SDR white in an HDR copy
     LONGLONG lag = 0;     // between Windows' picture and the filtered one leaving, added up, in 100 ns
     LARGE_INTEGER clock{};
     QueryPerformanceFrequency(&clock);
@@ -901,10 +901,8 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
                 PostMessageW(g_main, WM_SCREEN_AGAIN, 0, 0);
                 break;
             }
-            if (hdr) {
-                sdr.screen = screen;
-                if (hdrScreen) white = screen.paperNits / 80.0f;   // else the tests' stand-in for an HDR screen
-            }
+            if (hdr) sdr.screen = screen;
+            const float white = hdrScreen ? screen.paperNits / 80.0f : 1.0f;   // an HDR copy's; 1 for the tests' stand-in screen
             ID3D11Texture2D* back = nullptr;
             if (!Picture(swap, &back)) break;
             bool fresh = false;
