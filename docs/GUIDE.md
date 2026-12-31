@@ -8,7 +8,7 @@ Start a game and switch on **Use Phosphor**. DirectX and OpenGL games get the fi
 
 - **Add a game** lists a game that isn't running.
 - **CRT settings**, or a double-click on a game, opens its look.
-- **Not a game** hides a program for good. Options has the list, in case you change your mind.
+- **Not a game** hides a program. The button turns into **Undo** right after. Later, **Hidden programs** above the list brings it back.
 - **Check for updates** turns blue and says "Update to" when there is a new version. It shows what's new and asks before it downloads anything. Your settings are kept.
 - **Browse presets** opens your presets with a picture of each. **Use** puts one on the game selected in the list. The button turns blue when the library has new ones, and asks before it adds them.
 
@@ -61,7 +61,7 @@ In the Experimental build, 480i draws every other line in each frame, as an olde
 
 ### Mask
 
-The mask is the pattern of colored stripes or dots on the glass. Grille is the Trinitron look, Slot suits arcade monitors and many TVs, Dot most home TVs. On a 4K screen, 2 or 3 px look like a studio monitor, 4 px like a TV. **Soft stripes** keeps the grille visible in bright areas.
+The mask is the pattern of colored stripes or dots on the glass. Grille is the Trinitron look, Slot suits arcade monitors and many TVs, Dot most home TVs. CRT models and downloaded presets pick the **Mask size** for your screen's height when you choose them. If you set it yourself, 2 or 3 px look like a studio monitor on a 4K screen and 4 px like a TV. A 1440p screen, ultrawides included, needs about two thirds of that. Your own presets keep the size you saved. **Soft stripes** keeps the grille visible in bright areas.
 
 ### Signal
 
@@ -96,8 +96,6 @@ This tab shows up when you turn on **Videos tab** in Options.
 ## Options
 
 **Close to tray** keeps Phosphor running when you close its window, so the filter stays on. Off, closing the window quits Phosphor.
-
-**Not a game** is the list of programs you hid from the Games tab.
 
 ### In-game shortcuts
 

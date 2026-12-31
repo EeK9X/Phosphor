@@ -170,6 +170,11 @@ jobs:
         timeout-minutes: 5
         run: bash tests/games_list_test.sh
 
+      - name: "UI test: Not a game, Undo and the hidden programs"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 5
+        run: bash tests/hidden_programs_test.sh
+
       - name: "UI test: text size and window size at 300%"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10

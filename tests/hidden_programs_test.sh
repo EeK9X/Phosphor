@@ -29,13 +29,13 @@ button() { drive - click 1824 396 >/dev/null; }   # the card's button: Not a gam
 printf 'mode=portable\r\nbackup=\r\n' > "$APP/Data/install.ini"
 printf '[app]\r\noled_care=0\r\n[default]\r\nsource_lines=240\r\n' > "$APP/Data/phosphor.ini"
 
-(cd "$OUT/game" && wine courier.exe >/dev/null 2>&1 &)
+(cd "$OUT/game" && wine courier.exe --seconds 600 >/dev/null 2>&1 &)
 sleep 4
 (cd "$APP" && wine Phosphor.exe >/dev/null 2>&1 &)
 sleep 8
 shot 1-found
 drive - click 1896 561 >/dev/null
-check "nothing hidden: no link to a list" "! timeout 30 wine '$OUT/uidrive.exe' 'Hidden programs' wait >/dev/null 2>&1"
+check "nothing hidden: no link to a list" "! timeout 30 wine '$OUT/uidrive.exe' Phosphor wait >/dev/null 2>&1"
 button; shot 2-hidden
 check "Not a game hides the program" "hidden"
 button; shot 3-undone
@@ -46,11 +46,11 @@ drive - click 744 66 >/dev/null; drive - click 168 66 >/dev/null; shot 4-came-ba
 button
 check "after leaving the tab the card is free for the next game" "hidden"
 drive - click 1896 561 >/dev/null
-drive "Hidden programs" wait > "$OUT/list.txt"; shot 5-list
-check "Hidden programs lists it" "grep -qi 'courier.exe' '$OUT/list.txt'"
-drive "Hidden programs" button 1000 >/dev/null
+drive Phosphor wait > "$OUT/list.txt"; shot 5-list
+check "Hidden programs lists it" "grep -q 'Hidden programs' '$OUT/list.txt' && grep -qi 'courier.exe' '$OUT/list.txt'"
+drive Phosphor button 1000 >/dev/null
 check "a click on it there shows it again" "! hidden"
-drive "Hidden programs" button 1 >/dev/null; shot 6-shown-again
+drive Phosphor button 1 >/dev/null; shot 6-shown-again
 button
 check "and the card has it back" "hidden"
 exit $fail
