@@ -59,6 +59,8 @@ run early --frames 120 --load phosphor_dx.dll --load-early
 run rgb10 --frames 120 --format rgb10 --load phosphor_dx.dll --load-early
 run fp16 --frames 120 --format fp16 --load phosphor_dx.dll --load-at 10
 run ownlate --frames 240 --own-runtime --load phosphor_dx.dll --load-at 60
+run beam --frames 240 --beam --load phosphor_dx.dll --load-at 60
+run mixed --frames 240 --mixed --load phosphor_dx.dll --load-at 60
 run askhdr --frames 240 --load phosphor_dx.dll --load-early --ask-hdr-at 60   # filtered to the end
 
 # Rows 0..359 hold the color bars; x=1200 is the gray bar. With 120 source lines on 720 output lines each line is 6 pixels high:
@@ -71,6 +73,11 @@ check "ResizeBuffers works with the filter loaded" "grep -q 'resize at frame 150
 check "swap chains made after loading are filtered (exact queue)" "grep -q 'output 1 api 2' '$OUT/early.txt'"
 # Before 0.52.0 the filter watched only Windows' own Direct3D 12, so these games never got it.
 check "a game with a Direct3D 12 runtime of its own is filtered" "grep -q 'own runtime' '$OUT/ownlate.txt' && grep -q 'output 1 api 2' '$OUT/ownlate.txt' && grep -q 'present failures 0' '$OUT/ownlate.txt'"
+# Until 0.54.1 the filter took the queue used last. On Windows that ends the game's graphics device (games_test.ps1 there).
+for g in beam mixed; do
+    check "a game that draws on two queues is filtered on the swap chain's own: $g" "grep -q 'output 1 api 2' '$OUT/$g.txt' && grep -q 'present failures 0' '$OUT/$g.txt'"
+done
+check "the queue comes from the swap chain itself, also with two in use" "! grep -q 'Its queue: the one .*used last' '$OUT/phosphor.log' && grep -q 'Its queue: the one its swap chain holds (direct queues seen: 2)' '$OUT/phosphor.log'"
 check "10-bit SDR swap chains are filtered" "grep -q 'output 1 api 2' '$OUT/rgb10.txt'"
 check "BGRA swap chains are filtered" "grep -q 'output 1 api 2' '$OUT/bgra.txt'"
 # Before 0.25 a game that only asked whether HDR10 works counted as an HDR game, and the filter stepped aside.
