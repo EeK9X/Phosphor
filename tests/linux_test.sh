@@ -69,6 +69,10 @@ x11() {
     check "the preset shortcuts reach the window" "wait_link '^vkcube running .* presets=0/1'"
     key F5
     check "Open settings reaches the window" "wait_link '^vkcube running .* settings=1'"
+    key equal
+    check "the shortcut for more lines reaches the window" "wait_link '^vkcube running .* steps=1 '"
+    key minus; key minus
+    check "and the one for fewer lines" "wait_link '^vkcube running .* steps=-1 '"
     link set vkcube 240 0
     check "the window's changes reach the running game" "wait_link '^vkcube running lines=240 filter=0'"
     kill %3 %2 2>/dev/null; wait %2 2>/dev/null

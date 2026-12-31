@@ -111,7 +111,14 @@ bool Editor::Poll() {
         Select(runningGame_.exe);
         StepPreset(steps);
     }
-    return listChanged || steps || openSettings_ || is.findId != was.findId || is.filterOn != was.filterOn || is.mask != was.mask || is.output != was.output ||
+    const int lines = block_.lineSteps - before.lineSteps;
+    if (lines) {
+        Select(runningGame_.exe);
+        Settings s = look_;
+        StepLines(s, lines);
+        Change(s, false);
+    }
+    return listChanged || steps || lines || openSettings_ || is.findId != was.findId || is.filterOn != was.filterOn || is.mask != was.mask || is.output != was.output ||
            is.gpuMs != was.gpuMs || is.pid != was.pid;
 }
 

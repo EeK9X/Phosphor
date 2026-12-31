@@ -34,6 +34,7 @@ https://github.com/EeK9X/Phosphor/blob/main/docs/GUIDE.md
 
 IN GAME (change them on the Options tab)
     Ctrl+F10   filter on/off
+    Ctrl+= and Ctrl+-   more or fewer lines, one at a time (hold to go faster; Phosphor must be open)
     Ctrl+F11   next mask: off, aperture grille, slot mask, dot (shadow) mask
     Ctrl+F9    reload settings and restart the filter (use it if the filter ever stops showing)
     Ctrl+F6    hold it to see the game without the filter

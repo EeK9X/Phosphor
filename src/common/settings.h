@@ -122,6 +122,8 @@ void ApplyResolution(Settings& s, bool video, int index);
 constexpr int kCustomLinesMin = 120, kCustomLinesMax = 768, kCustomWidthMin = 160, kCustomWidthMax = 1280;
 // What was typed: whole numbers, an empty width follows the picture's shape. Outside the limits: false, s unchanged.
 bool ApplyCustomResolution(Settings& s, const std::string& lines, const std::string& width);
+// The in-game shortcuts (0.56): so many lines more or fewer from any choice, within the limits. The width stays.
+void StepLines(Settings& s, int steps);
 
 // The CRT filter tab's pages (0.31, each has a "Reset page" link): copies the values one page shows from `from`.
 enum SettingsPage { kPagePicture = 0, kPageScreen, kPageSignal, kPageColor, kPageTube, kPageBezel, kSettingsPages };
@@ -173,7 +175,8 @@ bool VideoPlayersActive();
 // Reads [video] for a listed video player. Otherwise reads [default], then the game's profile (or, from Phosphor 0.6 and older, a [<exe>] section in phosphor.ini).
 Settings LoadSettings(const std::string& exeName);
 
-// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next, compare, settings = e.g. "Ctrl+F10",
+// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next, compare, settings, more_lines,
+// fewer_lines = e.g. "Ctrl+F10",
 // or "none" for one the person cleared. A shortcut is packed as key code | modifiers << 16 (kModCtrl, kModAlt, kModShift); 0 = none.
 constexpr unsigned kModCtrl = 1, kModAlt = 2, kModShift = 4;
 struct Hotkeys {
@@ -185,6 +188,9 @@ struct Hotkeys {
     unsigned presetNext = 0x77 | (kModCtrl << 16);   // Ctrl+F8
     unsigned compare = 0x75 | (kModCtrl << 16);      // Ctrl+F6 (0.43): shows the game without the filter while held
     unsigned settings = 0x74 | (kModCtrl << 16);     // Ctrl+F5 (0.54): opens Phosphor over the game, or goes back to it
+    // 0.56: the resolution one line up or down, faster while held (the app applies it; it must be open)
+    unsigned moreLines = 0xBB | (kModCtrl << 16);    // Ctrl+=, the + key on every keyboard
+    unsigned fewerLines = 0xBD | (kModCtrl << 16);   // Ctrl+-
 };
 // A new shortcut's default never takes keys already given to another one: it stays unset then.
 Hotkeys LoadHotkeys();

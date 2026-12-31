@@ -3,6 +3,8 @@
 #  Ctrl+F5 in a filtered game opens Phosphor over it, on the CRT filter tab with that game selected; again goes back to
 #  the game, and a window that was in the tray returns there.
 #  Find reads the game's 217 lines, and "Use 217 lines" saves them for that game.
+#  Ctrl+= and Ctrl+- raise and lower that game's lines (0.56): one by one, many while held, saved for the game, and the
+#  game shows the number for two seconds.
 #  Options: Backspace or Delete clears a shortcut, Esc keeps it, a changed one works in the running game at once, and
 #  Reset shortcuts brings all of them back.
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
@@ -15,7 +17,7 @@ rm -rf "$OUT"
 mkdir -p "$APP/Data" "$APP/Profiles" "$OUT/game" /run/user/0 2>/dev/null
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0} WINEDEBUG=-all PHOSPHOR_TEST_NO_AUTO_CHECK=1 DISPLAY=:93
 cp dist/Phosphor-$VERSION/* "$APP/"
-cp build/win/dx11game.exe "$OUT/game/"
+cp build/win/{dx11game,dither_check}.exe "$OUT/game/"
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32 || exit 1
 Xvfb :93 -screen 0 3840x2160x24 >/dev/null 2>&1 &
 XPID=$!
@@ -66,6 +68,27 @@ check "Ctrl+F5 opens it from the tray too" "soon 'front PhosphorMainWindow' && d
 drive - ctrl $F5
 check "and it goes back there" "soon 'front dx11game' && drive - visible | grep -q hidden"
 
+# ---- more and fewer lines, from the 217 saved above
+lines() { sed -n 's/^source_lines=\([0-9]*\).*/\1/p' "$APP/Profiles/dx11game.exe.ini"; }
+number() {   # the one in the game's picture
+    import -window root "$OUT/$1.png" 2>/dev/null
+    { head -c 54 /dev/zero; convert "$OUT/$1.png" -crop 1280x720+0+0 +repage -depth 8 bgra:-; } > "$OUT/game/$1.bmp"
+    (cd "$OUT/game" && wine dither_check.exe number "$1.bmp" 2>/dev/null | tr -d '\r')
+}
+MORE=187 FEWER=189
+game
+sleep 3                                         # Wine is busy for a second when another window comes to the front
+drive - ctrl $MORE 300; sleep 0.5               # a slow frame shows a few frames later
+check "Ctrl+= shows one line more in the game" "[ \"\$(number 6-more)\" = 218 ]"
+check "and saves it for this game" "soon '[ \"\$(lines)\" = 218 ]'"
+drive - ctrl $FEWER 300; drive - ctrl $FEWER 300
+check "Ctrl+- takes one off, each time it is pressed" "soon '[ \"\$(lines)\" = 216 ]'"
+sleep 2
+check "the number goes away again" "[ \"\$(number 7-gone)\" = none ]"
+drive - ctrl $FEWER 4000
+check "held, it goes on down to 120 lines and no further" "soon '[ \"\$(lines)\" = 120 ]'"
+check "Phosphor stays where it was" "front dx11game && drive - visible | grep -q hidden"
+
 # ---- Options
 drive - ctrl $F5; soon "front PhosphorMainWindow"
 click 250 22
@@ -76,7 +99,7 @@ box 0; press 27
 check "Esc keeps the shortcut" "[ -z '$(key settings)' ]"
 box 1; press 8                                  # Filter on/off: Backspace
 check "Backspace clears a shortcut" "soon '[ \"\$(key toggle)\" = none ]'"
-box 3; press 46                                 # Next mask: Delete
+box 5; press 46                                 # Next mask: Delete
 check "Delete clears one too" "soon '[ \"\$(key mask)\" = none ]'"
 box 0; press $F7
 check "another key opens settings from now on" "soon '[ \"\$(key settings)\" = F7 ]'"

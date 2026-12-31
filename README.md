@@ -40,7 +40,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - Optional filter for full-screen video in browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player). Video
   with copy protection, such as Netflix, stays unfiltered.
 - Find: counts the lines a running game draws, so you know which resolution to pick.
-- Hotkeys in game: Ctrl+F5 opens the settings over the game. Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it. All of them can be changed.
+- Hotkeys in game: Ctrl+F5 opens the settings over the game. Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it. Ctrl+= and Ctrl+- change the resolution line by line. All of them can be changed.
 - Stretch to 4:3, for emulators that draw DOS and console games with square pixels.
 
 The [guide](docs/GUIDE.md) explains every tab.

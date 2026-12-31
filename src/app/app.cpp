@@ -286,6 +286,8 @@ enum WidgetId : int {
     W_SUGGEST_TRY,     // 0.38: Games tab, the suggested preset's "Try it" (or "Get it")
     W_SUGGEST_NOT,     // 0.38: Games tab, "Not now" for the suggestion
     W_PICK_OVER,       // 0.46: CRT filter tab, "Pick over the game" (was in the Presets menu)
+    W_KEY_MORE_LINES,  // 0.56: Options, the shortcuts for the resolution
+    W_KEY_FEWER_LINES,
     W_KEY_SETTINGS,    // 0.54: Options, the shortcut that opens Phosphor over the game
     W_FIND,            // 0.54: Picture page, "Find" beside Resolution
     W_ROW = 100,      // + row index (0 = defaults)
@@ -556,8 +558,8 @@ bool g_quitting = false;
 int g_capture = W_NONE;                // shortcut box waiting for keys
 std::wstring g_captureNote;            // "Already used for ..." under the shortcuts
 Hotkeys g_hotkeys;
-constexpr int kHotkeyCount = 7;   // the in-game shortcuts in Options, in order
-const int kHotkeyIds[kHotkeyCount] = {W_KEY_SETTINGS, W_KEY_TOGGLE, W_KEY_COMPARE, W_KEY_MASK, W_KEY_PRESET_PREV, W_KEY_PRESET_NEXT, W_KEY_RELOAD};
+constexpr int kHotkeyCount = 9;   // the in-game shortcuts in Options, in order
+const int kHotkeyIds[kHotkeyCount] = {W_KEY_SETTINGS, W_KEY_TOGGLE, W_KEY_COMPARE, W_KEY_MORE_LINES, W_KEY_FEWER_LINES, W_KEY_MASK, W_KEY_PRESET_PREV, W_KEY_PRESET_NEXT, W_KEY_RELOAD};
 unsigned* HotkeyFor(int id);
 const wchar_t* HotkeyLabel(int id);
 HWND g_tip = nullptr;                  // tooltip window
@@ -567,6 +569,7 @@ constexpr UINT kMsgTray = WM_APP + 0x53;
 constexpr UINT_PTR kTipTimer = 1;
 constexpr UINT_PTR kTipHideTimer = 2;
 constexpr UINT_PTR kNoPictureTimer = 4;   // the card says so when a game shows no picture through the filter
+constexpr UINT_PTR kLinesTimer = 9;       // 0.56: the shortcuts for the resolution rest, its file is still owed
 constexpr UINT_PTR kAutoCheckTimer = 3;   // 0.39: once, a few seconds after start
 constexpr UINT_PTR kFindTimer = 5;        // "Find" got no answer: the game shows no new pictures
 constexpr UINT kMsgAutoUpdate = WM_APP + 0x6A;   // lParam: UpdateResult* from the start-up check
@@ -1413,12 +1416,17 @@ void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND w, LONG idObject, LONG, DW
 }
 
 void StepPresetForGame(int dir);
+void StepLinesForGame(int steps);
 
 void OpenOverGame(DWORD pid);
 void ShowAnswer();
 
 void OnGameEvent(DWORD pid, int event) {
     if (event == kEventSettings) return OpenOverGame(pid);
+    if ((event & 0xffff) == kEventLines) {
+        if (g_hasCurrent && pid == g_current.pid) StepLinesForGame(EventSteps(event));
+        return;
+    }
     if (g_hasCurrent && pid == g_current.pid && (event == kEventPresetNext || event == kEventPresetPrev)) {
         StepPresetForGame(event == kEventPresetNext ? 1 : -1);
         return;
@@ -2095,7 +2103,7 @@ void LayoutFilter() {
 
 // Options: General and In-game shortcuts on top, Appearance and Game profiles under them.
 // In each card the controls start in one column, right after its longest name (EeK, 2026-12-29).
-constexpr float kUpperCardH = 308;      // General and In-game shortcuts
+constexpr float kUpperCardH = 308;      // General
 // Options, General: five rows, six in Experimental builds ("DirectX 8 and older").
 constexpr float kOptRowH = kExperimentalBuild ? 36 : 40;
 constexpr float kOptRowsY = kExperimentalBuild ? 100 : 111;   // level with the shortcuts beside them, when there is room
@@ -2104,8 +2112,10 @@ constexpr float OptRowY(int row, float h = kOptRowH) { return kOptRowsY + row * 
 constexpr int kOptStartupRow = kExperimentalBuild ? 4 : 3;
 constexpr float kOptCtrlX = 134, kKeyCtrlX = 120, kLookCtrlX = 66;   // the columns, from a card's left edge inside: General, In-game shortcuts, Appearance
 constexpr float kKeyRowsY = 110, kKeyRowH = 36, kKeyBoxH = 28;     // Options, the in-game shortcuts: 8 between the boxes
-constexpr float kLowerY = 60 + kUpperCardH + 12;    // Appearance and Game profiles
+constexpr float kKeyCardH = kKeyRowsY - 60 + kHotkeyCount * kKeyRowH + 8;   // In-game shortcuts
+constexpr float kLowerY = 60 + kUpperCardH + 12;    // Appearance
 constexpr float kLowerCardH = 168, kLowerRowsY = kLowerY + 40;
+constexpr float kProfY = 60 + kKeyCardH + 12, kProfCardH = kLowerY + kLowerCardH - kProfY;   // Game profiles, down to where Appearance ends
 void LayoutOptions() {
     constexpr float lx = kLeftX + kPad, rx = kRightX + kPad, cw = kColW - 2 * kPad;
     auto onOff = [&](int id, int row, const wchar_t* name) {
@@ -2123,7 +2133,7 @@ void LayoutOptions() {
         AddLabel(lx + 24 + 18 + 8, OptRowY(kOptStartupRow + 1), 120, kOptRowH, W_OPT_TRAYSTART, L"Start in the tray");
     }
 
-    // Seven shortcuts, rows kKeyRowH apart; Reset is a link on the heading's line.
+    // Nine shortcuts, rows kKeyRowH apart; Reset is a link on the heading's line.
     for (int i = 0; i < kHotkeyCount; ++i) {
         g_widgets.push_back({kHotkeyIds[i], kKeyBox, Rc(rx + kKeyCtrlX, kKeyRowsY + i * kKeyRowH + (kKeyRowH - kKeyBoxH) / 2, cw - kKeyCtrlX, kKeyBoxH)});
         AddLabel(rx, kKeyRowsY + i * kKeyRowH, kKeyCtrlX - 8, kKeyRowH, kHotkeyIds[i], HotkeyLabel(kHotkeyIds[i]));
@@ -2139,8 +2149,8 @@ void LayoutOptions() {
     g_widgets.push_back({W_WIN_RESET, kButton, Rc(lx + kLookCtrlX, kLowerRowsY + 80, cw - kLookCtrlX, kButtonH)});   // 0.12
     AddLabel(lx, kLowerRowsY + 80, kLookCtrlX - 8, kButtonH, W_WIN_RESET, L"Window");
 
-    g_widgets.push_back({W_PROF_OPEN, kButton, Rc(rx, kLowerRowsY + 80, (cw - 8) / 2, kButtonH)});
-    g_widgets.push_back({W_PROF_CHANGE, kButton, Rc(rx + (cw + 8) / 2, kLowerRowsY + 80, (cw - 8) / 2, kButtonH)});
+    g_widgets.push_back({W_PROF_OPEN, kButton, Rc(rx, kProfY + 46, (cw - 8) / 2, kButtonH)});
+    g_widgets.push_back({W_PROF_CHANGE, kButton, Rc(rx + (cw + 8) / 2, kProfY + 46, (cw - 8) / 2, kButtonH)});
     g_widgets.push_back({W_UNINSTALL, kButton, Rc(kWidth - kMargin - kUninstallW, FooterY() + 6, kUninstallW, kButtonH)});
 }
 
@@ -2919,9 +2929,9 @@ void PaintFilterText(HDC dc) {
 
 void PaintOptionsShapes(gp::Graphics& g) {
     Card(g, kLeftX, 60, kColW, kUpperCardH);
-    Card(g, kRightX, 60, kColW, kUpperCardH);
+    Card(g, kRightX, 60, kColW, kKeyCardH);
     Card(g, kLeftX, kLowerY, kColW, kLowerCardH);
-    Card(g, kRightX, kLowerY, kColW, kLowerCardH);
+    Card(g, kRightX, kProfY, kColW, kProfCardH);
     for (const auto& w : g_widgets) {
         switch (w.id) {
         case W_OPT_THEME: DrawSegmentedShapes(g, w, g_theme); break;
@@ -2965,10 +2975,10 @@ void PaintOptionsText(HDC dc) {
     }
     if (const Widget* w = Find(W_WIN_RESET)) Text(dc, L"Reset size", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
 
-    Heading(dc, L"Game profiles", rx, kLowerY + 12, cw);
-    SelectObject(dc, g_fontBody);
-    Text(dc, FitPath(dc, g_screenshotDemo ? std::wstring(L"C:\\Games\\Phosphor\\Profiles") : ProfilesDirW(), Px(cw)), Rc(rx, kLowerY + 38, cw, 24), g_fontBody, col::text, kLine);
-    Text(dc, L"Each saved game gets a file here.", Rc(rx, kLowerY + 62, cw, 22), g_fontSmall, col::muted, kLine);
+    Heading(dc, L"Game profiles", rx, kProfY + 12, cw);
+    SelectObject(dc, g_fontSmall);
+    constexpr float pathX = 112;   // after the heading, on its line
+    Text(dc, FitPath(dc, g_screenshotDemo ? std::wstring(L"C:\\Games\\Phosphor\\Profiles") : ProfilesDirW(), Px(cw - pathX)), Rc(rx + pathX, kProfY + 12, cw - pathX, 24), g_fontSmall, col::muted, kLine | DT_RIGHT);
     if (const Widget* w = Find(W_PROF_OPEN)) Text(dc, L"Open folder", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
     if (const Widget* w = Find(W_PROF_CHANGE)) Text(dc, L"Change", w->rc, g_fontBody, col::text, kLine | DT_CENTER);
 
@@ -4455,15 +4465,30 @@ void PickOverGameWindow() {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-// The in-game preset shortcuts (0.37, Ctrl+F7 / Ctrl+F8): the previous or next preset in the Presets menu's order, on
-// the game in front. The app follows the game there first, so the change is saved for it like a pick on its card.
-void StepPresetForGame(int dir) {
-    if (!g_hasCurrent) return;
+// For the shortcuts that change the settings of the game in front: selects it, so the change is saved for it like one on
+// its card. False: not now.
+bool SelectGameInFront() {
+    if (!g_hasCurrent) return false;
     const std::wstring section = SectionFor(g_current.path);
-    if (g_section != section) {
-        if (!IsWindowEnabled(g_hwnd)) return;   // a dialog or panel is open for other settings
-        Select(section, g_current.path);
-    }
+    if (g_section == section) return true;
+    if (!IsWindowEnabled(g_hwnd)) return false;   // a dialog or panel is open for other settings
+    Select(section, g_current.path);
+    return true;
+}
+
+// The shortcuts for more or fewer lines (0.56). They repeat while held, so the file is written once they rest.
+void StepLinesForGame(int steps) {
+    if (!SelectGameInFront()) return;
+    StepLines(g_edit, steps);
+    ApplyEdit(false);
+    SetTimer(g_hwnd, kLinesTimer, 500, nullptr);
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+// The in-game preset shortcuts (0.37, Ctrl+F7 / Ctrl+F8): the previous or next preset in the Presets menu's order, on
+// the game in front.
+void StepPresetForGame(int dir) {
+    if (!SelectGameInFront()) return;
     ReadPresets();
     std::vector<int> order;
     for (const PresetGroup& g : PresetGroups()) order.insert(order.end(), g.items.begin(), g.items.end());
@@ -4961,6 +4986,8 @@ unsigned* HotkeyFor(int id) {
     case W_KEY_PRESET_PREV: return &g_hotkeys.presetPrev;
     case W_KEY_PRESET_NEXT: return &g_hotkeys.presetNext;
     case W_KEY_COMPARE: return &g_hotkeys.compare;
+    case W_KEY_MORE_LINES: return &g_hotkeys.moreLines;
+    case W_KEY_FEWER_LINES: return &g_hotkeys.fewerLines;
     }
     return nullptr;
 }
@@ -4973,6 +5000,8 @@ const wchar_t* HotkeyLabel(int id) {
     case W_KEY_RELOAD: return L"Reload settings";
     case W_KEY_PRESET_PREV: return L"Previous preset";
     case W_KEY_COMPARE: return L"Hold to compare";
+    case W_KEY_MORE_LINES: return L"More lines";
+    case W_KEY_FEWER_LINES: return L"Fewer lines";
     }
     return L"Next preset";
 }
@@ -5526,6 +5555,7 @@ const wchar_t* TipText(int id) {
     case W_OPT_TEXTSIZE: return L"Also sets the size Phosphor's window opens at.";
     case W_KEY_TOGGLE: case W_KEY_MASK: case W_KEY_RELOAD: return L"Click, then press the new keys.";
     case W_KEY_PRESET_PREV: case W_KEY_PRESET_NEXT: return L"Click, then press the new keys. Phosphor must be open.";
+    case W_KEY_MORE_LINES: case W_KEY_FEWER_LINES: return L"Changes Resolution while you play. Hold the keys to go faster.";
     case W_KEY_SETTINGS: return L"Opens Phosphor over the game. Press it again to go back.";
     case W_KEY_COMPARE: return L"Click, then press the new keys. In the game, hold them to see it without the filter.";
     case W_BROWSE: return g_presetsNew > 0 ? L"Shows what is new and asks before adding it." : L"Presets are ready-made looks. Use puts one on the game selected in the list.";
@@ -5533,6 +5563,7 @@ const wchar_t* TipText(int id) {
     case W_UPD_CHANNEL: return L"Experimental gets new features early, and they may not work.";
     case W_SOURCE: return L"Opens Phosphor's page on GitHub.";
     case W_SUPPORT: return L"Opens ko-fi.com/eek9x.";
+    case W_PROF_OPEN: return L"Each saved game gets a file here.";
     case W_PROF_CHANGE: return L"Your profiles are copied to the folder you pick.";
     case W_GUIDE: return L"Opens the guide on GitHub.";
     default: return nullptr;
@@ -5980,6 +6011,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         { const RECT gr = GripRect(); InvalidateRect(hwnd, &gr, FALSE); }   // the grip lights up under the pointer
         break;
     case WM_TIMER:
+        if (wp == kLinesTimer) {
+            KillTimer(hwnd, kLinesTimer);
+            if (g_dirty) CommitEdit();
+            return 0;
+        }
         if (wp == kAutoCheckTimer) {
             KillTimer(hwnd, kAutoCheckTimer);
             if (g_updState == kUpdIdle) StartAutoUpdateCheck(hwnd, kMsgAutoUpdate, kMsgLibraryQuiet);

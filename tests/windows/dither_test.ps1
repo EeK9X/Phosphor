@@ -1,4 +1,4 @@
-# Dither blending (0.53), real composite, the 8 px mask (0.55), Find (0.54) and Vulkan's HDR output (0.55) on real Windows (GitHub's windows-2025 runner), with the drivers and shader
+# Dither blending (0.53), real composite, the 8 px mask (0.55), Find (0.54), the shortcut for more lines (0.56) and Vulkan's HDR output (0.55) on real Windows (GitHub's windows-2025 runner), with the drivers and shader
 # compilers Windows programs get. The stand-in games draw tests/dither_picture.h in each graphics API, with each effect off
 # and on; dither_check.exe measures the screen. dither_test.sh does the same under Wine, whose shader compiler accepts more.
 # OpenGL and Vulkan have no driver on GitHub's Windows machines, so they run on Mesa's software one, next to the game.
@@ -98,6 +98,19 @@ foreach ($c in $cases) {
     if ("$found" -ne 'found lines=217 finer=0 bars=0') { Fail "$($c[0]): Find reads the lines the game draws" }
     if (!$p.HasExited) { $p.Kill() }
     $p.WaitForExit()
+    # The shortcut for more lines (0.56): one more than 240, and the game shows the number for two seconds.
+    $p = Run "$root\$($c[1])" "--frames 1000000 --hold-at 5 --dither 240 --status-out $($c[0])-lines.txt $($c[2])"
+    & $check wait $p.Id $c[3] 60
+    $more = & "$dir\fakeapp.exe" 60 --lines 1 $exe
+    & $check grab "$root\$($c[0])-lines.bmp"
+    Start-Sleep 4
+    & $check grab "$root\$($c[0])-lines-after.bmp"
+    if (!$p.HasExited) { $p.Kill() }
+    $p.WaitForExit()
+    $shown = & $check number "$root\$($c[0])-lines.bmp"
+    $after = & $check number "$root\$($c[0])-lines-after.bmp"
+    "$($c[0]): $more, shown $shown, later $after"
+    if ("$more" -notmatch '^lines=(\d+) steps=\d+$' -or $Matches[1] -ne "$shown" -or [int]$Matches[1] -le 240 -or "$after" -ne 'none') { Fail "$($c[0]): the shortcut for more lines" }
     & $check differs "$root\$($c[0])-cable.bmp" "$root\$($c[0])-composite.bmp"
     if ($LASTEXITCODE) { Fail "$($c[0]): real composite" }
     & $check mask8 "$root\$($c[0])-mask8.bmp"

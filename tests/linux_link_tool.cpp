@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     }
     for (const auto& g : linux_link::Games()) {
         const auto& b = g.block;
-        std::printf("%s %s lines=%u filter=%u presets=%u/%u settings=%u %s\n", b.exe, g.running ? "running" : "ended", b.status.sourceLines,
-                    b.status.filterOn, b.presetPrev, b.presetNext, b.openSettings, b.antiCheat);
+        std::printf("%s %s lines=%u filter=%u presets=%u/%u settings=%u steps=%d %s\n", b.exe, g.running ? "running" : "ended", b.status.sourceLines,
+                    b.status.filterOn, b.presetPrev, b.presetNext, b.openSettings, b.lineSteps, b.antiCheat);
     }
 }

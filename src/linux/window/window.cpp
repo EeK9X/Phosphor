@@ -298,7 +298,8 @@ struct KeyRow {
     const char* label;
     unsigned Hotkeys::*key;
 };
-const KeyRow kKeys[] = {{"Open settings", &Hotkeys::settings}, {"Filter on/off", &Hotkeys::toggle}, {"Hold to compare", &Hotkeys::compare}, {"Next mask", &Hotkeys::mask},
+const KeyRow kKeys[] = {{"Open settings", &Hotkeys::settings}, {"Filter on/off", &Hotkeys::toggle}, {"Hold to compare", &Hotkeys::compare},
+                        {"More lines", &Hotkeys::moreLines}, {"Fewer lines", &Hotkeys::fewerLines}, {"Next mask", &Hotkeys::mask},
                         {"Previous preset", &Hotkeys::presetPrev}, {"Next preset", &Hotkeys::presetNext}, {"Reload settings", &Hotkeys::reload}};
 
 QString KeyText(unsigned code) { return code ? Q(HotkeyName(code)) : QString("Not set"); }

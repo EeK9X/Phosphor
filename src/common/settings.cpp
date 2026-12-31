@@ -543,7 +543,8 @@ namespace {
 struct HotkeyKey { const char* key; unsigned Hotkeys::*code; };
 const HotkeyKey kHotkeyKeys[] = {{"toggle", &Hotkeys::toggle}, {"mask", &Hotkeys::mask}, {"reload", &Hotkeys::reload},
                                  {"preset_prev", &Hotkeys::presetPrev}, {"preset_next", &Hotkeys::presetNext},
-                                 {"compare", &Hotkeys::compare}, {"settings", &Hotkeys::settings}};
+                                 {"compare", &Hotkeys::compare}, {"settings", &Hotkeys::settings},
+                                 {"more_lines", &Hotkeys::moreLines}, {"fewer_lines", &Hotkeys::fewerLines}};
 }  // namespace
 
 std::vector<std::pair<std::string, std::string>> HotkeyValues(const Hotkeys& h) {
@@ -831,6 +832,11 @@ bool ApplyCustomResolution(Settings& s, const std::string& lines, const std::str
     s.sourceWidth = w;
     s.interlaced = false;
     return true;
+}
+
+void StepLines(Settings& s, int steps) {
+    s.sourceLines = std::clamp(s.sourceLines + steps, kCustomLinesMin, kCustomLinesMax);
+    s.interlaced = false;
 }
 
 const wchar_t* BezelName(int bezel) {
