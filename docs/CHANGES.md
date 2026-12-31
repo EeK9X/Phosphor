@@ -5,6 +5,9 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.54.1
+- Fixed: the filter didn't show in some DirectX 12 games on Windows, though the Games tab said "Filter on". They draw on two queues at once, and Phosphor could pick the wrong one. Chrono Trigger's PC port with its CRT beam on is built this way.
+
 ## 0.54.0
 - New: Ctrl+F5 opens Phosphor over your game, on that game's settings. Press it again to go back. To switch a shortcut off, click its box in Options and press Backspace.
 - New: Find, next to Resolution, counts the lines a running game draws. It can't tell when the game smooths its picture.
