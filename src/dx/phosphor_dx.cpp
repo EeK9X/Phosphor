@@ -39,26 +39,6 @@
 
 namespace phosphor::dx {
 
-
-bool Hook(void* target, void* detour, void** original, const char* name) {
-    MH_STATUS st = MH_CreateHook(target, detour, original);
-    if (st == MH_ERROR_ALREADY_CREATED) return true;
-    if (st != MH_OK) {
-        Log("Could not hook %s (MinHook %d).", name, (int)st);
-        return false;
-    }
-    return true;
-}
-
-bool EnableHooks() {
-    const MH_STATUS st = MH_EnableHook(MH_ALL_HOOKS);
-    if (st != MH_OK) {
-        Log("Could not switch the hooks on (MinHook %d).", (int)st);
-        return false;
-    }
-    return true;
-}
-
 namespace {
 
 HMODULE gModule = nullptr;
@@ -1051,26 +1031,20 @@ using CreateForCompositionFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnkn
                                                             IDXGIOutput*, IDXGISwapChain1**);
 
 template <int N>
-struct PresentHook {
-    static inline PresentFn original = nullptr;
+struct PresentHook : Shared<PresentFn, PresentHook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain* swap, UINT sync, UINT flags) {
         if (tDepth == 0) OnPresent(swap, flags);
-        ++tDepth;
-        HRESULT hr = original(swap, sync, flags);
-        --tDepth;
-        return hr;
+        return GoOn<PresentHook, kFront>(swap, sync, flags);
     }
 };
 
 template <int N>
-struct Present1Hook {
-    static inline Present1Fn original = nullptr;
+struct Present1Hook : Shared<Present1Fn, Present1Hook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
         if (tDepth == 0) OnPresent(swap, flags);
-        ++tDepth;
-        HRESULT hr = original(swap, sync, flags, p);
-        --tDepth;
-        return hr;
+        return GoOn<Present1Hook, kFront>(swap, sync, flags, p);
     }
 };
 
@@ -1148,9 +1122,9 @@ bool HookAt(void* target, const char* name) {
         if (t == target) return true;
     for (int i = 0; i < 3; ++i) {
         if (targets[i]) continue;
-        bool ok = i == 0   ? Hook(target, (void*)&H<0>::Detour, (void**)&H<0>::original, name)
-                  : i == 1 ? Hook(target, (void*)&H<1>::Detour, (void**)&H<1>::original, name)
-                           : Hook(target, (void*)&H<2>::Detour, (void**)&H<2>::original, name);
+        const bool ok = i == 0   ? HookFor<H<0>>(target, name, 0)
+                        : i == 1 ? HookFor<H<1>>(target, name, 0)
+                                 : HookFor<H<2>>(target, name, 0);
         if (ok) targets[i] = target;
         return ok;
     }
@@ -1451,9 +1425,11 @@ DWORD WINAPI Attach(LPVOID) {
     StartLoaded();
     auto reg = (RegisterFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
     if (reg && reg(0, OnDllLoaded, nullptr, &gCookie) == 0) StartLoaded();   // anything that loaded in between
-    Sleep(15000);
-    if (!rt::FramesSeen() && !VulkanLayerDraws()) LogNoFrames();
-    return 0;
+    for (int second = 1;; ++second) {
+        Sleep(1000);
+        WatchHooks();
+        if (second == 15 && !rt::FramesSeen() && !VulkanLayerDraws()) LogNoFrames();
+    }
 }
 
 }  // namespace

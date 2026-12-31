@@ -23,6 +23,7 @@
 
 #include "../src/layer/status.h"
 #include "dither_picture.h"
+#include "old_overlay.h"
 #include "game_status.h"
 
 namespace {
@@ -237,7 +238,7 @@ struct Game10 {
 int main(int argc, char** argv) {
     int seconds = 0;   // --seconds: runs that long instead of --frames
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, minimizeAt = -1, hdr10At = -1;
-    std::string load, statusOut;
+    std::string oldOverlay, load, statusOut;
     bool early = false, flip = false, slow = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
@@ -254,6 +255,7 @@ int main(int argc, char** argv) {
         else if (k == "--seconds") seconds = std::atoi(next().c_str()), frames = 0x7fffffff;
         else if (k == "--load-early") early = true;
         else if (k == "--flip") flip = true;
+        else if (k == "--old-overlay") oldOverlay = next();   // old_overlay.h
         else if (k == "--small") g_width = 400, g_height = 300;   // fast enough for 60 fps on a software driver
         else if (k == "--slow") slow = true;   // under 20 fps on any machine
         else if (k == "--letterbox") g_letterbox = true;
@@ -335,6 +337,9 @@ int main(int argc, char** argv) {
     }
     IDXGISwapChain* swap = g_d3d10 ? g10.swap : g11.swap;
 
+    using PresentFn = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT);
+    if (!oldOverlay.empty()) OldOverlay<PresentFn>::Install((*(void***)swap)[8], oldOverlay.c_str());
+
     int presentFails = 0, stateLost = 0;
     bool resized = false;
     const ULONGLONG start = GetTickCount64();
@@ -365,6 +370,7 @@ int main(int argc, char** argv) {
             std::fprintf(g_out, "HDR10 at frame %d: hr=0x%08lx\n", f, (unsigned long)hr);
             std::fflush(g_out);
         }
+        if (!oldOverlay.empty()) OldOverlay<PresentFn>::Tick();
         const int shown = holdAt >= 0 && f >= holdAt ? holdAt : f;
         if (g_d3d10) {
             g10.Draw(shown);
@@ -381,6 +387,7 @@ int main(int argc, char** argv) {
 
     std::fprintf(g_out, "frames %d, present failures %d, resized %d, state lost %d\n", frames, presentFails, resized ? 1 : 0,
                  stateLost);
+    if (!oldOverlay.empty()) std::fprintf(g_out, "old overlay calls %ld\n", OldOverlay<PresentFn>::calls.load());
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)GetCurrentProcessId());
     HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);

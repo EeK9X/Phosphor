@@ -1,5 +1,5 @@
 // Test stand-in for an OpenGL game. Runs under Wine or on Windows.
-//   glgame.exe [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N] [--core] [--wgl]
+//   glgame.exe [--frames N | --seconds N] [--load PATH --load-at N] [--load-early] [--resize-at N] [--core] [--wgl]
 //              [--status-out FILE] [--hold-at N] [--dither LINES]
 // Draws color bars and a moving white box with scissored clears, swaps with SwapBuffers (gdi32), or with
 // wglSwapBuffers when --wgl is given. --core makes an OpenGL 3.3 core context instead of a legacy one.
@@ -16,6 +16,7 @@
 
 #include "../src/layer/status.h"
 #include "dither_picture.h"
+#include "old_overlay.h"
 
 namespace {
 
@@ -79,13 +80,15 @@ void Pump() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    int seconds = 0;   // --seconds: runs that long instead of --frames
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1;
-    std::string load, statusOut;
+    std::string oldOverlay, load, statusOut;
     bool early = false, core = false, wgl = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
         if (k == "--frames") frames = std::atoi(next().c_str());
+        else if (k == "--seconds") seconds = std::atoi(next().c_str()), frames = 0x7fffffff;
         else if (k == "--load") load = next();
         else if (k == "--load-at") loadAt = std::atoi(next().c_str());
         else if (k == "--resize-at") resizeAt = std::atoi(next().c_str());
@@ -93,6 +96,7 @@ int main(int argc, char** argv) {
         else if (k == "--status-out") statusOut = next();
         else if (k == "--load-early") early = true;
         else if (k == "--core") core = true;
+        else if (k == "--old-overlay") oldOverlay = next();   // old_overlay.h
         else if (k == "--wgl") wgl = true;
         else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--dither") g_dither = std::atoi(next().c_str());
@@ -145,9 +149,14 @@ int main(int argc, char** argv) {
     }
     std::fprintf(g_out, "context: %s\n", (const char*)glGetString(GL_VERSION));
 
+    using SwapFn = BOOL(WINAPI*)(HDC);
+    if (!oldOverlay.empty()) OldOverlay<SwapFn>::Install((void*)GetProcAddress(GetModuleHandleW(L"opengl32.dll"), "wglSwapBuffers"), oldOverlay.c_str());
+
     int swapFails = 0, stateLost = 0;
     bool resized = false;
+    const ULONGLONG start = GetTickCount64();
     for (int f = 0; f < frames; ++f) {
+        if (seconds > 0 && GetTickCount64() - start >= (ULONGLONG)seconds * 1000) frames = f + 1;   // this one is the last
         Pump();
         if (f == loadAt && !load.empty() && !early) loadModule(("at frame " + std::to_string(f)).c_str());
         if (f == resizeAt) {
@@ -156,6 +165,7 @@ int main(int argc, char** argv) {
             SetWindowPos(hwnd, nullptr, 0, 0, g_width, g_height, SWP_NOZORDER);
             resized = true;
         }
+        if (!oldOverlay.empty()) OldOverlay<SwapFn>::Tick();
         Draw(holdAt >= 0 && f >= holdAt ? holdAt : f);
         SetOwnState();
         if (!(wgl ? wglSwapLayerBuffers(dc, WGL_SWAP_MAIN_PLANE) : SwapBuffers(dc))) ++swapFails;
@@ -166,6 +176,7 @@ int main(int argc, char** argv) {
 
     std::fprintf(g_out, "frames %d, present failures %d, resized %d, state lost %d\n", frames, swapFails, resized ? 1 : 0,
                  stateLost);
+    if (!oldOverlay.empty()) std::fprintf(g_out, "old overlay calls %ld\n", OldOverlay<SwapFn>::calls.load());
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)GetCurrentProcessId());
     HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);

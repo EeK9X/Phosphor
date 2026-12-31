@@ -35,7 +35,7 @@ fail=0
 shot() {  # $1 name, $2 exe, $3.. game arguments; screenshot after 8 s, then stop the game
     (cd "$OUT" && DISPLAY=:96 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine "$2" --frames 100000 --hold-at 5 \
         --status-out "$1.txt" "${@:3}" >/dev/null 2>&1 &)
-    sleep 8
+    sleep "${WAIT:-8}"
     import -display :96 -window root "$OUT/$1.png" 2>/dev/null
     pkill -f "$2"; sleep 1
 }
@@ -50,6 +50,11 @@ check() {  # $1 description, $2 condition (shell)
     if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
 }
 
+keeps() {  # $1 report: the overlay was called for every picture (at least once), and the filter drew to the end
+    grep -q 'output 1 api' "$1" && grep -q 'present failures 0' "$1" &&
+        [ "$(sed -n 's/^old overlay calls \([0-9]*\).*/\1/p' "$1")" -ge "$(sed -n 's/^frames \([0-9]*\).*/\1/p' "$1")" ]
+}
+
 ok() {  # $1 report name, $2 api code, $3 output (1 filtered, 2 passed through)
     grep -q "output $3 api $2" "$OUT/$1.txt" && grep -q 'present failures 0' "$OUT/$1.txt" &&
         grep -q 'state lost 0' "$OUT/$1.txt"
@@ -59,6 +64,9 @@ L="--load phosphor_dx.dll"
 # Direct3D 11
 shot d3d11-plain dx11game.exe
 shot d3d11-filtered dx11game.exe $L --load-at 2
+for m in hold again; do shot d3d11-$m dx11game.exe --old-overlay $m $L --load-at 2; done
+WAIT=14 shot d3d11-closes dx11game.exe --old-overlay closes $L --load-at 2
+run d3d11-beside dx11game.exe --seconds 12 --old-overlay again $L --load-at 10
 run d3d11-late dx11game.exe --frames 240 $L --load-at 60
 run d3d11-resize dx11game.exe --frames 300 $L --load-at 20 --resize-at 150
 run d3d11-flip dx11game.exe --frames 120 --flip $L --load-at 10
@@ -73,10 +81,16 @@ export PHOSPHOR_TEST_D3D10_FIRST=1
 shot d3d10-filtered dx11game.exe --api d3d10 $L --load-at 2
 run d3d10-resize dx11game.exe --api d3d10 --frames 300 $L --load-at 20 --resize-at 150
 run d3d10-msaa dx11game.exe --api d3d10 --frames 120 --msaa 4 $L --load-at 10
+for m in hold again; do shot d3d10-$m dx11game.exe --api d3d10 --old-overlay $m $L --load-at 2; done
+WAIT=14 shot d3d10-closes dx11game.exe --api d3d10 --old-overlay closes $L --load-at 2
+run d3d10-beside dx11game.exe --api d3d10 --seconds 12 --old-overlay again $L --load-at 10
 unset PHOSPHOR_TEST_D3D10_FIRST
 # OpenGL
 shot gl-plain glgame.exe
 shot gl-filtered glgame.exe $L --load-at 2
+for m in hold again; do shot gl-$m glgame.exe --old-overlay $m $L --load-at 2; done
+WAIT=14 shot gl-closes glgame.exe --old-overlay closes $L --load-at 2
+run gl-beside glgame.exe --seconds 12 --old-overlay again $L --load-at 10
 run gl-late glgame.exe --frames 240 $L --load-at 60
 run gl-resize glgame.exe --frames 300 $L --load-at 20 --resize-at 150
 run gl-core glgame.exe --frames 120 --core $L --load-at 10
@@ -93,6 +107,11 @@ for s in d3d11 gl; do
 done
 for s in d3d11 d3d10 gl; do
     check "$s filtered picture has scanlines" "awk 'BEGIN{exit !($(spread $s-filtered) > 0.15)}'"
+    # Until 0.54.2 the filter was gone after one picture in such a game, and the shortcuts did nothing.
+    for m in hold again closes; do
+        check "$s: the filter stays next to an overlay that keeps writing over Present ($m)" "awk 'BEGIN{exit !($(spread $s-$m) > 0.15)}'"
+    done
+    check "$s: and the overlay keeps working" "keeps '$OUT/$s-beside.txt'"
     check "$s filtered picture is upright" "awk 'BEGIN{exit !($(upright $s-filtered) > 0.3)}'"
 done
 check "Direct3D 11: filtered, state kept (late load)" "ok d3d11-late 3 1"
