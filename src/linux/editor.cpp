@@ -204,10 +204,21 @@ Settings Editor::Sample(int model) const {
 void Editor::PickModel(int model) {
     const Settings before = look_;
     if (before.model == kModelCustom && model != kModelCustom) custom_[exe_] = before;
-    look_ = Sample(model);
+    if (model != before.model) look_ = Sample(model);
+    else if (model != kModelCustom) {   // picked again: the mask size for this screen
+        ApplyModel(look_, model);
+        look_.maskSize = FitMask(look_.maskSize, screenHeight);
+        Pick(before);
+        return;
+    }
     Settings moved = before;   // only to keep what a PC monitor changes
     ModelResolution(moved, model, gameType_[exe_]);
     Pick(before);
+}
+
+void Editor::FitDefaults() {
+    look_.maskSize = Factory().maskSize;
+    Save();
 }
 
 Settings Editor::Factory() const {
@@ -312,7 +323,7 @@ std::vector<PresetGroup> Editor::Groups() const {
 int Editor::ActivePreset() const {
     if (look_.model != kModelCustom) return -1;
     for (int i = 0; i < (int)presets_.size(); ++i)
-        if (PresetInUse(look_, presets_[i].preset, screenHeight)) return i;
+        if (PresetInUse(look_, presets_[i].preset, screens)) return i;
     return -1;
 }
 

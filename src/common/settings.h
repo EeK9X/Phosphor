@@ -95,6 +95,9 @@ constexpr int kMaskSizes[] = {2, 3, 4, 6, 8};
 constexpr int kMaskScreenHeight = 2160;
 bool ValidMaskSize(int size);
 int FitMask(int size, int screenHeight);
+// The picture's width a cable's blur and echo are worked out from: at most 16:9 (0.55), or a wider screen would smear more
+// the wider it is. A width the person set is kept.
+double CableWidth(const Settings& s, double width, double lines);
 void ApplyModelShape(Settings& s, int model);   // the model's curve, misconvergence and bezel; Custom: all off
 // The model whose tube and bezel "Tube and bezel" brings: the model, else the last one picked, else the
 // factory model (settings from before 0.31 changed to Custom).

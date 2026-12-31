@@ -194,7 +194,7 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
     // Cable bandwidth (runtime.cpp MakeParams): blur sigma 0.45 source pixels per sample of the active line.
     static const double band[5][2] = {{0, 0}, {600, 300}, {440, 140}, {300, 110}, {240, 80}};
     const int cable = std::clamp(s.cable, 0, 4);
-    const double cols = std::max(16.0, view.gameColumns);
+    const double cols = std::max(16.0, CableWidth(s, view.gameColumns, s.sourceLines));
     const float sy = band[cable][0] > 0 ? (float)(0.45 * cols / band[cable][0]) : 0.0f;
     const float sc = band[cable][1] > 0 ? (float)(0.45 * cols / band[cable][1]) : 0.0f;
     const float ghost = cable == 4 ? (float)std::max(2.0, std::floor(0.015 * cols + 0.5)) : 0.0f, ghostK = cable == 4 ? 0.12f : 0.0f;

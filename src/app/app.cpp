@@ -1384,7 +1384,7 @@ void Rescan() {
         int s = Score(p);
         if (s > best) best = s, pick = p;
     }
-    if (best > 0) SetCurrent(pick);
+    if (best > 0 && g_hidden.path.empty()) SetCurrent(pick);   // Undo stays in place: the click on it can be what brings Phosphor up
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -1932,6 +1932,15 @@ int MaskScreen() {
     MONITORINFO mi{sizeof(mi)};
     if (!GetMonitorInfoW(MonitorFromWindow(g_hasCurrent ? g_current.window : nullptr, MONITOR_DEFAULTTOPRIMARY), &mi)) return kMaskScreenHeight;
     return std::min(mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top);
+}
+// Every screen's height, for what may have been picked for a game on another one.
+std::vector<int> MaskScreens() {
+    std::vector<int> all{MaskScreen()};
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, LPRECT r, LPARAM to) -> BOOL {
+        ((std::vector<int>*)to)->push_back(std::min(r->right - r->left, r->bottom - r->top));
+        return TRUE;
+    }, (LPARAM)&all);
+    return all;
 }
 Settings FitToScreen(Settings s) {
     s.maskSize = FitMask(s.maskSize, MaskScreen());
@@ -3848,7 +3857,7 @@ struct PresetEntry {
 std::vector<PresetEntry> g_presets;
 bool g_presetsRead = false;
 // The preset whose look the edited settings have (cached for painting): -1 none.
-struct { bool valid = false; Settings look; int index = -1, screen = 0; } g_activePreset;
+struct { bool valid = false; Settings look; int index = -1; std::vector<int> screens; } g_activePreset;
 
 std::wstring PresetsDirW() { return Utf8ToWide(PresetsDir()); }
 
@@ -3892,8 +3901,8 @@ size_t PresetTotal() { return g_screenshotDemo ? 44 : Presets().size(); }
 int ActivePreset() {
     if (g_edit.model != kModelCustom) return -1;
     const auto& list = Presets();
-    const int screen = MaskScreen();
-    if (g_activePreset.valid && g_activePreset.screen == screen && SameSettings(g_activePreset.look, g_edit, true) &&
+    const std::vector<int> screens = MaskScreens();
+    if (g_activePreset.valid && g_activePreset.screens == screens && SameSettings(g_activePreset.look, g_edit, true) &&
         g_activePreset.look.bezelSize == g_edit.bezelSize && g_activePreset.look.bezelReflect == g_edit.bezelReflect &&
         g_activePreset.look.bezelGlow == g_edit.bezelGlow && g_activePreset.look.bezelExtended == g_edit.bezelExtended &&
         g_activePreset.look.bezelColor == g_edit.bezelColor && g_activePreset.look.bezelFit == g_edit.bezelFit &&
@@ -3901,8 +3910,8 @@ int ActivePreset() {
         return g_activePreset.index;
     int found = -1;
     for (int i = 0; i < (int)list.size() && found < 0; ++i)
-        if (PresetInUse(g_edit, list[i].p, screen)) found = i;
-    g_activePreset = {true, g_edit, found, screen};
+        if (PresetInUse(g_edit, list[i].p, screens)) found = i;
+    g_activePreset = {true, g_edit, found, screens};
     return found;
 }
 
@@ -6074,6 +6083,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (hit == W_NONE) hit = LabelSwitch(x, y);
         const Widget* w = Find(hit);
         if (!w || !w->enabled) return 0;
+        if (msg == WM_LBUTTONDBLCLK && hit == W_NOT_GAME) return 0;   // its second click would undo the first
         if (msg == WM_LBUTTONDBLCLK && w->kind == kRow) {
             Activate(hit, x);
             SetTab(1);

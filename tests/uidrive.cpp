@@ -2,6 +2,7 @@
 //   uidrive.exe <dialog title> button <id>      waits for a Phosphor dialog and presses a button or choice (1 = OK)
 //   uidrive.exe <dialog title> command <id>     the same (kept for older scripts)
 //   uidrive.exe - click <x> <y>                 clicks in Phosphor's main window (client pixels)
+//   uidrive.exe - doubleclick <x> <y>           double-clicks there
 //   uidrive.exe - drag <x> <y> <x2>             presses there and drags to x2 without letting go
 //   uidrive.exe - release <x> <y>               lets go
 //   uidrive.exe - repaint                       draws the whole main window again
@@ -306,6 +307,13 @@ int wmain(int argc, wchar_t** argv) {
         PostMessageW(main, WM_MOUSEMOVE, 0, at);
         PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, at);
         PostMessageW(main, WM_LBUTTONUP, 0, at);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"doubleclick" && argc > 4) {
+        HWND h = FindWindowW(L"PhosphorMainWindow", nullptr);
+        if (!h) return 2;
+        const LPARAM at = MAKELPARAM(At(argv[3]), At(argv[4]));
+        for (const UINT m : {WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP}) SendMessageW(h, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, at);
         return 0;
     }
     if (std::wstring(argv[2]) == L"drag" && argc > 5) {

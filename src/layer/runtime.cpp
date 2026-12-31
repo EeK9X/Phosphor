@@ -863,8 +863,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     s.srcW = (float)srcW; s.srcH = (float)srcH;
     // Cable bandwidth as samples per active line (luma, chroma); blur sigma = 0.45 source pixels per sample.
     static const double band[5][2] = {{0, 0}, {600, 300}, {440, 140}, {300, 110}, {240, 80}};
-    // 0.55: at most as soft as on a 16:9 picture, or a wider screen would smear more the wider it is.
-    const double lineW = st.sourceWidth > 0 ? srcW : std::min(srcW, std::max(16.0, std::round(allLines * 16.0 / 9.0)));
+    const double lineW = CableWidth(st, srcW, allLines);
     for (int i = 0; i < 2; ++i) s.cable[i] = band[cable][i] > 0 ? (float)(0.45 * lineW / band[cable][i]) : 0.0f;
     if (cable == 4) {   // RF: a faint echo to the right and a little snow
         s.cable[2] = (float)std::max(2.0, std::floor(0.015 * lineW + 0.5));

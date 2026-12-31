@@ -372,9 +372,10 @@ Settings PresetLookOn(const Preset& p, int screenHeight) {
     return look;
 }
 
-bool PresetInUse(const Settings& s, const Preset& p, int screenHeight) {
-    return PresetLookEquals(s, PresetLookOn(p, screenHeight), s.modelShape) ||
-           (p.fitMask && PresetLookEquals(s, p.look, s.modelShape));   // used before 0.55, or on a 4K screen
+bool PresetInUse(const Settings& s, const Preset& p, const std::vector<int>& screenHeights) {
+    if (PresetLookEquals(s, p.look, s.modelShape)) return true;   // a library preset too: used before 0.55, or on a 4K screen
+    return p.fitMask && std::any_of(screenHeights.begin(), screenHeights.end(),
+                                    [&](int h) { return PresetLookEquals(s, PresetLookOn(p, h), s.modelShape); });
 }
 
 void UsePresetOn(Settings& s, const Preset& p, bool withShape, int screenHeight) {

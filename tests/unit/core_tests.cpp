@@ -171,13 +171,14 @@ TEST("library presets fit the screen; the person's own presets stay as saved") {
     Settings own, library;
     UsePresetOn(own, p, false, 1440);
     CHECK_EQ(own.maskSize, 6);
-    CHECK(PresetInUse(own, p, 1440));
+    CHECK(PresetInUse(own, p, {1440}));
     p.fitMask = true;
     UsePresetOn(library, p, false, 1440);
     CHECK_EQ(library.maskSize, 4);
-    CHECK(PresetInUse(library, p, 1440));
-    CHECK(PresetInUse(own, p, 1440));       // picked before 0.55: still named
-    CHECK(!PresetInUse(library, p, 2160));
+    CHECK(PresetInUse(library, p, {1440}));
+    CHECK(PresetInUse(library, p, {2160, 1440}));   // the game was on the second screen
+    CHECK(PresetInUse(own, p, {1440}));     // picked before 0.55: still named
+    CHECK(!PresetInUse(library, p, {2160}));
     CHECK(WritePreset(p).find("mask_size=6\n") != std::string::npos);   // shared as published
 }
 
@@ -207,6 +208,14 @@ TEST("ultrawide: 480 lines keep square dots across a 32:9 screen, and a cable bl
     CHECK_EQ(rt::MakeParamsFor(st, 3440, 1440, true, false).srcW, 1147u);
     CHECK_NEAR(wide.signal.cable[0], hd.signal.cable[0], 1e-6);
     CHECK_NEAR(wide.signal.cable[1], hd.signal.cable[1], 1e-6);
+    SampleView v;   // the sample picture blurs like the game
+    v.width = 240; v.height = 144; v.pixelsPerLine = 9;
+    std::vector<uint32_t> a, b;
+    v.gameColumns = 1707;
+    RenderSample(st, v, a);
+    v.gameColumns = 853;
+    RenderSample(st, v, b);
+    CHECK(a == b);
     st.composite = 1;   // Real composite decodes with a fixed reach
     CHECK_EQ(rt::MakeParamsFor(st, 5120, 1440, true, false).srcW, 1280u);
     st = Settings();
@@ -1052,6 +1061,8 @@ TEST("Export for mpv: two passes that compile, for every cable, bezel and line s
             }
     s.sourceWidth = 640;
     CHECK(MpvShader(s, "1").find("//!WIDTH 640\n") != std::string::npos);
+    s.sourceWidth = 0; s.cable = 4;   // a wide film blurs no more than 16:9, as in games
+    CHECK(MpvShader(s, "1").find("float cableW = min(srcW, floor(srcH * 16.0 / 9.0 + 0.5));") != std::string::npos);
 }
 
 TEST("Export for mpv: Real composite goes into the shader, for the composite and RF cables only (0.40)") {
@@ -2536,6 +2547,27 @@ TEST("linux window: a model pick can be undone, Custom values come back, and def
     CHECK(e.HasOwn());
     e.UseDefaults();
     CHECK(!e.HasOwn());
+    fs::remove_all(ProfilesDir());
+}
+
+TEST("linux window: picking the CRT model again, and the first start, size the mask for the screen") {
+    using linux_app::Editor;
+    UseIni("");
+    fs::remove_all(ProfilesDir());
+    Editor e;
+    e.Select("a.exe");
+    e.PickModel(kModelTrinitron);
+    CHECK_EQ(e.Look().maskSize, 4);
+    e.screenHeight = 1440;
+    e.PickModel(kModelTrinitron);
+    CHECK_EQ(e.Look().maskSize, 3);
+    CHECK_EQ(e.Look().model, (int)kModelTrinitron);
+    UseIni(DefaultSettingsText());   // as the launcher makes it
+    Editor first;
+    first.screenHeight = 1440;
+    first.FitDefaults();
+    CHECK_EQ(LoadSettings("").maskSize, 2);
+    CHECK_EQ(LoadSettings("").model, (int)kModelPvm);
     fs::remove_all(ProfilesDir());
 }
 

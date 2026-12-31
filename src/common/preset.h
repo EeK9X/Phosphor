@@ -99,8 +99,9 @@ void ApplyPresetLook(Settings& s, const Settings& look, bool withShape);
 void UsePresetOn(Settings& s, const Preset& p, bool withShape, int screenHeight = kMaskScreenHeight);
 // The preset's look on a screen this tall: a library preset's mask is sized for it (FitMask).
 Settings PresetLookOn(const Preset& p, int screenHeight);
-// The settings have this preset's look, tube and bezel included when the settings use them.
-bool PresetInUse(const Settings& s, const Preset& p, int screenHeight);
+// The settings have this preset's look, tube and bezel included when the settings use them. A library preset may have been
+// picked for any of these screens: the game's, when it closes, isn't always the main one.
+bool PresetInUse(const Settings& s, const Preset& p, const std::vector<int>& screenHeights);
 // The preset's file sets the tube and bezel itself (made with "Tube and bezel" on, or a curve or bezel).
 bool PresetCarriesShape(const Settings& look);
 // The look of s equals the preset's, as written in a file (two decimals). withShape: the tube and bezel values too.

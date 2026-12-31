@@ -338,7 +338,10 @@ Window::Window(const QString& folder) : folder_(folder) {
     QSize room(1280, 720);
     if (const QScreen* s = QGuiApplication::primaryScreen()) {
         room = s->availableGeometry().size();
-        edit_.screenHeight = (int)std::lround(std::min(s->size().width(), s->size().height()) * s->devicePixelRatio());
+        auto height = [](const QScreen* q) { return (int)std::lround(std::min(q->size().width(), q->size().height()) * q->devicePixelRatio()); };
+        edit_.screenHeight = height(s);
+        for (const QScreen* q : QGuiApplication::screens()) edit_.screens.push_back(height(q));
+        if (qEnvironmentVariableIsSet("PHOSPHOR_FIRST_START")) edit_.FitDefaults();   // the launcher just made the settings
     }
     resize(std::min(800, room.width() - 20), std::min(680, room.height() - 60));
     if (edit_.HasRunning() && !edit_.Running().antiCheat[0]) picked_ = edit_.RunningGame().exe;
@@ -781,8 +784,7 @@ void Window::ModelCard(QVBoxLayout* card) {
         auto* r = new ModelRow(m == kModelCustom && preset >= 0 ? Q(edit_.Presets()[preset].preset.name) : Q(ModelName(m)));
         r->setObjectName(QString("model%1").arg(m));
         r->setChecked(m == s.model);
-        QObject::connect(r, &QRadioButton::toggled, r, [this, m](bool on) {
-            if (!on) return;
+        QObject::connect(r, &QRadioButton::clicked, r, [this, m] {   // the picked one too: it fits the mask to this screen
             edit_.PickModel(m);
             Later();
         });

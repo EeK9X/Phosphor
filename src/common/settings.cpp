@@ -670,6 +670,10 @@ int FitMask(int size, int screenHeight) {
                              [&](int a, int b) { return std::abs(a - want) < std::abs(b - want); });
 }
 
+double CableWidth(const Settings& s, double width, double lines) {
+    return s.sourceWidth > 0 ? width : std::min(width, std::max(16.0, std::round(lines * 16.0 / 9.0)));
+}
+
 // Values follow the tubes they are named after, for a 4K screen: mask pitch in screen pixels from the tube's TVL,
 // beam widths from how sharp its lines look, the cable it was usually fed with.
 void ApplyModel(Settings& s, int model) {

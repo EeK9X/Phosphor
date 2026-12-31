@@ -16,7 +16,7 @@ cp build/win/dx11game.exe "$OUT/game/courier.exe"
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32 || exit 1
 Xvfb :96 -screen 0 3840x2160x24 >/dev/null 2>&1 &
 XPID=$!
-trap 'wine taskkill /f /im Phosphor.exe /im courier.exe >/dev/null 2>&1; kill $XPID 2>/dev/null' EXIT
+trap 'wine taskkill /f /im Phosphor.exe /im courier.exe /im harbor.exe /im notepad.exe >/dev/null 2>&1; kill $XPID 2>/dev/null' EXIT
 sleep 1
 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/dev/null 2>&1
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
@@ -53,4 +53,19 @@ check "a click on it there shows it again" "! hidden"
 drive Phosphor button 1 >/dev/null; shot 6-shown-again
 button
 check "and the card has it back" "hidden"
+button
+drive - doubleclick 1824 396 >/dev/null
+check "a double-click hides it, too" "hidden"
+button
+
+# Undo stays Undo when Phosphor comes back to the front and another program could take the card.
+cp "$OUT/game/courier.exe" "$OUT/game/harbor.exe"
+(cd "$OUT/game" && wine harbor.exe --seconds 600 >/dev/null 2>&1 &)
+sleep 5; shot 7-harbor
+button
+check "one of the two programs is hidden" "grep -qiE '^not_games *=.*(harbor|courier)' '$APP/Data/phosphor.ini'"
+(wine notepad >/dev/null 2>&1 &); sleep 3
+drive - focus Notepad >/dev/null; drive - focus PhosphorMainWindow >/dev/null; shot 8-back
+button
+check "back in Phosphor, the button still undoes it, and hides nothing else" "! grep -qiE '^not_games *=.*(harbor|courier)' '$APP/Data/phosphor.ini'"
 exit $fail
