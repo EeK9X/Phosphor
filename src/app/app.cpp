@@ -5,7 +5,7 @@
 // There are no timers; a running game with the filter sends a message once a second, which refreshes the
 // status line.
 //
-// 64-bit Vulkan games load the filter through the Vulkan loader (games.h). Direct3D 12 to 9 and OpenGL games on the
+// Vulkan games load the filter through the Vulkan loader (games.h). Direct3D 12 to 9 and OpenGL games on the
 // list get phosphor_dx.dll (phosphor_dx32.dll for 32-bit games) from the app when it sees them (inject.h), so for
 // those the app must be open while they run.
 //
@@ -1122,8 +1122,8 @@ void AddCaseVariant() {
 bool VulkanInUse(const ProcInfo& p) { return p.vulkan && p.vulkanDriver; }
 bool OpenGlInUse(const ProcInfo& p) { return p.opengl && p.openglDriver && !VulkanInUse(p); }
 
-// The game gets the filter from Phosphor's Vulkan layer (64-bit games that draw with Vulkan, DXVK included).
-bool VulkanLayerPath(const ProcInfo& p) { return p.vulkan && (VulkanInUse(p) || !p.d3d12) && !p.is32bit; }
+// The game gets the filter from Phosphor's Vulkan layer (games that draw with Vulkan, DXVK included).
+bool VulkanLayerPath(const ProcInfo& p) { return p.vulkan && (VulkanInUse(p) || !p.d3d12); }
 
 // DirectX 8 or older (or DirectDraw) with no translation layer (DXVK, dgVoodoo2) in the game's folder. Windows (and
 // Wine) may run it on Direct3D 9 or OpenGL inside, which the module then tries, but the card points to a wrapper.
@@ -1237,7 +1237,8 @@ void StartDx(const ProcInfo& p) {
     // left from a try at Vulkan (Godot goes on to Direct3D 12 or OpenGL when the card has no Vulkan). The module stands
     // aside when the layer is in the game, and idles in one that shows its picture with Vulkan alone.
     const bool other = p.d3d12 || p.opengl || (!p.wrapper && (p.d3d11 || p.d3d10 || p.d3d9));
-    if (p.vulkan && !other && !p.is32bit) return;
+    // 32-bit games on DXVK get it too: it hooks DXVK's own Direct3D files, so the filter starts without a restart.
+    if (p.vulkan && !other && !(p.is32bit && p.wrapper)) return;
     if (DxEntry* e = FindDx(p))
         if (e->state == DxState::Loading || e->state == DxState::Loaded) return;
     DxEntry entry;
@@ -1493,9 +1494,6 @@ std::wstring LegacyHelp(const ProcInfo& p) {
     if (p.dxModule) return L"Restart the game to start the filter.";   // the module went in before the switch was on
     return L"Turn on \u201cUse Phosphor\u201d to filter it through a screen copy.";
 }
-// 32-bit Vulkan games: the Vulkan layer is 64-bit only.
-const wchar_t* kVulkan32 = L"Phosphor can't filter this game in Vulkan mode. If the game's settings offer DirectX or "
-                           L"OpenGL, switch to that and restart the game.";
 
 struct CardView {
     COLORREF dot = CLR_INVALID;
@@ -1586,7 +1584,10 @@ CardView BuildCard() {
             else if (st.hdr == kHdrNotThisGame)
                 v.status += kExperimentalBuild ? L" Phosphor can't show this game in HDR. If the game has its own HDR, turn that on."
                                                : L" Phosphor can't show this game in HDR.";
-            else if (st.hdr == kHdrUnsupported) v.status += L" HDR works in DirectX 11 and 12 games only.";
+            else if (st.hdr == kHdrRestart) v.status += L" Restart the game to show it in HDR.";
+            else if (st.hdr == kHdrUnsupported)
+                v.status += kExperimentalBuild ? L" HDR works in DirectX 11, DirectX 12 and Vulkan games only."
+                                               : L" HDR works in DirectX 11 and 12 games only.";
             if (dx) v.status += L" Keep Phosphor open while you play.";
             const std::wstring note = ScreenTextFixNote(ScreenTextFixRunning(), p.fullscreen);
             if (!note.empty()) {
@@ -1601,12 +1602,6 @@ CardView BuildCard() {
         v.dot = col::bad;
         v.status = L"Phosphor can't look inside this game. It runs as administrator or is protected.";
         v.statusColor = col::bad;
-        v.toggleEnabled = listed;
-        return v;
-    }
-    if (p.is32bit && p.vulkan && !ModuleApi(p)) {
-        v.dot = col::muted;
-        v.status = kVulkan32;
         v.toggleEnabled = listed;
         return v;
     }
@@ -5396,7 +5391,9 @@ const wchar_t* TipText(int id) {
     case W_MASKSTR: return L"Higher looks more like a CRT, but darker.";
     case W_HIGHLIGHT: return L"Higher keeps the pattern in near-white areas too.";
     case W_HDR:
-        return L"Keeps the picture bright under the mask. DirectX 11 and 12 only. Windows HDR turns on and off by itself.";
+        return kExperimentalBuild
+                   ? L"Keeps the picture bright under the mask. DirectX 11, 12 and Vulkan only. Windows HDR turns on and off by itself."
+                   : L"Keeps the picture bright under the mask. DirectX 11 and 12 only. Windows HDR turns on and off by itself.";
     case W_MASK_SOFT: return L"Keeps the stripes visible in bright areas. Grille only.";
     case W_TATE: return L"For vertical arcade games. The scanlines run top to bottom.";
     case W_COMPOSITE: return L"Rainbows and blended dithering, as over a composite cable. Pick the game's console.";

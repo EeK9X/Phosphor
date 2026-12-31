@@ -49,12 +49,12 @@ The [guide](docs/GUIDE.md) explains every tab.
 
 - Windows 10 or 11, 64-bit.
 - A graphics card with up-to-date drivers.
-- Games using Direct3D 9, 10, 11 or 12, or OpenGL (64-bit and 32-bit), or Vulkan (64-bit). Older DirectX, DirectDraw
-  and Glide games work through a wrapper such as DXVK or dgVoodoo2; the included README.txt explains how.
+- 64-bit or 32-bit games using Direct3D 9, 10, 11 or 12, OpenGL or Vulkan. Older DirectX, DirectDraw and Glide games
+  work through a wrapper such as DXVK or dgVoodoo2; the included README.txt explains how.
   The Experimental build can also filter DirectDraw and DirectX 8 and older games by copying the screen, without a
   wrapper.
 - SDR games. Games running in their own HDR mode are left unfiltered. The Experimental build can filter them in
-  DirectX 11 and 12. It also has 480i for PS2-era games, with the line shimmer of an older TV.
+  DirectX 11 and 12, and has HDR output for Vulkan games. It also has 480i for PS2-era games, with the line shimmer of an older TV.
 
 Phosphor refuses games with anti-cheat. Don't use it with online multiplayer games.
 

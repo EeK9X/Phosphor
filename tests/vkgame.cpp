@@ -1,14 +1,18 @@
 // A Vulkan stand-in game for the tests on real Windows: draws tests/dither_picture.h into its swapchain, one dot further
 // each frame. Phosphor comes in the way it does in real games, as a Vulkan layer the loader puts in when the game starts.
-//   vkgame.exe [--frames N] [--hold-at N] [--dither LINES] [--status-out FILE]
-// --hold-at N keeps presenting frame N's picture (so a screenshot sees a steady one).
-// At the end it writes the Phosphor status block (if any) and the results to --status-out.
+//   vkgame.exe [--frames N] [--seconds N] [--hold-at N] [--dither LINES] [--status-out FILE] [--mutable 1] [--stubborn 1] [--layer DLL]
+// --hold-at N keeps presenting frame N's picture (so a screenshot sees a steady one). --mutable 1 makes the swapchain with
+// a list of view formats, as DXVK does. It makes a new swapchain when a present says "suboptimal", as games do, unless
+// --stubborn 1. "sees" in the results: the color spaces the driver's list holds.
+// --layer DLL puts Phosphor's layer in by itself, as the loader would: Wine's own vulkan-1.dll loads no layers.
+// It ends after --frames or --seconds, whichever comes first. At the end it writes the Phosphor status block (if any) and the results to --status-out.
 // vulkan-1.dll is loaded when the program starts, so it can sit next to it: GitHub's Windows machines have none.
 
 #define VK_USE_PLATFORM_WIN32_KHR
 #define VK_NO_PROTOTYPES
 #include <windows.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vk_layer.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -40,18 +44,51 @@ Fn Load(const char* name) {
     if (!fn) Fail(name, 0);
     return fn;
 }
+
+// The loader's part for one layer: the next functions in line, handed over when the instance and the device are made.
+PFN_vkGetInstanceProcAddr g_next;
+VKAPI_ATTR VkResult VKAPI_CALL NoLoaderData(VkDevice, void*) { return VK_SUCCESS; }
+
+VkResult MakeInstance(VkInstanceCreateInfo ci) {
+    VkLayerInstanceLink next{};
+    next.pfnNextGetInstanceProcAddr = g_next;
+    VkLayerInstanceCreateInfo link{VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO};
+    link.function = VK_LAYER_LINK_INFO;
+    link.u.pLayerInfo = &next;
+    if (g_next) ci.pNext = &link;
+    return Load<PFN_vkCreateInstance>("vkCreateInstance")(&ci, nullptr, &g_instance);
+}
+
+VkResult MakeDevice(VkPhysicalDevice gpu, VkDeviceCreateInfo ci, VkDevice* device) {
+    VkLayerDeviceCreateInfo data{VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO}, link = data;
+    data.function = VK_LOADER_DATA_CALLBACK;
+    data.u.pfnSetDeviceLoaderData = NoLoaderData;
+    VkLayerDeviceLink next{};
+    next.pfnNextGetInstanceProcAddr = g_next;
+    if (g_next) next.pfnNextGetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)(void*)g_next(g_instance, "vkGetDeviceProcAddr");
+    link.pNext = &data;
+    link.function = VK_LAYER_LINK_INFO;
+    link.u.pLayerInfo = &next;
+    if (g_next) ci.pNext = &link;
+    return Load<PFN_vkCreateDevice>("vkCreateDevice")(gpu, &ci, nullptr, device);
+}
 #define VK(name) static const auto name = Load<PFN_##name>(#name)
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    int frames = 300, holdAt = -1, lines = 240;
+    int frames = 300, seconds = 0, holdAt = -1, lines = 240, viewFormats = 0, stubborn = 0;
+    const char* layer = nullptr;
     const int width = 1280, height = 720;
     for (int a = 1; a + 1 < argc; a += 2) {
         const std::string k = argv[a];
         if (k == "--frames") frames = std::atoi(argv[a + 1]);
         else if (k == "--hold-at") holdAt = std::atoi(argv[a + 1]);
         else if (k == "--dither") lines = std::atoi(argv[a + 1]);
+        else if (k == "--mutable") viewFormats = std::atoi(argv[a + 1]);
+        else if (k == "--stubborn") stubborn = std::atoi(argv[a + 1]);
+        else if (k == "--seconds") seconds = std::atoi(argv[a + 1]), frames = 1000000;
+        else if (k == "--layer") layer = argv[a + 1];
         else if (k == "--status-out") g_out = std::fopen(argv[a + 1], "w");
     }
     if (!g_out) return 1;
@@ -68,6 +105,16 @@ int main(int argc, char** argv) {
     HMODULE loader = LoadLibraryW(L"vulkan-1.dll");
     if (!loader) Fail("vulkan-1.dll", (long)GetLastError());
     g_get = (PFN_vkGetInstanceProcAddr)(void*)GetProcAddress(loader, "vkGetInstanceProcAddr");
+    if (layer) {
+        HMODULE dll = LoadLibraryA(layer);
+        auto negotiate = dll ? (PFN_vkNegotiateLoaderLayerInterfaceVersion)(void*)GetProcAddress(
+                                   dll, "vkNegotiateLoaderLayerInterfaceVersion") : nullptr;
+        VkNegotiateLayerInterface face{LAYER_NEGOTIATE_INTERFACE_STRUCT};
+        face.loaderLayerInterfaceVersion = 2;
+        if (!negotiate || negotiate(&face) != VK_SUCCESS) Fail(layer, (long)GetLastError());
+        g_next = g_get;
+        g_get = face.pfnGetInstanceProcAddr;
+    }
     const char* const instanceExtensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.apiVersion = VK_API_VERSION_1_1;
@@ -75,7 +122,7 @@ int main(int argc, char** argv) {
     ici.pApplicationInfo = &app;
     ici.enabledExtensionCount = 2;
     ici.ppEnabledExtensionNames = instanceExtensions;
-    Must(Load<PFN_vkCreateInstance>("vkCreateInstance")(&ici, nullptr, &g_instance), "vkCreateInstance");
+    Must(MakeInstance(ici), "vkCreateInstance");
 
     VK(vkEnumeratePhysicalDevices);
     VK(vkGetPhysicalDeviceProperties);
@@ -84,10 +131,10 @@ int main(int argc, char** argv) {
     VK(vkGetPhysicalDeviceSurfaceSupportKHR);
     VK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR);
     VK(vkGetPhysicalDeviceSurfaceFormatsKHR);
-    VK(vkCreateDevice);
     VK(vkGetDeviceQueue);
     VK(vkCreateSwapchainKHR);
     VK(vkGetSwapchainImagesKHR);
+    VK(vkDestroySwapchainKHR);
     VK(vkCreateBuffer);
     VK(vkGetBufferMemoryRequirements);
     VK(vkAllocateMemory);
@@ -131,19 +178,23 @@ int main(int argc, char** argv) {
     for (const auto& f : formats)
         if (f.format == VK_FORMAT_B8G8R8A8_UNORM && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) format = f;
     if (format.format == VK_FORMAT_UNDEFINED) Fail("no BGRA format", 0);
+    int hdrSpaces = 0;
+    for (const auto& f : formats) hdrSpaces += f.colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    std::fprintf(g_out, "sees %u formats, %d not SDR\n", count, hdrSpaces);
 
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     qci.queueCount = 1;
     qci.pQueuePriorities = &priority;
-    const char* const deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    const char* const deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME,
+                                            VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME};
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
-    dci.enabledExtensionCount = 1;
+    dci.enabledExtensionCount = viewFormats ? 3 : 1;
     dci.ppEnabledExtensionNames = deviceExtensions;
     VkDevice device{};
-    Must(vkCreateDevice(gpu, &dci, nullptr, &device), "vkCreateDevice");
+    Must(MakeDevice(gpu, dci, &device), "vkCreateDevice");
     VkQueue queue{};
     vkGetDeviceQueue(device, 0, 0, &queue);
 
@@ -159,11 +210,26 @@ int main(int argc, char** argv) {
     sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     sci.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     sci.clipped = VK_TRUE;
+    const VkFormat views[] = {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_B8G8R8A8_SRGB};
+    VkImageFormatListCreateInfo list{VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO};
+    list.viewFormatCount = 2;
+    list.pViewFormats = views;
+    if (viewFormats) {
+        sci.flags = VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
+        sci.pNext = &list;
+    }
     VkSwapchainKHR swapchain{};
-    Must(vkCreateSwapchainKHR(device, &sci, nullptr, &swapchain), "vkCreateSwapchainKHR");
-    vkGetSwapchainImagesKHR(device, swapchain, &count, nullptr);
-    std::vector<VkImage> images(count);
-    vkGetSwapchainImagesKHR(device, swapchain, &count, images.data());
+    std::vector<VkImage> images;
+    auto newSwapchain = [&] {
+        const VkSwapchainKHR old = swapchain;
+        sci.oldSwapchain = old;
+        Must(vkCreateSwapchainKHR(device, &sci, nullptr, &swapchain), "vkCreateSwapchainKHR");
+        if (old) vkDestroySwapchainKHR(device, old, nullptr);
+        vkGetSwapchainImagesKHR(device, swapchain, &count, nullptr);
+        images.resize(count);
+        vkGetSwapchainImagesKHR(device, swapchain, &count, images.data());
+    };
+    newSwapchain();
 
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bci.size = (VkDeviceSize)width * height * 4;
@@ -197,11 +263,12 @@ int main(int argc, char** argv) {
     VkSemaphoreCreateInfo semi{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     VkSemaphore acquired{};
     Must(vkCreateSemaphore(device, &semi, nullptr, &acquired), "vkCreateSemaphore");
-    std::vector<VkSemaphore> drawn(images.size());   // one per image: a present may still hold the last one
+    std::vector<VkSemaphore> drawn(8);   // one per image: a present may still hold the last one
     for (auto& s : drawn) Must(vkCreateSemaphore(device, &semi, nullptr, &s), "vkCreateSemaphore");
 
     int presentFails = 0;
-    for (int f = 0; f < frames; ++f) {
+    const ULONGLONG start = GetTickCount64();
+    for (int f = 0; f < frames && (!seconds || GetTickCount64() - start < seconds * 1000ull); ++f) {
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
         if (holdAt < 0 || f <= holdAt) {
@@ -250,17 +317,23 @@ int main(int argc, char** argv) {
         const VkResult r = vkQueuePresentKHR(queue, &pi);
         if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) ++presentFails;
         vkQueueWaitIdle(queue);
+        if ((r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR) && !stubborn) {
+            newSwapchain();
+            std::fprintf(g_out, "new swapchain at frame %d (%d)\n", f, (int)r);
+            std::fflush(g_out);
+        }
         Sleep(8);
     }
 
-    std::fprintf(g_out, "frames %d, present failures %d\n", frames, presentFails);
+    std::fprintf(g_out, "present failures %d\n", presentFails);
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)GetCurrentProcessId());
     HANDLE h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
     auto* s = h ? (const phosphor::StatusBlock*)MapViewOfFile(h, FILE_MAP_READ, 0, 0, 0) : nullptr;
     if (s)
-        std::fprintf(g_out, "status: version %u enabled %u output %u api %u frames %llu lines %u\n", s->version, s->enabled,
-                     s->output, s->version >= 3 ? s->api : 0, (unsigned long long)s->frames, s->sourceLines);
+        std::fprintf(g_out, "status: version %u enabled %u output %u api %u frames %llu lines %u hdr %u\n", s->version, s->enabled,
+                     s->output, s->version >= 3 ? s->api : 0, (unsigned long long)s->frames, s->sourceLines,
+                     s->version >= 4 ? s->hdr : 0);
     else
         std::fprintf(g_out, "status: none\n");
     std::fclose(g_out);

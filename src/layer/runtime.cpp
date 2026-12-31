@@ -628,8 +628,8 @@ void SetShortcutProcess(unsigned long) {}
 
 void PollHotkeys(uint32_t api) {
     PollHotkeysImpl(api);
-    // HDR output works in Direct3D 11 and 12 games only (hdr_output.cpp, which sets the state for those after this):
-    // other APIs report it as not possible while the switch is on.
+    // HDR output works in Direct3D 11 and 12 games (hdr_output.cpp) and Vulkan ones (phosphor_layer.cpp, Experimental),
+    // which set the state after this: other APIs report it as not possible while the switch is on.
     if (api != phosphor::kApiD3D11 && api != phosphor::kApiD3D12)
         gState.hdr = gState.settings.hdrOutput ? phosphor::kHdrUnsupported : phosphor::kHdrOff;
 }

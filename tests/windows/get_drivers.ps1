@@ -1,6 +1,6 @@
 # Software drivers for the OpenGL and Vulkan tests on GitHub's Windows machines, which have none. For these tests only:
 # nothing here goes into Phosphor. Both versions were approved by hand; don't change them without asking.
-#   get_drivers.ps1 <folder>   makes <folder>\mesa (x64\ and x86\) and <folder>\loader\vulkan-1.dll
+#   get_drivers.ps1 <folder>   makes <folder>\mesa (x64\ and x86\) and <folder>\loader\vulkan-1.dll (32-bit in x86\)
 param([string]$dir)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -22,9 +22,12 @@ git init -q $source
 git -C $source fetch -q --depth 1 https://github.com/KhronosGroup/Vulkan-Loader $commit
 if ($LASTEXITCODE) { "FAIL the Vulkan loader's source"; exit 1 }
 git -C $source checkout -q FETCH_HEAD
-cmake -S $source -B "$source\build" -A x64 -D UPDATE_DEPS=ON -D BUILD_TESTS=OFF | Select-Object -Last 3
-cmake --build "$source\build" --config Release --parallel | Select-Object -Last 3
-New-Item -ItemType Directory "$dir\loader" -Force | Out-Null
-Copy-Item (Get-ChildItem "$source\build" -Recurse -Filter vulkan-1.dll | Select-Object -First 1).FullName "$dir\loader"
+foreach ($to in @('x64', "$dir\loader"), @('Win32', "$dir\loader\x86")) {
+    $build = "$source\build-$($to[0])"
+    cmake -S $source -B $build -A $to[0] -D UPDATE_DEPS=ON -D "UPDATE_DEPS_DIR=$build-deps" -D BUILD_TESTS=OFF | Select-Object -Last 3
+    cmake --build $build --config Release --parallel | Select-Object -Last 3
+    New-Item -ItemType Directory $to[1] -Force | Out-Null
+    Copy-Item (Get-ChildItem $build -Recurse -Filter vulkan-1.dll | Select-Object -First 1).FullName $to[1]
+}
 Remove-Item $source -Recurse -Force
-Get-ChildItem "$dir\mesa\x64", "$dir\mesa\x86", "$dir\loader" | ForEach-Object { "$($_.Length) $($_.FullName.Substring($dir.Length))" }
+Get-ChildItem "$dir\mesa\x64", "$dir\mesa\x86", "$dir\loader", "$dir\loader\x86" -File | ForEach-Object { "$($_.Length) $($_.FullName.Substring($dir.Length))" }

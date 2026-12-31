@@ -327,6 +327,11 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends mpv ffmpeg >/dev/null
           bash tests/mpv_test.sh
 
+      - name: "Filter test: Vulkan in 64-bit and 32-bit games, HDR in Vulkan (Experimental)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/vulkan_test.sh
+
       - name: "Filter test: Vulkan layer (vkcube)"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10
@@ -373,7 +378,7 @@ jobs:
           cp -r dist/Phosphor-*[0-9]/* build/screen-win/app/   # not the Linux folder
           cp build/win/dx11game.exe build/screen-win/app/control.exe
           mkdir -p build/screen-win/games/x86
-          cp build/win/dx9game.exe build/screen-win/games/; cp build/win/x86/{dx9game,dx11game,glgame}.exe build/screen-win/games/x86/
+          cp build/win/dx9game.exe build/screen-win/games/; cp build/win/x86/{dx9game,dx11game,glgame,vkgame}.exe build/screen-win/games/x86/
           cp build/win/{dx11game,dx12game,glgame,vkgame}.exe build/screen-win/games/
           cp build/win/{sm3check,dither_check}.exe tests/windows/{games_test,dither_test,get_drivers}.ps1 build/screen-win/
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
@@ -381,7 +386,7 @@ jobs:
           cp -r dist/Phosphor-*-experimental/* build/screen-win/old/
           cp tests/windows/old_games_test.ps1 tests/windows/hdr_game_test.ps1 build/screen-win/
           mkdir -p build/screen-win/hdr
-          cp build/win/dx11game.exe build/win/dx12game.exe build/win/exp/phosphor_dx.dll build/screen-win/hdr/
+          cp build/win/{dx11game,dx12game}.exe build/win/exp/{phosphor_dx,phosphor_layer}.dll build/win/exp/x86/phosphor_layer32.dll build/screen-win/hdr/
           x86_64-w64-mingw32-g++-posix -O2 -municode tests/oldgame.cpp -o build/screen-win/oldgame.exe -static -s -lddraw -ldxguid -luser32
           # The test video for the real browsers: 20 s of a moving test pattern, VP9 (no copy protection), looped by the page.
           command -v ffmpeg >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
@@ -469,7 +474,7 @@ jobs:
         if: always() && steps.drivers.outputs.cache-hit != 'true'
         shell: pwsh
         run: ./screen/get_drivers.ps1 drivers
-      - name: "Dither blending and real composite in every graphics API"   # last: it registers the Vulkan driver and layer
+      - name: "Every graphics API: dither blending, real composite, Find, HDR in Vulkan"   # last: it registers the Vulkan driver and layer
         if: always()
         shell: powershell
         run: |

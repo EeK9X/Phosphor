@@ -67,7 +67,7 @@ Outside the folder, Phosphor writes only:
   deleting a portable Phosphor folder (Uninstall removes it for you).
 
 LIMITS OF THIS VERSION
-- DirectX 9, 10, 11, 12 and OpenGL games, 64-bit and 32-bit. Vulkan games, 64-bit only.
+- DirectX 9, 10, 11, 12, OpenGL and Vulkan games, 64-bit and 32-bit.
 - DirectX 8 and older, DirectDraw and Glide games aren't filtered directly. Put a wrapper in the game's
   folder that turns them into an API Phosphor filters:
     DXVK 2.4 or newer (DirectX 8 to 11 -> Vulkan): copy d3d8.dll and d3d9.dll from its x32 folder next
@@ -81,16 +81,16 @@ LIMITS OF THIS VERSION
 - Games in their own HDR stay unfiltered. The Experimental build can filter them in DirectX 11 and 12.
 - "HDR" on the Picture page (off by default) keeps the picture bright under the mask and scanlines, for DirectX 11
   and 12 games and for video players. Phosphor turns Windows HDR on for that screen when the game or player starts,
-  and off again when it or Phosphor closes, also after a crash.
+  and off again when it or Phosphor closes, also after a crash. In the Experimental build it also works in
+  Vulkan games.
 - Phosphor refuses games with anti-cheat. Don't use it with online games.
 - Games run as administrator can't be filtered.
 
 DXVK
 - Games already running on DXVK (DirectX 8 to 11 turned into Vulkan) work too, including through Steam
   or Lutris-style setups on Windows.
-- 64-bit games on DXVK get the Vulkan filter: restart the game once after switching Phosphor on.
-- 32-bit games on DXVK get the DirectX filter (the Vulkan filter is 64-bit only): it starts straight away,
-  and Phosphor must stay open.
+- They get the Vulkan filter: restart the game once after switching Phosphor on. 32-bit games start with the
+  DirectX filter straight away, and get the Vulkan one from the next start.
 - Only one filter ever runs in a game: if the Vulkan filter is there, the DirectX one stands aside.
 
 DIRECTX AND OPENGL NOTES
@@ -110,7 +110,7 @@ Phosphor also looks by itself when it starts, at most once a day. That asks GitH
 Once you have added presets from the library, it looks for new ones too, and again when you open the presets list.
 Turn all of this off with "Check at startup" on the About tab.
 The About tab also has the update channel. Experimental gets new features early, and they may not work. Its features
-now: DirectX 8 and older games, games in their own HDR, and 480i. All are off until you turn them on.
+now: DirectX 8 and older games, games in their own HDR, 480i, and HDR in Vulkan games. All are off until you turn them on.
 
 UNINSTALL
 Click "Uninstall" at the bottom right of Phosphor (standard: or use Windows' Apps list). Close your

@@ -6,9 +6,16 @@
 // It only loads for games added in the Phosphor app: the app lists their exe paths in a Vulkan loader settings
 // file, so the loader adds the layer to those games and to nothing else. The app changes settings live
 // through a shared-memory control block (see control.h).
+//
+// HDR output (0.55, Experimental), as src/dx/hdr_output.cpp does it for Direct3D: with "HDR" on, the game's SDR swapchain
+// is made 16-bit float (scRGB) and the game gets 8-bit images of its own format instead, the stand-ins. Every present draws
+// the stand-in into the real image, filtered, or unchanged while the filter is off. It starts when the game makes a
+// swapchain, so for one that is already up Phosphor reports "suboptimal" a few times, which asks a game to make a new one.
 
 #define VK_NO_PROTOTYPES
-#ifndef _WIN32
+#ifdef _WIN32
+#define VK_USE_PLATFORM_WIN32_KHR
+#else
 #define VK_USE_PLATFORM_XCB_KHR
 #define VK_USE_PLATFORM_XLIB_KHR
 #define VK_USE_PLATFORM_WAYLAND_KHR
@@ -31,6 +38,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include "../dx/hdr_display.h"
 #define PHOSPHOR_EXPORT extern "C" __declspec(dllexport)
 #else
 #include "../linux/keys.h"
@@ -44,6 +52,7 @@
 #include "runtime.h"
 #include "status.h"
 #include "crt_frag.h"
+#include "passthrough_frag.h"
 #include "signal_frag.h"
 #include "fullscreen_vert.h"
 
@@ -62,6 +71,37 @@ constexpr VkFormat kSignalFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 template <typename T>
 void* Key(T handle) { return *reinterpret_cast<void**>(handle); }
 
+#ifdef PHOSPHOR_EXPERIMENTAL
+constexpr bool kHdrOutput = true;
+#else
+constexpr bool kHdrOutput = false;
+#endif
+// The swapchain HDR output asks for: linear light, 1.0 = 80 nits.
+constexpr VkSurfaceFormatKHR kHdrFormat{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT};
+
+#ifdef _WIN32
+namespace display = phosphor::dx::hdr;
+using WindowHandle = HWND;
+#else
+// HDR output is for Windows only. The tests turn it on here for Khronos' validation layer, which runs on Linux.
+namespace display {
+struct Output {
+    float paperNits = 203.0f, peakNits = 1000.0f;
+};
+bool DisplayHdrNow(void*, Output&) { return std::getenv("PHOSPHOR_TEST_HDR_DISPLAY") != nullptr; }
+bool OtherHdrLoaded() { return false; }
+}  // namespace display
+using WindowHandle = void*;
+#endif
+// No screen of the test machines takes scRGB. The tests' stand-in for one shows the linear picture as if it were SDR.
+bool TestDisplay() {
+#ifdef _WIN32
+    static const bool on = GetEnvironmentVariableW(L"PHOSPHOR_TEST_HDR_DISPLAY", nullptr, 0) != 0;
+#else
+    static const bool on = std::getenv("PHOSPHOR_TEST_HDR_DISPLAY") != nullptr;
+#endif
+    return on;
+}
 
 // ---------------------------------------------------------------- dispatch data
 
@@ -74,7 +114,15 @@ struct InstanceData {
     PFN_vkGetPhysicalDeviceProperties GetProperties = nullptr;
     PFN_vkGetPhysicalDeviceFormatProperties GetFormatProperties = nullptr;
     PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR GetSurfaceCapabilities = nullptr;
-#ifndef _WIN32
+    PFN_vkGetPhysicalDeviceSurfaceFormatsKHR GetSurfaceFormats = nullptr;
+    PFN_vkGetPhysicalDeviceSurfaceFormats2KHR GetSurfaceFormats2 = nullptr;
+    bool colorSpaces = false;       // VK_EXT_swapchain_colorspace is on
+    bool hideColorSpaces = false;   // Phosphor turned it on, not the game: the game keeps seeing SDR alone
+#ifdef _WIN32
+    PFN_vkCreateWin32SurfaceKHR CreateWin32SurfaceKHR = nullptr;
+    PFN_vkDestroySurfaceKHR DestroySurfaceKHR = nullptr;
+    std::unordered_map<uint64_t, HWND> windows;                    // surface -> window
+#else
     PFN_vkCreateXcbSurfaceKHR CreateXcbSurfaceKHR = nullptr;
     PFN_vkCreateXlibSurfaceKHR CreateXlibSurfaceKHR = nullptr;
     PFN_vkCreateWaylandSurfaceKHR CreateWaylandSurfaceKHR = nullptr;
@@ -86,8 +134,15 @@ struct InstanceData {
 
 struct DeviceData;
 
+// The image a game draws into instead of the swapchain's own (HDR output).
+struct StandIn {
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+};
+
 struct ImageSlot {
     VkImage image = VK_NULL_HANDLE;
+    VkImage picture = VK_NULL_HANDLE;                 // where the game drew: the same image, or its stand-in
     VkImageView view = VK_NULL_HANDLE;
     VkFramebuffer framebuffer = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -119,9 +174,11 @@ struct SwapchainObjects {
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkRenderPass signalPass = VK_NULL_HANDLE;
     VkPipeline signalPipeline = VK_NULL_HANDLE;
+    VkPipeline passPipeline = VK_NULL_HANDLE;   // HDR output with the filter off
     VkDescriptorPool descPool = VK_NULL_HANDLE;
     VkQueryPool queries = VK_NULL_HANDLE;
     std::vector<ImageSlot> slots;
+    std::vector<StandIn> standIns;   // only here once their swapchain is gone
 };
 
 struct SwapchainData {
@@ -137,6 +194,13 @@ struct SwapchainData {
     rt::RetryGate retry;
     uint32_t family = UINT32_MAX;
     SwapchainObjects* gpu = nullptr;   // null until the first present
+    // HDR output
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    WindowHandle window{};
+    std::vector<StandIn> standIns;     // one per image while the swapchain is HDR, else empty
+    VkFormat outFormat = VK_FORMAT_UNDEFINED;   // the swapchain's own format: `format`, or the HDR one
+    display::Output screen;
+    bool Hdr() const { return !standIns.empty(); }
 };
 
 // Objects of a destroyed or rebuilt swapchain. A present may still wait on their semaphores,
@@ -162,6 +226,12 @@ struct DeviceData {
     VkShaderModule vert = VK_NULL_HANDLE;
     VkShaderModule frag = VK_NULL_HANDLE;
     VkShaderModule signalFrag = VK_NULL_HANDLE;
+    VkShaderModule passFrag = VK_NULL_HANDLE;
+
+    // HDR output: how often a game was asked for a new swapchain, and when again
+    int asked = 0;
+    std::chrono::steady_clock::time_point askAt{};
+    bool hdrFailed = false;   // the passes couldn't be set up: SDR from the next swapchain on
 
     std::unordered_map<VkQueue, uint32_t> queueFamily;
     std::unordered_map<uint64_t, SwapchainData*> swapchains;
@@ -268,14 +338,19 @@ bool BuildDeviceObjects(DeviceData* d) {
     gi.codeSize = sizeof(signal_frag_spv);
     gi.pCode = signal_frag_spv;
     if (d->CreateShaderModule(dev, &gi, nullptr, &d->signalFrag) != VK_SUCCESS) return false;
-    return true;
+    if (!kHdrOutput) return true;
+    VkShaderModuleCreateInfo pi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    pi.codeSize = sizeof(passthrough_frag_spv);
+    pi.pCode = passthrough_frag_spv;
+    return d->CreateShaderModule(dev, &pi, nullptr, &d->passFrag) == VK_SUCCESS;
 }
 
 void DestroyDeviceObjects(DeviceData* d) {
     VkDevice dev = d->device;
     if (d->frag) d->DestroyShaderModule(dev, d->frag, nullptr);
     if (d->signalFrag) d->DestroyShaderModule(dev, d->signalFrag, nullptr);
-    d->signalFrag = VK_NULL_HANDLE;
+    if (d->passFrag) d->DestroyShaderModule(dev, d->passFrag, nullptr);
+    d->signalFrag = d->passFrag = VK_NULL_HANDLE;
     if (d->vert) d->DestroyShaderModule(dev, d->vert, nullptr);
     if (d->pipelineLayout) d->DestroyPipelineLayout(dev, d->pipelineLayout, nullptr);
     if (d->setLayout) d->DestroyDescriptorSetLayout(dev, d->setLayout, nullptr);
@@ -287,6 +362,14 @@ void DestroyDeviceObjects(DeviceData* d) {
 }
 
 // ---------------------------------------------------------------- per-swapchain objects
+
+void FreeStandIns(DeviceData* d, std::vector<StandIn>& images) {
+    for (StandIn& i : images) {
+        if (i.image) d->DestroyImage(d->device, i.image, nullptr);
+        if (i.memory) d->FreeMemory(d->device, i.memory, nullptr);
+    }
+    images.clear();
+}
 
 // Frees GPU objects. Only call when nothing can still use them (their fences have signaled
 // and no present waits on their semaphores), or at device destruction after a wait for idle.
@@ -312,9 +395,11 @@ void FreeObjects(DeviceData* d, SwapchainObjects* g) {
     if (g->descPool) d->DestroyDescriptorPool(dev, g->descPool, nullptr);
     if (g->pipeline) d->DestroyPipeline(dev, g->pipeline, nullptr);
     if (g->signalPipeline) d->DestroyPipeline(dev, g->signalPipeline, nullptr);
+    if (g->passPipeline) d->DestroyPipeline(dev, g->passPipeline, nullptr);
     if (g->signalPass) d->DestroyRenderPass(dev, g->signalPass, nullptr);
     if (g->renderPass) d->DestroyRenderPass(dev, g->renderPass, nullptr);
     if (g->pool) d->DestroyCommandPool(dev, g->pool, nullptr);  // frees the command buffers too
+    FreeStandIns(d, g->standIns);
     delete g;
 }
 
@@ -380,13 +465,14 @@ bool BuildObjects(DeviceData* d, SwapchainData* s, uint32_t family, SwapchainObj
 
     // Render pass: overwrite the whole image, leave it ready to present
     VkAttachmentDescription att{};
-    att.format = s->format;
+    att.format = s->outFormat;
     att.samples = VK_SAMPLE_COUNT_1_BIT;
     att.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    att.initialLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    // The copy was made from this image, or with HDR output from its stand-in: then nothing is in it yet.
+    att.initialLayout = s->Hdr() ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     att.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
     VkSubpassDescription sub{};
@@ -486,6 +572,10 @@ bool BuildObjects(DeviceData* d, SwapchainData* s, uint32_t family, SwapchainObj
     gpi.layout = d->pipelineLayout;
     gpi.renderPass = g->renderPass;
     if (d->CreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpi, nullptr, &g->pipeline) != VK_SUCCESS) return false;
+    if (s->Hdr()) {
+        stages[1].module = d->passFrag;
+        if (d->CreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpi, nullptr, &g->passPipeline) != VK_SUCCESS) return false;
+    }
     stages[1].module = d->signalFrag;
     gpi.renderPass = g->signalPass;
     if (d->CreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpi, nullptr, &g->signalPipeline) != VK_SUCCESS) return false;
@@ -516,6 +606,7 @@ bool BuildObjects(DeviceData* d, SwapchainData* s, uint32_t family, SwapchainObj
     for (uint32_t i = 0; i < count; ++i) {
         ImageSlot& slot = g->slots[i];
         slot.image = images[i];
+        slot.picture = s->Hdr() ? s->standIns[i].image : images[i];
         slot.cmd = cmds[i];
         // Command buffers are dispatchable: the loader's data must be set on ones a layer creates.
         if (d->setLoaderData(dev, slot.cmd) != VK_SUCCESS) return false;
@@ -523,7 +614,7 @@ bool BuildObjects(DeviceData* d, SwapchainData* s, uint32_t family, SwapchainObj
         VkImageViewCreateInfo ivi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         ivi.image = slot.image;
         ivi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        ivi.format = s->format;
+        ivi.format = s->outFormat;
         ivi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         if (d->CreateImageView(dev, &ivi, nullptr, &slot.view) != VK_SUCCESS) return false;
 
@@ -620,7 +711,7 @@ bool BuildObjects(DeviceData* d, SwapchainData* s, uint32_t family, SwapchainObj
         if (d->CreateSemaphore(dev, &sci, nullptr, &slot.done) != VK_SUCCESS) return false;
     }
     Log("Swapchain %ux%u ready (format %d, %u images, %s).", s->extent.width, s->extent.height, (int)s->format, count,
-        s->encodeSrgb ? "UNORM, encoded by the shader" : "sRGB format");
+        s->Hdr() ? "HDR output" : s->encodeSrgb ? "UNORM, encoded by the shader" : "sRGB format");
     return true;
 }
 
@@ -690,8 +781,9 @@ void ReadProbe(SwapchainData* s, ImageSlot& slot) {
     rt::FeedProbe(w, h, cols.data(), rows.data());
 }
 
-// Records and submits the CRT pass for one image. Returns the semaphore the present must wait on, or null to pass through.
-VkSemaphore RunPass(DeviceData* d, SwapchainData* s, VkQueue queue, uint32_t index, const VkPresentInfoKHR* info) {
+// Records and submits the passes for one image. Returns the semaphore the present must wait on, or null to pass through.
+// filter: false for HDR output while the filter is off, when the game's picture only goes over into the real image.
+VkSemaphore RunPass(DeviceData* d, SwapchainData* s, VkQueue queue, uint32_t index, const VkPresentInfoKHR* info, bool filter) {
     VkDevice dev = d->device;
     SwapchainObjects* g = s->gpu;
     ImageSlot& slot = g->slots[index];
@@ -703,7 +795,7 @@ VkSemaphore RunPass(DeviceData* d, SwapchainData* s, VkQueue queue, uint32_t ind
     }
 
     if (slot.probePending) ReadProbe(s, slot);
-    const bool probe = s->probeable && rt::WantProbe() && MakeProbeBuffer(d, s, slot);
+    const bool probe = filter && s->probeable && rt::WantProbe() && MakeProbeBuffer(d, s, slot);
 
     double gpuMs = -1.0;
     if (slot.timed && g->queries) {
@@ -723,8 +815,8 @@ VkSemaphore RunPass(DeviceData* d, SwapchainData* s, VkQueue queue, uint32_t ind
         d->CmdWriteTimestamp(slot.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g->queries, 2 * index);
     }
 
-    // Swapchain image: presentable -> copy source. The app's writes are visible through its semaphores.
-    Barrier(d, slot.cmd, slot.image, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0,
+    // The game's picture: presentable -> copy source. The app's writes are visible through its semaphores.
+    Barrier(d, slot.cmd, slot.picture, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0,
             VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
     // This slot's copy: its previous contents are not needed.
     Barrier(d, slot.cmd, slot.copy, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
@@ -734,8 +826,12 @@ VkSemaphore RunPass(DeviceData* d, SwapchainData* s, VkQueue queue, uint32_t ind
     region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.extent = {s->extent.width, s->extent.height, 1};
-    d->CmdCopyImage(slot.cmd, slot.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, slot.copy,
+    d->CmdCopyImage(slot.cmd, slot.picture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, slot.copy,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    // A stand-in stays as the game expects a presented image.
+    if (s->Hdr())
+        Barrier(d, slot.cmd, slot.picture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                VK_ACCESS_TRANSFER_READ_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
 
     if (probe) {
         // Auto picture shape: one-pixel columns, then rows, of the copy into the probe buffer.
@@ -770,34 +866,44 @@ VkSemaphore RunPass(DeviceData* d, SwapchainData* s, VkQueue queue, uint32_t ind
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
-    const rt::PassParams params = rt::MakeParams(s->extent.width, s->extent.height, s->encodeSrgb, s->decodeSrgb,
-                                                   IsPacked10(s->copyFormat) ? 10 : 8);
+    rt::PassParams params{};
+    if (filter) params = rt::MakeParams(s->extent.width, s->extent.height, s->encodeSrgb, s->decodeSrgb,
+                                        IsPacked10(s->copyFormat) ? 10 : 8);
+    if (filter && s->Hdr()) rt::ApplyHdrOutput(params, s->screen.paperNits, s->screen.peakNits);
 
     // 1. Signal pass: the frame on the original grid, into the first srcW x srcH texels of the signal texture.
-    VkRenderPassBeginInfo sbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    sbi.renderPass = g->signalPass;
-    sbi.framebuffer = slot.signalFramebuffer;
-    sbi.renderArea = {{0, 0}, {params.srcW, params.srcH}};
-    d->CmdBeginRenderPass(slot.cmd, &sbi, VK_SUBPASS_CONTENTS_INLINE);
-    d->CmdBindPipeline(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g->signalPipeline);
-    d->CmdBindDescriptorSets(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d->pipelineLayout, 0, 1, &slot.descSet, 0, nullptr);
-    d->CmdPushConstants(slot.cmd, d->pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params.signal), &params.signal);
-    VkViewport sview{0.0f, 0.0f, (float)params.srcW, (float)params.srcH, 0.0f, 1.0f};
-    VkRect2D sscissor{{0, 0}, {params.srcW, params.srcH}};
-    d->CmdSetViewport(slot.cmd, 0, 1, &sview);
-    d->CmdSetScissor(slot.cmd, 0, 1, &sscissor);
-    d->CmdDraw(slot.cmd, 3, 1, 0, 0);
-    d->CmdEndRenderPass(slot.cmd);
+    if (filter) {
+        VkRenderPassBeginInfo sbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        sbi.renderPass = g->signalPass;
+        sbi.framebuffer = slot.signalFramebuffer;
+        sbi.renderArea = {{0, 0}, {params.srcW, params.srcH}};
+        d->CmdBeginRenderPass(slot.cmd, &sbi, VK_SUBPASS_CONTENTS_INLINE);
+        d->CmdBindPipeline(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g->signalPipeline);
+        d->CmdBindDescriptorSets(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d->pipelineLayout, 0, 1, &slot.descSet, 0, nullptr);
+        d->CmdPushConstants(slot.cmd, d->pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params.signal), &params.signal);
+        VkViewport sview{0.0f, 0.0f, (float)params.srcW, (float)params.srcH, 0.0f, 1.0f};
+        VkRect2D sscissor{{0, 0}, {params.srcW, params.srcH}};
+        d->CmdSetViewport(slot.cmd, 0, 1, &sview);
+        d->CmdSetScissor(slot.cmd, 0, 1, &sscissor);
+        d->CmdDraw(slot.cmd, 3, 1, 0, 0);
+        d->CmdEndRenderPass(slot.cmd);
+    }
 
-    // 2. CRT pass: the signal texture into the swapchain image.
+    // 2. CRT pass: the signal texture into the swapchain image. Or the game's picture as it is.
     VkRenderPassBeginInfo rbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     rbi.renderPass = g->renderPass;
     rbi.framebuffer = slot.framebuffer;
     rbi.renderArea = {{0, 0}, s->extent};
     d->CmdBeginRenderPass(slot.cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-    d->CmdBindPipeline(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pipeline);
-    d->CmdBindDescriptorSets(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d->pipelineLayout, 0, 1, &slot.crtSet, 0, nullptr);
-    d->CmdPushConstants(slot.cmd, d->pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params.crt), &params.crt);
+    d->CmdBindPipeline(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, filter ? g->pipeline : g->passPipeline);
+    d->CmdBindDescriptorSets(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d->pipelineLayout, 0, 1,
+                             filter ? &slot.crtSet : &slot.descSet, 0, nullptr);
+    if (filter) {
+        d->CmdPushConstants(slot.cmd, d->pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params.crt), &params.crt);
+    } else {
+        const struct { float scale; int32_t linear; } pass{s->screen.paperNits / 80.0f, s->decodeSrgb ? 0 : 1};
+        d->CmdPushConstants(slot.cmd, d->pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pass), &pass);
+    }
     VkViewport viewport{0.0f, 0.0f, (float)s->extent.width, (float)s->extent.height, 0.0f, 1.0f};
     VkRect2D scissor{{0, 0}, s->extent};
     d->CmdSetViewport(slot.cmd, 0, 1, &viewport);
@@ -832,8 +938,8 @@ VkSemaphore RunPass(DeviceData* d, SwapchainData* s, VkQueue queue, uint32_t ind
     slot.timed = g->queries != VK_NULL_HANDLE;
     slot.probePending = probe;
     if (probe) rt::ProbeStarted("Vulkan");
-    rt::SetOutput(1);
-    NoteFrame(true, gpuMs);
+    if (filter) rt::SetOutput(1);
+    NoteFrame(filter, filter ? gpuMs : -1.0);
     return slot.done;
 }
 
@@ -848,8 +954,32 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateInstance(const VkInstanceCreateInf
     PFN_vkGetInstanceProcAddr next = chain->u.pLayerInfo->pfnNextGetInstanceProcAddr;
     chain->u.pLayerInfo = chain->u.pLayerInfo->pNext;
 
+#ifdef _WIN32
+    // The app keeps such games off the loader's list; this catches one that got its anti-cheat in an update since.
+    if (const std::wstring found = phosphor::AntiCheatHere(); !found.empty())
+        rt::StayOut(std::string(found.begin(), found.end()));   // ASCII names
+    else
+#endif
+        rt::EnsureSettings();
+
+    // HDR output needs an extension that few games turn on. The loader leaves it out for drivers without it.
+    auto has = [&](const char* name) {
+        for (uint32_t i = 0; i < ci->enabledExtensionCount; ++i)
+            if (std::strcmp(ci->ppEnabledExtensionNames[i], name) == 0) return true;
+        return false;
+    };
+    VkInstanceCreateInfo mod = *ci;
+    std::vector<const char*> extensions(ci->ppEnabledExtensionNames, ci->ppEnabledExtensionNames + ci->enabledExtensionCount);
+    const bool theirs = has(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+    const bool ours = kHdrOutput && !theirs && rt::Active() && rt::HdrOutputOn() && has(VK_KHR_SURFACE_EXTENSION_NAME);
+    if (ours) {
+        extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+        mod.enabledExtensionCount = (uint32_t)extensions.size();
+        mod.ppEnabledExtensionNames = extensions.data();
+    }
+
     auto create = (PFN_vkCreateInstance)next(VK_NULL_HANDLE, "vkCreateInstance");
-    VkResult r = create(ci, alloc, out);
+    VkResult r = create(&mod, alloc, out);
     if (r != VK_SUCCESS) return r;
 
     auto* d = new InstanceData();
@@ -861,25 +991,95 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateInstance(const VkInstanceCreateInf
     d->GetProperties = (PFN_vkGetPhysicalDeviceProperties)next(*out, "vkGetPhysicalDeviceProperties");
     d->GetFormatProperties = (PFN_vkGetPhysicalDeviceFormatProperties)next(*out, "vkGetPhysicalDeviceFormatProperties");
     d->GetSurfaceCapabilities = (PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
-#ifndef _WIN32
+    d->GetSurfaceFormats = (PFN_vkGetPhysicalDeviceSurfaceFormatsKHR)next(*out, "vkGetPhysicalDeviceSurfaceFormatsKHR");
+    d->GetSurfaceFormats2 = (PFN_vkGetPhysicalDeviceSurfaceFormats2KHR)next(*out, "vkGetPhysicalDeviceSurfaceFormats2KHR");
+    d->colorSpaces = ours || theirs;
+    d->hideColorSpaces = ours;
 #define LOAD(name) d->name = (PFN_vk##name)next(*out, "vk" #name);
+#ifdef _WIN32
+    LOAD(CreateWin32SurfaceKHR) LOAD(DestroySurfaceKHR)
+#else
     LOAD(CreateXcbSurfaceKHR) LOAD(CreateXlibSurfaceKHR) LOAD(CreateWaylandSurfaceKHR) LOAD(DestroySurfaceKHR)
-#undef LOAD
 #endif
+#undef LOAD
     {
         std::lock_guard<std::mutex> lock(gMutex);
         gInstances[Key(*out)] = d;
     }
-#ifdef _WIN32
-    // The app keeps such games off the loader's list; this catches one that got its anti-cheat in an update since.
-    if (const std::wstring found = phosphor::AntiCheatHere(); !found.empty()) {
-        rt::StayOut(std::string(found.begin(), found.end()));   // ASCII names
-        return VK_SUCCESS;
-    }
-#endif
-    rt::EnsureSettings();
     return VK_SUCCESS;
 }
+
+// Phosphor turned the color spaces on, so a game that takes any format on the list must not find the HDR ones there.
+template <typename T, typename Fill>
+VkResult SdrFormats(std::vector<T>& all, uint32_t* count, Fill fill) {
+    uint32_t n = 0;
+    for (const T& f : all) {
+        if (fill(f, UINT32_MAX) != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) continue;
+        if (n < *count) fill(f, n);
+        ++n;
+    }
+    const VkResult r = n > *count ? VK_INCOMPLETE : VK_SUCCESS;
+    *count = std::min(n, *count);
+    return r;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL Phosphor_GetPhysicalDeviceSurfaceFormatsKHR(VkPhysicalDevice physical, VkSurfaceKHR surface,
+                                                                           uint32_t* count, VkSurfaceFormatKHR* out) {
+    InstanceData* d = GetInstance(Key(physical));
+    uint32_t n = 0;
+    VkResult r = d->GetSurfaceFormats(physical, surface, &n, nullptr);
+    if (r != VK_SUCCESS) return r;
+    std::vector<VkSurfaceFormatKHR> all(n);
+    r = d->GetSurfaceFormats(physical, surface, &n, all.data());
+    if (r < 0) return r;
+    all.resize(n);
+    if (!out) *count = UINT32_MAX;
+    return SdrFormats(all, count, [&](const VkSurfaceFormatKHR& f, uint32_t at) {
+        if (at != UINT32_MAX && out) out[at] = f;
+        return f.colorSpace;
+    });
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL Phosphor_GetPhysicalDeviceSurfaceFormats2KHR(VkPhysicalDevice physical,
+                                                                            const VkPhysicalDeviceSurfaceInfo2KHR* info,
+                                                                            uint32_t* count, VkSurfaceFormat2KHR* out) {
+    InstanceData* d = GetInstance(Key(physical));
+    uint32_t n = 0;
+    VkResult r = d->GetSurfaceFormats2(physical, info, &n, nullptr);
+    if (r != VK_SUCCESS) return r;
+    std::vector<VkSurfaceFormat2KHR> all(n, VkSurfaceFormat2KHR{VK_STRUCTURE_TYPE_SURFACE_FORMAT_2_KHR});
+    r = d->GetSurfaceFormats2(physical, info, &n, all.data());
+    if (r < 0) return r;
+    all.resize(n);
+    if (!out) *count = UINT32_MAX;
+    return SdrFormats(all, count, [&](const VkSurfaceFormat2KHR& f, uint32_t at) {
+        if (at != UINT32_MAX && out) out[at].surfaceFormat = f.surfaceFormat;
+        return f.surfaceFormat.colorSpace;
+    });
+}
+
+#ifdef _WIN32
+// The game's window: HDR output looks at the screen it is on.
+VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateWin32SurfaceKHR(VkInstance instance, const VkWin32SurfaceCreateInfoKHR* ci,
+                                                              const VkAllocationCallbacks* alloc, VkSurfaceKHR* out) {
+    InstanceData* d = GetInstance(Key(instance));
+    const VkResult r = d->CreateWin32SurfaceKHR(instance, ci, alloc, out);
+    if (r != VK_SUCCESS) return r;
+    std::lock_guard<std::mutex> lock(gMutex);
+    d->windows[(uint64_t)*out] = ci->hwnd;
+    return r;
+}
+
+VKAPI_ATTR void VKAPI_CALL Phosphor_DestroySurfaceKHR(VkInstance instance, VkSurfaceKHR surface,
+                                                      const VkAllocationCallbacks* alloc) {
+    InstanceData* d = GetInstance(Key(instance));
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        d->windows.erase((uint64_t)surface);
+    }
+    d->DestroySurfaceKHR(instance, surface, alloc);
+}
+#endif
 
 VKAPI_ATTR void VKAPI_CALL Phosphor_DestroyInstance(VkInstance instance, const VkAllocationCallbacks* alloc) {
     InstanceData* d = nullptr;
@@ -1046,6 +1246,7 @@ VKAPI_ATTR void VKAPI_CALL Phosphor_DestroyDevice(VkDevice device, const VkAlloc
     d->DeviceWaitIdle(device);
     for (auto& [handle, s] : d->swapchains) {
         FreeObjects(d, s->gpu);
+        FreeStandIns(d, s->standIns);
         delete s;
     }
     d->swapchains.clear();
@@ -1085,6 +1286,154 @@ bool Filterable(DeviceData* d, VkFormat f, VkFormatFeatureFlags need) {
     return (fp.optimalTilingFeatures & need) == need;
 }
 
+// ---------------------------------------------------------------- HDR output
+
+// Whether the game's window is on a screen that shows HDR now, and the driver offers the swapchain for it.
+bool HdrScreen(DeviceData* d, VkSurfaceKHR surface, WindowHandle window, VkSurfaceFormatKHR& format, display::Output& screen) {
+    if (!d->inst->colorSpaces || !d->inst->GetSurfaceFormats || !display::DisplayHdrNow(window, screen)) return false;
+    uint32_t n = 0;
+    if (d->inst->GetSurfaceFormats(d->physical, surface, &n, nullptr) != VK_SUCCESS) return false;
+    std::vector<VkSurfaceFormatKHR> all(n);
+    if (d->inst->GetSurfaceFormats(d->physical, surface, &n, all.data()) < 0) return false;
+    for (uint32_t i = 0; i < n; ++i)
+        if (all[i].format == kHdrFormat.format && all[i].colorSpace == kHdrFormat.colorSpace) {
+            format = kHdrFormat;
+            return true;
+        }
+    return TestDisplay();   // `format` stays the game's own
+}
+
+// The images the game gets instead of the swapchain's own, made as it asked for those.
+bool MakeStandIns(DeviceData* d, const VkSwapchainCreateInfoKHR* ci, VkSwapchainKHR swapchain, std::vector<StandIn>& out) {
+    uint32_t count = 0;
+    if (d->GetSwapchainImagesKHR(d->device, swapchain, &count, nullptr) != VK_SUCCESS || !count) return false;
+    VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    VkImageFormatListCreateInfo list{VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO};
+    if (ci->flags & VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR) {
+        ii.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
+        for (auto* p = (const VkBaseInStructure*)ci->pNext; p; p = p->pNext)
+            if (p->sType == VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO) {
+                list = *(const VkImageFormatListCreateInfo*)p;
+                list.pNext = nullptr;
+                ii.pNext = &list;
+            }
+    }
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = ci->imageFormat;
+    ii.extent = {ci->imageExtent.width, ci->imageExtent.height, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = ci->imageUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ii.sharingMode = ci->imageSharingMode;
+    ii.queueFamilyIndexCount = ci->queueFamilyIndexCount;
+    ii.pQueueFamilyIndices = ci->pQueueFamilyIndices;
+    std::vector<StandIn> made(count);
+    for (StandIn& s : made) {
+        VkMemoryRequirements req{};
+        VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        bool ok = d->CreateImage(d->device, &ii, nullptr, &s.image) == VK_SUCCESS;
+        if (ok) d->GetImageMemoryRequirements(d->device, s.image, &req);
+        mai.allocationSize = req.size;
+        ok = ok && FindMemoryType(d, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, mai.memoryTypeIndex) &&
+             d->AllocateMemory(d->device, &mai, nullptr, &s.memory) == VK_SUCCESS &&
+             d->BindImageMemory(d->device, s.image, s.memory, 0) == VK_SUCCESS;
+        if (!ok) {
+            FreeStandIns(d, made);
+            return false;
+        }
+    }
+    out = std::move(made);
+    return true;
+}
+
+// Makes the swapchain HDR, with stand-ins for the game. False: nothing was made, and the game's old swapchain is spent.
+bool CreateHdrSwapchain(DeviceData* d, SwapchainData* s, const VkSwapchainCreateInfoKHR* ci, VkSurfaceFormatKHR format,
+                        const VkAllocationCallbacks* alloc, VkSwapchainKHR* out) {
+    VkSwapchainCreateInfoKHR mod = *ci;
+    mod.imageFormat = format.format;
+    mod.imageColorSpace = format.colorSpace;
+    mod.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    mod.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;   // only the presenting queue draws into it
+    mod.queueFamilyIndexCount = 0;
+    mod.flags &= ~(VkSwapchainCreateFlagsKHR)VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
+    // The game's list of view formats is for its own format: left out of the chain during the call.
+    auto** link = (VkBaseInStructure**)&mod.pNext;
+    while (*link && (*link)->sType != VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO) link = (VkBaseInStructure**)&(*link)->pNext;
+    VkBaseInStructure* const list = *link;
+    if (list) *link = (VkBaseInStructure*)list->pNext;
+    const VkResult r = d->CreateSwapchainKHR(d->device, &mod, alloc, out);
+    if (list) *link = list;
+    if (r != VK_SUCCESS) {
+        Log("HDR output: the driver refused the HDR swapchain (%d); SDR instead.", (int)r);
+        return false;
+    }
+    if (!MakeStandIns(d, ci, *out, s->standIns)) {
+        Log("HDR output: could not make the game's images; SDR instead.");
+        d->DestroySwapchainKHR(d->device, *out, alloc);
+        *out = VK_NULL_HANDLE;
+        return false;
+    }
+    s->outFormat = format.format;
+    Log("HDR output on (paper white %.0f nits, peak %.0f nits).", s->screen.paperNits, s->screen.peakNits);
+    return true;
+}
+
+// An HDR frame that can't be drawn: the game's picture isn't in the swapchain's image, so the game has to make a new
+// swapchain, which stays SDR. The semaphores it gave the present are waited on all the same.
+VkResult AbandonFrame(DeviceData* d, VkQueue queue, const VkPresentInfoKHR* info) {
+    if (!d->hdrFailed) Log("HDR output: could not draw; asked the game for a new swapchain, which stays SDR.");
+    d->hdrFailed = true;
+    NoteFrame(false, -1.0);
+    std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.waitSemaphoreCount = info->waitSemaphoreCount;
+    si.pWaitSemaphores = info->pWaitSemaphores;
+    si.pWaitDstStageMask = stages.data();
+    VkResult r = d->QueueSubmit(queue, 1, &si, VK_NULL_HANDLE);
+    // A game may also wait on a fence it gave the present (VK_EXT_swapchain_maintenance1).
+    for (auto* p = (const VkBaseInStructure*)info->pNext; p; p = p->pNext) {
+        if (p->sType != VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_EXT) continue;
+        auto* fences = (const VkSwapchainPresentFenceInfoEXT*)p;
+        for (uint32_t i = 0; i < fences->swapchainCount; ++i)
+            if (fences->pFences[i]) d->QueueSubmit(queue, 0, nullptr, fences->pFences[i]);
+    }
+    if (r == VK_SUCCESS) r = VK_ERROR_OUT_OF_DATE_KHR;
+    for (uint32_t i = 0; info->pResults && i < info->swapchainCount; ++i) info->pResults[i] = r;
+    return r;
+}
+
+// Once per present: says how HDR output stands, and whether to ask the game for a new swapchain now ("suboptimal").
+bool HdrTick(DeviceData* d, SwapchainData* s) {
+    if (!kHdrOutput) return false;   // PollHotkeys said it already
+    const bool on = rt::HdrOutputOn();
+    if (!s || !s->usable || d->hdrFailed) {
+        rt::SetHdrState(!on ? phosphor::kHdrOff : phosphor::kHdrUnsupported);
+        return false;
+    }
+    if (on && !d->inst->colorSpaces) {   // the switch came on after the game started
+        rt::SetHdrState(phosphor::kHdrRestart);
+        return false;
+    }
+    display::Output screen;
+    const bool show = on && display::DisplayHdrNow(s->window, screen);
+    rt::SetHdrState(!on ? phosphor::kHdrOff : s->Hdr() ? phosphor::kHdrActive : phosphor::kHdrWaiting);
+    if (show == s->Hdr()) {
+        d->asked = 0;
+        return false;
+    }
+    // Three times at most, some seconds apart: Windows HDR may still be switching on, and not every game listens.
+    const auto now = std::chrono::steady_clock::now();
+    if (d->asked >= 3 || now < d->askAt) return false;
+    VkSurfaceFormatKHR format{};
+    if (show && !HdrScreen(d, s->surface, s->window, format, screen)) return false;
+    ++d->asked;
+    d->askAt = now + std::chrono::seconds(4);
+    Log("HDR output: asked the game for a new swapchain (%d).", d->asked);
+    return true;
+}
+
 // How many swapchains this process has made. phosphor_dx.dll asks: above zero, the picture is the layer's to filter.
 std::atomic<unsigned> gSwapchainsMade{0};
 
@@ -1094,8 +1443,15 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateSwapchainKHR(VkDevice device, cons
     if (!rt::Active()) return d->CreateSwapchainKHR(device, ci, alloc, out);
 
     auto* s = new SwapchainData();
-    s->format = ci->imageFormat;
+    s->format = s->outFormat = ci->imageFormat;
     s->extent = ci->imageExtent;
+    s->surface = ci->surface;
+#ifdef _WIN32
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        if (auto it = d->inst->windows.find((uint64_t)ci->surface); it != d->inst->windows.end()) s->window = it->second;
+    }
+#endif
 
     // SDR only in this version: plain sRGB color space, 8- or 10-bit formats, one layer, normal present modes.
     const bool shared = ci->presentMode == VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR ||
@@ -1132,7 +1488,19 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateSwapchainKHR(VkDevice device, cons
     }
 
     ++gSwapchainsMade;   // before the call: a driver may make a DXGI swap chain inside it
-    VkResult r = d->CreateSwapchainKHR(device, &mod, alloc, out);
+    VkSurfaceFormatKHR hdr{ci->imageFormat, ci->imageColorSpace};
+    bool made = false;
+    if (kHdrOutput && s->usable && !d->hdrFailed && rt::HdrOutputOn() &&
+        !(ci->flags & ~(VkSwapchainCreateFlagsKHR)VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR) &&
+        HdrScreen(d, ci->surface, s->window, hdr, s->screen) && Filterable(d, hdr.format, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) {
+        if (display::OtherHdrLoaded()) Log("HDR output: another HDR tool runs in this game; Phosphor stays SDR.");
+        else made = CreateHdrSwapchain(d, s, ci, hdr, alloc, out);
+        if (!made) {
+            d->hdrFailed = true;
+            mod.oldSwapchain = VK_NULL_HANDLE;   // spent by the call above, if there was one
+        }
+    }
+    VkResult r = made ? VK_SUCCESS : d->CreateSwapchainKHR(device, &mod, alloc, out);
     if (r != VK_SUCCESS && s->usable && ci->oldSwapchain == VK_NULL_HANDLE) {
         // Retry with the game's own request, unfiltered. Not possible with an old swapchain: the failed call retired it.
         s->usable = false;
@@ -1149,6 +1517,28 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_CreateSwapchainKHR(VkDevice device, cons
     return r;
 }
 
+// With HDR output the game gets the stand-ins.
+VKAPI_ATTR VkResult VKAPI_CALL Phosphor_GetSwapchainImagesKHR(VkDevice device, VkSwapchainKHR swapchain, uint32_t* count,
+                                                              VkImage* images) {
+    DeviceData* d = GetDevice(Key(device));
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        const auto it = d->swapchains.find((uint64_t)swapchain);
+        if (it != d->swapchains.end() && it->second->Hdr()) {
+            const auto& standIns = it->second->standIns;
+            const uint32_t n = (uint32_t)standIns.size();
+            if (!images) {
+                *count = n;
+                return VK_SUCCESS;
+            }
+            *count = std::min(*count, n);
+            for (uint32_t i = 0; i < *count; ++i) images[i] = standIns[i].image;
+            return *count < n ? VK_INCOMPLETE : VK_SUCCESS;
+        }
+    }
+    return d->GetSwapchainImagesKHR(device, swapchain, count, images);
+}
+
 VKAPI_ATTR void VKAPI_CALL Phosphor_DestroySwapchainKHR(VkDevice device, VkSwapchainKHR swapchain,
                                                         const VkAllocationCallbacks* alloc) {
     DeviceData* d = GetDevice(Key(device));
@@ -1162,7 +1552,9 @@ VKAPI_ATTR void VKAPI_CALL Phosphor_DestroySwapchainKHR(VkDevice device, VkSwapc
         }
     }
     if (s) {
-        // A present may still wait on this swapchain's semaphores: free its objects later, not now.
+        // A present may still wait on this swapchain's semaphores, and a pass read a stand-in: free them later, not now.
+        if (s->gpu) s->gpu->standIns = std::move(s->standIns);
+        else FreeStandIns(d, s->standIns);
         Retire(d, s->gpu);
         delete s;
     }
@@ -1174,20 +1566,36 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_QueuePresentKHR(VkQueue queue, const VkP
     if (!rt::Active()) return d->QueuePresentKHR(queue, info);
     rt::PollHotkeys(phosphor::kApiVulkan);
     CollectRetired(d);
-    if (!rt::Enabled() || info->swapchainCount != 1) {
-        NoteFrame(false, -1.0);
-        return d->QueuePresentKHR(queue, info);
-    }
 
     SwapchainData* s = nullptr;
     uint32_t family = UINT32_MAX;
+    bool anyHdr = false;
     {
         std::lock_guard<std::mutex> lock(gMutex);
-        auto it = d->swapchains.find((uint64_t)info->pSwapchains[0]);
-        if (it != d->swapchains.end()) s = it->second;
+        for (uint32_t i = 0; i < info->swapchainCount; ++i) {
+            auto it = d->swapchains.find((uint64_t)info->pSwapchains[i]);
+            if (it == d->swapchains.end()) continue;
+            if (i == 0) s = it->second;
+            anyHdr = anyHdr || it->second->Hdr();
+        }
         auto q = d->queueFamily.find(queue);
         if (q != d->queueFamily.end()) family = q->second;
     }
+    const bool askNew = info->swapchainCount == 1 && HdrTick(d, s);
+    auto askedNew = [&](VkResult r) {
+        if (!askNew || r != VK_SUCCESS) return r;
+        if (info->pResults) info->pResults[0] = VK_SUBOPTIMAL_KHR;
+        return VK_SUBOPTIMAL_KHR;
+    };
+    // The picture as it is, where the game's is in the swapchain's image.
+    auto unfiltered = [&] {
+        NoteFrame(false, -1.0);
+        return askedNew(d->QueuePresentKHR(queue, info));
+    };
+    const bool filter = rt::Enabled();
+    if (info->swapchainCount != 1) return anyHdr ? AbandonFrame(d, queue, info) : unfiltered();
+    if (!filter && !anyHdr) return unfiltered();
+
     const bool graphics = family < d->families.size() && (d->families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT);
     if (s && s->failed && rt::ShouldRetry(s->retry)) {
         // Start over: the old objects are retired (freed once idle) and rebuilt below.
@@ -1205,8 +1613,7 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_QueuePresentKHR(VkQueue queue, const VkP
             }
         }
         if (s) rt::SetOutput(2);   // HDR, an unusual format, or set-up failed: frames pass through
-        NoteFrame(false, -1.0);
-        return d->QueuePresentKHR(queue, info);
+        return anyHdr ? AbandonFrame(d, queue, info) : unfiltered();
     }
 
     if (s->gpu && s->family != family) {
@@ -1220,25 +1627,24 @@ VKAPI_ATTR VkResult VKAPI_CALL Phosphor_QueuePresentKHR(VkQueue queue, const VkP
             FreeObjects(d, g);   // never submitted, safe to free now
             s->failed = true;
             rt::NoteFailure(s->retry, "Vulkan: could not set up the filter for this swapchain");
-            NoteFrame(false, -1.0);
-            return d->QueuePresentKHR(queue, info);
+            return anyHdr ? AbandonFrame(d, queue, info) : unfiltered();
         }
         s->gpu = g;
         s->family = family;
     }
 
     const uint32_t index = info->pImageIndices[0];
-    if (index >= s->gpu->slots.size()) {
-        NoteFrame(false, -1.0);
+    if (index >= s->gpu->slots.size()) return unfiltered();
+    VkSemaphore done = RunPass(d, s, queue, index, info, filter);
+    if (!done) {   // RunPass noted the frame
+        if (anyHdr) return AbandonFrame(d, queue, info);
         return d->QueuePresentKHR(queue, info);
     }
-    VkSemaphore done = RunPass(d, s, queue, index, info);
-    if (!done) return d->QueuePresentKHR(queue, info);
 
     VkPresentInfoKHR mod = *info;
     mod.waitSemaphoreCount = 1;
     mod.pWaitSemaphores = &done;
-    return d->QueuePresentKHR(queue, &mod);
+    return askedNew(d->QueuePresentKHR(queue, &mod));
 }
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL Phosphor_GetDeviceProcAddr(VkDevice device, const char* name);
@@ -1246,7 +1652,7 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL Phosphor_GetDeviceProcAddr(VkDevice dev
 PFN_vkVoidFunction DeviceHook(const char* name) {
 #define HOOK(fn) if (std::strcmp(name, "vk" #fn) == 0) return (PFN_vkVoidFunction)&Phosphor_##fn;
     HOOK(GetDeviceProcAddr) HOOK(DestroyDevice) HOOK(GetDeviceQueue) HOOK(GetDeviceQueue2)
-    HOOK(CreateSwapchainKHR) HOOK(DestroySwapchainKHR) HOOK(QueuePresentKHR)
+    HOOK(CreateSwapchainKHR) HOOK(GetSwapchainImagesKHR) HOOK(DestroySwapchainKHR) HOOK(QueuePresentKHR)
 #undef HOOK
     return nullptr;
 }
@@ -1265,12 +1671,18 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL Phosphor_GetInstanceProcAddr(VkInstance
     if (PFN_vkVoidFunction f = DeviceHook(name)) return f;
     if (!instance) return nullptr;
     InstanceData* d = GetInstance(Key(instance));
-#ifndef _WIN32
+    if (d && d->hideColorSpaces && d->GetSurfaceFormats && std::strcmp(name, "vkGetPhysicalDeviceSurfaceFormatsKHR") == 0)
+        return (PFN_vkVoidFunction)&Phosphor_GetPhysicalDeviceSurfaceFormatsKHR;
+    if (d && d->hideColorSpaces && d->GetSurfaceFormats2 && std::strcmp(name, "vkGetPhysicalDeviceSurfaceFormats2KHR") == 0)
+        return (PFN_vkVoidFunction)&Phosphor_GetPhysicalDeviceSurfaceFormats2KHR;
     // Only when the driver has them: a game may ask to learn whether it runs on X11 or Wayland.
 #define HOOK(fn) if (d && d->fn && std::strcmp(name, "vk" #fn) == 0) return (PFN_vkVoidFunction)&Phosphor_##fn;
+#ifdef _WIN32
+    HOOK(CreateWin32SurfaceKHR) HOOK(DestroySurfaceKHR)
+#else
     HOOK(CreateXcbSurfaceKHR) HOOK(CreateXlibSurfaceKHR) HOOK(CreateWaylandSurfaceKHR) HOOK(DestroySurfaceKHR)
-#undef HOOK
 #endif
+#undef HOOK
     return d ? d->gipa(instance, name) : nullptr;
 }
 

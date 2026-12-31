@@ -15,7 +15,6 @@ Start a game and switch on **Use Phosphor**. DirectX and OpenGL games get the fi
 ### If the filter doesn't start
 
 - **DirectX 8 and older, DirectDraw, Glide:** these need a wrapper in the game's folder. README.txt in Phosphor's folder says which files to copy.
-- **32-bit Vulkan games** can't be filtered. Try the game's DirectX or OpenGL mode.
 - **Games in their own HDR** stay unfiltered. Turn the game's HDR off, or see [HDR](#hdr).
 - **Games run as administrator** can't be filtered.
 - **Games with anti-cheat** are always left alone. Don't use Phosphor in online games, because anti-cheat can treat a filter as cheating.
@@ -42,6 +41,8 @@ Start with a **CRT model**. It sets the whole look at once, and changing any val
 A CRT look makes the picture darker. On an HDR screen, HDR makes up for it. It works for DirectX 11 and 12 games, and for video players through the video look.
 
 Phosphor turns Windows HDR on when the game or player starts and off again when it closes. If you had HDR on already, it stays on. With "Automatically manage color for apps" on in Windows 11, the screen may flicker once more after HDR goes off: Phosphor refreshes that setting so colors stay right. If the Games tab doesn't say "HDR on", press Alt+Enter twice in the game. It stays off when Flatline, RenoDX, Luma or Special K already make the game HDR.
+
+In the Experimental build, HDR also works in Vulkan games. Restart the game if the picture doesn't follow when you switch it on or off.
 
 The Experimental build also filters DirectX 11 and 12 games in their own HDR. If the Games tab asks whether the game is in HDR, answer with **On, HDR game** or **On, SDR game**. Then set **HDR white** on the Color page to the game's own paper white or UI brightness.
 

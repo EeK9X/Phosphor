@@ -26,13 +26,13 @@ format, its validation and canonical form are described in [`src/common/preset.h
 `presets/library.txt` on the `builds` branch lists each `.phosphor` file with its SHA-256; downloads go to
 `Presets\Downloaded` (never over the person's own presets). Data only, no shaders. See
 [`src/common/library.h`](../src/common/library.h).
-- Direct3D 12, 11, 10, 9 and OpenGL games, 64-bit and 32-bit; Vulkan games, 64-bit. SDR only.
+- Direct3D 12, 11, 10, 9, OpenGL and Vulkan games, 64-bit and 32-bit. SDR only.
 - `Phosphor.exe` is the app: it finds the running game, switches Phosphor on per game, and changes settings live.
 - Nothing is copied into game folders, and programs that aren't on the list never load the filter.
 
 ## How it works
 
-- `phosphor_layer.dll` is a Vulkan layer. The app writes a Vulkan loader settings file (`vk_loader_settings.json`, registered under `HKCU\SOFTWARE\Khronos\Vulkan\LoaderSettings`) whose `app_keys` list the exe paths of the chosen games. The loader adds the layer to those games only, however they are started, and leaves every other layer as it was.
+- `phosphor_layer.dll` is a Vulkan layer. The app writes a Vulkan loader settings file (`vk_loader_settings.json`, registered under `HKCU\SOFTWARE\Khronos\Vulkan\LoaderSettings`) whose `app_keys` list the exe paths of the chosen games. The loader adds the layer to those games only, however they are started, and leaves every other layer as it was. 32-bit games get `phosphor_layer32.dll`: the file lists both under one name, and the loader skips the one whose `library_arch` isn't the game's.
 - The app finds the running game without timers: when it opens or comes to the front, when another window comes to the front, and when the layer in a game posts a message (on start, once a second, after a hotkey).
 - Settings changes go to running games through a shared-memory control block ([control.h](../src/common/control.h)); the layer reads one counter per present.
 - Quitting the app switches the filter off live: the layer sees `guiWindow` cleared (checked every present) or the window gone (IsWindow once a second, for a crash), and restores the filter when the app opens again.
@@ -58,6 +58,13 @@ format, its validation and canonical form are described in [`src/common/preset.h
   brightness and headroom from the display's peak (`rt::ApplyHdrOutput`, gamma 2.2 decode). With the filter off a
   pass-through draws it unfiltered. Skipped for Flatline-converted chains (its private-data key), RenoDX, Luma,
   Special K, the AutoHDR add-on, the Vulkan layer, and displays without Windows HDR.
+- HDR output in Vulkan (0.55, Experimental; `src/layer/phosphor_layer.cpp`): the layer adds `VK_EXT_swapchain_colorspace` when
+  the game makes its instance with the switch on, and leaves the HDR formats out of the lists the game reads. The
+  swapchain is made `R16G16B16A16_SFLOAT` + scRGB; the game gets stand-in images in the format it asked for, and each
+  present draws from its stand-in into the real image (`src/shaders/passthrough.frag` with the filter off). To switch while the
+  game runs, the layer answers a present with `VK_SUBOPTIMAL_KHR`, at most three times: the game then makes a new
+  swapchain. If an HDR frame can't be drawn, the present answers `VK_ERROR_OUT_OF_DATE_KHR` and the game stays SDR.
+  `src/dx/hdr_display.cpp` (screen, brightness, other HDR tools) is shared with Direct3D.
 - Direct3D 11 and 10 games (same module, `src/dx/d3d11.cpp`, `src/dx/d3d10.cpp`): the same DXGI `Present` hooks.
   The pass runs on the game's immediate context just before the present: it copies the back buffer (resolving it
   when multisampled) and draws `crt.frag` (spirv-cross HLSL at shader model 4.0) over it. Every piece of pipeline
@@ -84,15 +91,14 @@ format, its validation and canonical form are described in [`src/common/preset.h
   formats decode and encode sRGB in hardware.
 - 32-bit games get `phosphor_dx32.dll`, the same module built for 32-bit. A 64-bit program can't start a 32-bit
   module in another process itself, so the app runs `phosphor_load32.exe <pid> <dll>`, a small 32-bit helper that
-  does the same `LoadLibraryW` remote thread and returns 0 or a Windows error code. 32-bit Vulkan games are not
-  supported (the layer is 64-bit only).
+  does the same `LoadLibraryW` remote thread and returns 0 or a Windows error code.
 - The module never links a graphics API: it waits for the game to load `d3d12.dll`, `d3d11.dll`, `d3d10.dll`,
   `d3d9.dll` or `opengl32.dll` (a loader notification, no polling), then hooks that API only.
 - Not supported: DirectX 8 and older, DirectDraw and Glide. A wrapper turns those into an API Phosphor filters:
   DXVK 2.4+ (DirectX 8-11 to Vulkan), dgVoodoo2 (DirectX 1-8, DirectDraw and Glide to DirectX 11) or d3d8to9
   (DirectX 8 to 9). The app spots `d3d8.dll`/`ddraw.dll` and says so, unless the DLL comes from outside Windows'
   folder (a wrapper is in place).
-- DXVK: 64-bit games on DXVK load `vulkan-1.dll`, so the Vulkan layer filters them. 32-bit games on DXVK get
+- DXVK: games on DXVK load `vulkan-1.dll`, so the Vulkan layer filters them. A 32-bit one that is already running gets
   `phosphor_dx32.dll`, which hooks DXVK's own `d3d9.dll`/`d3d11.dll`/`dxgi.dll` like Windows' ones. If the layer
   turns up in a process (`phosphor_layer.dll` loaded), the module's passes stand aside, so a picture is never
   filtered twice.
@@ -316,7 +322,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/old_games_test.sh` | DirectX 8 and older (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |
 | `tests/screen_test.sh` | Screen copy under Wine (test card in place of the screen copy): the filter starts for a listed full-screen app, draws scanlines, keeps the picture in place over time, steps aside while the picture is black and comes back, and leaves windowed and unlisted apps alone |
 | `tests/windows/games_test.ps1` | The whole app on a real Windows runner with Direct3D 9 to 12 stand-in games: Microsoft's compiler takes every shader variant, and each listed game gets the filter (32- and 64-bit, 9Ex, full screen, a very small window, a second game while the first is open) |
-| `tests/windows/dither_test.ps1` | Dither blending and Find on a real Windows runner in Direct3D 9 to 12, OpenGL and Vulkan, measured on the screen; `get_drivers.ps1` fetches the software driver OpenGL and Vulkan need there |
+| `tests/windows/dither_test.ps1` | Dither blending, Find and HDR in Vulkan on a real Windows runner in Direct3D 9 to 12, OpenGL and Vulkan, 64- and 32-bit, measured on the screen; `get_drivers.ps1` fetches the software driver OpenGL and Vulkan need there |
 | `tests/windows/screen_test.ps1` | Screen copy on a real Windows runner with a stand-in app (job "Screen copy on Windows", full set or `windows_only`): the overlay shows over a full-screen app, has scanlines, lets clicks through, is left out of screenshots, and goes away when the app closes |
 | `tests/system_dll_test.sh`, `tests/windows/system_dll_test.ps1` | Phosphor.exe and phosphor_screen.exe start with junk files named like Windows' DLLs next to them, under Wine and on real Windows; a program linked the usual way doesn't |
 | `tests/windows/browser_test.ps1` | Screen copy with a real VP9 video (`video.html`) in full-screen Edge and Firefox on the Windows runner, mouse still: the filter keeps drawing, the video keeps playing and the page stays visible under the overlay, the picture holds still (the video's frame at the same place in every saved picture), scanlines, clicks through, steps aside on a black picture and comes back, no new frames on a still page, hides behind another window and when the browser closes |
@@ -333,7 +339,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type, Custom with its limits |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
 | `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve, a smooth reflection |
-| `tests/dx11_gl_test.sh`, `tests/dx12_test.sh`, `tests/dx9_32bit_test.sh`, `tests/vkcube_test.sh` | The filter in Direct3D 9 to 12, OpenGL and Vulkan stand-in games |
+| `tests/dx11_gl_test.sh`, `tests/dx12_test.sh`, `tests/dx9_32bit_test.sh`, `tests/vkcube_test.sh`, `tests/vulkan_test.sh` (32-bit, and HDR in Vulkan) | The filter in Direct3D 9 to 12, OpenGL and Vulkan stand-in games |
 
 New features and settings get tests in the same pull request; a bug fix gets a test that fails without the fix.
 

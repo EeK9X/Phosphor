@@ -25,6 +25,7 @@ for d in vulkan vk_video; do [ -e "$GEN/inc/$d" ] || ln -s "$VULKAN_INCLUDE/$d" 
 glslangValidator -V --quiet --vn fullscreen_vert_spv src/shaders/fullscreen.vert -o "$GEN/fullscreen_vert.h"
 glslangValidator -V --quiet --vn crt_frag_spv src/shaders/crt.frag -o "$GEN/crt_frag.h"
 glslangValidator -V --quiet --vn signal_frag_spv src/shaders/signal.frag -o "$GEN/signal_frag.h"
+glslangValidator -V --quiet --vn passthrough_frag_spv src/shaders/passthrough.frag -o "$GEN/passthrough_frag.h"
 # The same CRT shader as HLSL for Direct3D 12 (one source: crt.frag), compiled in the game by d3dcompiler_47
 glslangValidator -V --quiet src/shaders/crt.frag -o "$GEN/crt_frag.spv"
 spirv-cross "$GEN/crt_frag.spv" --hlsl --shader-model 50 --output "$GEN/crt_frag.hlsl"
@@ -73,8 +74,8 @@ APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filte
 APP_LIBS="-L$GEN/delay -lgdiplus -lgdi32 -ldelay_dxgi -ldelay_dwmapi -lcomdlg32 -ldelay_version -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -ldelay_winhttp -lcrypt32 -ldelay_bcrypt"
 CXXFLAGS="-O2 -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter -Wno-cast-function-type -I$GEN -I$GEN/inc"
 
-manifest() {  # $1 library path as it appears in JSON, $2 output
-    sed -e "s|@LIBRARY_PATH@|$1|" -e "s|@VERSION@|$VERSION|" \
+manifest() {  # $1 library path as it appears in JSON, $2 output, $3 64 or 32: which games it is for
+    sed -e "s|@LIBRARY_PATH@|$1|" -e "s|@VERSION@|$VERSION|" -e "s|@ARCH@|$3|" \
         -e "s|@IMPL_VERSION@|$(echo "$VERSION" | awk -F. '{print $1*10000+$2*100+$3}')|" src/layer/phosphor_layer.json.in > "$2"
 }
 
@@ -102,8 +103,14 @@ dx_module() {  # $1 x86_64 or i686, $2 output directory, $3 file name
     local rcarch=pe-x86-64; [ "$arch" = i686 ] && rcarch=pe-i386
     x86_64-w64-mingw32-windres -F $rcarch -I src/dx src/dx/dx.rc -O coff -o "$o/dx.res"
     $arch-w64-mingw32-g++-posix $CXXFLAGS -I$MH/include -shared src/dx/phosphor_dx.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/dx/d3d10.cpp \
-        src/dx/hdr_output.cpp src/dx/opengl.cpp src/dx/d3d9.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp $mhobj \
+        src/dx/hdr_output.cpp src/dx/hdr_display.cpp src/dx/opengl.cpp src/dx/d3d9.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp $mhobj \
         "$o/dx.res" -o "$o/$3" -static -static-libgcc -static-libstdc++ -s -ldxguid -lole32 -lshell32 -luuid -lpsapi
+}
+
+layer_module() {  # $1 x86_64 or i686, $2 output file
+    # The entry points keep their plain names in 32-bit too, where the loader looks for them without "@4".
+    $1-w64-mingw32-g++-posix $CXXFLAGS -shared $LAYER_SRC src/dx/hdr_display.cpp src/app/anticheat.cpp "build/win/layer-$1.res" -o "$2" \
+        -static -static-libgcc -static-libstdc++ -s -Wl,--kill-at -ldxguid -lole32 -lshell32 -luuid
 }
 
 build_windows() {
@@ -113,9 +120,12 @@ build_windows() {
     local RC=x86_64-w64-mingw32-windres
     local LDFLAGS="-static -static-libgcc -static-libstdc++ -s"
     delay_libs
-    $RC -I src/layer src/layer/layer.rc -O coff -o "$out/layer.res"
+    $RC -F pe-x86-64 -I src/layer src/layer/layer.rc -O coff -o "$out/layer-x86_64.res"
+    $RC -F pe-i386 -I src/layer src/layer/layer.rc -O coff -o "$out/layer-i686.res"
     $RC -I src/app src/app/app.rc -O coff -o "$out/app.res"
-    $CXX $CXXFLAGS -shared $LAYER_SRC src/app/anticheat.cpp "$out/layer.res" -o "$out/phosphor_layer.dll" $LDFLAGS -lole32 -lshell32 -luuid
+    mkdir -p "$out/x86"
+    layer_module x86_64 "$out/phosphor_layer.dll"
+    layer_module i686 "$out/x86/phosphor_layer32.dll"
     # Phosphor.exe, and the same program for the tests, which can also ask a local server for updates and use a stand-in
     # for Windows HDR (never packed)
     local objs="" f o jobs="" test=$out/test
@@ -131,7 +141,8 @@ build_windows() {
     for f in $jobs; do wait "$f"; done
     $CXX -municode -mwindows $objs "$out/obj/update.o" "$out/obj/windows_hdr.o" "$out/app.res" -o "$out/Phosphor.exe" $LDFLAGS $APP_LIBS
     $CXX -municode -mwindows $objs "$test/update.o" "$test/windows_hdr.o" "$out/app.res" -o "$test/Phosphor.exe" $LDFLAGS $APP_LIBS
-    manifest '.\\\\phosphor_layer.dll' "$out/phosphor_layer.json"
+    manifest '.\\\\phosphor_layer.dll' "$out/phosphor_layer.json" 64
+    manifest '.\\\\phosphor_layer32.dll' "$out/phosphor_layer32.json" 32
     # Direct3D 12/11/10/9 and OpenGL module (loaded into listed games by Phosphor.exe), 64-bit and 32-bit
     dx_module x86_64 "$out" phosphor_dx.dll
     dx_module i686 "$out/x86" phosphor_dx32.dll
@@ -147,13 +158,13 @@ build_windows() {
     $CXX $CXXFLAGS tests/sm3check.cpp -o "$out/sm3check.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid
     $CXX $CXXFLAGS tests/hdrcheck.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp \
         -o "$out/hdrcheck.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid -lole32 -lshell32 -luuid
-    $CXX $CXXFLAGS tests/vkgame.cpp -o "$out/vkgame.exe" $LDFLAGS
     $CXX $CXXFLAGS tests/dither_check.cpp -o "$out/dither_check.exe" $LDFLAGS -lgdi32
     for arch in x86_64 i686; do
         local o=$out; [ $arch = i686 ] && o=$out/x86
         local C=$arch-w64-mingw32-g++-posix
         $C $CXXFLAGS tests/dx11game.cpp -o "$o/dx11game.exe" $LDFLAGS -ld3d11 -ld3d10 -ldxgi -ldxguid
         $C $CXXFLAGS tests/glgame.cpp -o "$o/glgame.exe" $LDFLAGS -lopengl32 -lgdi32
+        $C $CXXFLAGS tests/vkgame.cpp -o "$o/vkgame.exe" $LDFLAGS
         $C $CXXFLAGS tests/dx9game.cpp -o "$o/dx9game.exe" $LDFLAGS -ld3d9
     done
 
@@ -162,7 +173,7 @@ build_windows() {
 
 # The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
 # Empty: no Experimental build is made or published.
-EXP_FEATURES="the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution)."
+EXP_FEATURES="the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR, and HDR output for Vulkan games (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution)."
 
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),
@@ -175,7 +186,7 @@ package() {
     release_checks "$2"
     rm -rf "$dist" "dist/$zipname" "$json"
     mkdir -p "$dist"
-    cp "$2" "$dx/phosphor_layer.dll" "$out/phosphor_layer.json" "$dx/phosphor_dx.dll" \
+    cp "$2" "$dx/phosphor_layer.dll" "$dx/x86/phosphor_layer32.dll" "$out/phosphor_layer.json" "$out/phosphor_layer32.json" "$dx/phosphor_dx.dll" \
         "$dx/x86/phosphor_dx32.dll" "$out/phosphor_load32.exe" "$out/phosphor_screen.exe" "$dist/"
     sed "s/@VERSION@/$VERSION/g" docs/README-dist.txt | sed 's/$/\r/' > "$dist/README.txt"
     sed 's/$/\r/' LICENSE.txt > "$dist/LICENSE.txt"
@@ -212,8 +223,14 @@ build_experimental() {
     CXXFLAGS="$CXXFLAGS -DPHOSPHOR_EXPERIMENTAL"
     dx_module x86_64 "$out/exp" phosphor_dx.dll
     dx_module i686 "$out/exp/x86" phosphor_dx32.dll
-    x86_64-w64-mingw32-g++-posix $CXXFLAGS -shared $LAYER_SRC src/app/anticheat.cpp "$out/layer.res" -o "$out/exp/phosphor_layer.dll" \
-        -static -static-libgcc -static-libstdc++ -s -lole32 -lshell32 -luuid
+    layer_module x86_64 "$out/exp/phosphor_layer.dll"
+    layer_module i686 "$out/exp/x86/phosphor_layer32.dll"
+    # The Linux layer with HDR in Vulkan, for vkcube_test.sh only: Khronos' validation layer runs on Linux
+    if [ -f build/linux/layer.map ]; then
+        mkdir -p build/linux/exp
+        g++ -m64 $CXXFLAGS -fPIC -shared -fvisibility=hidden $LAYER_SRC $LINUX_SRC -o build/linux/exp/libphosphor_layer.so \
+            -Wl,--version-script=build/linux/layer.map -Wl,-z,defs -s -lpthread -ldl
+    fi
     CXXFLAGS="$saved"
     package experimental "$out/exp/Phosphor.exe"
 }
@@ -285,12 +302,11 @@ build_linux() {
     cp "$out"/libphosphor_layer{64,32}.so "$dist/lib/"
     cp LICENSE.txt docs/README-linux.txt "$dist/"
     for arch in 64 32; do
-        manifest "../../../lib/libphosphor_layer$arch.so" "$out/phosphor_layer$arch.json"
+        manifest "../../../lib/libphosphor_layer$arch.so" "$out/phosphor_layer$arch.json" $arch
         python3 - "$out/phosphor_layer$arch.json" "$layers/phosphor_layer$arch.json" "$arch" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-d["file_format_version"] = "1.2.1"   # library_arch
-d["layer"].update(name="VK_LAYER_PHOSPHOR_crt_" + sys.argv[3], library_arch=sys.argv[3],
+d["layer"].update(name="VK_LAYER_PHOSPHOR_crt_" + sys.argv[3],
                   enable_environment={"PHOSPHOR_ENABLE": "1"}, disable_environment={"PHOSPHOR_DISABLE": "1"})
 json.dump(d, open(sys.argv[2], "w"), indent=4)
 PY
@@ -318,7 +334,7 @@ PY
         "$(sha256sum "$dist.tar.xz" | cut -d" " -f1)" > dist/latest-linux.json
     # For tests that load the layer by its path (tests/vkcube_test.sh)
     cp "$out/libphosphor_layer64.so" "$out/libphosphor_layer.so"
-    manifest './libphosphor_layer.so' "$out/phosphor_layer.json"
+    manifest './libphosphor_layer.so' "$out/phosphor_layer.json" 64
     echo "Built $dist.tar.xz"
 }
 

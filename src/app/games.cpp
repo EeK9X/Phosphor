@@ -225,6 +225,11 @@ std::wstring GameList::AntiCheatOf(const std::wstring& path) const {
 
 // ---------------------------------------------------------------- Vulkan loader settings
 
+namespace {
+// "...\\phosphor_layer.json" -> "...\\phosphor_layer32.json", beside it.
+std::wstring Manifest32(const std::wstring& manifest) { return manifest.substr(0, manifest.rfind(L'.')) + L"32.json"; }
+}  // namespace
+
 bool ApplyLoaderSettings(GameList& games, const std::wstring& manifestPath, std::wstring& error, GameList* extra) {
     const std::wstring file = LoaderSettingsFile();
     HKEY key;
@@ -259,13 +264,17 @@ bool ApplyLoaderSettings(GameList& games, const std::wstring& manifestPath, std:
         json += "        " + JsonString(paths[i]) + (i + 1 < paths.size() ? ",\n" : "\n");
     json +=
         "      ],\n"
-        "      \"layers\": [\n"
-        "        {\n"
-        "          \"control\": \"on\",\n"
-        "          \"name\": \"VK_LAYER_PHOSPHOR_crt\",\n"
-        "          \"path\": " + JsonString(manifestPath) + ",\n"
-        "          \"treat_as_implicit_manifest\": false\n"
-        "        },\n"
+        "      \"layers\": [\n";
+    // The 64-bit layer and the 32-bit one: a game's loader skips the one whose manifest is for the other kind.
+    for (const std::wstring& manifest : {manifestPath, Manifest32(manifestPath)})
+        json +=
+            "        {\n"
+            "          \"control\": \"on\",\n"
+            "          \"name\": \"VK_LAYER_PHOSPHOR_crt\",\n"
+            "          \"path\": " + JsonString(manifest) + ",\n"
+            "          \"treat_as_implicit_manifest\": false\n"
+            "        },\n";
+    json +=
         "        { \"control\": \"unordered_layer_location\" }\n"
         "      ]\n"
         "    }\n"

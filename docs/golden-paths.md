@@ -24,7 +24,7 @@ adds a feature or fixes a bug adds or changes its line.
 
 ## The filter in a game
 
-- After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`
+- After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`, `vulkan_test`, `dither_test.ps1` (Windows CI)
 - A game that brings its own Direct3D 12 files (D3D12Core.dll) is filtered too. `dx12_test`
 - A game that has Vulkan's file loaded but draws with OpenGL or Direct3D 11 is filtered. `games_list_test`
 - On real Windows, Phosphor finds and filters Direct3D 9 to 12 games, 32- and 64-bit, Direct3D 9 also in full screen. `games_test.ps1` (Windows CI)
@@ -36,6 +36,7 @@ adds a feature or fixes a bug adds or changes its line.
 - Windows HDR goes on with a game that has HDR on, and off when the game closes, Phosphor closes or Phosphor crashes. HDR the user turned on stays on. `windows_hdr_test`
 - After HDR goes off, colors stay right with "Automatically manage color for apps" on: Phosphor refreshes that setting, never leaves it off, and never touches it where it was off. `windows_hdr_test`
 - The same for a listed video player with HDR on in the video look. A game that needs HDR comes first. `windows_hdr_test`
+- HDR output in Vulkan games (Experimental), 64- and 32-bit: the game's colors stay the same with the filter off, the game isn't told of HDR, and switching HDR off brings the SDR picture back. A game that started without HDR says to restart it. Stable leaves Vulkan games SDR. `vulkan_test`, `vkcube_test`, `dither_test.ps1` (Windows CI)
 - If a game runs in its own HDR, the filter keeps its brightness and colors; if Phosphor can't tell, it leaves the picture alone and asks. Stable leaves it unfiltered. `hdr_game_test`
 - With 480i (Experimental), the lines take turns 60 times a second and the picture keeps its brightness. Slow games get all lines. `interlace_test`
 - After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`

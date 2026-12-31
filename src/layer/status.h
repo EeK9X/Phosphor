@@ -31,8 +31,9 @@ struct StatusBlock {
                             // 6 Direct3D 9
     // version 4 (0.31)
     uint32_t hdr;           // Phosphor's HDR output: kHdrOff, kHdrActive, kHdrWaiting (until the swap chain resizes),
-                            // kHdrUnsupported (not a Direct3D 11 or 12 game); since 0.44: kHdrGame (the game runs in
-                            // its own HDR), kHdrAsk (it may, nothing says so), kHdrNotThisGame (its SDR format can't)
+                            // kHdrUnsupported (the game's API can't); since 0.44: kHdrGame (the game runs in
+                            // its own HDR), kHdrAsk (it may, nothing says so), kHdrNotThisGame (its SDR format can't);
+                            // since 0.55: kHdrRestart (a Vulkan game has to restart for it)
     // version 5 (0.48)
     uint32_t control;       // the control block version this module reads (control.h); 0 in older ones
     // version 6 (0.54): the answer to "Find" (line_finder.h)
@@ -53,7 +54,8 @@ inline uint32_t OutputAfterFrame(uint32_t output, bool on, bool drawing, uint32_
     return missed > kCantDrawFrames ? kOutputCantDraw : 0;
 }
 
-constexpr uint32_t kHdrOff = 0, kHdrActive = 1, kHdrWaiting = 2, kHdrUnsupported = 3, kHdrGame = 4, kHdrAsk = 5, kHdrNotThisGame = 6;
+constexpr uint32_t kHdrOff = 0, kHdrActive = 1, kHdrWaiting = 2, kHdrUnsupported = 3, kHdrGame = 4, kHdrAsk = 5, kHdrNotThisGame = 6,
+                   kHdrRestart = 7;   // Vulkan, 0.55: HDR came on after the game started
 
 constexpr uint32_t kApiVulkan = 1;
 constexpr uint32_t kApiD3D12 = 2;
