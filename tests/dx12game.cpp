@@ -10,6 +10,9 @@
 // --own-runtime draws the way a game with a Direct3D 12 runtime of its own does (D3D12Core.dll next to a Godot game):
 // its queues run ExecuteCommandLists at another address than those of a device made with Windows' own runtime.
 // --hold-at N stops drawing new content at frame N and re-presents (so a screenshot sees a steady picture).
+// --engine draws the way the Chrono Trigger port's engine does: Direct3D 11 is loaded too, the swap chain is made before
+// the window shows and has a waitable object, the queue has high priority, and the window goes from a normal one to the
+// whole screen. --beam adds its CRT beam: the pictures it shows are drawn in a second queue, from another thread.
 // At the end it writes the Phosphor status block (if any) and the results to --status-out.
 
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS   // MSVC convention for methods that return structs
@@ -17,10 +20,12 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 
 #include "../src/layer/status.h"
 #include "MinHook.h"
@@ -47,6 +52,8 @@ UINT64 g_slotValue[kBuffers];
 HANDLE g_event;
 FILE* g_out;
 bool g_letterbox = false;
+bool g_engine = false, g_beam = false;
+HANDLE g_waitable = nullptr;
 int g_dither = 0;   // --dither: lines of dither_picture.h's picture, 0: the bars
 
 void Fail(const char* what, HRESULT hr) {
@@ -128,6 +135,30 @@ void DrawFrame(int frame) {
     g_slotValue[i] = g_fenceValue;
 }
 
+// --beam: the picture's own drawing, submitted to a second direct queue all the time.
+void WorkBehind(const std::atomic<bool>& stop) {
+    D3D12_COMMAND_QUEUE_DESC qd{};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    ID3D12CommandQueue* queue = nullptr;
+    ID3D12CommandAllocator* alloc = nullptr;
+    ID3D12GraphicsCommandList* list = nullptr;
+    ID3D12Fence* fence = nullptr;
+    if (FAILED(g_device->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&queue)) ||
+        FAILED(g_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, __uuidof(ID3D12CommandAllocator), (void**)&alloc)) ||
+        FAILED(g_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc, nullptr, __uuidof(ID3D12GraphicsCommandList), (void**)&list)) ||
+        FAILED(g_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&fence)))
+        return;
+    const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    list->Close();
+    for (UINT64 n = 1; !stop; ++n) {
+        ID3D12CommandList* lists[] = {list};
+        queue->ExecuteCommandLists(1, lists);
+        queue->Signal(fence, n);
+        if (fence->GetCompletedValue() < n && SUCCEEDED(fence->SetEventOnCompletion(n, event))) WaitForSingleObject(event, 1000);
+        Sleep(1);
+    }
+}
+
 void Pump() {
     MSG m;
     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
@@ -190,6 +221,8 @@ int main(int argc, char** argv) {
         else if (k == "--dither") g_dither = std::atoi(next().c_str());
         else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--own-runtime") ownRuntime = true;
+        else if (k == "--engine") g_engine = true;
+        else if (k == "--beam") g_engine = g_beam = true;
         else if (k == "--format") {
             std::string f = next();
             g_format = f == "bgra" ? DXGI_FORMAT_B8G8R8A8_UNORM : f == "rgb10" ? DXGI_FORMAT_R10G10B10A2_UNORM
@@ -205,7 +238,7 @@ int main(int argc, char** argv) {
     wc.lpszClassName = L"dx12game";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, L"dx12game", L"DX12 Test Game", WS_POPUP | WS_VISIBLE, 0, 0, g_width, g_height,
+    HWND hwnd = CreateWindowExW(0, L"dx12game", L"DX12 Test Game", g_engine ? WS_OVERLAPPEDWINDOW : WS_POPUP | WS_VISIBLE, 0, 0, g_width, g_height,
                                 nullptr, nullptr, wc.hInstance, nullptr);
 
     if (early && !load.empty()) {
@@ -214,10 +247,12 @@ int main(int argc, char** argv) {
         std::fprintf(g_out, "load %s before the swap chain: %s\n", load.c_str(), ok ? "ok" : "FAILED");
         Sleep(3000);   // its hooks go in on a thread of its own
     }
+    if (g_engine) LoadLibraryW(L"d3d11.dll");
     HRESULT hr = D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), (void**)&g_device);
     if (FAILED(hr)) Fail("D3D12CreateDevice", hr);
     D3D12_COMMAND_QUEUE_DESC qd{};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    if (g_engine) qd.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
     hr = g_device->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&g_queue);
     if (FAILED(hr)) Fail("CreateCommandQueue", hr);
     IDXGIFactory4* factory = nullptr;
@@ -231,11 +266,16 @@ int main(int argc, char** argv) {
     sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     sd.BufferCount = kBuffers;
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    if (g_engine) sd.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
     IDXGISwapChain1* sc1 = nullptr;
     hr = factory->CreateSwapChainForHwnd(g_queue, hwnd, &sd, nullptr, nullptr, &sc1);
     if (FAILED(hr)) Fail("CreateSwapChainForHwnd", hr);
     sc1->QueryInterface(__uuidof(IDXGISwapChain3), (void**)&g_swap);
     sc1->Release();
+    if (g_engine) {
+        g_swap->SetMaximumFrameLatency(1);
+        g_waitable = g_swap->GetFrameLatencyWaitableObject();
+    }
     if (ownRuntime) UseOwnRuntime(g_device, g_queue);
 
     D3D12_DESCRIPTOR_HEAP_DESC hd{};
@@ -252,6 +292,21 @@ int main(int argc, char** argv) {
     g_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&g_fence);
     g_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 
+    if (g_engine) {   // shown now, then the whole screen
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+        SetWindowLongW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        for (auto& b : g_buffers) b->Release(), b = nullptr;
+        g_width = GetSystemMetrics(SM_CXSCREEN);
+        g_height = GetSystemMetrics(SM_CYSCREEN);
+        SetWindowPos(hwnd, HWND_TOP, 0, 0, g_width, g_height, SWP_FRAMECHANGED);
+        hr = g_swap->ResizeBuffers(kBuffers, g_width, g_height, DXGI_FORMAT_UNKNOWN, sd.Flags);
+        if (FAILED(hr)) Fail("ResizeBuffers", hr);
+        GetBuffers();
+    }
+    std::atomic<bool> behindStop{false};
+    std::thread behind;
+    if (g_beam) behind = std::thread([&] { WorkBehind(behindStop); });
     int presentFails = 0;
     bool resized = false, loaded = false;
     const ULONGLONG start = GetTickCount64();
@@ -300,10 +355,13 @@ int main(int argc, char** argv) {
             std::fprintf(g_out, "HDR10 at frame %d: hr=0x%08lx\n", f, (unsigned long)hr);
             std::fflush(g_out);
         }
+        if (g_waitable) WaitForSingleObject(g_waitable, 1000);
         DrawFrame(holdAt >= 0 && f >= holdAt ? holdAt : f);
         hr = g_swap->Present(1, 0);
         if (FAILED(hr)) ++presentFails;
     }
+    behindStop = true;
+    if (behind.joinable()) behind.join();
     g_queue->Signal(g_fence, ++g_fenceValue);
     WaitFor(g_fenceValue);
 

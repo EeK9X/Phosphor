@@ -35,7 +35,8 @@ $games = @(
     @('full', 'x86\dx9game.exe', '--seconds 12 --size 1024 768 --fullscreen', 6),
     @('small', 'dx9game.exe', '--seconds 12 --size 240 160', 6),
     @('eleven32', 'x86\dx11game.exe', '--seconds 14', 3), @('eleven64', 'dx11game.exe', '--seconds 14 --flip', 3),
-    @('ten', 'dx11game.exe', '--seconds 14 --api d3d10', 4), @('twelve', 'dx12game.exe', '--seconds 14', 2))
+    @('ten', 'dx11game.exe', '--seconds 14 --api d3d10', 4), @('twelve', 'dx12game.exe', '--seconds 14', 2),
+    @('engine', 'dx12game.exe', '--seconds 14 --engine --format bgra', 2), @('beam', 'dx12game.exe', '--seconds 14 --beam --format bgra', 2))
 $list = ''
 foreach ($g in $games + , @('first', 'dx9game.exe', '')) {
     New-Item -ItemType Directory "$root\$($g[0])" | Out-Null
