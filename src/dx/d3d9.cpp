@@ -803,7 +803,7 @@ struct SwapPresentHook : Shared<SwapPresentFn, SwapPresentHook<N>> {
 };
 
 template <int N>
-struct ResetHook : Shared<ResetFn, ResetHook<N>> {
+struct ResetHook : Shared<ResetFn, ResetHook<N>, false> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* pp) {
         DropPass(d);   // Reset fails while our D3DPOOL_DEFAULT objects exist
@@ -812,7 +812,7 @@ struct ResetHook : Shared<ResetFn, ResetHook<N>> {
 };
 
 template <int N>
-struct ResetExHook : Shared<ResetExFn, ResetExHook<N>> {
+struct ResetExHook : Shared<ResetExFn, ResetExHook<N>, false> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9Ex* d, D3DPRESENT_PARAMETERS* pp, D3DDISPLAYMODEEX* mode) {
         DropPass(d);

@@ -6,6 +6,7 @@
 //   --old-overlay hold     as with V-sync: is in the middle of a present when Phosphor's jump goes in, and nearly always after
 //   --old-overlay again    when it finds other bytes than its jump, takes those for the function's own and writes its jump
 //                          over them, every 30 calls
+//   --old-overlay closes   as hold, and is switched off after 7 seconds: the function's own bytes go back
 #include <windows.h>
 
 #include <atomic>
@@ -22,7 +23,8 @@ struct OldOverlay<R(WINAPI*)(A...)> {
     static inline unsigned char* target = nullptr;
     static inline unsigned char clean[kSize], jump[kSize];
     static inline std::atomic<long> calls{0};
-    static inline bool hold = false, vsync = false, again = false;
+    static inline ULONGLONG start = 0;
+    static inline bool hold = false, vsync = false, again = false, closes = false;
 
     static void Write(const unsigned char* bytes) {
         DWORD old = 0;
@@ -41,7 +43,7 @@ struct OldOverlay<R(WINAPI*)(A...)> {
         }
         R r = ((Fn)target)(args...);
         if (vsync) Sleep(16);
-        Write(jump);
+        if (!closes || GetTickCount64() - start < 7000) Write(jump);
         return r;
     }
     // Once per picture, outside the present.
@@ -51,9 +53,11 @@ struct OldOverlay<R(WINAPI*)(A...)> {
         Write(jump);
     }
     static void Install(void* function, const char* mode) {
-        hold = vsync = std::strcmp(mode, "hold") == 0;
+        closes = std::strcmp(mode, "closes") == 0;
+        hold = vsync = closes || std::strcmp(mode, "hold") == 0;
         again = std::strcmp(mode, "again") == 0;
         target = (unsigned char*)function;
+        start = GetTickCount64();
         std::memcpy(clean, target, kSize);
         const uintptr_t to = (uintptr_t)&Watch;
         if (kSize == 14) {   // jmp [rip+0], then the address
