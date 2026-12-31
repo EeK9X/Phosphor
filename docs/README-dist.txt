@@ -110,7 +110,7 @@ Phosphor also looks by itself when it starts, at most once a day. That asks GitH
 Once you have added presets from the library, it looks for new ones too, and again when you open the presets list.
 Turn all of this off with "Check at startup" on the About tab.
 The About tab also has the update channel. Experimental gets new features early, and they may not work. Its features
-now: DirectX 8 and older games, games in their own HDR, 480i, and HDR in Vulkan games. All are off until you turn them on.
+now: DirectX 8 and older games, games in their own HDR, 480i, and HDR in Vulkan, DirectX 9, 10 and OpenGL games. All are off until you turn them on.
 
 UNINSTALL
 Click "Uninstall" at the bottom right of Phosphor (standard: or use Windows' Apps list). Close your

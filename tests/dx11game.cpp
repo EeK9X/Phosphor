@@ -67,6 +67,7 @@ std::vector<uint32_t> Picture(int frame) {
 }
 
 void Pump() {
+    KeepFront(L"dx11game");
     MSG m;
     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&m);
@@ -243,6 +244,7 @@ int main(int argc, char** argv) {
         std::string k = argv[a];
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
         if (k == "--frames") frames = std::atoi(next().c_str());
+        else if (k == "--front") g_keepFront = next() == "1";   // game_status.h
         else if (k == "--api") g_d3d10 = next() == "d3d10";
         else if (k == "--load") load = next();
         else if (k == "--load-at") loadAt = std::atoi(next().c_str());

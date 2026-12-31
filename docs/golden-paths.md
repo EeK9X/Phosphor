@@ -37,6 +37,7 @@ adds a feature or fixes a bug adds or changes its line.
 - After HDR goes off, colors stay right with "Automatically manage color for apps" on: Phosphor refreshes that setting, never leaves it off, and never touches it where it was off. `windows_hdr_test`
 - The same for a listed video player with HDR on in the video look. A game that needs HDR comes first. `windows_hdr_test`
 - HDR output in Vulkan games (Experimental), 64- and 32-bit: the game's colors stay the same with the filter off, the game isn't told of HDR, and switching HDR off brings the SDR picture back. A game that started without HDR says to restart it. Stable leaves Vulkan games SDR. `vulkan_test`, `vkcube_test`, `dither_test.ps1` (Windows CI)
+- With "On, screen copy" (Experimental), DirectX 9, 10 and OpenGL games are filtered in HDR with the same colors, nothing is loaded into the game, and the copy ends with the game. Any other HDR choice filters inside the game. `screen_hdr_test`, `screen_hdr_test.ps1` (Windows CI)
 - If a game runs in its own HDR, the filter keeps its brightness and colors; if Phosphor can't tell, it leaves the picture alone and asks. Stable leaves it unfiltered. `hdr_game_test`
 - With 480i (Experimental), the lines take turns 60 times a second and the picture keeps its brightness. Slow games get all lines. `interlace_test`
 - After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`

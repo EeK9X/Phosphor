@@ -8,6 +8,7 @@ right under its heading.
 ## 0.55.0
 - The filter now works in 32-bit Vulkan games. Restart the game once after you turn it on, as with other Vulkan games.
 - Experimental: HDR on the Picture page also works in Vulkan games, 64-bit and 32-bit, so the mask no longer darkens them on an HDR screen.
+- Experimental: DirectX 9, DirectX 10 and OpenGL games get HDR through a copy of the screen. Pick "On, screen copy" under HDR. The game must run borderless, it adds some lag, and G-SYNC or FreeSync may stop.
 
 ## 0.54.0
 - New: Ctrl+F5 opens Phosphor over your game, on that game's settings. Press it again to go back. To switch a shortcut off, click its box in Options and press Backspace.

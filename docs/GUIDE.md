@@ -44,6 +44,15 @@ Phosphor turns Windows HDR on when the game or player starts and off again when 
 
 In the Experimental build, HDR also works in Vulkan games. Restart the game if the picture doesn't follow when you switch it on or off.
 
+DirectX 9, DirectX 10 and OpenGL can't show HDR from inside a game. For those games the Experimental build has **On, screen copy**: Phosphor copies the screen, filters the copy and shows it in HDR over the game. It has limits:
+
+- The game must run borderless, in a window that fills the screen. Exclusive full screen doesn't work.
+- It adds lag, because each picture reaches you after Windows has put it together and Phosphor has filtered it.
+- G-SYNC and FreeSync may stop working while it's on.
+- Games with anti-cheat are left alone, as always.
+
+If the game was already running with the filter on, restart it once.
+
 The Experimental build also filters DirectX 11 and 12 games in their own HDR. If the Games tab asks whether the game is in HDR, answer with **On, HDR game** or **On, SDR game**. Then set **HDR white** on the Color page to the game's own paper white or UI brightness.
 
 ### 480i

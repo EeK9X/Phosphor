@@ -295,6 +295,11 @@ jobs:
         timeout-minutes: 25
         run: bash tests/hdr_game_test.sh
 
+      - name: "Filter test: HDR through the screen copy (Experimental)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/screen_hdr_test.sh
+
       - name: "Filter test: 480i (Experimental)"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15
@@ -384,7 +389,7 @@ jobs:
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
           mkdir -p build/screen-win/old
           cp -r dist/Phosphor-*-experimental/* build/screen-win/old/
-          cp tests/windows/old_games_test.ps1 tests/windows/hdr_game_test.ps1 build/screen-win/
+          cp tests/windows/{old_games_test,hdr_game_test,screen_hdr_test}.ps1 build/screen-win/
           mkdir -p build/screen-win/hdr
           cp build/win/{dx11game,dx12game}.exe build/win/exp/{phosphor_dx,phosphor_layer}.dll build/win/exp/x86/phosphor_layer32.dll build/screen-win/hdr/
           x86_64-w64-mingw32-g++-posix -O2 -municode tests/oldgame.cpp -o build/screen-win/oldgame.exe -static -s -lddraw -ldxguid -luser32
@@ -480,6 +485,10 @@ jobs:
         run: |
           Copy-Item drivers\* screen -Recurse
           powershell -ExecutionPolicy Bypass -File screen\dither_test.ps1 screen
+      - name: "HDR through the screen copy: Direct3D 9, 10 and OpenGL (Experimental)"   # uses the step above's games and pictures
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\screen_hdr_test.ps1 screen
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

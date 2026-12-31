@@ -613,7 +613,7 @@ TEST("HDR games and corner focus: settings are kept, sent to the game, reset wit
     CHECK_EQ(written, 3);
     UseIni("[default]\nhdr_game=7\nhdr_white=5\ncorner_focus=9\n");   // out of range
     s = LoadSettings("game.exe");
-    CHECK_EQ(s.hdrGame, 2);
+    CHECK_EQ(s.hdrGame, kHdrGameCopy);
     CHECK_NEAR(s.hdrWhite, 80.0, 1e-6);
     CHECK_NEAR(s.cornerFocus, 1.0, 1e-6);
 }

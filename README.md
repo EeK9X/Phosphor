@@ -54,7 +54,7 @@ The [guide](docs/GUIDE.md) explains every tab.
   The Experimental build can also filter DirectDraw and DirectX 8 and older games by copying the screen, without a
   wrapper.
 - SDR games. Games running in their own HDR mode are left unfiltered. The Experimental build can filter them in
-  DirectX 11 and 12, and has HDR output for Vulkan games. It also has 480i for PS2-era games, with the line shimmer of an older TV.
+  DirectX 11 and 12, and has HDR output for Vulkan, DirectX 9, DirectX 10 and OpenGL games. It also has 480i for PS2-era games, with the line shimmer of an older TV.
 
 Phosphor refuses games with anti-cheat. Don't use it with online multiplayer games.
 

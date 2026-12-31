@@ -113,6 +113,13 @@ layer_module() {  # $1 x86_64 or i686, $2 output file
         -static -static-libgcc -static-libstdc++ -s -Wl,--kill-at -ldxguid -lole32 -lshell32 -luuid
 }
 
+screen_program() {  # $1 output file
+    x86_64-w64-mingw32-g++-posix $CXXFLAGS -DPHOSPHOR_NO_HDR_OUTPUT -municode -mwindows src/screen/phosphor_screen.cpp src/dx/hdr_display.cpp \
+        src/dx/shared.cpp src/dx/d3d11.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp \
+        src/common/look.cpp build/win/app.res -o "$1" -static -static-libgcc -static-libstdc++ -s \
+        -L"$GEN/delay" -ldelay_d3d11 -ldelay_dxgi -ldxguid -lole32 -lshell32 -luuid -ldelay_dwmapi -lruntimeobject
+}
+
 build_windows() {
     local out=build/win
     mkdir -p "$out"
@@ -147,9 +154,7 @@ build_windows() {
     dx_module x86_64 "$out" phosphor_dx.dll
     dx_module i686 "$out/x86" phosphor_dx32.dll
     # Screen-copy filter for browsers and Store apps (0.18): the Direct3D 11 pass over a copy of the screen
-    $CXX $CXXFLAGS -DPHOSPHOR_NO_HDR_OUTPUT -municode -mwindows src/screen/phosphor_screen.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/layer/runtime.cpp src/layer/line_finder.cpp \
-        src/layer/status.cpp src/common/settings.cpp src/common/look.cpp "$out/app.res" -o "$out/phosphor_screen.exe" $LDFLAGS \
-        -L"$GEN/delay" -ldelay_d3d11 -ldelay_dxgi -ldxguid -lole32 -lshell32 -luuid -ldelay_dwmapi -lruntimeobject
+    screen_program "$out/phosphor_screen.exe"
     # Helper that loads the 32-bit module into 32-bit games (a 64-bit program can't start it there itself)
     i686-w64-mingw32-g++-posix $CXXFLAGS -municode -mwindows src/app/load32.cpp src/app/inject.cpp \
         -o "$out/phosphor_load32.exe" $LDFLAGS -lshell32
@@ -173,7 +178,7 @@ build_windows() {
 
 # The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
 # Empty: no Experimental build is made or published.
-EXP_FEATURES="the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR, and HDR output for Vulkan games (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution)."
+EXP_FEATURES="the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR, and HDR output for Vulkan, DirectX 9, DirectX 10 and OpenGL games (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution)."
 
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),
@@ -187,7 +192,7 @@ package() {
     rm -rf "$dist" "dist/$zipname" "$json"
     mkdir -p "$dist"
     cp "$2" "$dx/phosphor_layer.dll" "$dx/x86/phosphor_layer32.dll" "$out/phosphor_layer.json" "$out/phosphor_layer32.json" "$dx/phosphor_dx.dll" \
-        "$dx/x86/phosphor_dx32.dll" "$out/phosphor_load32.exe" "$out/phosphor_screen.exe" "$dist/"
+        "$dx/x86/phosphor_dx32.dll" "$out/phosphor_load32.exe" "$dx/phosphor_screen.exe" "$dist/"
     sed "s/@VERSION@/$VERSION/g" docs/README-dist.txt | sed 's/$/\r/' > "$dist/README.txt"
     sed 's/$/\r/' LICENSE.txt > "$dist/LICENSE.txt"
     sed 's/$/\r/' docs/THIRD-PARTY-NOTICES.txt > "$dist/THIRD-PARTY-NOTICES.txt"
@@ -224,6 +229,7 @@ build_experimental() {
     dx_module x86_64 "$out/exp" phosphor_dx.dll
     dx_module i686 "$out/exp/x86" phosphor_dx32.dll
     layer_module x86_64 "$out/exp/phosphor_layer.dll"
+    screen_program "$out/exp/phosphor_screen.exe"
     layer_module i686 "$out/exp/x86/phosphor_layer32.dll"
     # The Linux layer with HDR in Vulkan, for vkcube_test.sh only: Khronos' validation layer runs on Linux
     if [ -f build/linux/layer.map ]; then
@@ -246,7 +252,7 @@ release_checks() {
         fi
     done
     local exe other
-    for exe in "$1" build/win/phosphor_screen.exe build/win/phosphor_load32.exe; do
+    for exe in "$1" "$(dirname "$1")/phosphor_screen.exe" build/win/phosphor_load32.exe; do
         other=$(x86_64-w64-mingw32-objdump -p "$exe" | sed -n 's/.*DLL Name: //p' |
             grep -viE '^((advapi32|comdlg32|gdi32|gdiplus|kernel32|msvcrt|ole32|shell32|user32)\.dll|api-ms-win-.*)$' || true)
         if [ -n "$other" ]; then

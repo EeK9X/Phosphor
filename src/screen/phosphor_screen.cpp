@@ -12,6 +12,9 @@
 // through the copy black: the filter then steps aside and says so, so protected video always shows as it is.
 // It also filters old games (0.43, DirectDraw and DirectX 8 and older) that Phosphor.exe names (--game <pid>, then
 // kMsgScreenGame), with the game's own settings: rt::ActFor. Phosphor.exe never names one with anti-cheat.
+// HDR (0.55, Experimental): with HDR on in the game's settings and an HDR screen, the copy is taken in 16-bit float
+// scRGB, where SDR white sits at Windows' SDR brightness, turned back into the game's SDR picture (SdrPicture), and
+// filtered into an scRGB swap chain, as src/dx/hdr_output.cpp does inside DirectX 11 games.
 // Browsers and apps use the shared video look ([video]); Ctrl+F10 and the other in-game shortcuts work while it's showing.
 //
 // Tests (no screen copy under Wine): PHOSPHOR_SCREEN_TEST_SOURCE=1 draws a test card instead (with
@@ -27,6 +30,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
@@ -40,6 +44,7 @@
 #include "../common/uifont.h"
 #include "../common/version.h"
 #include "../dx/dx_common.h"
+#include "../dx/hdr_output.h"
 #include "../layer/runtime.h"
 #include "../layer/status.h"
 #include "wgc.h"
@@ -51,6 +56,7 @@ namespace {
 
 constexpr UINT WM_SCREEN_SHOW = WM_APP + 1;     // capture thread -> UI: the first filtered frame is up (wParam 1) / hide (0)
 constexpr UINT WM_SCREEN_NOTICE = WM_APP + 2;   // capture thread -> UI: show a notice (wParam: Notice)
+constexpr UINT WM_SCREEN_AGAIN = WM_APP + 3;    // capture thread -> UI: start over, HDR goes on or off
 constexpr UINT_PTR kTimerNotice = 1, kTimerRecheck = 2;
 
 enum Notice { kNoticeProtected = 1, kNoticeFailed = 2 };
@@ -200,6 +206,25 @@ void DrawTestCard(ID3D11DeviceContext* ctx, ID3D11Texture2D* back, UINT w, UINT 
     ctx->UpdateSubresource(back, 0, nullptr, px.data(), w * 4, 0);
 }
 
+float HalfToFloat(uint16_t h) {
+    const int e = h >> 10 & 31, m = h & 1023;
+    const float v = e == 0 ? std::ldexp((float)m, -24) : e == 31 ? 65504.0f : std::ldexp((float)(m + 1024), e - 25);
+    return h & 0x8000 ? -v : v;
+}
+
+// A row of scRGB pixels as an SDR screen shows them: cut off at 1.0 and sRGB encoded.
+void SdrRow(const uint16_t* px, UINT width, std::vector<uint32_t>& row) {
+    row.resize(width);
+    for (UINT x = 0; x < width; ++x, px += 4) {
+        uint32_t out = 0xff;
+        for (int c = 0; c < 3; ++c) {
+            const float v = std::clamp(HalfToFloat(px[c]), 0.0f, 1.0f);
+            out = out << 8 | (uint32_t)std::lround(255 * (v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1 / 2.4f) - 0.055f));
+        }
+        row[x] = out;
+    }
+}
+
 // Saves the back buffer as a 32-bit BMP (tests).
 void DumpBmp(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* back, const wchar_t* path) {
     D3D11_TEXTURE2D_DESC d;
@@ -226,7 +251,12 @@ void DumpBmp(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* back,
         if (FILE* f = _wfopen(path, L"wb")) {
             std::fwrite(&fh, sizeof(fh), 1, f);
             std::fwrite(&ih, sizeof(ih), 1, f);
-            for (UINT y = 0; y < d.Height; ++y) std::fwrite((const char*)m.pData + (size_t)y * m.RowPitch, 4, d.Width, f);
+            std::vector<uint32_t> sdr;
+            for (UINT y = 0; y < d.Height; ++y) {
+                const char* row = (const char*)m.pData + (size_t)y * m.RowPitch;
+                if (d.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) SdrRow((const uint16_t*)row, d.Width, sdr), row = (const char*)sdr.data();
+                std::fwrite(row, 4, d.Width, f);
+            }
             std::fclose(f);
         }
         ctx->Unmap(s, 0);
@@ -494,6 +524,8 @@ struct ScreenCopy {
     wgc::SizeInt32 size{};
     UINT64 frames = 0;            // frames Windows handed over (the log compares them with the pictures used)
     wgc::SizeInt32 lastContent{};
+    int32_t format = wgc::kPixelFormatB8G8R8A8;
+    LONGLONG shownAt = 0;         // when Windows put the newest frame together (QueryPerformanceCounter time, in 100 ns)
 
     // Everything on that screen except the overlay (and other windows that ask to stay out of screen copies).
     HRESULT Start(ID3D11Device* dev, HMONITOR screen) {
@@ -523,7 +555,7 @@ struct ScreenCopy {
         wgc::IDirect3D11CaptureFramePoolStatics2* pools = nullptr;
         hr = Factory(L"Windows.Graphics.Capture.Direct3D11CaptureFramePool", wgc::IID_IDirect3D11CaptureFramePoolStatics2, &pools);
         if (FAILED(hr)) return hr;
-        hr = pools->CreateFreeThreaded(device, wgc::kPixelFormatB8G8R8A8, 2, size, &pool);
+        hr = pools->CreateFreeThreaded(device, format, 2, size, &pool);
         pools->Release();
         if (FAILED(hr)) return hr;
         FrameArrived* handler = new FrameArrived(arrived);
@@ -570,6 +602,8 @@ struct ScreenCopy {
         ID3D11Texture2D* tex = nullptr;
         wgc::IDirect3DSurface* surface = nullptr;
         frame->get_ContentSize(content);
+        wgc::TimeSpan at{};
+        if (SUCCEEDED(frame->get_SystemRelativeTime(&at))) shownAt = at.Duration;
         lastContent = *content;
         if (SUCCEEDED(frame->get_Surface(&surface))) {
             wgc::IDirect3DDxgiInterfaceAccess* access = nullptr;
@@ -589,7 +623,7 @@ struct ScreenCopy {
         const wgc::SizeInt32 content = lastContent;
         if (content.Width > 0 && content.Height > 0 && (content.Width != size.Width || content.Height != size.Height)) {
             size = content;
-            pool->Recreate(device, wgc::kPixelFormatB8G8R8A8, 2, size);
+            pool->Recreate(device, format, 2, size);
         }
     }
     void Stop() {
@@ -645,11 +679,103 @@ struct TestFiles {
     }
 };
 
+// HDR: the copy of an HDR screen turned back into the 8-bit picture the game drew. Windows put it on the screen as linear
+// light with white at the SDR content brightness, so that is taken out again and the sRGB curve put back.
+const char kToSdrHlsl[] = R"(
+Texture2D<float4> screen : register(t0);
+cbuffer Params : register(b0) { float4 scale; };
+float4 main(float2 uv : TEXCOORD0, float4 pos : SV_Position) : SV_Target {
+    float3 c = saturate(screen.Load(int3(pos.xy, 0)).rgb * scale.x);
+    return float4(c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055, 1.0);
+}
+)";
+struct SdrPicture {
+    ID3D11Texture2D* tex = nullptr;   // what the pass reads (hdr::Target)
+    ID3D11RenderTargetView* rtv = nullptr;
+    ID3D11VertexShader* vs = nullptr;
+    ID3D11PixelShader* ps = nullptr;
+    ID3D11RasterizerState* rs = nullptr;
+    ID3D11Buffer* cb = nullptr;
+    dx::hdr::Output screen;
+
+    bool Init(ID3D11Device* dev, UINT w, UINT h) {
+        std::vector<char> v, p;
+        if (!dx::CompileHlsl(dx::kVertexHlsl, std::strlen(dx::kVertexHlsl), "vs_4_0", v, "Screen copy") ||
+            !dx::CompileHlsl(kToSdrHlsl, sizeof(kToSdrHlsl) - 1, "ps_4_0", p, "Screen copy"))
+            return false;
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = w;
+        d.Height = h;
+        d.MipLevels = d.ArraySize = 1;
+        d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        d.SampleDesc.Count = 1;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        D3D11_BUFFER_DESC b{};
+        b.ByteWidth = 16;
+        b.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        D3D11_RASTERIZER_DESC r{};
+        r.FillMode = D3D11_FILL_SOLID;
+        r.CullMode = D3D11_CULL_NONE;
+        r.DepthClipEnable = TRUE;
+        return SUCCEEDED(dev->CreateTexture2D(&d, nullptr, &tex)) && SUCCEEDED(dev->CreateRenderTargetView(tex, nullptr, &rtv)) &&
+               SUCCEEDED(dev->CreateVertexShader(v.data(), v.size(), nullptr, &vs)) && SUCCEEDED(dev->CreateRasterizerState(&r, &rs)) &&
+               SUCCEEDED(dev->CreatePixelShader(p.data(), p.size(), nullptr, &ps)) && SUCCEEDED(dev->CreateBuffer(&b, nullptr, &cb));
+    }
+    // white: where SDR white is in the copy.
+    bool Take(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* copy, UINT w, UINT h, float white) {
+        ID3D11ShaderResourceView* srv = nullptr;
+        if (FAILED(dev->CreateShaderResourceView(copy, nullptr, &srv))) return false;
+        const float scale[4] = {1.0f / white};
+        ctx->UpdateSubresource(cb, 0, nullptr, scale, 0, 0);
+        const D3D11_VIEWPORT view{0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f};
+        ctx->OMSetRenderTargets(1, &rtv, nullptr);
+        ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+        ctx->OMSetDepthStencilState(nullptr, 0);
+        ctx->RSSetViewports(1, &view);
+        ctx->RSSetState(rs);
+        ctx->IASetInputLayout(nullptr);
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->VSSetShader(vs, nullptr, 0);
+        ctx->PSSetShader(ps, nullptr, 0);
+        ctx->PSSetConstantBuffers(0, 1, &cb);
+        ctx->PSSetShaderResources(0, 1, &srv);
+        ctx->Draw(3, 0);
+        ID3D11ShaderResourceView* none = nullptr;
+        ID3D11RenderTargetView* noTarget = nullptr;
+        ctx->PSSetShaderResources(0, 1, &none);
+        ctx->OMSetRenderTargets(1, &noTarget, nullptr);
+        srv->Release();
+        return true;
+    }
+    void Release() {
+        SafeRelease(cb);
+        SafeRelease(rs);
+        SafeRelease(ps);
+        SafeRelease(vs);
+        SafeRelease(rtv);
+        SafeRelease(tex);
+    }
+};
+SdrPicture* g_sdr;   // capture thread: the picture and screen for hdr::Target while the copy is HDR
+
+// Whether the filter should show this game in HDR now.
+bool WantHdr(HWND window, dx::hdr::Output& screen) {
+    return kExperimentalBuild && g_game && rt::HdrOutputOn() && dx::hdr::DisplayHdrNow(window, screen);
+}
+
 // The look the pass draws with, as bytes to compare (the frame counter left out).
 std::string LookOf(UINT w, UINT h) {
     rt::PassParams p = rt::MakeParams(w, h, false, false);
     p.signal.frame = 0;
     return std::string((const char*)&p, sizeof p);
+}
+
+// The picture the pass filters: the swap chain's image, or with HDR the SDR one beside it.
+bool Picture(IDXGISwapChain1* swap, ID3D11Texture2D** out) {
+    if (!g_sdr) return SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)out));
+    *out = g_sdr->tex;
+    g_sdr->tex->AddRef();
+    return true;
 }
 
 // window: the app's window (in front, filling the screen); w x h: the screen and the overlay.
@@ -670,19 +796,35 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
     IDCompositionTarget* target = nullptr;
     IDCompositionVisual* visual = nullptr;
     dx::Backend* pass = nullptr;
+    SdrPicture sdr;
+    const bool hdr = WantHdr(window, sdr.screen);
+    float white = 1.0f;   // SDR white in an HDR copy
+    LONGLONG lag = 0;     // between Windows' picture and the filtered one leaving, added up, in 100 ns
+    LARGE_INTEGER clock{};
+    QueryPerformanceFrequency(&clock);
     bool shown = false, failed = true;
-    UINT64 drawn = 0, copied = 0, looks = 0;
+    UINT64 drawn = 0, copied = 0, looks = 0, timed = 0;
     TestFiles files;
 
     do {
         const bool haveOutput = FindOutput(monitor, &adapter, &output);
-        if (haveOutput && IsHdrOutput(output)) rt::Log("Screen copy: Windows HDR is on for this screen (the app's picture comes as SDR).");
+        const bool hdrScreen = haveOutput && IsHdrOutput(output);
+        if (hdrScreen && !hdr) rt::Log("Screen copy: Windows HDR is on for this screen (the app's picture comes as SDR).");
         const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
         HRESULT hr = D3D11CreateDevice(haveOutput ? adapter : nullptr, haveOutput ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE,
                                        nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 3, D3D11_SDK_VERSION, &dev, nullptr, &ctx);
         if (FAILED(hr)) {
             rt::Log("Screen copy: no Direct3D 11 device (0x%08lx).", (unsigned long)hr);
             break;
+        }
+        if (hdr) {
+            if (!sdr.Init(dev, w, h)) {
+                rt::Log("Screen copy: could not set up HDR.");
+                break;
+            }
+            g_sdr = &sdr;
+            copy.format = wgc::kPixelFormatFp16;
+            rt::Log("Screen copy: HDR output on (paper white %.0f nits, peak %.0f nits).", sdr.screen.paperNits, sdr.screen.peakNits);
         }
         if (!g_testSource) {
             hr = copy.Start(dev, monitor);
@@ -703,7 +845,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
         DXGI_SWAP_CHAIN_DESC1 sd{};
         sd.Width = w;
         sd.Height = h;
-        sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        sd.Format = hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM;   // float: scRGB without asking
         sd.SampleDesc.Count = 1;
         sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         sd.BufferCount = 2;
@@ -754,8 +896,17 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
             // Wait for a new frame of the screen (Windows says when), or 50 ms for the shortcuts and the black check.
             if (g_testSource) Sleep(16);
             else WaitForSingleObject(copy.arrived, 50);
+            dx::hdr::Output screen;
+            if (WantHdr(window, screen) != hdr) {
+                PostMessageW(g_main, WM_SCREEN_AGAIN, 0, 0);
+                break;
+            }
+            if (hdr) {
+                sdr.screen = screen;
+                if (hdrScreen) white = screen.paperNits / 80.0f;   // else the tests' stand-in for an HDR screen
+            }
             ID3D11Texture2D* back = nullptr;
-            if (FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) break;
+            if (!Picture(swap, &back)) break;
             bool fresh = false;
             // A new picture of the whole screen in src: into the back buffer, unless it's the same as the one before
             // (the overlay changed, or a paused video): then there's nothing to do.
@@ -765,7 +916,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
                     ++unchanged;
                     return;
                 }
-                ctx->CopySubresourceRegion(back, 0, 0, 0, 0, src, 0, &box);
+                if (src != back) ctx->CopySubresourceRegion(back, 0, 0, 0, 0, src, 0, &box);
                 fresh = true;
                 blank.Push(dev, ctx, back, w, h);
             };
@@ -793,8 +944,9 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
                     // Only whole pictures of the screen (a smaller one, during a resolution change, would leave
                     // older filtered pixels around it); the copy restarts with the new size.
                     if (content.Width == (LONG)w && content.Height == (LONG)h && td.Width >= w && td.Height >= h &&
-                        td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
-                        take(tex);
+                        td.Format == (hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM)) {
+                        if (!hdr) take(tex);
+                        else if (sdr.Take(dev, ctx, tex, w, h, white)) take(back);
                     } else if (!misfitLogged) {
                         misfitLogged = true;
                         rt::Log("Screen copy: a picture of the screen doesn't fit (content %dx%d, texture %ux%u, format %d).",
@@ -810,6 +962,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
             back->Release();
             blank.Poll(ctx);
             rt::PollHotkeys(kApiD3D11);   // shortcuts work on a still picture too
+            if (kExperimentalBuild && g_game) rt::SetHdrState(!rt::HdrOutputOn() ? kHdrOff : hdr ? kHdrActive : kHdrWaiting);
             if (fresh) {
                 ++copied;
                 pending = true;
@@ -831,7 +984,7 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
             // A new look (the app, a shortcut) over a still picture: draw the newest copy again with it.
             if (drawn && !pending && comparing && change.have && LookOf(w, h) != lastLook) {
                 ID3D11Texture2D* again = nullptr;
-                if (SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&again))) {
+                if (Picture(swap, &again)) {
                     ctx->CopyResource(again, change.Newest());
                     again->Release();
                     pending = true;
@@ -843,6 +996,12 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
                 files.AfterDraw(dev, ctx, swap, ++drawn);
                 swap->Present(0, 0);
                 pending = false;
+                if (fresh && copy.shownAt) {
+                    LARGE_INTEGER now;
+                    QueryPerformanceCounter(&now);
+                    lag += now.QuadPart / clock.QuadPart * 10000000 + now.QuadPart % clock.QuadPart * 10000000 / clock.QuadPart - copy.shownAt;
+                    ++timed;
+                }
             } else if (fresh) {
                 rt::NoteFrame(false, -1.0);
             }
@@ -850,9 +1009,10 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
             if (!summary && GetTickCount64() - started >= 10000) {
                 summary = true;
                 rt::Log("Screen copy: %llu new pictures in the first 10 s, %llu filtered (%llu frames from Windows, %llu the "
-                        "same as the one before; the last %dx%d).", (unsigned long long)copied, (unsigned long long)drawn,
+                        "same as the one before; the last %dx%d; %.1f ms from Windows' picture to the filtered one).",
+                        (unsigned long long)copied, (unsigned long long)drawn,
                         (unsigned long long)copy.frames, (unsigned long long)unchanged, copy.lastContent.Width,
-                        copy.lastContent.Height);
+                        copy.lastContent.Height, timed ? lag / 10000.0 / timed : 0.0);
             }
             // Show the overlay once it holds a filtered picture; hide it while the filter is off (Ctrl+F10) or aside.
             const bool want = on && drawn > 0;
@@ -866,6 +1026,8 @@ void CaptureLoop(Capture* cap, HMONITOR monitor, HWND window, HWND overlay, UINT
     if (failed) PostMessageW(g_main, WM_SCREEN_NOTICE, kNoticeFailed, 0);
     if (shown) PostMessageW(g_main, WM_SCREEN_SHOW, 0, 0);
     delete pass;
+    g_sdr = nullptr;
+    sdr.Release();
     blank.Release();
     change.Release();
     SafeRelease(card);
@@ -994,6 +1156,10 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SCREEN_NOTICE:
         ShowNotice((int)wp);
         return 0;
+    case WM_SCREEN_AGAIN:
+        StopCapture();
+        Recheck();
+        return 0;
     case WM_DISPLAYCHANGE:
         StopCapture();
         SetTimer(h, kTimerRecheck, 500, nullptr);
@@ -1015,6 +1181,16 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 }  // namespace
+
+// For the Direct3D 11 pass (hdr_output.h).
+bool dx::hdr::Target(IDXGISwapChain* swap, UINT index, REFIID riid, void** real, void** standIn, Output* out) {
+    *real = *standIn = nullptr;
+    if (!g_sdr || FAILED(swap->GetBuffer(index, riid, real))) return false;
+    g_sdr->tex->AddRef();
+    *standIn = g_sdr->tex;
+    *out = g_sdr->screen;
+    return true;
+}
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     UseSystemDllsOnly();

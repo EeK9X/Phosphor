@@ -7,15 +7,12 @@
 namespace phosphor::dx::hdr {
 
 #ifdef PHOSPHOR_NO_HDR_OUTPUT
-// phosphor_screen.exe shares the Direct3D 11 pass but has no swap chains of games.
+// phosphor_screen.exe shares the Direct3D 11 pass but has no swap chains of games: Target gives it the copy of the
+// screen as the game's picture (phosphor_screen.cpp).
 inline bool Install(IDXGISwapChain*, bool) { return false; }
 inline void OnNewSwapChain(IDXGISwapChain*) {}
 inline bool Converted(IDXGISwapChain*) { return false; }
-inline bool Target(IDXGISwapChain*, UINT, REFIID, void** real, void** standIn, Output*) {
-    *real = nullptr;
-    *standIn = nullptr;
-    return false;
-}
+bool Target(IDXGISwapChain* swap, UINT index, REFIID riid, void** real, void** standIn, Output* out);
 #else
 // Hooks what HDR output needs for a swap chain of that API (once). False if it can't.
 bool Install(IDXGISwapChain* swap, bool d3d12);

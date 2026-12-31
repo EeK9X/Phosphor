@@ -335,9 +335,10 @@ const wchar_t* kCompositeNames[] = {L"Off", L"PlayStation, Saturn, N64", L"NES a
 const wchar_t* kCompositeHints[] = {L"Simple soft color (normal)", L"Fine dots that crawl along edges",
                                     L"Rainbow stripes that slant and move", L"Steady rainbows; checkered shading blends"};
 // The HDR row in Experimental builds (0.44). The last two are for 10-bit games Phosphor can't tell apart.
-const wchar_t* kHdrNames[] = {L"Off", L"On", L"On, HDR game", L"On, SDR game"};
+const wchar_t* kHdrNames[] = {L"Off", L"On", L"On, HDR game", L"On, SDR game", L"On, screen copy"};
 const wchar_t* kHdrHints[] = {L"The filter leaves games in HDR alone", L"SDR games shown in HDR, HDR games filtered",
-                              L"Only if the Games tab asks: HDR is on in the game", L"Only if the Games tab asks: HDR is off in the game"};
+                              L"Only if the Games tab asks: HDR is on in the game", L"Only if the Games tab asks: HDR is off in the game",
+                              L"DirectX 9, 10, OpenGL. Borderless only, adds lag, may stop G-SYNC"};
 const wchar_t* kPhosphorNames[] = {L"Modern (sRGB)", L"US TVs", L"Japanese TVs", L"European TVs"};
 constexpr int kPhosphorOrder[] = {0, 1, 3, 2};
 int PhosphorPosition(int value) {
@@ -1139,6 +1140,18 @@ bool OldGameCopy(const ProcInfo& p) {
            p.readable && !p.dxModule;
 }
 
+// HDR through a copy of the screen (Experimental, 0.55): the player picked it for this game, because Phosphor can't make
+// DirectX 9, DirectX 10 and OpenGL games HDR from inside. Phosphor stays out of the game then, or it would be filtered twice.
+bool WantsHdrCopy(const ProcInfo& p) {
+    if (!kExperimentalBuild || !g_games.Contains(p.path)) return false;
+    const Settings s = SettingsOf(SectionForProc(p));
+    return s.hdrOutput && s.hdrGame == kHdrGameCopy;
+}
+bool HdrCopy(const ProcInfo& p) {
+    return p.antiCheat.empty() && p.readable && !p.dxModule && !VulkanLayerPath(p) && WantsHdrCopy(p);
+}
+bool ScreenCopied(const ProcInfo& p) { return OldGameCopy(p) || HdrCopy(p); }
+
 DxEntry* FindDx(const ProcInfo& p) {
     for (auto& [pid, e] : g_dx)
         if (pid == p.pid && e.created == p.created) return &e;
@@ -1152,7 +1165,7 @@ void StartDx(const ProcInfo& p);
 void MaybeLoadDx(const ProcInfo& p) {
     const std::wstring& module = p.is32bit ? g_dxModule32 : g_dxModule;
     if (module.empty() || !g_games.Contains(p.path)) return;
-    if (!p.antiCheat.empty() || !p.readable || p.dxModule || g_statusValid || OldGameCopy(p)) return;
+    if (!p.antiCheat.empty() || !p.readable || p.dxModule || g_statusValid || ScreenCopied(p)) return;
     StartDx(p);
 }
 
@@ -1411,7 +1424,7 @@ void OnGameEvent(DWORD pid, int event) {
     }
     if (g_hasCurrent && pid == g_current.pid) {
         // The screen copy starts with the saved settings: send what the app shows, unsaved changes too.
-        if (event == kEventStarted && OldGameCopy(g_current)) PushTo(WideToUtf8(SectionFor(g_current.path)), SettingsOf(SectionForProc(g_current)));
+        if (event == kEventStarted && ScreenCopied(g_current)) PushTo(WideToUtf8(SectionFor(g_current.path)), SettingsOf(SectionForProc(g_current)));
         OpenStatus(pid);
         ReadStatus();
         // 0.38: RetroArch's title names its core ("RetroArch Genesis Plus GX 1.7.4"); a new title, a new console.
@@ -1532,7 +1545,7 @@ CardView BuildCard() {
     }
     if (g_statusValid) {
         const StatusBlock& st = g_lastStatus;
-        const bool copied = OldGameCopy(p);   // the status comes from phosphor_screen.exe, which draws with DirectX 11
+        const bool copied = ScreenCopied(p);   // the status comes from phosphor_screen.exe, which draws with DirectX 11
         const std::wstring api = copied ? ApiName(p) + L", screen copy" : ApiName(st.api);
         if (st.version >= 3 && !api.empty()) v.detail += L"   \u00b7   " + api;
         const bool dx = st.version >= 3 && st.api != kApiVulkan;
@@ -1577,7 +1590,9 @@ CardView BuildCard() {
             v.status = L"Filter on.";
             v.statusColor = col::ok;
             if (st.output == 1 && st.gpuMs >= 0) v.status = L"Filter on (" + Ms(st.gpuMs) + L").";
-            if (st.hdr == kHdrActive) v.status += L" HDR on.";
+            if (st.hdr == kHdrActive) v.status += copied ? L" HDR on, through a screen copy." : L" HDR on.";
+            else if (kExperimentalBuild && !copied && dx && WantsHdrCopy(p)) v.status += L" Restart the game to show it in HDR.";
+            else if (st.hdr == kHdrWaiting && copied) v.status += L" HDR starts once Windows HDR is on for this screen.";
             else if (st.hdr == kHdrWaiting)
                 v.status += L" HDR starts when the game resizes its picture: press Alt+Enter twice if it doesn't.";
             else if (st.hdr == kHdrGame) v.status += L" The game's own HDR (experimental).";
@@ -1586,7 +1601,7 @@ CardView BuildCard() {
                                                : L" Phosphor can't show this game in HDR.";
             else if (st.hdr == kHdrRestart) v.status += L" Restart the game to show it in HDR.";
             else if (st.hdr == kHdrUnsupported)
-                v.status += kExperimentalBuild ? L" HDR works in DirectX 11, DirectX 12 and Vulkan games only."
+                v.status += kExperimentalBuild ? L" For HDR in this game, pick \"On, screen copy\" under CRT filter, Picture, HDR."
                                                : L" HDR works in DirectX 11 and 12 games only.";
             if (dx) v.status += L" Keep Phosphor open while you play.";
             const std::wstring note = ScreenTextFixNote(ScreenTextFixRunning(), p.fullscreen);
@@ -1631,7 +1646,7 @@ CardView BuildCard() {
             v.status = L"Some Phosphor files are missing. Unzip everything from the download into one folder, then "
                        L"start Phosphor again.";
             v.statusColor = col::bad;
-        } else if (OldGameCopy(p)) {
+        } else if (ScreenCopied(p)) {
             v.dot = col::muted;
             v.status = L"The filter starts when the game is in front and fills the screen.";
         } else if (LegacyOnly(p)) {
@@ -1746,9 +1761,9 @@ int ResolutionCount() {
 }
 int StepperCount(int id) {
     return id == W_MODEL ? kModelCount : id == W_LINES ? ResolutionCount() : id == W_CABLE || id == W_BEZEL ? 5
-         : id == W_COMPOSITE || id == W_HDR ? 4 : id == W_SHAPE ? kShapeCount : kPhosphorsCount;
+         : id == W_COMPOSITE ? 4 : id == W_HDR ? (IsVideoSection() ? 4 : 5) : id == W_SHAPE ? kShapeCount : kPhosphorsCount;
 }
-int HdrChoice() { return g_edit.hdrOutput ? 1 + std::clamp(g_edit.hdrGame, 0, 2) : 0; }
+int HdrChoice() { return g_edit.hdrOutput ? 1 + std::clamp(g_edit.hdrGame, 0, kHdrGameCopy) : 0; }
 int StepperIndex(int id) {
     if (id == W_HDR) return HdrChoice();
     return id == W_MODEL ? std::clamp(g_edit.model, 0, kModelCount - 1)
@@ -3276,6 +3291,7 @@ void SetChoice(int id, int index) {
         g_edit.hdrOutput = index > 0;
         g_edit.hdrGame = std::max(0, index - 1);
         ChangedEdit();
+        if (kExperimentalBuild) SyncScreenFilter();   // the screen copy starts or stops
         return;
     }
     if (id == W_SHAPE) {
@@ -4779,7 +4795,7 @@ void StopScreenFilter() {
 
 // Runs phosphor_screen.exe while the screen copy is on and has apps, or an old game needs it, and only then. It quits with Phosphor.
 void SyncScreenFilter() {
-    const DWORD game = g_hasCurrent && OldGameCopy(g_current) ? g_current.pid : 0;
+    const DWORD game = g_hasCurrent && ScreenCopied(g_current) ? g_current.pid : 0;
     if (g_screenGame && !game && g_hasCurrent && g_current.pid == g_screenGame) {   // switched off: the filter is gone at once
         CloseStatus();
         g_statusValid = false;

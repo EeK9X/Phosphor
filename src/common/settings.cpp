@@ -107,7 +107,7 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "video_levels") s.videoLevels = ParseInt(value, s.videoLevels, 0, 1);
     else if (key == "vertical_game") s.verticalGame = ParseBool(value, s.verticalGame);
     else if (key == "hdr_output") s.hdrOutput = ParseBool(value, s.hdrOutput);
-    else if (key == "hdr_game") s.hdrGame = ParseInt(value, s.hdrGame, 0, 2);
+    else if (key == "hdr_game") s.hdrGame = ParseInt(value, s.hdrGame, 0, kHdrGameCopy);
     else if (key == "hdr_white") s.hdrWhite = ParseFloat(value, s.hdrWhite, 80.f, 480.f);
     else if (key == "dither_blend") s.ditherBlend = ParseBool(value, s.ditherBlend);
     else if (key == "exp.composite") s.composite = ParseInt(value, s.composite, 0, 3);

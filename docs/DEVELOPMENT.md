@@ -65,6 +65,11 @@ format, its validation and canonical form are described in [`src/common/preset.h
   game runs, the layer answers a present with `VK_SUBOPTIMAL_KHR`, at most three times: the game then makes a new
   swapchain. If an HDR frame can't be drawn, the present answers `VK_ERROR_OUT_OF_DATE_KHR` and the game stays SDR.
   `src/dx/hdr_display.cpp` (screen, brightness, other HDR tools) is shared with Direct3D.
+- HDR through the screen copy (0.55, Experimental; `src/screen/phosphor_screen.cpp`): Direct3D 9, Direct3D 10 and OpenGL
+  can't present HDR themselves, so with `hdr_game` 3 Phosphor.exe loads nothing into the game and names it to
+  phosphor_screen.exe. The copy is taken in FP16, where SDR white sits at Windows' SDR brightness; `SdrPicture` turns it
+  back into the game's 8-bit picture, and the pass draws into an FP16 (scRGB) swap chain. The log line after 10 s has
+  the average time from Windows' picture to the filtered one.
 - Direct3D 11 and 10 games (same module, `src/dx/d3d11.cpp`, `src/dx/d3d10.cpp`): the same DXGI `Present` hooks.
   The pass runs on the game's immediate context just before the present: it copies the back buffer (resolving it
   when multisampled) and draws `crt.frag` (spirv-cross HLSL at shader model 4.0) over it. Every piece of pipeline
@@ -320,6 +325,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/update_test.sh` | Update check and install against a local stand-in for GitHub. Like the preset library and suggestion tests it runs `build/win/test/Phosphor.exe`, the only build that can use a local server |
 | `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Shape list |
 | `tests/old_games_test.sh` | DirectX 8 and older (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |
+| `tests/screen_hdr_test.sh`, `tests/windows/screen_hdr_test.ps1` | HDR through the screen copy (Experimental build) with Direct3D 9, 10 and OpenGL stand-in games: under Wine it starts, filters a test card and ends with the game, with nothing loaded into the game; on Windows the colors are measured against the same filter inside the game |
 | `tests/screen_test.sh` | Screen copy under Wine (test card in place of the screen copy): the filter starts for a listed full-screen app, draws scanlines, keeps the picture in place over time, steps aside while the picture is black and comes back, and leaves windowed and unlisted apps alone |
 | `tests/windows/games_test.ps1` | The whole app on a real Windows runner with Direct3D 9 to 12 stand-in games: Microsoft's compiler takes every shader variant, and each listed game gets the filter (32- and 64-bit, 9Ex, full screen, a very small window, a second game while the first is open) |
 | `tests/windows/dither_test.ps1` | Dither blending, Find and HDR in Vulkan on a real Windows runner in Direct3D 9 to 12, OpenGL and Vulkan, 64- and 32-bit, measured on the screen; `get_drivers.ps1` fetches the software driver OpenGL and Vulkan need there |

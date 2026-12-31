@@ -13,6 +13,8 @@
 
 namespace phosphor {
 
+constexpr int kHdrGameCopy = 3;   // Settings::hdrGame: HDR through a copy of the screen
+
 struct Settings {
     bool  enabledAtStart = true;
     int   model = 0;             // CRT model preset the values came from (shown by the app): 0 custom, see kModels
@@ -50,7 +52,8 @@ struct Settings {
     bool  verticalGame = false;  // TATE: a vertical arcade game shown upright, lines run up and down
     bool  hdrOutput = false;     // 0.25: HDR output for SDR Direct3D 11 and 12 games (src/dx/hdr_output.cpp)
     // Games that run in their own HDR (0.44, Experimental, with hdrOutput on): what a 10-bit game's picture is when Phosphor
-    // can't tell (0 not said, 1 HDR10, 2 SDR), and how bright the game shows normal white, in nits.
+    // can't tell (0 not said, 1 HDR10, 2 SDR), and how bright the game shows normal white, in nits. 3 (kHdrGameCopy, 0.55,
+    // Experimental): Phosphor stays out of the game and shows it in HDR through a copy of the screen.
     int   hdrGame = 0;
     float hdrWhite = 203.0f;     // 80..480
     // Real composite (0.26): the composite and RF cables are modulated onto
