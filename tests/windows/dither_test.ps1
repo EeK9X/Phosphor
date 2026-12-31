@@ -102,12 +102,17 @@ foreach ($c in $cases) {
     $p = Run "$root\$($c[1])" "--frames 1000000 --hold-at 5 --dither 240 --status-out $($c[0])-lines.txt $($c[2])"
     & $check wait $p.Id $c[3] 60
     $more = & "$dir\fakeapp.exe" 60 --lines 1 $exe
-    & $check grab "$root\$($c[0])-lines.bmp"
+    # Direct3D 12 on the runner takes 0.3 s a frame and shows it a few frames later: look until the number is there.
+    foreach ($try in 1..8) {
+        & $check grab "$root\$($c[0])-lines.bmp"
+        $shown = & $check number "$root\$($c[0])-lines.bmp"
+        if ("$shown" -ne 'none') { break }
+        Start-Sleep -Milliseconds 200
+    }
     Start-Sleep 4
     & $check grab "$root\$($c[0])-lines-after.bmp"
     if (!$p.HasExited) { $p.Kill() }
     $p.WaitForExit()
-    $shown = & $check number "$root\$($c[0])-lines.bmp"
     $after = & $check number "$root\$($c[0])-lines-after.bmp"
     "$($c[0]): $more, shown $shown, later $after"
     if ("$more" -notmatch '^lines=(\d+) steps=\d+$' -or $Matches[1] -ne "$shown" -or [int]$Matches[1] -le 240 -or "$after" -ne 'none') { Fail "$($c[0]): the shortcut for more lines" }
