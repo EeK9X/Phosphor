@@ -25,6 +25,7 @@
 #include <atomic>
 #include <cstring>
 #include <algorithm>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -40,23 +41,150 @@
 namespace phosphor::dx {
 
 
-bool Hook(void* target, void* detour, void** original, const char* name) {
+namespace {
+
+// Every hooked function, with its first bytes from before Phosphor's jump went in and with it.
+struct Hooked {
+    unsigned char* target;
+    const char* name;
+    void** next;
+    unsigned char before[5], jump[5];
+    bool on, logged;
+};
+std::mutex gHookedMutex;
+std::deque<Hooked>& gHooked = *new std::deque<Hooked>;   // never destroyed: a game can still present while it exits
+std::atomic<unsigned> gShown{0};                           // presents that came by (KeepHooks)
+
+void PutBack(Hooked& h) {
+    DWORD old = 0;   // left writable: the tool may be about to write on another thread
+    if (!VirtualProtect(h.target, sizeof(h.jump), PAGE_EXECUTE_READWRITE, &old)) return;
+    const size_t in = (uintptr_t)h.target % 8;
+    if (in + sizeof(h.jump) <= 8) {   // in one go: another thread may be about to run it
+        auto* whole = (volatile LONG64*)(h.target - in);
+        LONG64 now = *whole, seen;
+        do {
+            seen = now;
+            LONG64 with = seen;
+            std::memcpy((char*)&with + in, h.jump, sizeof(h.jump));
+            now = InterlockedCompareExchange64(whole, with, seen);
+        } while (now != seen);
+    } else {
+        std::memcpy(h.target, h.jump, sizeof(h.jump));
+    }
+    FlushInstructionCache(GetCurrentProcess(), h.target, sizeof(h.jump));
+    if (!h.logged) Log("Another tool in the game wrote over Phosphor's part of %s. Phosphor puts it back.", h.name);
+    h.logged = true;
+}
+
+// Where the jump at `at` goes, or null when there is none.
+void* JumpTarget(const unsigned char* at) {
+    if (at[0] == 0xEB) at += 2 + (signed char)at[1];   // to the longer jump right above the function
+    int32_t by;
+    std::memcpy(&by, at + (at[0] == 0xE9 ? 1 : 2), sizeof(by));
+    void* to = nullptr;
+    if (at[0] == 0xE9) {
+        to = (void*)(at + 5 + by);
+    } else if (at[0] == 0xFF && at[1] == 0x25) {   // through a pointer: next to the jump, in 32-bit games anywhere
+        const void* from = sizeof(void*) == 8 ? (const void*)(at + 6 + by) : (const void*)(uintptr_t)(uint32_t)by;
+        if (!ReadProcessMemory(GetCurrentProcess(), from, &to, sizeof(to), nullptr)) return nullptr;
+    } else if (at[0] == 0x48 && at[1] == 0xB8 && at[10] == 0xFF && at[11] == 0xE0) {   // mov rax, address; jmp rax
+        std::memcpy(&to, at + 2, sizeof(to));
+    }
+    constexpr DWORD kRuns = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    MEMORY_BASIC_INFORMATION info{};
+    return to && VirtualQuery(to, &info, sizeof(info)) && info.State == MEM_COMMIT && (info.Protect & kRuns) ? to : nullptr;
+}
+
+// Once a second, for when no present reaches Phosphor and KeepHooks can't run. A tool in the middle of a present when
+// Phosphor's jump went in, which is most of the time with V-sync, writes its own over it right after. Its bytes then come and
+// go with each picture, and Phosphor's jump goes back in front, with the outermost present going on to the tool. A tool that
+// was there first and wrote its jump again from another thread needs only Phosphor's back. Anything else is left alone: a tool
+// that properly went in front of Phosphor calls it, and a paused game just shows nothing.
+void WatchHooks() {
+    static unsigned last = 0;
+    static int tries = 0;
+    const unsigned shown = gShown.load();
+    if (shown != last || tries >= 10) {
+        last = shown;
+        return;
+    }
+    struct Lost {
+        Hooked* hook;
+        unsigned char first[5];
+        bool changes;
+    };
+    std::vector<Lost> lost;
+    std::unique_lock<std::mutex> lock(gHookedMutex);
+    for (Hooked& h : gHooked) {
+        if (!h.on || !h.next || std::memcmp(h.target, h.jump, sizeof(h.jump)) == 0) continue;
+        lost.push_back({&h, {}, false});
+        std::memcpy(lost.back().first, h.target, sizeof(h.jump));
+    }
+    if (lost.empty()) return;
+    ++tries;
+    for (int i = 0; i < 200 && gShown.load() == last; ++i) {
+        for (Lost& l : lost) {
+            Hooked& h = *l.hook;
+            unsigned char now[sizeof(h.jump)];
+            std::memcpy(now, h.target, sizeof(now));
+            if (std::memcmp(now, h.jump, sizeof(now)) == 0) continue;
+            l.changes = l.changes || std::memcmp(now, l.first, sizeof(now)) != 0;
+            if (l.changes) {
+                void* to = JumpTarget(h.target);
+                if (!to || to != JumpTarget(h.target) || std::memcmp(h.target, now, sizeof(now)) != 0) continue;
+                std::memcpy(h.before, now, sizeof(now));
+                __atomic_store_n(h.next, to, __ATOMIC_RELEASE);
+                PutBack(h);
+            } else if (i == 199 && std::memcmp(now, h.before, sizeof(now)) == 0) {
+                PutBack(h);
+            }
+        }
+        lock.unlock();
+        Sleep(1);
+        lock.lock();
+    }
+}
+
+}  // namespace
+
+bool Hook(void* target, void* detour, void** original, const char* name, void** next) {
     MH_STATUS st = MH_CreateHook(target, detour, original);
     if (st == MH_ERROR_ALREADY_CREATED) return true;
     if (st != MH_OK) {
         Log("Could not hook %s (MinHook %d).", name, (int)st);
         return false;
     }
+    // The function's bytes are read for as long as the game runs, so its DLL stays loaded.
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCWSTR)target, &module);
+    std::lock_guard<std::mutex> lock(gHookedMutex);
+    gHooked.push_back({(unsigned char*)target, name, next, {}, {}, false, false});
     return true;
 }
 
 bool EnableHooks() {
+    std::lock_guard<std::mutex> lock(gHookedMutex);
+    for (Hooked& h : gHooked)
+        if (!h.on) std::memcpy(h.before, h.target, sizeof(h.before));
     const MH_STATUS st = MH_EnableHook(MH_ALL_HOOKS);
     if (st != MH_OK) {
         Log("Could not switch the hooks on (MinHook %d).", (int)st);
         return false;
     }
+    for (Hooked& h : gHooked) {
+        if (h.on) continue;
+        std::memcpy(h.jump, h.target, sizeof(h.jump));
+        h.on = true;
+    }
     return true;
+}
+
+void KeepHooks() {
+    ++gShown;
+    std::lock_guard<std::mutex> lock(gHookedMutex);
+    for (Hooked& h : gHooked)
+        if (h.on && std::memcmp(h.target, h.jump, sizeof(h.jump)) != 0 && std::memcmp(h.target, h.before, sizeof(h.before)) == 0)
+            PutBack(h);
 }
 
 namespace {
@@ -1052,24 +1180,24 @@ using CreateForCompositionFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnkn
 
 template <int N>
 struct PresentHook {
-    static inline PresentFn original = nullptr;
+    static inline PresentFn original = nullptr, next = nullptr;
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain* swap, UINT sync, UINT flags) {
         if (tDepth == 0) OnPresent(swap, flags);
         ++tDepth;
-        HRESULT hr = original(swap, sync, flags);
-        --tDepth;
+        HRESULT hr = GoOn(original, next)(swap, sync, flags);
+        if (--tDepth == 0) KeepHooks();
         return hr;
     }
 };
 
 template <int N>
 struct Present1Hook {
-    static inline Present1Fn original = nullptr;
+    static inline Present1Fn original = nullptr, next = nullptr;
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
         if (tDepth == 0) OnPresent(swap, flags);
         ++tDepth;
-        HRESULT hr = original(swap, sync, flags, p);
-        --tDepth;
+        HRESULT hr = GoOn(original, next)(swap, sync, flags, p);
+        if (--tDepth == 0) KeepHooks();
         return hr;
     }
 };
@@ -1148,9 +1276,9 @@ bool HookAt(void* target, const char* name) {
         if (t == target) return true;
     for (int i = 0; i < 3; ++i) {
         if (targets[i]) continue;
-        bool ok = i == 0   ? Hook(target, (void*)&H<0>::Detour, (void**)&H<0>::original, name)
-                  : i == 1 ? Hook(target, (void*)&H<1>::Detour, (void**)&H<1>::original, name)
-                           : Hook(target, (void*)&H<2>::Detour, (void**)&H<2>::original, name);
+        bool ok = i == 0   ? Hook(target, (void*)&H<0>::Detour, (void**)&H<0>::original, name, NextOf<H<0>>(0))
+                  : i == 1 ? Hook(target, (void*)&H<1>::Detour, (void**)&H<1>::original, name, NextOf<H<1>>(0))
+                           : Hook(target, (void*)&H<2>::Detour, (void**)&H<2>::original, name, NextOf<H<2>>(0));
         if (ok) targets[i] = target;
         return ok;
     }
@@ -1451,9 +1579,11 @@ DWORD WINAPI Attach(LPVOID) {
     StartLoaded();
     auto reg = (RegisterFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
     if (reg && reg(0, OnDllLoaded, nullptr, &gCookie) == 0) StartLoaded();   // anything that loaded in between
-    Sleep(15000);
-    if (!rt::FramesSeen() && !VulkanLayerDraws()) LogNoFrames();
-    return 0;
+    for (int second = 1;; ++second) {
+        Sleep(1000);
+        WatchHooks();
+        if (second == 15 && !rt::FramesSeen() && !VulkanLayerDraws()) LogNoFrames();
+    }
 }
 
 }  // namespace

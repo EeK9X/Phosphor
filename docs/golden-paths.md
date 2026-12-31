@@ -29,6 +29,7 @@ adds a feature or fixes a bug adds or changes its line.
 - A Direct3D 12 game that draws on two queues at once is filtered on the one that shows its picture, and keeps running. `dx12_test`, `games_test.ps1` (Windows CI)
 - A game that has Vulkan's file loaded but draws with OpenGL or Direct3D 11 is filtered. `games_list_test`
 - On real Windows, Phosphor finds and filters Direct3D 9 to 12 games, 32- and 64-bit, Direct3D 9 also in full screen. `games_test.ps1` (Windows CI)
+- Next to an overlay or frame tool that keeps writing its own code over the function that shows the picture, the filter stays on and the overlay keeps working. Direct3D 9 to 12 and OpenGL, 32- and 64-bit. `dx11_gl_test`, `dx12_test`, `dx9_32bit_test`, `games_test.ps1` and `dither_test.ps1` (Windows CI)
 - A listed game in a very small window is filtered, and so is a second listed game while the first is still open. `games_test.ps1` (Windows CI)
 - A game that sets Vulkan up but draws with Direct3D is filtered after a few seconds; one that runs on DXVK is never filtered twice. `dx9_32bit_test`
 - The game card says when no picture comes from a game, or when the filter can't draw in it. unit tests

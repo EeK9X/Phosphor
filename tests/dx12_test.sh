@@ -52,6 +52,7 @@ check() {  # $1 description, $2 condition (shell)
 
 shot plain
 shot filtered --load phosphor_dx.dll --load-at 2
+shot overlay --old-overlay --load phosphor_dx.dll --load-at 2
 run late --frames 240 --load phosphor_dx.dll --load-at 60
 run resize --frames 300 --load phosphor_dx.dll --load-at 20 --resize-at 150
 run bgra --frames 240 --format bgra --load phosphor_dx.dll --load-at 10
@@ -68,6 +69,7 @@ run askhdr --frames 240 --load phosphor_dx.dll --load-early --ask-hdr-at 60   # 
 spread() { convert "$OUT/$1.png" -crop 1x48+1200+120 +repage -colorspace gray -format "%[fx:maxima-minima]" info:; }
 check "plain picture has flat bars" "awk 'BEGIN{exit !($(spread plain) < 0.05)}'"
 check "filtered picture has scanlines" "awk 'BEGIN{exit !($(spread filtered) > 0.15)}'"
+check "the filter stays next to an overlay that keeps writing over Present" "awk 'BEGIN{exit !($(spread overlay) > 0.15)}'"
 check "status block reports Direct3D 12, filtered" "grep -q 'output 1 api 2' '$OUT/late.txt'"
 check "ResizeBuffers works with the filter loaded" "grep -q 'resize at frame 150: hr=0x00000000' '$OUT/resize.txt' && grep -q 'present failures 0' '$OUT/resize.txt'"
 check "swap chains made after loading are filtered (exact queue)" "grep -q 'output 1 api 2' '$OUT/early.txt'"

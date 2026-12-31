@@ -31,8 +31,22 @@ inline void** VTable(void* object) { return *static_cast<void***>(object); }
 extern thread_local int tDepth;
 
 // MinHook wrapper that logs failures. Hooks are switched on in one go by EnableHooks().
-bool Hook(void* target, void* detour, void** original, const char* name);
+// next, for the functions that show a picture: what the outermost call goes on to when it isn't the original (KeepHooks).
+bool Hook(void* target, void* detour, void** original, const char* name, void** next = nullptr);
 bool EnableHooks();
+
+// Another tool in the game may write its own jump over Phosphor's: overlays that put the function's first bytes back,
+// call it and write their jump again do that on every picture. Call after the outermost present: puts Phosphor's back.
+void KeepHooks();
+
+// Around a present, inside its detour: the function to go on to.
+template <typename F>
+F GoOn(F original, F next) { return tDepth == 1 && next ? next : original; }
+// A detour class's `next` for Hook, null when it has none (it shows no picture).
+template <typename H>
+auto NextOf(int) -> decltype((void**)&H::next) { return (void**)&H::next; }
+template <typename H>
+void** NextOf(...) { return nullptr; }
 
 // Fullscreen-triangle vertex shader, HLSL.
 extern const char kVertexHlsl[];

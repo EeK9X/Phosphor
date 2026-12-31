@@ -5,6 +5,9 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.54.2
+- Fixed: with some other overlays or frame counters in a game, the filter showed for one picture and then never again. The game looked the same, Ctrl+F5 and the other shortcuts did nothing, and the Games tab still said "Filter on". This happened in DirectX 9 to 12 and OpenGL games.
+
 ## 0.54.1
 - Fixed: the filter didn't show in some DirectX 12 games on Windows, though the Games tab said "Filter on". They draw on two queues at once, and Phosphor could pick the wrong one. Chrono Trigger's PC port with its CRT beam on is built this way.
 

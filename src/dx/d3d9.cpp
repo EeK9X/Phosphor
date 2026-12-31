@@ -764,32 +764,32 @@ using ReleaseFn = ULONG(STDMETHODCALLTYPE*)(IDirect3DDevice9*);
 
 template <int N>
 struct PresentHook {
-    static inline PresentFn original = nullptr;
+    static inline PresentFn original = nullptr, next = nullptr;
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r) {
         if (tDepth == 0) OnPresent(d, nullptr);
         ++tDepth;
-        HRESULT hr = original(d, s, t, w, r);
-        --tDepth;
+        HRESULT hr = GoOn(original, next)(d, s, t, w, r);
+        if (--tDepth == 0) KeepHooks();
         return hr;
     }
 };
 
 template <int N>
 struct PresentExHook {
-    static inline PresentExFn original = nullptr;
+    static inline PresentExFn original = nullptr, next = nullptr;
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9Ex* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r,
                                             DWORD flags) {
         if (tDepth == 0 && !(flags & 0x00000004L /* D3DPRESENT_DONOTFLIP */)) OnPresent(d, nullptr);
         ++tDepth;
-        HRESULT hr = original(d, s, t, w, r, flags);
-        --tDepth;
+        HRESULT hr = GoOn(original, next)(d, s, t, w, r, flags);
+        if (--tDepth == 0) KeepHooks();
         return hr;
     }
 };
 
 template <int N>
 struct SwapPresentHook {
-    static inline SwapPresentFn original = nullptr;
+    static inline SwapPresentFn original = nullptr, next = nullptr;
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DSwapChain9* sc, const RECT* s, const RECT* t, HWND w, const RGNDATA* r,
                                             DWORD flags) {
         if (tDepth == 0) {
@@ -805,8 +805,8 @@ struct SwapPresentHook {
             }
         }
         ++tDepth;
-        HRESULT hr = original(sc, s, t, w, r, flags);
-        --tDepth;
+        HRESULT hr = GoOn(original, next)(sc, s, t, w, r, flags);
+        if (--tDepth == 0) KeepHooks();
         return hr;
     }
 };
@@ -862,9 +862,9 @@ bool HookAt9(void* target, const char* name) {
         if (t == target) return true;
     for (int i = 0; i < 3; ++i) {
         if (targets[i]) continue;
-        bool ok = i == 0   ? Hook(target, (void*)&H<0>::Detour, (void**)&H<0>::original, name)
-                  : i == 1 ? Hook(target, (void*)&H<1>::Detour, (void**)&H<1>::original, name)
-                           : Hook(target, (void*)&H<2>::Detour, (void**)&H<2>::original, name);
+        bool ok = i == 0   ? Hook(target, (void*)&H<0>::Detour, (void**)&H<0>::original, name, NextOf<H<0>>(0))
+                  : i == 1 ? Hook(target, (void*)&H<1>::Detour, (void**)&H<1>::original, name, NextOf<H<1>>(0))
+                           : Hook(target, (void*)&H<2>::Detour, (void**)&H<2>::original, name, NextOf<H<2>>(0));
         if (ok) targets[i] = target;
         return ok;
     }
