@@ -145,4 +145,84 @@ void CompositeDecode(YiqAt row, const void* ctx, int x, int line, int frame, int
     out[2] = (float)(qSum / cW);
 }
 
+void BlendDither(LightAt at, const void* ctx, int x, int y, float out[3]) {
+    struct Rgb { float v[3]; };
+    auto dot = [&](int dx, int dy) {
+        Rgb c;
+        at(ctx, x + dx, y + dy, c.v);
+        for (float& v : c.v) v = std::sqrt(std::max(v, 0.0f));
+        return c;
+    };
+    auto distance = [](const Rgb& a, const Rgb& b) {
+        float d = 0;
+        for (int i = 0; i < 3; ++i) d += (a.v[i] - b.v[i]) * (a.v[i] - b.v[i]);
+        return d;
+    };
+    auto smooth = [](float lo, float hi, int v) {
+        const float t = std::clamp(((float)v - lo) / (hi - lo), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    at(ctx, x, y, out);
+    const Rgb own = dot(0, 0);
+    Rgb bestOther{};
+    float best = 0, bestLimit = 0;
+    bool checker = false;
+    for (int side = -1; side <= 1; side += 2) {
+        const Rgb other = dot(side, 0);
+        const float limit = 0.25f * distance(own, other);
+        if (best >= 1.0f || limit < 1e-4f) continue;
+        struct Bits { int same, swapped; };
+        auto rowBits = [&](int dy) {
+            Bits b{0, 0};
+            for (int i = 0; i < 7; ++i) {
+                const Rgb c = dot(i - 3, dy);
+                const int isOwn = distance(c, own) < limit ? 1 << i : 0, isOther = distance(c, other) < limit ? 1 << i : 0;
+                b.same |= i & 1 ? isOwn : isOther;
+                b.swapped |= i & 1 ? isOther : isOwn;
+            }
+            return b;
+        };
+        const int row = rowBits(0).same;
+        const int three = (row & 28) == 28 ? 28 : (row & 56) == 56 ? 56 : 14;
+        if ((row & three) != three) continue;
+        int squares = 0, tall = 1;
+        for (int dir = -1; dir <= 1; dir += 2) {
+            int before = row, square = 12;
+            bool column = true;
+            for (int j = 1; j <= 12 && (j <= 4 || column); ++j) {
+                const Bits b = rowBits(dir * j);
+                column = column && (b.same & three) == three;
+                if (column) ++tall;
+                if (j > 4) continue;
+                const int now = j & 1 ? b.swapped : b.same;
+                int both = now & before;
+                both &= both >> 1;
+                square &= both;
+                for (int i = 0; i < 5; ++i) square |= both & (square << 1 | square >> 1);
+                squares += __builtin_popcount((unsigned)square);
+                before = now;
+            }
+        }
+        float sure = smooth(4, 9, squares);
+        const bool isChecker = sure > 0;
+        if (!isChecker && tall > 8) {
+            int wide = 1;
+            for (int dir = -1; dir <= 1; dir += 2)
+                for (int i = 1; i <= 5 && distance(dot(dir * i, 0), i & 1 ? other : own) < limit; ++i) ++wide;
+            if (wide >= 6) sure = smooth(8, 16, tall);
+        }
+        if (sure > best) { best = sure; bestLimit = limit; bestOther = other; checker = isChecker; }
+    }
+    if (best <= 0) return;
+    static const int kNext[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    float sum[3] = {}, n = 0;
+    for (int k = 0; k < (checker ? 4 : 2); ++k) {
+        const Rgb c = dot(kNext[k][0], kNext[k][1]);
+        if (distance(c, bestOther) >= bestLimit) continue;
+        for (int i = 0; i < 3; ++i) sum[i] += c.v[i] * c.v[i];
+        n += 1;
+    }
+    for (int i = 0; i < 3; ++i) out[i] += (0.5f * (own.v[i] * own.v[i] + sum[i] / std::max(n, 1.0f)) - out[i]) * best;
+}
+
 }  // namespace phosphor

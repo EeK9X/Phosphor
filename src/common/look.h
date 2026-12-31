@@ -41,6 +41,11 @@ float MaskedChannelSoft(float c, float m, float mSoft, float softPeak, float str
 using YiqAt = void (*)(const void* ctx, int k, float yiq[3]);
 void CompositeDecode(YiqAt row, const void* ctx, int x, int line, int frame, int timing, double columns, float out[3]);
 
+// Dither blending (signal.frag blendedLight, 0.53): the light of dot x, y with checkerboards and every-other-dot columns
+// blended. `at` gives the linear light of a dot (outside the picture: clamp it).
+using LightAt = void (*)(const void* ctx, int x, int y, float rgb[3]);
+void BlendDither(LightAt at, const void* ctx, int x, int y, float out[3]);
+
 // Corner misconvergence 0..1 and corner focus 0..1 in one value: the CRT pass's 128 bytes are full.
 inline float PackConvergence(float convergence, float focus) {
     auto unit = [](float v) { return v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f; };

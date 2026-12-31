@@ -11,6 +11,7 @@ namespace phosphor::dx {
 namespace {
 
 constexpr int kTimers = 4;
+constexpr int kProbes = 3;   // probes in flight
 
 struct SavedState10 {
     D3D10_PRIMITIVE_TOPOLOGY topology = D3D10_PRIMITIVE_TOPOLOGY_UNDEFINED;
@@ -147,7 +148,84 @@ private:
     ID3D10Texture2D* copy_ = nullptr;
     ID3D10ShaderResourceView* srv_ = nullptr;
 
+    // Probes, as in d3d11.cpp: one-pixel columns and rows of the frame, copied to memory the CPU reads a few frames later.
+    struct Probe {
+        ID3D10Texture2D* cols = nullptr;   // kProbeLines x height
+        ID3D10Texture2D* rows = nullptr;   // width x kProbeLines
+        bool issued = false;
+    };
+    Probe probes_[kProbes];
+    UINT probeNext_ = 0;
+    std::vector<uint8_t> probeCols_, probeRows_;
+
+    // Reads finished probes (never waits) and starts a new one from the frame copy.
+    void RunProbe() {
+        const size_t pixel = PixelBytes(format_);
+        for (auto& p : probes_) {
+            if (!p.issued) continue;
+            D3D10_MAPPED_TEXTURE2D mc{}, mr{};
+            if (p.cols->Map(0, D3D10_MAP_READ, D3D10_MAP_FLAG_DO_NOT_WAIT, &mc) != S_OK) continue;
+            if (p.rows->Map(0, D3D10_MAP_READ, D3D10_MAP_FLAG_DO_NOT_WAIT, &mr) != S_OK) {
+                p.cols->Unmap(0);
+                continue;
+            }
+            probeCols_.resize((size_t)rt::kProbeLines * height_);
+            probeRows_.resize((size_t)rt::kProbeLines * width_);
+            for (UINT y = 0; y < height_; ++y) {
+                const uint8_t* line = (const uint8_t*)mc.pData + (size_t)y * mc.RowPitch;
+                for (UINT i = 0; i < rt::kProbeLines; ++i) {
+                    probeCols_[(size_t)i * height_ + y] = PixelLevel(format_, line + i * pixel);
+                }
+            }
+            for (UINT i = 0; i < rt::kProbeLines; ++i) {
+                const uint8_t* line = (const uint8_t*)mr.pData + (size_t)i * mr.RowPitch;
+                for (UINT x = 0; x < width_; ++x) {
+                    probeRows_[(size_t)i * width_ + x] = PixelLevel(format_, line + x * pixel);
+                }
+            }
+            p.rows->Unmap(0);
+            p.cols->Unmap(0);
+            p.issued = false;
+            rt::FeedProbe(width_, height_, probeCols_.data(), probeRows_.data());
+        }
+        Probe& p = probes_[probeNext_ % kProbes];
+        if (p.issued) return;   // the GPU hasn't caught up: skip this one
+        if (!p.cols) {
+            D3D10_TEXTURE2D_DESC td{};
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = format_;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D10_USAGE_STAGING;
+            td.CPUAccessFlags = D3D10_CPU_ACCESS_READ;
+            td.Width = rt::kProbeLines;
+            td.Height = height_;
+            if (FAILED(device_->CreateTexture2D(&td, nullptr, &p.cols))) return;
+            td.Width = width_;
+            td.Height = rt::kProbeLines;
+            if (FAILED(device_->CreateTexture2D(&td, nullptr, &p.rows))) {
+                SafeRelease(p.cols);
+                return;
+            }
+        }
+        for (UINT i = 0; i < rt::kProbeLines; ++i) {
+            const UINT x = rt::ProbeAt(i, width_), y = rt::ProbeAt(i, height_);
+            D3D10_BOX col{x, 0, 0, x + 1, height_, 1};
+            device_->CopySubresourceRegion(p.cols, 0, i, 0, 0, copy_, 0, &col);
+            D3D10_BOX row{0, y, 0, width_, y + 1, 1};
+            device_->CopySubresourceRegion(p.rows, 0, 0, i, 0, copy_, 0, &row);
+        }
+        p.issued = true;
+        ++probeNext_;
+        rt::ProbeStarted("Direct3D 10");
+    }
+
     void FreeTarget() {
+        for (auto& p : probes_) {
+            SafeRelease(p.cols);
+            SafeRelease(p.rows);
+            p.issued = false;
+        }
         SafeRelease(srv_);
         SafeRelease(copy_);
         width_ = height_ = samples_ = 0;
@@ -307,13 +385,13 @@ private:
             device_->ResolveSubresource(copy_, 0, back, 0, d.Format);
         else
             device_->CopyResource(copy_, back);
+        if (rt::WantProbe()) RunProbe();
 
         const bool timed = timer.disjoint != nullptr;
         if (timed) {
             timer.disjoint->Begin();
             timer.begin->End();
         }
-        if (rt::WantProbe()) rt::NoProbe("Direct3D 10");
         const rt::PassParams params = MakeSwapParams(format_, width_, height_, shaderSrgb_, color);
         void* mapped = nullptr;
         if (SUCCEEDED(cb_->Map(D3D10_MAP_WRITE_DISCARD, 0, &mapped))) {

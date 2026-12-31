@@ -43,12 +43,17 @@ adds a feature or fixes a bug adds or changes its line.
 - A listed Vulkan game that has anti-cheat now is left off the Vulkan loader's list, and the layer does nothing in it. `games_list_test`, unit tests
 - After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
 - While Ctrl+F6 is held in a game, it shows without the filter; after letting go, the filter is back and still on. `quit_test`
+- Ctrl+F5 in a filtered game brings Phosphor up on that game's settings, from the tray too; again goes back to the game. `in_game_test`
+- Find names the lines a game draws in Direct3D 9 to 12, OpenGL and Vulkan, or says it can't tell. "Use" saves them for that game. `find_test`, `in_game_test`, `linux_test`, `dither_test.ps1` (Windows CI), unit tests
+- A cleared or changed shortcut takes effect in a running game at once. `in_game_test`
 - With Stretch to 4:3, a DOS-shaped picture between side bars shows 4:3 at the same height; widescreen and vertical games keep their shape. `auto_shape_test`, unit tests
+- With Dither blending on and the exact resolution, checkerboards and dotted columns turn flat with the same light, also while scrolling. Letters and pictures without dithering don't change by a single pixel. Direct3D 9 to 12, OpenGL and Vulkan. `dither_test`, `dither_test.ps1` (Windows CI), unit tests
 - With the bezel on, its reflection is smooth and the corners stay dark. `bezel_test`
 
 ## Linux
 
 - After starting a Linux or Windows game through `phosphor`: it's filtered with its own profile, 32- and 64-bit. `linux_test`
+- Find and Open settings work with a running game in the Linux window too. `linux_test`, `linux_window_test`
 - Shortcuts work on X11 and Wayland, and only while the game has the focus. `linux_test`
 - A game with known anti-cheat files starts without the filter. `linux_test`
 - A settings change reaches a running Linux or Windows game, and a game that ended is seen as ended. `linux_test`
@@ -60,7 +65,7 @@ adds a feature or fixes a bug adds or changes its line.
 ## Looks and presets
 
 - Resolution > Custom takes any size within its limits, saves it and refuses the rest. `pc_monitor_test`, `linux_window_test`, unit tests
-- After picking PC monitor and then a TV model, or pressing Undo, Game type is what it was before. `pc_monitor_test`
+- After picking PC monitor and then a TV model, or pressing Undo, Game type and Resolution are what they were before. `pc_monitor_test`
 - After Reset or Discard on a settings page, only that page changes. `page_reset_test`
 - While a slider is dragged, running games get each step and the window shows it at once. Letting go saves it, and so does Windows shutting down. `slider_drag_test`, unit tests
 - Using a preset applies everything in it, even if only the Black level differs from the current look. `presets_test`
@@ -83,6 +88,7 @@ adds a feature or fixes a bug adds or changes its line.
 ## DirectX 8 and older (Experimental)
 
 - Off until you turn it on. Then an old DirectDraw or Direct3D 8 game you listed gets the filter with its own settings when it fills the screen, with nothing loaded into it, and the filter goes when the game ends. `old_games_test`, `tests/windows/old_games_test.ps1`
+- An old game keeps the filter after it changes the resolution or was minimized. `tests/windows/old_games_test.ps1`
 - An old game with anti-cheat, or one Phosphor isn't on for, is left alone. `old_games_test`
 
 ## Updates

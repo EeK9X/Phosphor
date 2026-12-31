@@ -1,6 +1,6 @@
 // Test stand-in for an OpenGL game. Runs under Wine or on Windows.
 //   glgame.exe [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N] [--core] [--wgl]
-//              [--status-out FILE] [--hold-at N]
+//              [--status-out FILE] [--hold-at N] [--dither LINES]
 // Draws color bars and a moving white box with scissored clears, swaps with SwapBuffers (gdi32), or with
 // wglSwapBuffers when --wgl is given. --core makes an OpenGL 3.3 core context instead of a legacy one.
 // Before each swap it sets a viewport, scissor box and clear color of its own, and checks after the swap that
@@ -15,12 +15,14 @@
 #include <string>
 
 #include "../src/layer/status.h"
+#include "dither_picture.h"
 
 namespace {
 
 int g_width = 1280, g_height = 720;
 FILE* g_out;
 bool g_letterbox = false;
+int g_dither = 0;   // --dither: lines of dither_picture.h's picture, 0: the bars
 
 void Fail(const char* what) {
     std::fprintf(g_out ? g_out : stderr, "FAIL %s (error %lu)\n", what, GetLastError());
@@ -37,6 +39,7 @@ void Rect(int x, int y, int w, int h, float r, float g, float b) {
 void Draw(int frame) {
     glEnable(GL_SCISSOR_TEST);
     glViewport(0, 0, g_width, g_height);
+    if (g_dither) return DitherPicture(g_width, g_height, g_dither, frame, Rect);
     Rect(0, 0, g_width, g_height, 0.02f, 0.02f, 0.05f);
     const float bars[8][3] = {{1, 1, 1}, {1, 1, 0}, {0, 1, 1}, {0, 1, 0}, {1, 0, 1}, {1, 0, 0}, {0, 0, 1}, {0.2f, 0.2f, 0.2f}};
     for (int b = 0; b < 8; ++b)
@@ -92,6 +95,7 @@ int main(int argc, char** argv) {
         else if (k == "--core") core = true;
         else if (k == "--wgl") wgl = true;
         else if (k == "--letterbox") g_letterbox = true;
+        else if (k == "--dither") g_dither = std::atoi(next().c_str());
     }
     g_out = statusOut.empty() ? stdout : std::fopen(statusOut.c_str(), "w");
     if (!g_out) g_out = stdout;

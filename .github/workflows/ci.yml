@@ -255,6 +255,21 @@ jobs:
         timeout-minutes: 15
         run: bash tests/composite_test.sh
 
+      - name: "Filter and UI test: dither blending"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/dither_test.sh
+
+      - name: "Filter test: Find in Direct3D 9 to 12 and OpenGL"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/find_test.sh
+
+      - name: "UI test: settings over the running game"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/in_game_test.sh
+
       - name: "Filter test: screen copy under Wine"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10
@@ -353,13 +368,14 @@ jobs:
           mkdir -p build/screen-win
           cp build/win/phosphor_screen.exe tests/windows/screen_test.ps1 tests/windows/browser_test.ps1 tests/windows/video.html tests/windows/system_dll_test.ps1 tests/windows/dialog_frame_test.ps1 build/screen-win/
           x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o build/screen-win/uidrive.exe -static -luser32
+          x86_64-w64-mingw32-g++-posix -O2 -std=c++17 -municode tests/fakeapp.cpp -o build/screen-win/fakeapp.exe -static -luser32
           mkdir -p build/screen-win/app
           cp -r dist/Phosphor-*[0-9]/* build/screen-win/app/   # not the Linux folder
           cp build/win/dx11game.exe build/screen-win/app/control.exe
           mkdir -p build/screen-win/games/x86
-          cp build/win/dx9game.exe build/screen-win/games/; cp build/win/x86/dx9game.exe build/win/x86/dx11game.exe build/screen-win/games/x86/
-          cp build/win/dx11game.exe build/win/dx12game.exe build/screen-win/games/
-          cp build/win/sm3check.exe tests/windows/games_test.ps1 build/screen-win/
+          cp build/win/dx9game.exe build/screen-win/games/; cp build/win/x86/{dx9game,dx11game,glgame}.exe build/screen-win/games/x86/
+          cp build/win/{dx11game,dx12game,glgame,vkgame}.exe build/screen-win/games/
+          cp build/win/{sm3check,dither_check}.exe tests/windows/{games_test,dither_test,get_drivers}.ps1 build/screen-win/
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
           mkdir -p build/screen-win/old
           cp -r dist/Phosphor-*-experimental/* build/screen-win/old/
@@ -408,7 +424,7 @@ jobs:
     needs: build-and-test
     if: needs.build-and-test.outputs.windows == 'true'
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -441,12 +457,32 @@ jobs:
         if: always()
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File screen\system_dll_test.ps1 screen\app
+      # OpenGL and Vulkan have no driver on these machines: Mesa's and Khronos' loader, for this job only.
+      - name: "Drivers for OpenGL and Vulkan: kept from an earlier run"
+        id: drivers
+        if: always()
+        uses: actions/cache@v4
+        with:
+          path: drivers
+          key: windows-drivers-${{ hashFiles('screen/get_drivers.ps1') }}
+      - name: "Drivers for OpenGL and Vulkan"
+        if: always() && steps.drivers.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./screen/get_drivers.ps1 drivers
+      - name: "Dither blending and real composite in every graphics API"   # last: it registers the Vulkan driver and layer
+        if: always()
+        shell: powershell
+        run: |
+          Copy-Item drivers\* screen -Recurse
+          powershell -ExecutionPolicy Bypass -File screen\dither_test.ps1 screen
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screen-copy-windows-screenshots
-          path: screen/*.png
+          path: |
+            screen/*.png
+            screen/dither-test/*.bmp
           if-no-files-found: warn
           retention-days: 7
 

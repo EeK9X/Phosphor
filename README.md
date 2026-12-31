@@ -28,7 +28,7 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
   every value at once; change anything afterward to make your own look.
 - Scanlines drawn on the game's own line grid (240, 480, 720 lines, or PC modes like VGA and PC-98), aperture grille,
   slot and dot masks, cable looks (RGB, component, S-Video, composite, RF), optional real composite artifacts
-  (rainbows, dot crawl, blended dithering), tube gamma, white point and phosphor
+  (rainbows, dot crawl, blended dithering), dither blending that leaves text sharp, tube gamma, white point and phosphor
   colors, including Japanese TVs (NTSC-J, 9300 K).
 - Optional HDR output for DirectX 11 and 12 SDR games and video players on an HDR screen, so the mask and scanlines don't
   darken the picture. Windows HDR turns on and off by itself.
@@ -39,7 +39,8 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
 - Optional filter for full-screen video in browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player). Video
   with copy protection, such as Netflix, stays unfiltered.
-- Hotkeys in game: Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it.
+- Find: counts the lines a running game draws, so you know which resolution to pick.
+- Hotkeys in game: Ctrl+F5 opens the settings over the game. Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it. All of them can be changed.
 - Stretch to 4:3, for emulators that draw DOS and console games with square pixels.
 
 The [guide](docs/GUIDE.md) explains every tab.

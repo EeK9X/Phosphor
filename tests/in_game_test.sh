@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Settings over the running game (0.54), under Wine on a 4K screen at 300%.
+#  Ctrl+F5 in a filtered game opens Phosphor over it, on the CRT filter tab with that game selected; again goes back to
+#  the game, and a window that was in the tray returns there.
+#  Find reads the game's 217 lines, and "Use 217 lines" saves them for that game.
+#  Options: Backspace or Delete clears a shortcut, Esc keeps it, a changed one works in the running game at once, and
+#  Reset shortcuts brings all of them back.
+# Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
+set -uo pipefail
+cd "$(dirname "$0")/.."
+OUT=$(realpath -m "${1:-build/test/in-game}")
+VERSION=$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/version.h)
+APP=$OUT/app
+rm -rf "$OUT"
+mkdir -p "$APP/Data" "$APP/Profiles" "$OUT/game" /run/user/0 2>/dev/null
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0} WINEDEBUG=-all PHOSPHOR_TEST_NO_AUTO_CHECK=1 DISPLAY=:93
+cp dist/Phosphor-$VERSION/* "$APP/"
+cp build/win/dx11game.exe "$OUT/game/"
+x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32 || exit 1
+Xvfb :93 -screen 0 3840x2160x24 >/dev/null 2>&1 &
+XPID=$!
+trap 'kill $XPID 2>/dev/null' EXIT
+sleep 1
+wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/dev/null 2>&1
+wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
+fail=0
+check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+drive() { timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; }
+click() { drive - click $(($1 * 3)) $(($2 * 3)) >/dev/null; sleep "${3:-1}"; }   # in the layout's units
+shot() { import -window root "$OUT/$1.png" 2>/dev/null; }
+soon() { for _ in $(seq 40); do eval "$1" && return; sleep 0.5; done; return 1; }
+front() { [ "$(drive - front)" = "$1" ]; }
+logged() { grep -q "$1" "$APP/Data/phosphor.log" 2>/dev/null; }
+key() { tr -d '\r' < "$APP/Data/phosphor.ini" | sed -n "/^\[hotkeys\]/,/^\[/s/^$1 *= *//p" | sed 's/ *;.*//'; }
+printf 'mode=portable\r\nbackup=\r\n' > "$APP/Data/install.ini"
+printf '[app]\r\noled_care=0\r\n[default]\r\nsource_lines=240\r\n' > "$APP/Data/phosphor.ini"
+printf '[profile]\r\nsource_lines=240\r\n' > "$APP/Profiles/dx11game.exe.ini"
+printf '1\tZ:%s\tTest game\r\n' "$(tr / '\\' <<< "$OUT/game/dx11game.exe")" > "$APP/Data/games.txt"
+(cd "$APP" && wine Phosphor.exe >/dev/null 2>&1 &)
+drive - size
+(cd "$OUT/game" && wine dx11game.exe --frames 1000000 --dither 217 --load "Z:$(tr / '\\' <<< "$APP/phosphor_dx.dll")" --load-at 2 >/dev/null 2>&1 &)
+soon "logged 'swap chain .* ready'" || { cat "$APP/Data/phosphor.log"; shot no-game; }
+sleep 3
+click 250 22                                   # Options: another tab, so the shortcut has to change it
+
+# ---- the shortcut
+game() { drive - focus dx11game >/dev/null; soon "front dx11game"; }
+game
+F5=116 F7=118
+drive - ctrl $F5
+check "Ctrl+F5 in the game brings Phosphor to the front" "soon 'front PhosphorMainWindow'"
+sleep 2; shot 1-opened
+click 642 193 0.2                              # Find, beside Resolution
+drive Phosphor expect "This game draws 217 lines" 0 > "$OUT/find.txt"   # waits 15 s
+shot 2-find
+check "Find names the game's lines" "grep -q 'text: This game draws 217 lines' '$OUT/find.txt'"
+drive Phosphor button 445 >/dev/null
+check "Use 217 lines saves them for this game" "soon \"grep -q 'source_lines=217' '$APP/Profiles/dx11game.exe.ini'\""
+sleep 1; shot 3-used
+drive - ctrl $F5
+check "Ctrl+F5 again goes back to the game" "soon 'front dx11game'"
+check "and Phosphor stays open behind it" "drive - visible | grep -q 'main visible'"
+drive - close >/dev/null; soon "drive - visible | grep -q hidden"   # to the tray
+drive - ctrl $F5
+check "Ctrl+F5 opens it from the tray too" "soon 'front PhosphorMainWindow' && drive - visible | grep -q 'main visible'"
+drive - ctrl $F5
+check "and it goes back there" "soon 'front dx11game' && drive - visible | grep -q hidden"
+
+# ---- Options
+drive - ctrl $F5; soon "front PhosphorMainWindow"
+click 250 22
+shot 4-options
+press() { drive - key PhosphorMainWindow "$1" >/dev/null; sleep 0.5; }
+box() { click 590 $((128 + 36 * $1)); }          # the shortcut's box, from 0
+box 0; press 27
+check "Esc keeps the shortcut" "[ -z '$(key settings)' ]"
+box 1; press 8                                  # Filter on/off: Backspace
+check "Backspace clears a shortcut" "soon '[ \"\$(key toggle)\" = none ]'"
+box 3; press 46                                 # Next mask: Delete
+check "Delete clears one too" "soon '[ \"\$(key mask)\" = none ]'"
+box 0; press $F7
+check "another key opens settings from now on" "soon '[ \"\$(key settings)\" = F7 ]'"
+shot 5-cleared
+game
+drive - ctrl 121 >/dev/null; sleep 1            # Ctrl+F10, cleared
+check "a cleared shortcut does nothing in the running game" "! logged 'Filter off (shortcut'"
+drive - ctrl $F5; sleep 1
+check "nor does the old one" "front dx11game"
+drive - ctrl $F7; soon "front PhosphorMainWindow"   # F7 alone is the shortcut now: Ctrl+F7 is not
+check "keys with Ctrl are another shortcut" "front dx11game"
+click 638 82
+check "Reset shortcuts brings all of them back" "soon '[ \"\$(key settings) \$(key toggle)\" = \"Ctrl+F5 Ctrl+F10\" ]'"
+exit $fail

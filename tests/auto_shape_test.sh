@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Auto picture shape (0.16): the stand-in games draw their picture with black bars above and below (an eighth of
-# the height each), and the filter must find the picture area through its black-bar probes in Direct3D 11, OpenGL and
-# Direct3D 9, without breaking the game's state. Without bars the picture must keep the whole frame.
+# the height each), and the filter must find the picture area through its black-bar probes in Direct3D 11, OpenGL,
+# Direct3D 9, 10 and 12, without breaking the game's state. Without bars the picture must keep the whole frame.
 # Stretch to 4:3 (0.43): the same bar finder, then the picture is drawn 4:3 (measured on the screen).
 # Runs under Wine on a virtual X display (Mesa's software drivers). Build first: ./build.sh windows
 set -uo pipefail
@@ -13,7 +13,7 @@ mkdir -p "$OUT"
 export WINEDEBUG=-all
 export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 export DISPLAY=:95   # every Wine process, wine reg add too, must start on the virtual display
-cp "$BIN/dx11game.exe" "$BIN/glgame.exe" "$BIN/dx9game.exe" "$BIN/phosphor_dx.dll" "$OUT/"
+cp "$BIN/dx11game.exe" "$BIN/dx12game.exe" "$BIN/glgame.exe" "$BIN/dx9game.exe" "$BIN/phosphor_dx.dll" "$OUT/"
 
 cat > "$OUT/phosphor.ini" <<INI
 [default]
@@ -54,6 +54,9 @@ found() {  # $1 exe: the log reports the picture inside the bars (1280 x 540 of 
 L="--load phosphor_dx.dll --load-at 5"
 renderer vulkan
 run d3d11-bars dx11game.exe --frames 200 --letterbox $L
+cp "$OUT/dx11game.exe" "$OUT/dx10game.exe"   # a name of its own in the log
+PHOSPHOR_TEST_D3D10_FIRST=1 run d3d10-bars dx10game.exe --api d3d10 --frames 200 --letterbox $L
+run d3d12-bars dx12game.exe --frames 200 --letterbox $L
 run gl-bars glgame.exe --frames 200 --letterbox $L
 renderer gl
 # Wine draws Direct3D 9 with OpenGL: PHOSPHOR_TEST_NO_GL keeps the module on its Direct3D 9 pass.
@@ -64,6 +67,10 @@ renderer vulkan
 
 check "Direct3D 11: picture area found inside the bars" "found dx11game.exe"
 check "Direct3D 11: filtered, state kept" "ok d3d11-bars 3 1"
+check "Direct3D 10: picture area found inside the bars" "found dx10game.exe"
+check "Direct3D 10: filtered, state kept" "ok d3d10-bars 4 1"
+check "Direct3D 12: picture area found inside the bars" "found dx12game.exe"
+check "Direct3D 12: filtered" "grep -q 'output 1 api 2' '$OUT/d3d12-bars.txt' && grep -q 'present failures 0' '$OUT/d3d12-bars.txt'"
 check "OpenGL: picture area found inside the bars" "found glgame.exe"
 check "OpenGL: filtered, state kept" "ok gl-bars 5 1"
 check "Direct3D 9: picture area found inside the bars" "found dx9game.exe"

@@ -1,8 +1,8 @@
 // Test stand-in for a Direct3D 11 or 10 game. Runs under Wine or on Windows.
 //   dx11game.exe [--api d3d11|d3d10] [--frames N | --seconds N] [--load PATH --load-at N] [--load-early] [--resize-at N]
 //                [--format unorm|srgb|bgra|rgb10|fp16] [--msaa N] [--flip] [--status-out FILE] [--hold-at N]
-//                [--minimize-at N] [--hdr10-at N] [--small] [--slow]
-// Draws color bars and a moving white box (uploaded from the CPU), presents with Present(1, 0).
+//                [--minimize-at N] [--hdr10-at N] [--small] [--slow] [--dither LINES]
+// Draws color bars (or, with --dither, dither_picture.h's picture) and a moving white box (uploaded from the CPU), presents with Present(1, 0).
 // Before each present it binds a render target, viewport and topology of its own, and checks after the present
 // that they are still bound: Phosphor must put the game's pipeline state back exactly.
 // --msaa draws into a multisampled back buffer (a clear only). --flip uses a flip-discard swap chain.
@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../src/layer/status.h"
+#include "dither_picture.h"
 #include "game_status.h"
 
 namespace {
@@ -40,8 +41,10 @@ void Fail(const char* what, HRESULT hr) {
 
 // The picture as 8-bit RGBA: bars on the top half, a white box below.
 bool g_letterbox = false, g_pillarbox = false;
+int g_dither = 0;   // --dither: lines of dither_picture.h's picture, 0: the bars
 
 std::vector<uint32_t> Picture(int frame) {
+    if (g_dither) return DitherPixels(g_width, g_height, g_dither, frame, g_format == DXGI_FORMAT_B8G8R8A8_UNORM);
     std::vector<uint32_t> px((size_t)g_width * g_height, 0xff0d0505u);
     const uint32_t bars[8] = {0xffffffffu, 0xff00ffffu, 0xffffff00u, 0xff00ff00u,
                               0xffff00ffu, 0xff0000ffu, 0xffff0000u, 0xff333333u};   // ABGR
@@ -255,6 +258,7 @@ int main(int argc, char** argv) {
         else if (k == "--slow") slow = true;   // under 20 fps on any machine
         else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--pillarbox") g_pillarbox = true;
+        else if (k == "--dither") g_dither = std::atoi(next().c_str());
         else if (k == "--msaa") g_msaa = (UINT)std::atoi(next().c_str());
         else if (k == "--format") {
             std::string f = next();

@@ -35,6 +35,11 @@ struct StatusBlock {
                             // its own HDR), kHdrAsk (it may, nothing says so), kHdrNotThisGame (its SDR format can't)
     // version 5 (0.48)
     uint32_t control;       // the control block version this module reads (control.h); 0 in older ones
+    // version 6 (0.54): the answer to "Find" (line_finder.h)
+    uint32_t findId;        // the control block's findId this answers
+    uint32_t findLines;     // 0 = can't tell
+    uint32_t findFiner;     // parts of the picture have about this many lines, 0 = none seen
+    uint32_t findBars;      // 1 = black bars above and below, the lines are the picture's between them
 };
 
 // The filter is on and has let many frames in a row through without ever drawing. The first seconds are normal: the
@@ -66,5 +71,6 @@ void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uin
                  uint32_t output, uint32_t hdr = kHdrOff);
 // Only what the shortcuts change, before the app is told to look.
 void WriteSwitches(StatusBlock* s, bool filterOn, int mask);
+void WriteFound(StatusBlock* s, uint32_t id, int lines, int finer, bool bars);
 
 }  // namespace phosphor

@@ -21,6 +21,7 @@
 #include "../../src/linux/editor.h"
 #include "check.h"
 
+#include <array>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -240,6 +241,26 @@ TEST("shortcuts from phosphor.ini; bad ones keep the default") {
     UseIni("[hotkeys]\nmask=Ctrl+F6\n");   // from before 0.43: Hold to compare doesn't take its keys
     CHECK_EQ(HotkeyName(LoadHotkeys().mask), std::string("Ctrl+F6"));
     CHECK_EQ(LoadHotkeys().compare, 0u);
+}
+
+TEST("shortcuts: Open settings is Ctrl+F5, a cleared one stays cleared, and what is saved reads back") {
+    UseIni("");
+    CHECK_EQ(HotkeyName(LoadHotkeys().settings), std::string("Ctrl+F5"));
+    UseIni("[hotkeys]\ntoggle=none\nmask=Ctrl+F5\n");
+    Hotkeys h = LoadHotkeys();
+    CHECK_EQ(h.toggle, 0u);
+    CHECK_EQ(h.settings, 0u);   // taken by a shortcut chosen before 0.54
+    h.toggle = ParseHotkey("Ctrl+Delete");
+    h.settings = ParseHotkey("Alt+Backspace");
+    h.reload = 0;
+    std::string ini = "[hotkeys]\n";
+    for (const auto& [key, value] : HotkeyValues(h)) ini += key + "=" + value + "\n";
+    UseIni(ini);
+    const Hotkeys back = LoadHotkeys();
+    CHECK(HotkeyValues(back) == HotkeyValues(h));
+    CHECK_EQ(back.toggle, h.toggle);
+    CHECK_EQ(back.settings, h.settings);
+    CHECK_EQ(back.reload, 0u);
 }
 
 TEST("shortcut names round-trip through ParseHotkey") {
@@ -1361,24 +1382,37 @@ TEST("PC monitor model: fine dot mask, RGB, 9300 K, its own shape") {
 TEST("Resolution: TV line counts, then PC modes with their own width") {
     int n = 0;
     const ResolutionChoice* c = ResolutionChoices(false, &n);
-    CHECK_EQ(n, 8);
-    CHECK_EQ(c[0].lines, 224);
-    CHECK(!c[3].pc);
-    CHECK(c[4].pc);
+    CHECK_EQ(n, 12);
+    CHECK_EQ(c[0].lines, 144);   // Game Boy (0.54)
+    CHECK_EQ(c[1].lines, 224);
+    CHECK(!c[7].pc);
+    CHECK(c[8].pc);
     Settings s;
-    ApplyResolution(s, false, 4);   // VGA 320 x 200: drawn twice, 400 lines of 320 pixels
+    ApplyResolution(s, false, 6);   // a console's exact dots (0.53)
+    CHECK_EQ(s.sourceLines, 224);
+    CHECK_EQ(s.sourceWidth, 320);
+    CHECK_EQ(ResolutionIndex(s, false), 6);
+    ApplyModel(s, kModelPc);
+    GameTypeBefore before;
+    ModelResolution(s, kModelPvm, before);   // a TV model leaves it alone
+    CHECK_EQ(ResolutionIndex(s, false), 6);
+    ModelResolution(s, kModelPc, before);   // PC monitor and back: the exact size returns, not 240p
+    CHECK_EQ(ResolutionIndex(s, false), 8);
+    ModelResolution(s, kModelPvm, before);
+    CHECK_EQ(ResolutionIndex(s, false), 6);
+    ApplyResolution(s, false, 8);   // VGA 320 x 200: drawn twice, 400 lines of 320 pixels
     CHECK_EQ(s.sourceLines, 400);
     CHECK_EQ(s.sourceWidth, 320);
-    CHECK_EQ(ResolutionIndex(s, false), 4);
+    CHECK_EQ(ResolutionIndex(s, false), 8);
     CHECK(ResolutionText(s, false) == L"VGA 320 \u00d7 200");
-    ApplyResolution(s, false, 6);   // 640 x 400 (PC-98): same lines as VGA, told apart by the width
-    CHECK_EQ(ResolutionIndex(s, false), 6);
-    ApplyResolution(s, false, 5);
+    ApplyResolution(s, false, 10);   // 640 x 400 (PC-98): same lines as VGA, told apart by the width
+    CHECK_EQ(ResolutionIndex(s, false), 10);
+    ApplyResolution(s, false, 9);
     CHECK_EQ(s.sourceLines, 350);
-    ApplyResolution(s, false, 7);
+    ApplyResolution(s, false, 11);
     CHECK_EQ(s.sourceLines, 200);
     CHECK_EQ(s.sourceWidth, 640);
-    ApplyResolution(s, false, 1);   // back to a TV count: the width follows the picture's shape again
+    ApplyResolution(s, false, 2);   // back to a TV count: the width follows the picture's shape again
     CHECK_EQ(s.sourceLines, 240);
     CHECK_EQ(s.sourceWidth, 0);
     ApplyResolution(s, false, 99);   // out of range: unchanged
@@ -1485,14 +1519,35 @@ TEST("480i: kept, sent to the game, reset with its page, and shown as 480p by th
     CHECK(!s.interlaced);
 }
 
+TEST("Find: using the answer sets the lines, and Shape only for black bars it would miss") {
+    Settings s;
+    s.sourceWidth = 320;
+    s.interlaced = true;
+    s.aspect = 0;
+    CHECK_EQ(FoundText(s, {217, 0, false}), std::string());
+    CHECK(FoundText(s, {217, 360, false}).find("360 lines") != std::string::npos);
+    CHECK(FoundText(s, {217, 0, true}).find("Shape changes to Auto") != std::string::npos);
+    UseFound(s, {217, 360, false});
+    CHECK_EQ(s.sourceLines, 217);
+    CHECK_EQ(s.sourceWidth, 0);
+    CHECK(!s.interlaced);
+    CHECK_EQ(s.aspect, 0);
+    UseFound(s, {240, 0, true});
+    CHECK_EQ(s.aspect, 3);
+    s.aspect = 4;   // Stretch to 4:3 finds the bars too
+    CHECK_EQ(FoundText(s, {240, 0, true}), std::string());
+    UseFound(s, {240, 0, true});
+    CHECK_EQ(s.aspect, 4);
+}
+
 TEST("Resolution: a PC mode reaches the passes with its own width") {
     Settings st = FactorySettings();
     st.aspect = 1;
-    ApplyResolution(st, false, 4);
+    ApplyResolution(st, false, 8);
     const rt::PassParams p = rt::MakeParamsFor(st, 1920, 1080, true, false);
     CHECK_EQ(p.srcH, 400u);
     CHECK_EQ(p.srcW, 320u);
-    ApplyResolution(st, false, 6);
+    ApplyResolution(st, false, 10);
     const rt::PassParams q = rt::MakeParamsFor(st, 1920, 1080, true, false);
     CHECK_EQ(q.srcW, 640u);
 }
@@ -1570,6 +1625,124 @@ TEST("real composite: read from phosphor.ini, reaches the signal pass only for c
     m.composite = 1;
     ApplyModel(m, kModelConsumer);   // CRT models leave it as it is
     CHECK_EQ(m.composite, 1);
+}
+
+// Dither blending (0.53): a made-up 256 x 224 picture with a shaded background.
+struct DotPicture {
+    int w = 256, h = 224;
+    std::vector<std::array<float, 3>> d = std::vector<std::array<float, 3>>(256 * 224);
+    std::array<float, 3>& at(int x, int y) { return d[(size_t)std::clamp(y, 0, h - 1) * w + std::clamp(x, 0, w - 1)]; }
+    DotPicture() {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) at(x, y) = {0.10f, 0.12f + 0.04f * ((x / 9 + y / 7) % 3), 0.15f + 0.001f * (float)y};
+    }
+    void Text(int x, int y) {   // one-dot letters: H M X K W E I I I #
+        static const char* const rows[7] = {"1000101000101000101001010001011110101010010100", "1000101101100101001010010001010000101010010100",
+                                            "1000101010100010001100010101010000101010111110", "1111101010100010001100010101011110101010010100",
+                                            "1000101000100010001010010101010000101010111110", "1000101000100101001001011011010000101010010100",
+                                            "1000101000101000101001010001011110101010010100"};
+        for (int r = 0; r < 7; ++r)
+            for (int c = 0; rows[r][c]; ++c)
+                if (rows[r][c] == '1') at(x + c, y + r) = {0.9f, 0.9f, 0.9f};
+    }
+    DotPicture Blended() const {
+        DotPicture o = *this;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                BlendDither([](const void* p, int px, int py, float rgb[3]) {
+                    const auto& v = const_cast<DotPicture*>((const DotPicture*)p)->at(px, py);
+                    for (int i = 0; i < 3; ++i) rgb[i] = v[i];
+                }, this, x, y, o.at(x, y).data());
+        return o;
+    }
+    // How much green steps from dot to dot across, in a part of the picture; and the part's mean.
+    double Steps(int x0, int y0, int x1, int y1) {
+        double s = 0;
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x + 1 < x1; ++x) s += std::fabs(at(x, y)[1] - at(x + 1, y)[1]);
+        return s;
+    }
+    double Mean(int x0, int y0, int x1, int y1) {
+        double s = 0;
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x) s += at(x, y)[1];
+        return s / ((x1 - x0) * (y1 - y0));
+    }
+};
+
+TEST("dither blending: checkerboards and tall dotted columns blend, edges and narrow strips too, light stays the same") {
+    DotPicture p;
+    auto fill = [&](int x0, int y0, int x1, int y1, bool columns) {
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x)
+                if ((x + (columns ? 0 : y)) & 1) p.at(x, y) = columns ? std::array<float, 3>{0.6f, 0.8f, 0.9f} : std::array<float, 3>{0, 0, 0};
+    };
+    const int parts[4][5] = {{20, 20, 80, 60, 0}, {100, 20, 140, 90, 1}, {20, 80, 23, 120, 0}, {40, 80, 46, 88, 0}};
+    for (const auto& r : parts) fill(r[0], r[1], r[2], r[3], r[4] != 0);
+    DotPicture o = p.Blended();
+    for (const auto& r : parts) {
+        const double left = o.Steps(r[0], r[1], r[2], r[3]) / p.Steps(r[0], r[1], r[2], r[3]);
+        const double light = o.Mean(r[0], r[1], r[2], r[3]) / p.Mean(r[0], r[1], r[2], r[3]);
+        if (left > 0.12 || std::fabs(light - 1) > 0.05) std::printf("  part at %d,%d: %.3f of the pattern left, light x %.3f\n", r[0], r[1], left, light);
+        CHECK(left < 0.12);
+        CHECK_NEAR(light, 1.0, 0.05);
+    }
+}
+
+TEST("dither blending: text, window borders, single dots, hatching two dots wide and plain areas stay exactly as they are") {
+    DotPicture p;
+    p.Text(10, 10);
+    p.Text(60, 40);
+    for (int y = 60; y < 200; ++y) p.at(20, y) = p.at(22, y) = {0.9f, 0.9f, 0.9f};   // a double border
+    for (int x = 20; x < 120; ++x) p.at(x, 60) = p.at(x, 62) = {0.9f, 0.9f, 0.9f};
+    for (int i = 0; i < 60; ++i) p.at(130 + i, 60 + i) = {0.9f, 0.1f, 0.1f};           // a diagonal line
+    for (int i = 0; i < 40; ++i) p.at((i * 37) % 100 + 30, (i * 53) % 120 + 70) = {1, 1, 1};   // stars
+    for (int y = 130; y < 200; ++y)
+        for (int x = 150; x < 210; ++x)
+            if (((x >> 1) + (y >> 1)) & 1) p.at(x, y) = {0, 0, 0};
+    DotPicture o = p.Blended();
+    int changed = 0;
+    for (int y = 0; y < p.h; ++y)
+        for (int x = 0; x < p.w; ++x)
+            if (o.at(x, y) != p.at(x, y) && !changed++) std::printf("  first changed dot: %d,%d\n", x, y);
+    CHECK_EQ(changed, 0);
+}
+
+TEST("dither blending: off by default, read from phosphor.ini, reaches the signal pass with any cable, models leave it") {
+    UseIni("[default]\nsource_lines=240\n");
+    CHECK(!LoadSettings("game.exe").ditherBlend);
+    UseIni("[default]\ndither_blend=1\n");
+    Settings s = LoadSettings("game.exe");
+    CHECK(s.ditherBlend);
+    CHECK(FromLive(ToLive(s)).ditherBlend);
+    s.cable = 0;
+    s.composite = 2;
+    CHECK_EQ(rt::MakeParamsFor(s, 1920, 1080, true, false).signal.composite, 4);
+    s.cable = 3;
+    CHECK_EQ(rt::MakeParamsFor(s, 1920, 1080, true, false).signal.composite, 6);
+    ApplyModel(s, kModelConsumer);
+    CHECK(s.ditherBlend);
+    Settings plain;
+    CHECK(!SamePageValues(s, plain) && WritePreset(MakePreset(s, "A", "", "", "1")).find("dither") == std::string::npos);   // the game's, not the look's
+    CopyPageValues(kPageSignal, plain, s);
+    CHECK(!s.ditherBlend);
+}
+
+TEST("dither blending: the sample picture's dotted mist changes, and only that") {
+    SampleView v;
+    v.width = 720; v.height = 360; v.pixelsPerLine = 9;
+    Settings s;
+    s.sourceLines = 240;
+    std::vector<uint32_t> a, b;
+    RenderSample(s, v, a);
+    s.ditherBlend = true;
+    RenderSample(s, v, b);
+    int inside = 0, outside = 0;
+    for (int y = 0; y < v.height; ++y)
+        for (int x = 0; x < v.width; ++x)
+            if (a[(size_t)y * v.width + x] != b[(size_t)y * v.width + x]) ++(x > v.width * 62 / 100 && y > v.height / 2 ? inside : outside);
+    CHECK(inside > 500);
+    CHECK_EQ(outside, 0);
 }
 
 // Property tests: one rule checked on many generated inputs (fixed seed, so a failure repeats). They guard what past
@@ -2279,7 +2452,8 @@ TEST("linux window: a model pick can be undone, Custom values come back, and def
     CHECK(e.CanUndo() && e.Look().decimateX);   // a PC monitor: pixel art at a PC mode
     e.PickModel(kModelArcade);
     CHECK(!e.Look().decimateX);
-    CHECK_EQ(e.Look().sourceLines, 240);
+    CHECK_EQ(e.Look().sourceLines, 480);   // the resolution from before the PC monitor (always 240 until 0.53)
+    CHECK_EQ(e.Look().sourceWidth, 0);
     e.PickModel(kModelCustom);
     CHECK_EQ(e.Look().blur, 0.77f);
     e.PickModel(kModelBvm);

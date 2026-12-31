@@ -2,6 +2,7 @@
 //   dx9game.exe [--ex] [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N] [--msaa N]
 //               [--swapchain] [--format x8r8g8b8|a8r8g8b8|r5g6b5|a2r10g10b10] [--status-out FILE] [--hold-at N]
 //               [--size W H] [--fullscreen] (exclusive full screen)
+//               [--dither LINES] (dither_picture.h's picture instead of the bars and box)
 //               [--seconds N]   (run for N seconds instead of a frame count)
 //               [--preload PATH] (load PATH at start, e.g. phosphor_layer.dll to stand in for a DXVK game)
 // Draws color bars and a moving white box with rectangle clears. Presents with IDirect3DDevice9::Present, or
@@ -21,12 +22,14 @@
 #include <string>
 
 #include "../src/layer/status.h"
+#include "dither_picture.h"
 
 namespace {
 
 int g_width = 1280, g_height = 720;
 FILE* g_out;
 bool g_letterbox = false;
+int g_dither = 0;   // --dither: lines of dither_picture.h's picture, 0: the bars
 
 void Fail(const char* what, HRESULT hr) {
     std::fprintf(g_out ? g_out : stderr, "FAIL %s hr=0x%08lx\n", what, (unsigned long)hr);
@@ -46,6 +49,13 @@ void Draw(IDirect3DDevice9* d, int frame) {
     D3DVIEWPORT9 full{0, 0, (DWORD)g_width, (DWORD)g_height, 0.0f, 1.0f};
     d->SetViewport(&full);
     d->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, D3DCOLOR_XRGB(5, 5, 13), 1.0f, 0);
+    if (g_dither) {
+        DitherPicture(g_width, g_height, g_dither, frame, [&](int x, int y, int w, int h, float r, float g, float b) {
+            Rect(d, x, y, w, h, D3DCOLOR_XRGB((int)(r * 255 + 0.5f), (int)(g * 255 + 0.5f), (int)(b * 255 + 0.5f)));
+        });
+        d->EndScene();
+        return;
+    }
     const D3DCOLOR bars[8] = {D3DCOLOR_XRGB(255, 255, 255), D3DCOLOR_XRGB(255, 255, 0), D3DCOLOR_XRGB(0, 255, 255),
                               D3DCOLOR_XRGB(0, 255, 0),     D3DCOLOR_XRGB(255, 0, 255), D3DCOLOR_XRGB(255, 0, 0),
                               D3DCOLOR_XRGB(0, 0, 255),     D3DCOLOR_XRGB(51, 51, 51)};
@@ -143,6 +153,7 @@ int main(int argc, char** argv) {
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
         if (k == "--frames") frames = std::atoi(next().c_str());
         else if (k == "--letterbox") g_letterbox = true;
+        else if (k == "--dither") g_dither = std::atoi(next().c_str());
         else if (k == "--load") load = next();
         else if (k == "--load-at") loadAt = std::atoi(next().c_str());
         else if (k == "--resize-at") resizeAt = std::atoi(next().c_str());

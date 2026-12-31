@@ -289,18 +289,7 @@ private:
 
     // Reads finished probes (never waits) and starts a new one from the frame copy.
     void RunProbe() {
-        const bool isFloat = format_ == DXGI_FORMAT_R16G16B16A16_FLOAT;
-        const size_t pixel = isFloat ? 8 : 4;
-        auto level = [&](const uint8_t* px) {
-            if (isFloat) {
-                uint16_t h[3];
-                std::memcpy(h, px, sizeof(h));
-                return rt::LevelFloat(h);
-            }
-            uint32_t v;
-            std::memcpy(&v, px, 4);
-            return format_ == DXGI_FORMAT_R10G10B10A2_UNORM ? rt::Level10(v) : rt::Level8(px);
-        };
+        const size_t pixel = PixelBytes(format_);
         for (auto& p : probes_) {
             if (!p.issued) continue;
             D3D11_MAPPED_SUBRESOURCE mc{}, mr{};
@@ -314,13 +303,13 @@ private:
             for (UINT y = 0; y < height_; ++y) {
                 const uint8_t* line = (const uint8_t*)mc.pData + (size_t)y * mc.RowPitch;
                 for (UINT i = 0; i < rt::kProbeLines; ++i) {
-                    probeCols_[(size_t)i * height_ + y] = level(line + i * pixel);
+                    probeCols_[(size_t)i * height_ + y] = PixelLevel(format_, line + i * pixel);
                 }
             }
             for (UINT i = 0; i < rt::kProbeLines; ++i) {
                 const uint8_t* line = (const uint8_t*)mr.pData + (size_t)i * mr.RowPitch;
                 for (UINT x = 0; x < width_; ++x) {
-                    probeRows_[(size_t)i * width_ + x] = level(line + x * pixel);
+                    probeRows_[(size_t)i * width_ + x] = PixelLevel(format_, line + x * pixel);
                 }
             }
             ctx_->Unmap(p.rows, 0);
@@ -349,7 +338,7 @@ private:
             }
         }
         for (UINT i = 0; i < rt::kProbeLines; ++i) {
-            const UINT x = rt::ProbePos(i, width_), y = rt::ProbePos(i, height_);
+            const UINT x = rt::ProbeAt(i, width_), y = rt::ProbeAt(i, height_);
             D3D11_BOX col{x, 0, 0, x + 1, height_, 1};
             ctx_->CopySubresourceRegion(p.cols, 0, i, 0, 0, copy_, 0, &col);
             D3D11_BOX row{0, y, 0, width_, y + 1, 1};

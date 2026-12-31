@@ -16,7 +16,7 @@ namespace phosphor {
 
 void InitStatus(StatusBlock* s, uint32_t api) {
     s->magic = 0x534F4850;
-    s->version = 5;
+    s->version = 6;
     s->control = kControlVersion;
     s->api = api;
 #ifdef _WIN32
@@ -85,6 +85,16 @@ void WriteSwitches(StatusBlock* s, bool filterOn, int mask) {
     Bump(s);
     s->filterOn = filterOn ? 1u : 0u;
     s->mask = mask;
+    Bump(s);
+}
+
+void WriteFound(StatusBlock* s, uint32_t id, int lines, int finer, bool bars) {
+    if (!s) return;
+    Bump(s);
+    s->findId = id;
+    s->findLines = (uint32_t)lines;
+    s->findFiner = (uint32_t)finer;
+    s->findBars = bars ? 1u : 0u;
     Bump(s);
 }
 

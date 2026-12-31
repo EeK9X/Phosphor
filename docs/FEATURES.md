@@ -14,11 +14,12 @@ real Windows PC can show. Add a row with every new feature.
 | Text size, window size, fits at 4K/300% | textsize_test, text_fit_test | Other DPI and monitor mixes |
 | Games tab: finds the game in front, Your games, Not a game list | Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
 | Filter in Vulkan games (layer) | vkcube_test | Real games, anti-cheat |
-| Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test; on Windows games_test.ps1 (the whole app with Direct3D 9 to 12 games) | Real games and drivers; OpenGL and Vulkan on Windows, because GitHub's Windows machines have no driver for them |
+| Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test; on Windows games_test.ps1 (the whole app with Direct3D 9 to 12 games) and dither_test.ps1 (every API, with a software driver for OpenGL and Vulkan) | Real games and drivers |
 | Linux version: launcher, filter in native, Wine and OpenGL (Zink) games, shortcuts, anti-cheat | linux_test, Unit | Steam, Proton, gamescope, real graphics cards |
 | Quit turns the filter off; games started before the app; Ctrl+F10 and hold to compare (Ctrl+F6) | quit_test | |
 | Linux settings window: games, CRT settings, presets, shortcuts, themes, text sizes, update check, uninstall | linux_window_test, Unit | GNOME, KDE and Steam Deck desktops, the file pickers |
 | CRT look: models, mask, scanlines, signal, color | Unit (golden model pictures in `tests/golden/`; soft stripes: light kept, never past white, grille only), truer_crt_test, model_preview_test, sm3check, soft_stripes_test | How it looks to the eye |
+| Find beside Resolution, Open settings (Ctrl+F5), clearing shortcuts | find_test, in_game_test, linux_test; on Windows dither_test.ps1 (Find in every API); Unit | Real games, games in exclusive fullscreen |
 | PC monitor model and Resolution list | pc_monitor_test, Unit | |
 | Tube and bezel: curve, bezel color, picture size | bezel_test (measured pixels), Unit | OLED black level |
 | Presets and the preset library | presets_test, preset_library_test, Unit | GitHub itself (the test uses a local stand-in) |
@@ -28,7 +29,8 @@ real Windows PC can show. Add a row with every new feature.
 | Video players, Videos tab, Auto shape, Stretch to 4:3 | videos_test, auto_shape_test, Unit (bar finder) | Real players and videos |
 | Export look for mpv | mpv_test | |
 | Update check, channels | update_test | GitHub itself |
-| Real composite | composite_test | |
+| Real composite | composite_test (Direct3D 11 and 9), dx9_32bit_test (the Direct3D 9 shaders agree with the others); on Windows, dither_test.ps1 in every graphics API | |
+| Dither blending and the consoles' exact sizes | dither_test and, on Windows, dither_test.ps1 (measured pixels in stand-in games of every graphics API), Unit | Real games in an emulator |
 | HDR output, Windows HDR switching | hdr_output_test, windows_hdr_test (a stand-in for the screen), Unit | An HDR screen; Windows' own HDR switch (Wine has no display settings) |
 | HDR games (Experimental): HDR10 and scRGB in DirectX 11 and 12 | hdr_game_test (stand-in games, patches of known brightness), tests/windows/hdr_game_test.ps1 (a game that turns HDR10 on itself), Unit | An HDR screen, real HDR games |
 | 480i (Experimental) | interlace_test (measured fields, a stand-in game, the Resolution list), dx9_32bit_test (both shader versions agree), Unit | How it looks in motion on a real screen; Vulkan games |

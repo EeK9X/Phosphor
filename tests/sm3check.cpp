@@ -1,4 +1,4 @@
-// Checks that the hand-written Direct3D 9 shaders (src/shaders/signal_sm3.hlsl, crt_sm3.hlsl) draw the same picture as
+// Checks that the hand-written Direct3D 9 shaders (src/shaders/grid_sm3.hlsl, signal_sm3.hlsl, crt_sm3.hlsl) draw the same picture as
 // signal.frag and crt.frag. All are compiled at shader model 4.0 and run with Direct3D 11 on the same test picture, for
 // several settings: the signal textures must match closely, and the finished pictures to within a couple of 8-bit steps. Runs under Wine or on Windows.
 //   sm3check.exe [--save-prefix PATH]   (saves each pair as raw RGBA when given)
@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include <d3d11shader.h>
 
 #include <algorithm>
 #include <cmath>
@@ -18,8 +19,11 @@
 #include <string>
 #include <vector>
 
+#include "../src/dx/signal_taps.h"
 #include "crt_ps30_hlsl.h"
 #include "crt_ps40_hlsl.h"
+#include "dither_picture.h"
+#include "grid_ps30_hlsl.h"
 #include "signal_ps30_hlsl.h"
 #include "signal_ps40_hlsl.h"
 
@@ -83,10 +87,14 @@ struct Case {
     int dither = 0;       // dither the encoded output
     int focus = 0;        // corner focus, percent
     int field = 0;        // 480i: 1 or 2
+    int composite = 0;    // real composite: the console timing, 1 to 3
+    int blend = 0;        // dither blending, on dither_picture.h's picture (256 dots across)
+    int width = 0;        // dots across; 0: from the shape
 };
 
 ID3D11Device* gDev;
 ID3D11DeviceContext* gCtx;
+ID3D11SamplerState* gPoint;   // the grid textures are read dot by dot
 
 ID3DBlob* Compile(const std::string& src, const char* target, const D3D_SHADER_MACRO* defines) {
     ID3DBlob* code = nullptr;
@@ -113,11 +121,37 @@ void CompileSm3(const char* name, const char* pass, const std::string& src, cons
     ID3DBlob* code = nullptr;
     ID3DBlob* errors = nullptr;
     const ULONGLONG start = GetTickCount64();
-    const HRESULT hr = D3DCompile(src.data(), src.size(), "shader", own.data(), nullptr, "main", "ps_3_0", 0, 0, &code, &errors);
-    std::printf("ps_3_0 %s: %s, %s pass, %d ms\n", SUCCEEDED(hr) ? "ok" : "refused", name, pass, (int)(GetTickCount64() - start));
+    const HRESULT hr = D3DCompile(src.data(), src.size(), "shader", own.data(), nullptr, "main", "ps_3_0",
+                                  D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+    const int ms = (int)(GetTickCount64() - start);
+    int slots = 0;
+    ID3DBlob* text = nullptr;
+    if (code && SUCCEEDED(D3DDisassemble(code->GetBufferPointer(), code->GetBufferSize(), 0, nullptr, &text)) && text) {
+        const std::string all((const char*)text->GetBufferPointer(), text->GetBufferSize());
+        const size_t at = all.find("// approximately ");
+        if (at != std::string::npos) slots = std::atoi(all.c_str() + at + 17);
+        text->Release();
+    }
+    std::printf("ps_3_0 %s: %s, %s pass, %d ms, %d instruction slots\n", FAILED(hr) ? "refused" : "ok", name,
+                pass, ms, slots);
     if (FAILED(hr) && errors) std::printf("  %.*s\n", (int)errors->GetBufferSize(), (const char*)errors->GetBufferPointer());
     if (code) code->Release();
     if (errors) errors->Release();
+}
+
+// The slot a texture of a grid pass has in shader model 4.0, where each compiler numbers them its own way.
+UINT TextureSlot(ID3DBlob* code, const char* name) {
+    ID3D11ShaderReflection* info = nullptr;
+    D3D11_SHADER_DESC desc{};
+    if (FAILED(D3DReflect(code->GetBufferPointer(), code->GetBufferSize(), IID_ID3D11ShaderReflection, (void**)&info))) std::exit(2);
+    info->GetDesc(&desc);
+    for (UINT i = 0; i < desc.BoundResources; ++i) {
+        D3D11_SHADER_INPUT_BIND_DESC b{};
+        info->GetResourceBindingDesc(i, &b);
+        if (b.Type == D3D_SIT_TEXTURE && std::string(b.Name).find(name) != std::string::npos) return b.BindPoint;
+    }
+    std::printf("FAIL no texture %s in the grid pass\n", name);
+    std::exit(2);
 }
 
 // The stand-in games' picture: color bars on the top half, a white box below, with a fine checker in the box's
@@ -133,9 +167,27 @@ std::vector<uint32_t> Picture() {
     return px;
 }
 
+ID3D11ShaderResourceView* Texture(const void* pixels, int w, int h, int pixelBytes) {
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = w;
+    td.Height = h;
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = pixelBytes == 16 ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{pixels, (UINT)(w * pixelBytes), 0};
+    ID3D11Texture2D* tex = nullptr;
+    ID3D11ShaderResourceView* srv = nullptr;
+    gDev->CreateTexture2D(&td, &init, &tex);
+    gDev->CreateShaderResourceView(tex, nullptr, &srv);
+    tex->Release();
+    return srv;
+}
+
 // Draws ps into a new w x h texture (viewport vw x vh) and returns it; with readSrv, also an SRV on it (and the texture
 // stays alive for that SRV). pixelBytes: 4 (RGBA8) or 16 (RGBA32F).
-std::vector<uint8_t> Run(ID3D11PixelShader* ps, ID3D11VertexShader* vs, ID3D11ShaderResourceView* srv,
+std::vector<uint8_t> Run(ID3D11PixelShader* ps, ID3D11VertexShader* vs, const std::vector<ID3D11ShaderResourceView*>& srvs,
                          ID3D11SamplerState* sampler, const void* params, UINT paramBytes, int w, int h, int vw, int vh,
                          int pixelBytes, ID3D11ShaderResourceView** readSrv = nullptr) {
     D3D11_TEXTURE2D_DESC td{};
@@ -160,8 +212,8 @@ std::vector<uint8_t> Run(ID3D11PixelShader* ps, ID3D11VertexShader* vs, ID3D11Sh
     ID3D11Buffer* cb = nullptr;
     gDev->CreateBuffer(&bd, &init, &cb);
 
-    ID3D11ShaderResourceView* none = nullptr;
-    gCtx->PSSetShaderResources(0, 1, &none);
+    ID3D11ShaderResourceView* const none[4] = {};
+    gCtx->PSSetShaderResources(0, 4, none);
     gCtx->OMSetRenderTargets(1, &rtv, nullptr);
     const float clear[4] = {0, 0, 0, 1};
     gCtx->ClearRenderTargetView(rtv, clear);
@@ -170,8 +222,9 @@ std::vector<uint8_t> Run(ID3D11PixelShader* ps, ID3D11VertexShader* vs, ID3D11Sh
     gCtx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     gCtx->VSSetShader(vs, nullptr, 0);
     gCtx->PSSetShader(ps, nullptr, 0);
-    gCtx->PSSetShaderResources(0, 1, &srv);
-    gCtx->PSSetSamplers(0, 1, &sampler);
+    ID3D11SamplerState* const samplers[4] = {sampler, gPoint, gPoint, gPoint};   // as d3d9.cpp sets them
+    gCtx->PSSetShaderResources(0, (UINT)srvs.size(), srvs.data());
+    gCtx->PSSetSamplers(0, 4, samplers);
     gCtx->PSSetConstantBuffers(0, 1, &cb);
     gCtx->Draw(3, 0);
 
@@ -220,26 +273,22 @@ int main(int argc, char** argv) {
     gDev->CreatePixelShader(refSignalCode->GetBufferPointer(), refSignalCode->GetBufferSize(), nullptr, &refSignal);
 
     // The picture as an sRGB-encoded UNORM texture, as the passes see a game's 8-bit back buffer.
-    std::vector<uint32_t> pic = Picture();
-    D3D11_TEXTURE2D_DESC td{};
-    td.Width = W;
-    td.Height = H;
-    td.MipLevels = 1;
-    td.ArraySize = 1;
-    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    td.SampleDesc.Count = 1;
-    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    D3D11_SUBRESOURCE_DATA init{pic.data(), W * 4, 0};
-    ID3D11Texture2D* tex = nullptr;
-    gDev->CreateTexture2D(&td, &init, &tex);
-    ID3D11ShaderResourceView* srv = nullptr;
-    gDev->CreateShaderResourceView(tex, nullptr, &srv);
+    ID3D11ShaderResourceView* barsSrv = Texture(Picture().data(), W, H, 4);
+    ID3D11ShaderResourceView* ditherSrv = Texture(DitherPixels(W, H, 240, 5, false).data(), W, H, 4);
+    // The same for a vertical game: dots across run down the screen.
+    const std::vector<uint32_t> upright = DitherPixels(H, W, 320, 5, false);
+    std::vector<uint32_t> turned((size_t)W * H);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) turned[(size_t)y * W + x] = upright[(size_t)x * H + y];
+    ID3D11ShaderResourceView* turnedSrv = Texture(turned.data(), W, H, 4);
     D3D11_SAMPLER_DESC sd{};
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     sd.MaxLOD = D3D11_FLOAT32_MAX;
     ID3D11SamplerState* sampler = nullptr;
     gDev->CreateSamplerState(&sd, &sampler);
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+    gDev->CreateSamplerState(&sd, &gPoint);
 
     const Case cases[] = {
         {"RGB, line average, blur, aperture grille", 240, false, 0, 0.0f, 2.2f, 1, 1, 1, 3, 0.5f, 0.0f, 0.2f, 0.0f, 1.0f, 1.0f, 0},
@@ -265,6 +314,15 @@ int main(int argc, char** argv) {
         {"480i, first field, composite, curve", 240, false, 3, 0.0f, 2.4f, 1, 1, 1, 3, 0.5f, 0.3f, 0.1f, 0.1f, 1.0f, 1.1f, 0, 0.4f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 0, 1},
         {"480i, second field, 4:3, scanlines at 60 %, bezel, glow", 240, true, 0, 0.0f, 2.4f, 1, 1, 2, 4, 0.5f, 0.3f, 0.0f, 0.1f, 0.6f, 1.1f, 0, 0.0f, 0, 0.0f, 1, 0, 0.0f, 0, 0, 0, 0, 2},
         {"vertical game, slot mask in highlights, curve, bezel", 480, false, 3, 0.0f, 2.4f, 1, 1, 2, 4, 0.7f, 0.6f, 0.1f, 0.0f, 1.0f, 1.2f, 0, 0.5f, 0, 0.0f, 1, 0, 0.0f, 0, 1, 0},
+        // 0.53 real composite, one for each timing and number of dots per carrier cycle.
+        {"real composite, NES timing, ringing", 240, true, 3, 0.4f, 2.4f, 1, 1, 1, 3, 0.5f, 0.3f, 0.1f, 0.0f, 1.0f, 1.1f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 0, 0, 2, 0, 256},
+        {"real composite, Mega Drive timing", 240, true, 3, 0.0f, 2.4f, 1, 1, 1, 3, 0.5f, 0.3f, 0.1f, 0.0f, 1.0f, 1.1f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 0, 0, 3, 0, 320},
+        {"real composite over RF, 640 dots, 480i", 240, false, 4, 0.2f, 2.4f, 1, 1, 1, 3, 0.5f, 0.3f, 0.1f, 0.0f, 1.0f, 1.1f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 0, 1, 1, 0, 640},
+        // 0.53 dither blending, alone, through a cable, in hardware sRGB and for a vertical game.
+        {"dither blending", 240, false, 0, 0.0f, 2.2f, 1, 1, 0, 3, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 0, 0, 0, 1, 256},
+        {"dither blending, real composite, limited range", 240, false, 3, 0.2f, 2.4f, 1, 1, 1, 3, 0.5f, 0.3f, 0.1f, 0.0f, 1.0f, 1.1f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 1, 0, 0, 0, 0, 2, 1, 256},
+        {"dither blending, S-Video, sRGB in hardware", 240, false, 2, 0.0f, 2.4f, 0, 0, 0, 3, 0.0f, 0.0f, 0.1f, 0.0f, 1.0f, 1.0f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 0, 0, 0, 1, 256},
+        {"dither blending, vertical game", 320, false, 0, 0.0f, 2.2f, 1, 1, 0, 3, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 0, 1, 0, 0, 0, 0, 1, 256},
     };
     const float samplesPerLine[5][2] = {{0, 0}, {600, 300}, {440, 140}, {300, 110}, {240, 80}};
     int failures = 0;
@@ -295,7 +353,7 @@ int main(int argc, char** argv) {
         sp.inW = Wt;
         sp.inH = Ht;
         sp.srcH = (float)c.lines;
-        sp.srcW = (float)(int)(c.lines * frameW / Ht + 0.5);
+        sp.srcW = c.width ? (float)c.width : (float)(int)(c.lines * frameW / Ht + 0.5);
         if (c.cable) {
             sp.cable[0] = 0.45f * sp.srcW / samplesPerLine[c.cable][0];
             sp.cable[1] = 0.45f * sp.srcW / samplesPerLine[c.cable][1];
@@ -310,14 +368,25 @@ int main(int argc, char** argv) {
         sp.black = c.black;
         sp.limited = c.limited;
         sp.transpose = c.tate | c.field << 1;
+        sp.composite = c.composite | c.blend << 2;
+        ID3D11ShaderResourceView* srv = !c.blend ? barsSrv : c.tate ? turnedSrv : ditherSrv;
         const int srcW = (int)sp.srcW, srcH = (int)sp.srcH;
-        // The Direct3D 9 version of the same constants (d3d9.cpp): c0..c5 as above, c6.x the frame.
-        float sc[28];
-        std::memcpy(sc, &sp, 24 * sizeof(float));
-        sc[24] = (float)(sp.frame % 1024);
-        sc[25] = c.black;
-        sc[26] = c.field == 2 ? 0.5f : 0.0f;
-        sc[27] = c.field ? 0.5f : 1.0f;
+        // The Direct3D 9 version of the same constants (d3d9.cpp): the grid passes' and the signal pass's.
+        const float gc[12] = {sp.inRect[0], sp.inRect[1], sp.inRect[2], sp.inRect[3], sp.srcW, sp.srcH,
+                        c.field == 2 ? 0.5f : 0.0f, c.field ? 0.5f : 1.0f, 1.0f / sp.srcW, 1.0f / sp.srcH, 1e8f};
+        float sc[5][4] = {}, taps[phosphor::dx::kTapRegs][4] = {};
+        std::memcpy(sc, &sp, 12 * sizeof(float));
+        sc[3][0] = 1.0f / sp.srcW;
+        sc[3][1] = 1.0f / sp.srcH;
+        sc[3][2] = (float)(sp.frame % 1024);
+        sc[3][3] = c.black;
+        sc[4][0] = sp.srcW;
+        sc[4][1] = sp.srcH;
+        sc[4][2] = sp.cable[2];
+        sc[4][3] = sp.cable[3];
+        phosphor::dx::SignalTaps(sp, taps);
+        std::vector<float> signalRegs(&sc[0][0], &sc[0][0] + 20);
+        signalRegs.insert(signalRegs.end(), &taps[0][0], &taps[0][0] + sizeof(taps) / sizeof(float));
 
         CrtParams cp{};
         cp.outRect[0] = (float)picX;
@@ -359,19 +428,19 @@ int main(int argc, char** argv) {
                               -0.284496736f, 0.254829592f, c.field ? 0.5f * c.field - 0.75f : 0.0f, 5040.0f,
                               cp.bezelSize, cp.bezelReflect, cp.bezelGlow, cp.ditherStep};
 
-        // The variants d3d9.cpp would pick (SignalKey / CrtKey).
-        const double cellPx = sp.inRect[2] * Wt / sp.srcW, linePx = (double)Ht / sp.srcH * (c.field ? 0.5 : 1.0);
-        const float sy = sp.cable[0], sch = sp.cable[1], sr = sp.row1[3] > 0.0f ? std::max(1.0f, sy * 1.5f) : 0.0f;
-        const int radius = (int)std::min(6.0, std::ceil(2.5 * std::max({sy, sch, sr})));
-        char sd[8][8], cd[15][8];
-        std::snprintf(sd[0], 8, "%d", c.srgb);
-        std::snprintf(sd[1], 8, "%d", cellPx > 2.0 ? 2 : 1);
-        std::snprintf(sd[2], 8, "%d", c.lineAverage && linePx > 2.0 ? 2 : 1);
-        std::snprintf(sd[3], 8, "%d", radius);
-        std::snprintf(sd[4], 8, "%d", c.ringing > 0.0f ? 1 : 0);
-        std::snprintf(sd[5], 8, "%d", c.cable == 4 ? 1 : 0);
-        std::snprintf(sd[6], 8, "%d", c.limited);
-        std::snprintf(sd[7], 8, "%d", c.tate);
+        // The variants d3d9.cpp would pick (GridKey / SignalKey / CrtKey).
+        const float cellPx = sp.inRect[2] * Wt / sp.srcW, linePx = (double)Ht / sp.srcH * (c.field ? 0.5 : 1.0);
+        const auto perCell = [](double px) { return std::clamp((int)std::ceil((float)px * 0.5f), 1, 4); };
+        char gd[7][8], sd[3][8], cd[15][8];
+        std::snprintf(gd[0], 8, "%d", c.srgb);
+        std::snprintf(gd[1], 8, "%d", c.tate);
+        std::snprintf(gd[2], 8, "%d", perCell(cellPx));
+        std::snprintf(gd[3], 8, "%d", c.lineAverage ? perCell(linePx) : 1);
+        std::snprintf(gd[4], 8, "%d", c.limited);
+        std::snprintf(gd[5], 8, "%d", c.blend);
+        std::snprintf(sd[0], 8, "%d", phosphor::dx::SignalReach(sp));
+        std::snprintf(sd[1], 8, "%d", c.composite ? 1 : 0);
+        std::snprintf(sd[2], 8, "%d", c.cable == 4 ? 1 : 0);
         std::snprintf(cd[0], 8, "%d", c.srgb);
         std::snprintf(cd[1], 8, "%d", 1);   // SPOT: the app always asks for the horizontal spot first
         std::snprintf(cd[2], 8, "%d", c.decimate);
@@ -387,9 +456,12 @@ int main(int argc, char** argv) {
         std::snprintf(cd[12], 8, "%d", c.dither && c.srgb ? 1 : 0);
         std::snprintf(cd[13], 8, "%d", (c.maskSize & 32) && c.mask == 1 && c.maskStrength > 0.0f ? 1 : 0);
         std::snprintf(cd[14], 8, "%d", c.focus ? 1 : 0);
+        const D3D_SHADER_MACRO gdefs[] = {
+            {"DECODE", gd[0]}, {"TATE", gd[1]}, {"NX", gd[2]}, {"NY", gd[3]}, {"LIMITED", gd[4]}, {"BLEND", gd[5]},
+            {"PASS", gd[6]}, {"PIXEL_OUT", "SV_Target"}, {nullptr, nullptr},
+        };
         const D3D_SHADER_MACRO sdefs[] = {
-            {"DECODE", sd[0]}, {"NX", sd[1]}, {"NY", sd[2]}, {"RADIUS", sd[3]}, {"RING", sd[4]}, {"GHOST", sd[5]},
-            {"LIMITED", sd[6]}, {"TATE", sd[7]}, {"PIXEL_OUT", "SV_Target"}, {nullptr, nullptr},
+            {"REACH", sd[0]}, {"COMPOSITE", sd[1]}, {"GHOST", sd[2]}, {"PIXEL_OUT", "SV_Target"}, {nullptr, nullptr},
         };
         const D3D_SHADER_MACRO cdefs[] = {
             {"ENCODE", cd[0]},     {"SPOT", cd[1]},  {"DECIMATE_X", cd[2]},          {"GLOW", cd[3]},
@@ -408,10 +480,39 @@ int main(int argc, char** argv) {
         gDev->CreatePixelShader(cCode->GetBufferPointer(), cCode->GetBufferSize(), nullptr, &cPs);
 
         // Pass 1 both ways, into float textures (the game uses 16-bit float; 32-bit here so the comparison is exact).
+        // The grid passes: dots, squares, columns (dither blending only), then the cells.
+        std::vector<ID3D11ShaderResourceView*> grids{srv};
+        const char* const passNames[4] = {"dots", "squares", "columns", "cells"};
+        for (int pass = c.blend ? 0 : 3; pass < 4; ++pass) {
+            std::snprintf(gd[6], 8, "%d", pass);
+            CompileSm3(c.name, passNames[pass], grid_ps30_hlsl, gdefs);
+            ID3DBlob* gCode = Compile(grid_ps30_hlsl, "ps_4_0", gdefs);
+            ID3D11PixelShader* gPs = nullptr;   // kept, as sPs and cPs below
+            gDev->CreatePixelShader(gCode->GetBufferPointer(), gCode->GetBufferSize(), nullptr, &gPs);
+            const bool perSide = pass == 1 || pass == 2;
+            std::vector<ID3D11ShaderResourceView*> from{perSide ? grids[1] : srv};
+            if (pass == 3 && c.blend) {
+                const char* const names[4] = {"uImage", "uDots", "uSquares", "uColumns"};
+                from.resize(4);
+                for (int k = 0; k < 4; ++k) from[TextureSlot(gCode, names[k])] = grids[k];
+            }
+            gCode->Release();
+            std::vector<uint8_t> all;
+            for (int k = 0; k < (perSide ? 4 : 1); ++k) {   // the game draws a color channel each
+                const float way = k & 1 ? 1.0f : -1.0f;
+                const float steps[16] = {gc[8], gc[9], gc[10], 0.0f, k < 2 ? -gc[8] : gc[8], 0.0f, 0.0f, 0.0f,
+                                         0.0f, way * gc[9], 0.0f, 0.0f, way * gc[8], 0.0f, 0.0f, 0.0f};
+                std::vector<uint8_t> one = Run(gPs, vs, from, perSide ? gPoint : sampler, perSide ? steps : gc, perSide ? sizeof(steps) : sizeof(gc), srcW, srcH, srcW, srcH, 16);
+                if (!k) all = one;
+                else
+                    for (size_t o = 0; o < all.size(); o += 16) std::memcpy(&all[o + 4 * k], &one[o + 4 * k], 4);
+            }
+            grids.push_back(Texture(all.data(), srcW, srcH, 16));
+        }
         ID3D11ShaderResourceView* sigRef = nullptr;
         ID3D11ShaderResourceView* sigSm3 = nullptr;
-        const std::vector<uint8_t> s1 = Run(refSignal, vs, srv, sampler, &sp, sizeof(sp), TexW, TexH, srcW, srcH, 16, &sigRef);
-        const std::vector<uint8_t> s2 = Run(sPs, vs, srv, sampler, sc, sizeof(sc), TexW, TexH, srcW, srcH, 16, &sigSm3);
+        const std::vector<uint8_t> s1 = Run(refSignal, vs, {srv}, sampler, &sp, sizeof(sp), TexW, TexH, srcW, srcH, 16, &sigRef);
+        const std::vector<uint8_t> s2 = Run(sPs, vs, {grids.back()}, gPoint, signalRegs.data(), (UINT)(signalRegs.size() * 4), TexW, TexH, srcW, srcH, 16, &sigSm3);
         float sigMax = 0.0f;   // largest difference, relative where the light is above 1
         for (int y = 0; y < srcH; ++y)
             for (int x = 0; x < srcW; ++x)
@@ -423,8 +524,8 @@ int main(int argc, char** argv) {
                     sigMax = std::max(sigMax, std::fabs(a - b) / std::max(1.0f, std::fabs(a)));   // relative above 1
                 }
         // Pass 2 both ways, each from its own signal texture.
-        const std::vector<uint8_t> a = Run(ref, vs, sigRef, sampler, &cp, sizeof(cp), W, H, W, H, 4);
-        const std::vector<uint8_t> b = Run(cPs, vs, sigSm3, sampler, cc, sizeof(cc), W, H, W, H, 4);
+        const std::vector<uint8_t> a = Run(ref, vs, {sigRef}, sampler, &cp, sizeof(cp), W, H, W, H, 4);
+        const std::vector<uint8_t> b = Run(cPs, vs, {sigSm3}, sampler, cc, sizeof(cc), W, H, W, H, 4);
         int maxDiff = 0;
         double sum = 0;
         size_t over = 0;
@@ -458,6 +559,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        for (size_t k = 1; k < grids.size(); ++k) grids[k]->Release();
         sigRef->Release();
         sigSm3->Release();
         // sPs and cPs are kept: Wine finds its compiled pipelines by the shader's handle, and a new shader that got a
@@ -465,5 +567,6 @@ int main(int argc, char** argv) {
         sCode->Release();
         cCode->Release();
     }
+    std::printf("checked all %d cases\n", (int)(sizeof(cases) / sizeof(cases[0])));
     return failures ? 1 : 0;
 }

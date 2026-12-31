@@ -408,7 +408,7 @@ void RunProbe(Target* t, int w, int h) {
     }
     gl.PixelStorei(GL_PACK_ALIGNMENT, 4);
     for (uint32_t i = 0; i < rt::kProbeLines; ++i) {
-        const GLint x = (GLint)rt::ProbePos(i, (uint32_t)w), y = (GLint)rt::ProbePos(i, (uint32_t)h);
+        const GLint x = (GLint)rt::ProbeAt(i, (uint32_t)w), y = (GLint)rt::ProbeAt(i, (uint32_t)h);
         gl.ReadPixels(x, 0, 1, h, GL_RGBA, GL_UNSIGNED_BYTE, (void*)(uintptr_t)(i * colBytes));
         gl.ReadPixels(0, y, w, 1, GL_RGBA, GL_UNSIGNED_BYTE, (void*)(uintptr_t)(rt::kProbeLines * colBytes + i * rowBytes));
     }

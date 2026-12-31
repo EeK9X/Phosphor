@@ -21,7 +21,7 @@ bool SamePageValues(const Settings& a, const Settings& b) {
            a.aspect == b.aspect && a.evenLines == b.evenLines && a.decimateX == b.decimateX && a.hdrOutput == b.hdrOutput &&
            a.hdrGame == b.hdrGame && a.hdrWhite == b.hdrWhite &&
            a.verticalGame == b.verticalGame && a.videoLevels == b.videoLevels && a.blackLevel == b.blackLevel &&
-           a.composite == b.composite && a.bezelColor == b.bezelColor && a.bezelFit == b.bezelFit &&
+           a.composite == b.composite && a.ditherBlend == b.ditherBlend && a.bezelColor == b.bezelColor && a.bezelFit == b.bezelFit &&
            a.bezelExtended == b.bezelExtended && a.bezelSize == b.bezelSize && a.bezelReflect == b.bezelReflect &&
            a.bezelGlow == b.bezelGlow;
 }
@@ -40,9 +40,9 @@ void ModelResolution(Settings& s, int model, GameTypeBefore& before) {
     const int r = ResolutionIndex(s, false);
     const bool pcNow = r >= 0 && c[r].pc;
     if (model == kModelPc && !pcNow) {
+        before = {true, s.decimateX, s.sourceLines, s.sourceWidth, s.interlaced};
         for (int i = 0; i < n; ++i)
             if (c[i].pc) { ApplyResolution(s, false, i); break; }
-        before = {true, s.decimateX};
         s.decimateX = true;   // Game type: Pixel art
         s.lineAverage = false;
     } else if (model != kModelPc && pcNow) {
@@ -51,6 +51,7 @@ void ModelResolution(Settings& s, int model, GameTypeBefore& before) {
         if (before.known) {
             s.decimateX = before.pixelArt;
             s.lineAverage = !s.decimateX;
+            s.sourceLines = before.lines; s.sourceWidth = before.width; s.interlaced = before.interlaced;   // 0.53: was always 240p
         }
     }
 }
@@ -71,6 +72,22 @@ void ResetPageValues(Settings& s, int page, const Settings& base) {
     const Settings before = s;
     CopyPageValues(page, base, s);
     if (!SameLook(before, s)) s.model = SameLook(s, base) ? base.model : kModelCustom;
+}
+
+bool FoundNeedsAuto(const Settings& s, const FoundLines& f) { return f.bars && s.aspect != 3 && s.aspect != 4; }
+
+std::string FoundText(const Settings& s, const FoundLines& f) {
+    std::string t;
+    if (f.finer) t = "Some parts of the picture are finer, about " + std::to_string(f.finer) + " lines. They will look a little softer.";
+    if (FoundNeedsAuto(s, f)) t += std::string(t.empty() ? "" : " ") + "It leaves black bars around the picture, so Shape changes to Auto.";
+    return t;
+}
+
+void UseFound(Settings& s, const FoundLines& f) {
+    s.sourceLines = f.lines;
+    s.sourceWidth = 0;
+    s.interlaced = false;
+    if (FoundNeedsAuto(s, f)) s.aspect = 3;
 }
 
 }  // namespace phosphor

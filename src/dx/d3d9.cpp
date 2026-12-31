@@ -1,8 +1,9 @@
 // Phosphor's pass for Direct3D 9 games (32-bit and 64-bit).
 //
 // Hooks IDirect3DDevice9::Present, IDirect3DDevice9Ex::PresentEx and IDirect3DSwapChain9::Present. Before each
-// present it copies the back buffer (StretchRect, which also resolves multisampling), draws the signal pass into the
-// signal texture and the CRT pass from there over the back buffer, inside a scene of its own. The game's state is captured in a state block, plus the render targets and depth
+// present it copies the back buffer (StretchRect, which also resolves multisampling), draws the grid passes
+// (the dots of the original picture), the signal pass into the signal texture and the CRT pass from there over the back
+// buffer, inside a scene of its own. The game's state is captured in a state block, plus the render targets and depth
 // buffer, which state blocks don't hold, and put back afterward.
 //
 // Direct3D 9 needs two things the newer APIs don't:
@@ -26,7 +27,9 @@
 #include <unordered_map>
 
 #include "crt_ps30_hlsl.h"
+#include "grid_ps30_hlsl.h"
 #include "signal_ps30_hlsl.h"
+#include "signal_taps.h"
 
 namespace phosphor::dx {
 namespace {
@@ -39,18 +42,23 @@ VSOut main(VSIn i) { VSOut o; o.pos = i.pos; o.uv = i.uv; return o; }
 )";
 
 // The pixel shaders come in variants, one per combination of the settings that switch parts of them on and off
-// (signal_sm3.hlsl, crt_sm3.hlsl). Compiled on first use, kept for the life of the game. Bit 31 tells the two apart.
-constexpr uint32_t kSignalBit = 0x80000000u;
+// (grid_sm3.hlsl, signal_sm3.hlsl, crt_sm3.hlsl). Compiled on first use, kept for the life of the game. Bits 31 and 30 tell
+// them apart.
+constexpr uint32_t kSignalBit = 0x80000000u, kGridBit = 0x40000000u, kGridBlend = 128u;
 
-uint32_t SignalKey(const rt::SignalParams& sp, bool decode) {
+// grid_sm3.hlsl's passes: 0 dots, 1 squares, 2 columns, 3 cells.
+uint32_t GridKey(const rt::SignalParams& sp, bool decode, uint32_t pass, bool blend) {
+    if (pass == 1 || pass == 2) return kGridBit | pass << 8;   // they read the dots, not the frame
+    const uint32_t frame = kGridBit | pass << 8 | (decode ? 1u : 0u) | ((sp.transpose & 1) ? 2u : 0u);
+    if (pass == 0) return frame;
     const double cellPx = sp.inRect[2] * sp.inW / sp.srcW, linePx = sp.inRect[3] * sp.inH / sp.srcH * (sp.transpose >> 1 ? 0.5 : 1.0);
-    const uint32_t nx = cellPx > 2.0 ? 2u : 1u;
-    const uint32_t ny = sp.lineAverage && linePx > 2.0 ? 2u : 1u;
-    const float sy = sp.cable[0], sc = sp.cable[1];
-    const float sr = sp.row1[3] > 0.0f ? std::max(1.0f, sy * 1.5f) : 0.0f;
-    const uint32_t radius = (uint32_t)std::min(6.0, std::ceil(2.5 * std::max({sy, sc, sr})));
-    return kSignalBit | (decode ? 1u : 0u) | (nx - 1) << 1 | (ny - 1) << 2 | radius << 3 | (sp.row1[3] > 0.0f ? 64u : 0u) |
-           (sp.cable[3] > 0.0f ? 128u : 0u) | (sp.limited ? 256u : 0u) | ((sp.transpose & 1) ? 512u : 0u);
+    const auto taps = [](double px) { return (uint32_t)std::clamp((int)std::ceil((float)px * 0.5f), 1, 4); };
+    return frame | (taps(cellPx) - 1) << 2 | (sp.lineAverage ? taps(linePx) - 1 : 0u) << 4 | (sp.limited ? 64u : 0u) |
+           (blend ? kGridBlend : 0u);
+}
+
+uint32_t SignalKey(const rt::SignalParams& sp) {
+    return kSignalBit | (uint32_t)SignalReach(sp) | (RealComposite(sp) ? 16u : 0u) | (sp.cable[3] > 0.0f ? 32u : 0u);
 }
 
 uint32_t CrtKey(const rt::CrtParams& cp) {
@@ -64,12 +72,16 @@ uint32_t CrtKey(const rt::CrtParams& cp) {
            (cp.convergence >= 2.0f ? 1u << 21 : 0u);   // corner focus (crt.frag's convergence)
 }
 
+const char* PassName(uint32_t key) { return key & kGridBit ? "grid" : key & kSignalBit ? "signal" : "CRT"; }
+
 std::string Defines(uint32_t key) {
     char d[512];
-    if (key & kSignalBit)
-        std::snprintf(d, sizeof(d), "#define DECODE %u\n#define NX %u\n#define NY %u\n#define RADIUS %u\n#define RING %u\n"
-                      "#define GHOST %u\n#define LIMITED %u\n#define TATE %u\n", key & 1, ((key >> 1) & 1) + 1,
-                      ((key >> 2) & 1) + 1, (key >> 3) & 7, (key >> 6) & 1, (key >> 7) & 1, (key >> 8) & 1, (key >> 9) & 1);
+    if (key & kGridBit)
+        std::snprintf(d, sizeof(d), "#define DECODE %u\n#define TATE %u\n#define NX %u\n#define NY %u\n#define LIMITED %u\n"
+                      "#define BLEND %u\n#define PASS %u\n", key & 1, (key >> 1) & 1, ((key >> 2) & 3) + 1, ((key >> 4) & 3) + 1,
+                      (key >> 6) & 1, (key >> 7) & 1, (key >> 8) & 3);
+    else if (key & kSignalBit)
+        std::snprintf(d, sizeof(d), "#define REACH %u\n#define COMPOSITE %u\n#define GHOST %u\n", key & 15, (key >> 4) & 1, (key >> 5) & 1);
     else
         std::snprintf(d, sizeof(d), "#define ENCODE %u\n#define SPOT %u\n#define DECIMATE_X %u\n#define GLOW %u\n"
                       "#define BGR %u\n#define MASK %u\n#define MASK_W %u\n#define CYL %u\n#define CONV %u\n"
@@ -123,15 +135,17 @@ bool FitsRegisters(const std::vector<char>& blob) {
     return true;
 }
 
-// The next simpler variant to try when one does not compile, or 0 when there is none: the signal pass reads fewer
-// cells (a narrower cable filter, then fewer taps per cell); the CRT pass drops the misconvergence, the glow, the
+// The next simpler variant to try when one does not compile, or 0 when there is none: the grid's cells are
+// averaged from fewer places; the CRT pass drops the misconvergence, the glow, the
 // bezel (the picture keeps its place, with black around it), then the horizontal spot (plain bilinear or nearest pixel).
 // The dither goes first of all (it only hides banding), then the soft grille stripes (0.35) and the corner focus (0.44).
 uint32_t Simpler(uint32_t k) {
+    if (k & kGridBit) {
+        if (k & (3u << 4)) return k - (1u << 4);
+        if (k & (3u << 2)) return k - (1u << 2);
+        return 0;
+    }
     if (k & kSignalBit) {
-        if ((k >> 3) & 7) return (k & ~(7u << 3)) | ((((k >> 3) & 7) - 1) << 3);
-        if (k & 4u) return k & ~4u;
-        if (k & 2u) return k & ~2u;
         return 0;
     }
     if (k & (1u << 18)) return k & ~(1u << 18);
@@ -151,15 +165,16 @@ const std::vector<char>* PixelShader30(uint32_t key) {
         // If a variant is too long for shader model 3.0 on this compiler, use a simpler one; the picture stays close.
         std::vector<char> blob;
         for (uint32_t k = key; k; k = Simpler(k)) {
-            const std::string src = Defines(k) + ((k & kSignalBit) ? signal_ps30_hlsl : crt_ps30_hlsl);
+            const std::string src = Defines(k) + ((k & kGridBit) ? grid_ps30_hlsl : (k & kSignalBit) ? signal_ps30_hlsl : crt_ps30_hlsl);
             if (CompileHlsl(src.data(), src.size(), "ps_3_0", blob, "Direct3D 9") && FitsRegisters(blob)) {
                 if (k != key)
                     Log("Direct3D 9: this computer's shader compiler needs a simpler %s pass (variant %08x for %08x).",
-                        (k & kSignalBit) ? "signal" : "CRT", k, key);
+                        PassName(k), k, key);
                 break;
             }
             blob.clear();
         }
+        if (blob.empty()) Log("Direct3D 9: no %s pass fits this computer's shader compiler (variant %08x).", PassName(key), key);
         it = gPsBlobs.emplace(key, std::move(blob)).first;
     }
     return it->second.empty() ? nullptr : &it->second;
@@ -183,9 +198,14 @@ struct Pass9 {
     bool loggedUnsupported = false;
     bool loggedShader = false;
     IDirect3DVertexShader9* vs = nullptr;
-    std::unordered_map<uint32_t, IDirect3DPixelShader9*> ps;   // by SignalKey / CrtKey; null: did not compile
+    std::unordered_map<uint32_t, IDirect3DPixelShader9*> ps;   // by GridKey / SignalKey / CrtKey; null: did not compile
     IDirect3DTexture9* signal = nullptr;          // signal texture (rt::kSignalTexW x kSignalTexH)
     IDirect3DSurface9* signalSurface = nullptr;
+    // What grid_sm3.hlsl draws, a texel per dot: the cells always, the others for dither blending.
+    enum { kCells, kDots, kSquares, kColumns, kGrids };
+    IDirect3DTexture9* grid[kGrids] = {};
+    IDirect3DSurface9* gridSurface[kGrids] = {};
+    UINT gridW = 0, gridH = 0;
     IDirect3DVertexDeclaration9* decl = nullptr;
     IDirect3DTexture9* copy = nullptr;
     IDirect3DSurface9* copySurface = nullptr;
@@ -221,6 +241,11 @@ struct Pass9 {
         probeFailed = false;
     }
 
+    void FreeGrids() {
+        for (auto*& s : gridSurface) SafeRelease(s);
+        for (auto*& t : grid) SafeRelease(t);
+    }
+
     ~Pass9() {
         for (auto& t : timers) {
             SafeRelease(t.disjoint);
@@ -229,6 +254,7 @@ struct Pass9 {
             SafeRelease(t.freq);
         }
         FreeProbe();
+        FreeGrids();
         SafeRelease(copySurface);
         SafeRelease(copy);
         SafeRelease(signalSurface);
@@ -286,6 +312,12 @@ bool SupportedFormat(D3DFORMAT f) {
     }
 }
 
+// A texture to draw to, in half floats (Y, I and Q go below zero, light above one). Every card since Direct3D 10 has them.
+bool MakeTarget(IDirect3DDevice9* d, UINT w, UINT h, IDirect3DTexture9** texture, IDirect3DSurface9** surface) {
+    return SUCCEEDED(d->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT, texture, nullptr)) &&
+           SUCCEEDED((*texture)->GetSurfaceLevel(0, surface));
+}
+
 bool Build(Pass9* p) {
     IDirect3DDevice9* d = p->device;
     const std::vector<char>* vs = VertexShader30();
@@ -299,19 +331,10 @@ bool Build(Pass9* p) {
     if (FAILED(d->CreateVertexShader((const DWORD*)vs->data(), &p->vs)) ||
         FAILED(d->CreateVertexDeclaration(elements, &p->decl)))
         return false;
-    // Signal texture: half floats where the GPU can draw to and filter them (every Direct3D 10-class GPU), else 10-bit.
-    bool built = false;
-    for (D3DFORMAT f : {D3DFMT_A16B16G16R16F, D3DFMT_A2B10G10R10, D3DFMT_A8R8G8B8}) {
-        if (SUCCEEDED(d->CreateTexture(rt::kSignalTexW, rt::kSignalTexH, 1, D3DUSAGE_RENDERTARGET, f, D3DPOOL_DEFAULT,
-                                       &p->signal, nullptr)) &&
-            SUCCEEDED(p->signal->GetSurfaceLevel(0, &p->signalSurface))) {
-            built = true;
-            if (f != D3DFMT_A16B16G16R16F) Log("Direct3D 9: no half-float render targets; the signal texture is %d.", (int)f);
-            break;
-        }
-        SafeRelease(p->signal);
+    if (!MakeTarget(d, rt::kSignalTexW, rt::kSignalTexH, &p->signal, &p->signalSurface)) {
+        Log("Direct3D 9: this graphics card can't draw to half-float textures.");
+        return false;
     }
-    if (!built) return false;
     for (auto& t : p->timers) {
         if (FAILED(d->CreateQuery(D3DQUERYTYPE_TIMESTAMPDISJOINT, &t.disjoint)) ||
             FAILED(d->CreateQuery(D3DQUERYTYPE_TIMESTAMP, &t.begin)) ||
@@ -334,11 +357,29 @@ IDirect3DPixelShader9* PixelShaderFor(Pass9* p, uint32_t key) {
     IDirect3DPixelShader9* shader = nullptr;
     if (const std::vector<char>* blob = PixelShader30(key)) {
         const ULONG before = DeviceRefs(p->device);
-        if (FAILED(p->device->CreatePixelShader((const DWORD*)blob->data(), &shader))) shader = nullptr;
+        if (const HRESULT hr = p->device->CreatePixelShader((const DWORD*)blob->data(), &shader); FAILED(hr)) {
+            shader = nullptr;
+            Log("Direct3D 9: the graphics card refused a %s pass (variant %08x, 0x%08lx).", PassName(key), key, (unsigned long)hr);
+        }
         p->refs += DeviceRefs(p->device) - before;
     }
     p->ps[key] = shader;
     return shader;
+}
+
+// The grid textures this frame needs, at the original grid's size.
+bool BuildGrids(Pass9* p, UINT w, UINT h, bool blend) {
+    IDirect3DDevice9* d = p->device;
+    const ULONG before = DeviceRefs(d);
+    if (w != p->gridW || h != p->gridH) p->FreeGrids();
+    p->gridW = w;
+    p->gridH = h;
+    bool ok = true;
+    for (int i = 0; ok && i < (blend ? Pass9::kGrids : 1); ++i)
+        if (!p->gridSurface[i]) ok = MakeTarget(d, w, h, &p->grid[i], &p->gridSurface[i]);
+    if (!ok) p->FreeGrids();
+    p->refs += DeviceRefs(d) - before;   // can go down too: the old ones are gone
+    return ok;
 }
 
 bool BuildCopy(Pass9* p, const D3DSURFACE_DESC& desc) {
@@ -438,7 +479,7 @@ void RunProbe(Pass9* p) {
         return;
     }
     for (UINT i = 0; i < rt::kProbeLines; ++i) {
-        const LONG x = (LONG)rt::ProbePos(i, w), y = (LONG)rt::ProbePos(i, h);
+        const LONG x = (LONG)rt::ProbeAt(i, w), y = (LONG)rt::ProbeAt(i, h);
         const RECT sc{x, 0, x + 1, (LONG)h}, dc{(LONG)i, 0, (LONG)i + 1, (LONG)h};
         d->StretchRect(p->copySurface, &sc, p->probeCols, &dc, D3DTEXF_NONE);
         const RECT sr{0, y, (LONG)w, y + 1}, dr{0, (LONG)i, (LONG)w, (LONG)i + 1};
@@ -507,11 +548,28 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
 
     const rt::PassParams pp = rt::MakeParams(desc.Width, desc.Height, !p->srgbWrite, !p->srgbRead,
                                              p->format == D3DFMT_A2R10G10B10 || p->format == D3DFMT_A2B10G10R10 ? 10 : 8);
-    IDirect3DPixelShader9* signalPs = PixelShaderFor(p, SignalKey(pp.signal, !p->srgbRead));
+    rt::SignalParams sg = pp.signal;
+    IDirect3DPixelShader9 *dotsPs = nullptr, *squaresPs = nullptr, *columnsPs = nullptr;
+    if (sg.composite & 4) {   // dither blending: all of its passes, or none
+        dotsPs = PixelShaderFor(p, GridKey(sg, !p->srgbRead, 0, true));
+        squaresPs = PixelShaderFor(p, GridKey(sg, !p->srgbRead, 1, true));
+        columnsPs = PixelShaderFor(p, GridKey(sg, !p->srgbRead, 2, true));
+    }
+    IDirect3DPixelShader9* cellsPs = dotsPs && squaresPs && columnsPs ? PixelShaderFor(p, GridKey(sg, !p->srgbRead, 3, true)) : nullptr;
+    const bool blend = cellsPs != nullptr;
+    if (!blend) cellsPs = PixelShaderFor(p, GridKey(sg, !p->srgbRead, 3, false));
+    if (RealComposite(sg) && !PixelShaderFor(p, SignalKey(sg))) sg.composite &= ~3;   // too long here: the plain cable
+    IDirect3DPixelShader9* signalPs = cellsPs ? PixelShaderFor(p, SignalKey(sg)) : nullptr;
     IDirect3DPixelShader9* ps = signalPs ? PixelShaderFor(p, CrtKey(pp.crt)) : nullptr;
     if (!ps) {
         if (!p->loggedShader) Log("Direct3D 9: the filter's shader could not be made for these settings; frames pass through.");
         p->loggedShader = true;
+        return false;
+    }
+
+    if (!BuildGrids(p, pp.srcW, pp.srcH, blend)) {
+        p->failed = true;
+        rt::NoteFailure(p->retry, "Direct3D 9: could not make the picture's dot grid");
         return false;
     }
 
@@ -553,8 +611,6 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
     d->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
     d->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
     d->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, FALSE);
-    d->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
-    d->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
     d->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
     d->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     d->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
@@ -572,28 +628,74 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
         d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex));
     };
 
-    // 1. Signal pass: the copy -> the first srcW x srcH texels of the signal texture (linear light, no sRGB write).
+    // 1. The original grid: the copy -> the cells, one texel per dot (grid_sm3.hlsl).
+    for (DWORD i = 1; i <= 3; ++i) {
+        d->SetSamplerState(i, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+        d->SetSamplerState(i, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+        d->SetSamplerState(i, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+        d->SetSamplerState(i, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+        d->SetSamplerState(i, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+        d->SetSamplerState(i, D3DSAMP_SRGBTEXTURE, FALSE);
+        d->SetTexture(i, nullptr);
+    }
+    d->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+    const float one[4] = {1.0f / sg.srcW, 1.0f / sg.srcH, 1e8f};   // the steps of grid_sm3.hlsl
+    const float cellRegs[12] = {sg.inRect[0], sg.inRect[1], sg.inRect[2], sg.inRect[3], sg.srcW, sg.srcH,
+                                sg.transpose >> 1 == 2 ? 0.5f : 0.0f, sg.transpose >> 1 ? 0.5f : 1.0f, one[0], one[1], one[2]};
+    auto drawGrid = [&](int target, IDirect3DPixelShader9* shader, IDirect3DTexture9* from, const float* regs, UINT count) {
+        const bool frame = from == p->copy;   // the grid is read dot by dot
+        const DWORD filter = frame ? D3DTEXF_LINEAR : D3DTEXF_POINT;
+        d->SetTexture(0, from);
+        d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, frame && p->srgbRead);
+        d->SetSamplerState(0, D3DSAMP_MINFILTER, filter);
+        d->SetSamplerState(0, D3DSAMP_MAGFILTER, filter);
+        d->SetRenderTarget(0, p->gridSurface[target]);   // also sets the viewport to all of it
+        d->SetPixelShader(shader);
+        d->SetPixelShaderConstantF(0, regs, count);
+        draw(pp.srcW, pp.srcH);
+    };
+    if (blend) {
+        drawGrid(Pass9::kDots, dotsPs, p->copy, cellRegs, 3);
+        for (int i = 0; i < 4; ++i) {   // left/up, left/down, right/up, right/down: a color channel each
+            const float way = i & 1 ? 1.0f : -1.0f;
+            const float steps[16] = {one[0], one[1], one[2], 0.0f, i < 2 ? -one[0] : one[0], 0.0f, 0.0f, 0.0f,
+                                     0.0f, way * one[1], 0.0f, 0.0f, way * one[0], 0.0f, 0.0f, 0.0f};
+            d->SetRenderState(D3DRS_COLORWRITEENABLE, 1u << i);
+            drawGrid(Pass9::kSquares, squaresPs, p->grid[Pass9::kDots], steps, 4);
+            drawGrid(Pass9::kColumns, columnsPs, p->grid[Pass9::kDots], steps, 4);
+        }
+        d->SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
+        for (int i = Pass9::kDots; i < Pass9::kGrids; ++i) d->SetTexture(i, p->grid[i]);   // samplers 1 to 3
+    }
+    drawGrid(Pass9::kCells, cellsPs, p->copy, cellRegs, 3);
+    for (DWORD i = 1; i <= 3; ++i) d->SetTexture(i, nullptr);
+
+    // 2. Signal pass: the cells -> the first srcW x srcH texels of the signal texture (linear light, no sRGB write).
     d->SetRenderTarget(0, p->signalSurface);
+    d->SetTexture(0, p->grid[Pass9::kCells]);
+    d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+    d->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+    d->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
     D3DVIEWPORT9 svp{0, 0, pp.srcW, pp.srcH, 0.0f, 1.0f};
     d->SetViewport(&svp);
-    d->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
-    d->SetTexture(0, p->copy);
-    d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, p->srgbRead ? TRUE : FALSE);
     d->SetPixelShader(signalPs);
-    const rt::SignalParams& sg = pp.signal;
-    const float sc[28] = {sg.row0[0], sg.row0[1], sg.row0[2], sg.row0[3], sg.row1[0], sg.row1[1], sg.row1[2], sg.row1[3],
-                          sg.row2[0], sg.row2[1], sg.row2[2], sg.row2[3], sg.inRect[0], sg.inRect[1], sg.inRect[2], sg.inRect[3],
-                          sg.inW, sg.inH, sg.srcW, sg.srcH, sg.cable[0], sg.cable[1], sg.cable[2], sg.cable[3],
-                          (float)(sg.frame % 1024), sg.black, sg.transpose >> 1 == 2 ? 0.5f : 0.0f, sg.transpose >> 1 ? 0.5f : 1.0f};
-    d->SetPixelShaderConstantF(0, sc, 7);
+    const float sc[20] = {sg.row0[0], sg.row0[1], sg.row0[2], sg.row0[3], sg.row1[0], sg.row1[1], sg.row1[2], sg.row1[3],
+                          sg.row2[0], sg.row2[1], sg.row2[2], sg.row2[3], 1.0f / sg.srcW, 1.0f / sg.srcH, (float)(sg.frame % 1024),
+                          sg.black, sg.srcW, sg.srcH, sg.cable[2], sg.cable[3]};
+    d->SetPixelShaderConstantF(0, sc, 5);
+    float taps[kTapRegs][4];
+    const int tapRegs = SignalTaps(sg, taps);
+    d->SetPixelShaderConstantF(5, taps[0], tapRegs);
     draw(pp.srcW, pp.srcH);
 
-    // 2. CRT pass: the signal texture -> the back buffer.
+    // 3. CRT pass: the signal texture -> the back buffer.
     d->SetRenderTarget(0, back);
     D3DVIEWPORT9 vp{0, 0, desc.Width, desc.Height, 0.0f, 1.0f};
     d->SetViewport(&vp);
     d->SetRenderState(D3DRS_SRGBWRITEENABLE, p->srgbWrite ? TRUE : FALSE);
     d->SetTexture(0, p->signal);
+    d->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+    d->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
     d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
     d->SetPixelShader(ps);
     const rt::CrtParams& cr = pp.crt;

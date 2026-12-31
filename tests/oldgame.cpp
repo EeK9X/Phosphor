@@ -1,8 +1,10 @@
 // Stands in for an old game (tests/old_games_test.sh, tests/windows/old_games_test.ps1): draws colored bars and a
 // moving block with DirectDraw 7, or with Direct3D 8, in a borderless window over the whole screen or in real
 // (exclusive) full screen. Prints what it uses, then runs until the time is up.
-// --front: comes back to the front whenever another window is there.
-//   oldgame.exe <seconds> [--d3d8] [--front] [--exclusive [<width> <height>]]
+// --front: comes back to the front whenever another window is there. DirectDraw minimizes a full-screen game that loses
+// the front, so that means restoring it too, 1.5 s later.
+// --mode-wait: DirectDraw full screen first, at the desktop's size, and the game's own size only after that long.
+//   oldgame.exe <seconds> [--d3d8] [--front] [--mode-wait <ms>] [--exclusive [<width> <height>]]
 #define DIRECTDRAW_VERSION 0x0700
 #include <windows.h>
 #include <d3d8.h>
@@ -24,7 +26,11 @@ RECT Block(int frame, int w, int h) {   // moves along the bottom, so every fram
 HWND g_front;   // --front
 
 bool Pump() {
-    if (g_front && GetForegroundWindow() != g_front) SetForegroundWindow(g_front);
+    static DWORD minimized = 0;
+    if (!g_front || !IsIconic(g_front)) minimized = 0;
+    else if (!minimized) minimized = GetTickCount();
+    else if (GetTickCount() - minimized > 1500) ShowWindow(g_front, SW_RESTORE);
+    if (g_front && !minimized && GetForegroundWindow() != g_front) SetForegroundWindow(g_front);
     MSG m;
     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
         if (m.message == WM_QUIT) return false;
@@ -33,10 +39,11 @@ bool Pump() {
     return true;
 }
 
-int RunDirectDraw(HWND window, bool exclusive, int w, int h, DWORD end) {
+int RunDirectDraw(HWND window, bool exclusive, int w, int h, DWORD modeWait, DWORD end) {
     IDirectDraw7* dd = nullptr;
     if (FAILED(DirectDrawCreateEx(nullptr, (void**)&dd, IID_IDirectDraw7, nullptr))) return 2;
     HRESULT hr = dd->SetCooperativeLevel(window, exclusive ? DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN : DDSCL_NORMAL);
+    for (const DWORD t = GetTickCount(); GetTickCount() - t < modeWait && Pump();) Sleep(16);
     if (SUCCEEDED(hr) && exclusive) hr = dd->SetDisplayMode((DWORD)w, (DWORD)h, 32, 0, 0);
     if (FAILED(hr)) {
         std::printf("no display mode %dx%d: 0x%08lx\n", w, h, (unsigned long)hr);
@@ -128,9 +135,11 @@ int wmain(int argc, wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     bool d3d8 = false, exclusive = false, front = false;
     int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+    DWORD modeWait = 0;
     for (int i = 2; i < argc; ++i) {
         if (wcscmp(argv[i], L"--d3d8") == 0) d3d8 = true;
         else if (wcscmp(argv[i], L"--front") == 0) front = true;
+        else if (wcscmp(argv[i], L"--mode-wait") == 0 && i + 1 < argc) modeWait = (DWORD)_wtoi(argv[++i]);
         else if (wcscmp(argv[i], L"--exclusive") == 0) {
             exclusive = true;
             if (i + 2 < argc) w = _wtoi(argv[i + 1]), h = _wtoi(argv[i + 2]), i += 2;
@@ -145,5 +154,5 @@ int wmain(int argc, wchar_t** argv) {
     SetForegroundWindow(window);
     if (front) g_front = window;
     const DWORD end = GetTickCount() + (argc > 1 ? _wtoi(argv[1]) : 30) * 1000;
-    return d3d8 ? RunDirect3D8(window, exclusive, w, h, end) : RunDirectDraw(window, exclusive, w, h, end);
+    return d3d8 ? RunDirect3D8(window, exclusive, w, h, end) : RunDirectDraw(window, exclusive, w, h, modeWait, end);
 }

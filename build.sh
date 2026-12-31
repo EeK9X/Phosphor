@@ -36,7 +36,9 @@ for f in crt signal; do
     spirv-cross "$GEN/${f}_frag.spv" --hlsl --shader-model 40 --output "$GEN/${f}_frag40.hlsl"
     spirv-cross "$GEN/${f}_frag.spv" --version 330 --no-es --glsl-emit-push-constant-as-ubo --output "$GEN/${f}_frag.glsl"
     # GLSL 3.30 has no binding qualifier: the sampler is on unit 0 and the block on binding 0 (set by the OpenGL pass).
-    sed -i -e '/GL_ARB_shading_language_420pack/d' -e '/^#endif$/d' -e 's/layout(binding = 0) uniform/uniform/' \
+    # The loop hints (SPIRV_CROSS_LOOP) are for Direct3D's compiler only.
+    sed -i -e '/GL_ARB_shading_language_420pack/d' -e '/GL_EXT_control_flow_attributes/d' -e '/SPIRV_CROSS_/d' \
+        -e '/^#else$/d' -e '/^#endif$/d' -e 's/layout(binding = 0) uniform/uniform/' \
         -e 's/layout(binding = 0, std140) uniform/layout(std140) uniform/' "$GEN/${f}_frag.glsl"
 done
 embed() {  # $1 source, $2 header, $3 array name
@@ -54,13 +56,14 @@ embed "$GEN/signal_frag40.hlsl" "$GEN/signal_ps40_hlsl.h" signal_ps40_hlsl
 embed "$GEN/signal_frag.glsl" "$GEN/signal_frag_glsl.h" signal_frag_glsl
 embed "$GEN/crt_frag40.hlsl" "$GEN/crt_ps40_hlsl.h" crt_ps40_hlsl
 embed "$GEN/crt_frag.glsl" "$GEN/crt_frag_glsl.h" crt_frag_glsl
-# Direct3D 9: a hand-written shader model 3.0 port of crt.frag
+# Direct3D 9: hand-written shader model 3.0 ports of signal.frag (in two parts) and crt.frag
 embed src/shaders/crt_sm3.hlsl "$GEN/crt_ps30_hlsl.h" crt_ps30_hlsl
+embed src/shaders/grid_sm3.hlsl "$GEN/grid_ps30_hlsl.h" grid_ps30_hlsl
 embed src/shaders/signal_sm3.hlsl "$GEN/signal_ps30_hlsl.h" signal_ps30_hlsl
 # The preset suggestions list built into Phosphor.exe (0.38; the library may bring a newer one)
 embed presets/suggest.txt "$GEN/suggest_builtin.h" kSuggestBuiltin
 
-LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
+LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
 LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
@@ -99,7 +102,7 @@ dx_module() {  # $1 x86_64 or i686, $2 output directory, $3 file name
     local rcarch=pe-x86-64; [ "$arch" = i686 ] && rcarch=pe-i386
     x86_64-w64-mingw32-windres -F $rcarch -I src/dx src/dx/dx.rc -O coff -o "$o/dx.res"
     $arch-w64-mingw32-g++-posix $CXXFLAGS -I$MH/include -shared src/dx/phosphor_dx.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/dx/d3d10.cpp \
-        src/dx/hdr_output.cpp src/dx/opengl.cpp src/dx/d3d9.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp $mhobj \
+        src/dx/hdr_output.cpp src/dx/opengl.cpp src/dx/d3d9.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp $mhobj \
         "$o/dx.res" -o "$o/$3" -static -static-libgcc -static-libstdc++ -s -ldxguid -lole32 -lshell32 -luuid -lpsapi
 }
 
@@ -133,17 +136,19 @@ build_windows() {
     dx_module x86_64 "$out" phosphor_dx.dll
     dx_module i686 "$out/x86" phosphor_dx32.dll
     # Screen-copy filter for browsers and Store apps (0.18): the Direct3D 11 pass over a copy of the screen
-    $CXX $CXXFLAGS -DPHOSPHOR_NO_HDR_OUTPUT -municode -mwindows src/screen/phosphor_screen.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/layer/runtime.cpp \
+    $CXX $CXXFLAGS -DPHOSPHOR_NO_HDR_OUTPUT -municode -mwindows src/screen/phosphor_screen.cpp src/dx/shared.cpp src/dx/d3d11.cpp src/layer/runtime.cpp src/layer/line_finder.cpp \
         src/layer/status.cpp src/common/settings.cpp src/common/look.cpp "$out/app.res" -o "$out/phosphor_screen.exe" $LDFLAGS \
         -L"$GEN/delay" -ldelay_d3d11 -ldelay_dxgi -ldxguid -lole32 -lshell32 -luuid -ldelay_dwmapi -lruntimeobject
     # Helper that loads the 32-bit module into 32-bit games (a 64-bit program can't start it there itself)
     i686-w64-mingw32-g++-posix $CXXFLAGS -municode -mwindows src/app/load32.cpp src/app/inject.cpp \
         -o "$out/phosphor_load32.exe" $LDFLAGS -lshell32
-    # Test stand-ins for Direct3D 12, 11, 10, 9 and OpenGL games (not shipped); 32-bit ones in x86/
+    # Test stand-ins for Vulkan, Direct3D 12, 11, 10, 9 and OpenGL games (not shipped); 32-bit ones in x86/
     $CXX $CXXFLAGS -Ithird_party/minhook/include tests/dx12game.cpp "$out"/{buffer,hook,trampoline,hde64}.o -o "$out/dx12game.exe" $LDFLAGS -ld3d12 -ldxgi -ldxguid
     $CXX $CXXFLAGS tests/sm3check.cpp -o "$out/sm3check.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid
-    $CXX $CXXFLAGS tests/hdrcheck.cpp src/layer/runtime.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp \
+    $CXX $CXXFLAGS tests/hdrcheck.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp \
         -o "$out/hdrcheck.exe" $LDFLAGS -ld3d11 -ld3dcompiler_47 -ldxguid -lole32 -lshell32 -luuid
+    $CXX $CXXFLAGS tests/vkgame.cpp -o "$out/vkgame.exe" $LDFLAGS
+    $CXX $CXXFLAGS tests/dither_check.cpp -o "$out/dither_check.exe" $LDFLAGS -lgdi32
     for arch in x86_64 i686; do
         local o=$out; [ $arch = i686 ] && o=$out/x86
         local C=$arch-w64-mingw32-g++-posix

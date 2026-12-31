@@ -109,6 +109,7 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "hdr_output") s.hdrOutput = ParseBool(value, s.hdrOutput);
     else if (key == "hdr_game") s.hdrGame = ParseInt(value, s.hdrGame, 0, 2);
     else if (key == "hdr_white") s.hdrWhite = ParseFloat(value, s.hdrWhite, 80.f, 480.f);
+    else if (key == "dither_blend") s.ditherBlend = ParseBool(value, s.ditherBlend);
     else if (key == "exp.composite") s.composite = ParseInt(value, s.composite, 0, 3);
     else if (key == "screen_curve") s.curve = ParseFloat(value, s.curve, 0.f, 1.f);
     else if (key == "curve_type") s.curveType = ParseInt(value, s.curveType, 0, 1);
@@ -172,6 +173,7 @@ std::vector<std::pair<std::string, std::string>> SettingsValues(const Settings& 
     put("hdr_output", s.hdrOutput ? "1" : "0");
     put("hdr_game", std::to_string(s.hdrGame));
     put("hdr_white", std::to_string((int)std::lround(s.hdrWhite)));
+    put("dither_blend", s.ditherBlend ? "1" : "0");
     put("exp.composite", std::to_string(s.composite));
     put("screen_curve", num(s.curve));
     put("curve_type", std::to_string(s.curveType));
@@ -537,22 +539,33 @@ unsigned ParseHotkey(const std::string& text) {
     return vk | (mods << 16);
 }
 
+namespace {
+struct HotkeyKey { const char* key; unsigned Hotkeys::*code; };
+const HotkeyKey kHotkeyKeys[] = {{"toggle", &Hotkeys::toggle}, {"mask", &Hotkeys::mask}, {"reload", &Hotkeys::reload},
+                                 {"preset_prev", &Hotkeys::presetPrev}, {"preset_next", &Hotkeys::presetNext},
+                                 {"compare", &Hotkeys::compare}, {"settings", &Hotkeys::settings}};
+}  // namespace
+
+std::vector<std::pair<std::string, std::string>> HotkeyValues(const Hotkeys& h) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const auto& k : kHotkeyKeys) out.push_back({k.key, h.*k.code ? HotkeyName(h.*k.code) : "none"});
+    return out;
+}
+
 Hotkeys LoadHotkeys() {
     Hotkeys h;
-    bool compareSet = false;
+    unsigned saved = 0;   // one bit for each shortcut the file has
     ForSection(ReadText(SettingsPath()), "hotkeys", [&](const std::string& k, const std::string& v) {
         const unsigned code = ParseHotkey(v);
-        if (!code) return;
-        if (k == "toggle") h.toggle = code;
-        else if (k == "mask") h.mask = code;
-        else if (k == "reload") h.reload = code;
-        else if (k == "preset_prev") h.presetPrev = code;
-        else if (k == "preset_next") h.presetNext = code;
-        else if (k == "compare") h.compare = code, compareSet = true;
+        if (!code && Lower(Trim(v)) != "none") return;
+        for (size_t i = 0; i < std::size(kHotkeyKeys); ++i)
+            if (k == kHotkeyKeys[i].key) h.*kHotkeyKeys[i].code = code, saved |= 1u << i;
     });
-    if (!compareSet && (h.compare == h.toggle || h.compare == h.mask || h.compare == h.reload || h.compare == h.presetPrev ||
-                        h.compare == h.presetNext))
-        h.compare = 0;
+    for (size_t i = 0; i < std::size(kHotkeyKeys); ++i) {
+        if (saved >> i & 1u) continue;
+        for (size_t o = 0; o < std::size(kHotkeyKeys); ++o)
+            if (o != i && (saved >> o & 1u) && h.*kHotkeyKeys[o].code == h.*kHotkeyKeys[i].code) h.*kHotkeyKeys[i].code = 0;
+    }
     return h;
 }
 
@@ -590,6 +603,7 @@ const char* DefaultSettingsText() {
         "phosphors = 1             ; 0 modern (sRGB), 1 SMPTE-C (US TVs), 2 EBU (European TVs), 3 NTSC-J (Japanese TVs)\n"
         "brightness = 1.15         ; overall gain\n"
         "black_level = 0.0         ; 0..0.1, lifts black like a tube's brightness knob (0 = true black)\n"
+        "dither_blend = 0          ; 1 = checkerboards and dotted columns blend into the color they stood for\n"
         "video_levels = 0          ; 0 full range (PC), 1 limited range 16-235 (stretched to full)\n"
         "vertical_game = 0         ; 1 = vertical arcade game shown upright (TATE): lines run up and down\n"
         "; Tube and bezel: all off unless you switch them on.\n"
@@ -612,7 +626,8 @@ const char* DefaultSettingsText() {
         "reload = Ctrl+F9\n"
         "preset_prev = Ctrl+F7     ; previous and next preset (Phosphor must be open)\n"
         "preset_next = Ctrl+F8\n"
-        "compare = Ctrl+F6         ; hold to see the game without the filter\n";
+        "compare = Ctrl+F6         ; hold to see the game without the filter\n"
+        "settings = Ctrl+F5        ; opens Phosphor over the game (Phosphor must be running). none = no shortcut\n";
 }
 
 
@@ -710,7 +725,7 @@ void CopyPageValues(int page, const Settings& f, Settings& t) {
         t.maskHighlights = f.maskHighlights; t.maskSoft = f.maskSoft; t.verticalGame = f.verticalGame;
         break;
     case kPageSignal:
-        t.cable = f.cable; t.ringing = f.ringing; t.blur = f.blur; t.glow = f.glow; t.videoLevels = f.videoLevels;
+        t.cable = f.cable; t.ringing = f.ringing; t.blur = f.blur; t.glow = f.glow; t.ditherBlend = f.ditherBlend;
         t.composite = f.composite;
         break;
     case kPageColor:
@@ -719,6 +734,7 @@ void CopyPageValues(int page, const Settings& f, Settings& t) {
         break;
     case kPageTube:
         t.curve = f.curve; t.curveType = f.curveType; t.convergence = f.convergence; t.cornerFocus = f.cornerFocus; t.blackLevel = f.blackLevel;
+        t.videoLevels = f.videoLevels;
         break;
     case kPageBezel:
         t.bezel = f.bezel; t.bezelColor = f.bezelColor; t.bezelFit = f.bezelFit; t.bezelExtended = f.bezelExtended;
@@ -736,6 +752,7 @@ int ShapeModel(const Settings& s) {
 
 const ResolutionChoice* ResolutionChoices(bool video, int* count) {
     static const ResolutionChoice games[] = {
+        {144, 0, L"144p", L"Game Boy, Game Boy Color", false},
         {224, 0, L"224p", L"SNES, Mega Drive, arcade", false},
         {240, 0, L"240p", L"NES, PS1, N64, Saturn", false},
         {480, 0, L"480p", L"PS2, GameCube, Dreamcast, Xbox", false},
@@ -743,6 +760,10 @@ const ResolutionChoice* ResolutionChoices(bool video, int* count) {
         {480, 0, L"480i", L"The same on an older TV: it shimmers", false, true},
 #endif
         {720, 0, L"720p", L"HD-era games", false},
+        // The console's exact width (0.53): dither blending needs its dots, and a 4:3 picture has 299 at 224p.
+        {224, 256, L"SNES 256 \u00d7 224", L"Exact dots, for dither blending", false},
+        {224, 320, L"Mega Drive 320 \u00d7 224", L"Exact dots, for dither blending", false},
+        {240, 256, L"NES 256 \u00d7 240", L"Exact dots, for dither blending", false},
         {400, 320, L"VGA 320 \u00d7 200", L"Most DOS games", true},
         {350, 640, L"EGA 640 \u00d7 350", L"Older DOS games", true},
         {400, 640, L"PC-98 640 \u00d7 400", L"Also DOS high-res and text modes", true},

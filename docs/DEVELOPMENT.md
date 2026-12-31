@@ -73,11 +73,14 @@ format, its validation and canonical form are described in [`src/common/preset.h
   multisampling) and draws the shader in a scene of its own. The game's state is captured in a state block, plus the
   render targets and depth buffer, and put back. Direct3D 9 needs two extras: `Reset`/`ResetEx` fail while video
   memory objects exist, so Phosphor frees its own before them; and every object holds its device, so
-  `IDirect3DDevice9::Release` is hooked and Phosphor lets go when only its own references are left. The shader is
-  `src/shaders/signal_sm3.hlsl` and `src/shaders/crt_sm3.hlsl`, hand-written shader model 3.0 ports of `signal.frag`
-  and `crt.frag` without loops, branches or integers; the on/off settings are `#define`s and each combination is
+  `IDirect3DDevice9::Release` is hooked and Phosphor lets go when only its own references are left. The shaders are
+  hand-written shader model 3.0 ports of `signal.frag` and `crt.frag` without loops, branches or integers. `signal.frag` is
+  too long for one, so `grid_sm3.hlsl` first makes a texture with one texel per original dot (four passes with dither
+  blending, else one), and `signal_sm3.hlsl` applies the cable to it with each dot's share worked out by
+  `src/dx/signal_taps.h`; `crt_sm3.hlsl` is the CRT pass. `sm3check` counts the instruction slots on Windows: a
+  Direct3D 9 card has to run 512, and cards since Direct3D 10 run far more, which some CRT variants need; the on/off settings are `#define`s and each combination is
   compiled once, when first needed. A variant the computer's compiler can't fit into shader model 3.0 (more than 224
-  constant registers or too long) falls back to a simpler one (narrower cable filter, then no glow or blur). 8-bit
+  constant registers or too long) falls back to a simpler one (fewer places read per dot, no dither blending, no real composite, no glow or blur). 8-bit
   formats decode and encode sRGB in hardware.
 - 32-bit games get `phosphor_dx32.dll`, the same module built for 32-bit. A 64-bit program can't start a 32-bit
   module in another process itself, so the app runs `phosphor_load32.exe <pid> <dll>`, a small 32-bit helper that
@@ -118,8 +121,16 @@ format, its validation and canonical form are described in [`src/common/preset.h
   carrier cycle (a notch, so 1-pixel dithering blends), chroma demodulated with a Gaussian about two cycles wide,
   sampled eight times a cycle. Luma near the carrier reads as color (rainbows), and chroma edges leave carrier in luma
   (dot crawl). The phase moves half a cycle per line and frame (most consoles), a third (NES and SNES), or not at all
-  (Mega Drive). `CompositeDecode` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests. Direct3D
-  9 (SM3) keeps the band-limit only.
+  (Mega Drive). `CompositeDecode` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests.
+  Direct3D 9: `signal_taps.h`.
+- Dither blending (0.53; `dither_blend`, Signal page, per game, not in presets): `signal.frag` `blendedLight`, before the
+  cable. It reads the middle of the cells around a dot and looks for dots that alternate between its color and a
+  neighbor's: a checkerboard with 5 to 9 complete 2 x 2 squares joined to the dot (fading in), or columns 9 to 16 lines
+  tall and at least six dots wide, which text and double borders don't reach. A dot that qualifies goes halfway to the
+  neighbors of the other color in linear light, so the average stays. It needs the game's exact grid, so
+  `ResolutionChoices` has the common console sizes. `composite` + 4 carries the switch (the push constants are full).
+  `BlendDither` (`src/common/look.cpp`) is the CPU copy for the sample picture and the unit tests. Direct3D 9:
+  `grid_sm3.hlsl`.
 - Vertical game (`vertical_game`, per game): `MakeParams` works on the frame turned on its side (width and height
   swapped, the Auto shape's rectangle too), and both passes read their coordinates swapped (`.yx`), so the scanlines
   run top to bottom like an arcade monitor mounted on its side. The picture itself is not rotated.
@@ -170,6 +181,12 @@ format, its validation and canonical form are described in [`src/common/preset.h
   draws each line twice), EGA 640 x 350, PC-98 640 x 400, PC-88 640 x 200. Custom (0.52, `ApplyCustomResolution`) takes
   any size the signal texture holds. Picking the PC monitor model for a game on a
   TV count moves it to VGA and pixel art, and a TV model moves a game on a PC mode back to 240p, in the same undoable step.
+- Find (0.54): the app writes a question into the control block (`AskLines`), `PollFind` in `src/layer/runtime.cpp` takes
+  24 of the black-bar probes with moving columns, and `src/layer/line_finder.cpp` looks for the line count whose row
+  steps repeat most evenly. The answer goes into the status block. It says 0 lines rather than guess.
+- Open settings (0.54): the game first lets Phosphor take the foreground (`AllowSetForegroundWindow`), as only the
+  program in front may, then posts `kEventSettings`. On Linux it raises a counter in the game's file. A cleared shortcut
+  is `none` in `phosphor.ini`; 0 in the control block.
 - The CRT model card's sample picture (0.18, `src/common/sample.cpp`) is drawn on the CPU with the same math as
   `signal.frag` and `crt.frag` (no curve, misconvergence or bezel), at the screen's real pixels per game line. Each
   look is drawn once (about 10 ms) and kept, at most 8, so painting only copies pixels; they are freed when the window
@@ -286,7 +303,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 
 | Test | What it checks |
 | --- | --- |
-| `tests/unit/run.sh` | Backend: settings defaults, CRT models, `phosphor.ini` and per-game profiles, old keys, clamping, shortcuts, anti-cheat signs, where the filter draws the picture, the CRT model sample picture, preset files (reading untrusted bytes, canonical writing, safe file names) and NaN or hex values refused (Linux); update version compare, game list save and load, ignored programs (Wine); the mpv shader's passes compile with glslangValidator |
+| `tests/unit/run.sh` | Backend (Find also as a 32-bit Windows program): settings defaults, CRT models, `phosphor.ini` and per-game profiles, old keys, clamping, shortcuts, anti-cheat signs, where the filter draws the picture, the CRT model sample picture, preset files (reading untrusted bytes, canonical writing, safe file names) and NaN or hex values refused (Linux); update version compare, game list save and load, ignored programs (Wine); the mpv shader's passes compile with glslangValidator |
 | `tests/firstrun_uninstall_test.sh` | UI at 300%: first-start questions and their answer on disk, version in the title, every tab, dark and Light theme, uninstall Cancel, keep and delete everything |
 | `tests/linux_window_test.sh` | The Linux settings window on Qt's offscreen screen: every tab and settings page at all five text sizes, both themes and four window widths has no cut-off text; first start, a running game, anti-cheat note, models, sliders by mouse and keyboard, shortcuts, theme, Uninstall deletes only its own files, a system with a decimal comma. Then the download opens its window on X11 |
 | `tests/model_preview_test.sh` | UI at 300%: the CRT model sample picture, pointing at a model changes nothing, the sample shown while pointing is the one you get, Undo, Custom brings its values back, light theme at 150% |
@@ -299,6 +316,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/old_games_test.sh` | DirectX 8 and older (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |
 | `tests/screen_test.sh` | Screen copy under Wine (test card in place of the screen copy): the filter starts for a listed full-screen app, draws scanlines, keeps the picture in place over time, steps aside while the picture is black and comes back, and leaves windowed and unlisted apps alone |
 | `tests/windows/games_test.ps1` | The whole app on a real Windows runner with Direct3D 9 to 12 stand-in games: Microsoft's compiler takes every shader variant, and each listed game gets the filter (32- and 64-bit, 9Ex, full screen, a very small window, a second game while the first is open) |
+| `tests/windows/dither_test.ps1` | Dither blending and Find on a real Windows runner in Direct3D 9 to 12, OpenGL and Vulkan, measured on the screen; `get_drivers.ps1` fetches the software driver OpenGL and Vulkan need there |
 | `tests/windows/screen_test.ps1` | Screen copy on a real Windows runner with a stand-in app (job "Screen copy on Windows", full set or `windows_only`): the overlay shows over a full-screen app, has scanlines, lets clicks through, is left out of screenshots, and goes away when the app closes |
 | `tests/system_dll_test.sh`, `tests/windows/system_dll_test.ps1` | Phosphor.exe and phosphor_screen.exe start with junk files named like Windows' DLLs next to them, under Wine and on real Windows; a program linked the usual way doesn't |
 | `tests/windows/browser_test.ps1` | Screen copy with a real VP9 video (`video.html`) in full-screen Edge and Firefox on the Windows runner, mouse still: the filter keeps drawing, the video keeps playing and the page stays visible under the overlay, the picture holds still (the video's frame at the same place in every saved picture), scanlines, clicks through, steps aside on a black picture and comes back, no new frames on a still page, hides behind another window and when the browser closes |
@@ -308,7 +326,10 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/games_list_test.sh` | The game list: Remove with two games that share a file name, listed games that have anti-cheat now, and a game still open from before an update |
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
+| `tests/dither_test.sh` | Dither blending in Direct3D 9 to 12 and OpenGL: checkerboard, columns and a narrow strip turn flat with the same light, still and scrolled, letters and a plain picture stay identical; UI at 300%: the switch and the SNES's exact size |
 | `tests/interlace_test.sh` | 480i (Experimental build): brightness and line places of both fields, moving lines in a stand-in game, still ones at 480p and in Stable, the Resolution list |
+| `tests/find_test.sh` | Find in Direct3D 9 to 12 and OpenGL: stand-in games that draw 217 lines |
+| `tests/in_game_test.sh` | UI at 300% with a running game: Open settings and back, Find and using its answer, clearing and changing shortcuts |
 | `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type, Custom with its limits |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
 | `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve, a smooth reflection |
@@ -326,7 +347,8 @@ New features and settings get tests in the same pull request; a bug fix gets a t
 | `src/dx/d3d11.cpp`, `src/dx/d3d10.cpp` | Direct3D 11 and 10 passes, with the game's pipeline state saved and restored |
 | `src/dx/opengl.cpp` | OpenGL pass: `wglSwapBuffers` hook, shared context, GPU fences |
 | `src/dx/d3d9.cpp` | Direct3D 9 pass: Present/Reset/Release hooks, state block, shader variants |
-| `src/shaders/signal_sm3.hlsl`, `src/shaders/crt_sm3.hlsl` | Shader model 3.0 ports of `signal.frag` and `crt.frag` for Direct3D 9 |
+| `src/shaders/grid_sm3.hlsl`, `src/shaders/signal_sm3.hlsl`, `src/shaders/crt_sm3.hlsl` | Shader model 3.0 ports of `signal.frag` (the first two) and `crt.frag` for Direct3D 9 |
+| `src/dx/signal_taps.h` | Direct3D 9: each dot's share in the cable filter and real composite |
 | `src/app/inject.*` | Loading the Direct3D/OpenGL module into a listed running game |
 | `src/app/load32.cpp` | `phosphor_load32.exe`, the 32-bit helper that loads `phosphor_dx32.dll` into 32-bit games |
 | `third_party/minhook` | MinHook (BSD-2), function hooks for the Direct3D 12 module |

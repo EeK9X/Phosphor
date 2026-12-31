@@ -4,7 +4,7 @@
 #  bars on top, a white box below). Checks: "Vertical game" turns the scanlines to run top to bottom (no mask, so only
 #  the lines show); the black level lifts the dark background; limited-range video makes the bars' white no brighter
 #  and the dark background darker (16..235 stretched to full range).
-#  App: on a 4K screen at 300%, the new rows (Screen: Vertical game, Signal: Video levels, Tube: Black level) start
+#  App: on a 4K screen at 300%, the new rows (Screen: Vertical game, Tube: Black level and Video levels) start
 #  off and write their settings when used. 0.23: Phosphors > Japanese TVs moves White point to 9300 K and back.
 # Screenshots go to the output folder (default build/test/truer-crt).
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
@@ -76,12 +76,11 @@ drive - click 1166 408                     # Screen page
 drive - click 1275 1330                    # Vertical game: on (sixth row since 0.35)
 appshot app-1-screen
 check "app: Vertical game switches on" "[ \"$(ini vertical_game)\" = 1 ]"
-drive - click 1360 408                     # Signal page
-drive - click 1854 1180                    # Video levels: Limited
-appshot app-2-signal
-check "app: Video levels Limited is saved" "[ \"$(ini video_levels)\" = 1 ]"
 drive - click 1748 408                     # Tube page
 drive - click 1800 1030                    # Black level (fourth row: Curve shape is hidden on a flat screen), near the right end
+drive - click 1854 1180                    # Video levels (fifth row): Limited
+appshot app-2-tube
+check "app: Video levels Limited is saved" "[ \"$(ini video_levels)\" = 1 ]"
 appshot app-3-tube
 check "app: Black level is saved (5..10 %)" "awk 'BEGIN{v=\"$(ini black_level)\"+0; exit !(v >= 0.05 && v <= 0.1)}'"
 check "app: a CRT model is still selected (these rows are not look settings)" "[ \"$(ini crt_model)\" = 1 ]"

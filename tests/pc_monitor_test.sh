@@ -46,13 +46,13 @@ click 420 840                                 # PC monitor again
 # Resolution: the Picture page's first row (dropdown at 432..680 DIP, row 168..218)
 click 1668 579 0.5
 shot 3-resolution-open
-drive - pick 5 >/dev/null; sleep 1.5           # EGA 640 x 350 (TV counts 0-3, VGA 4, EGA 5)
+drive - pick 9 >/dev/null; sleep 1.5           # EGA 640 x 350 (TV counts 0-4, consoles 5-7, VGA 8, EGA 9)
 check "EGA 640 x 350 writes 350 lines, 640 wide" "[ '$(ini source_lines)' = 350 ] && [ '$(ini source_width)' = 640 ]"
 click 1668 579 0.5
-drive - pick 6 >/dev/null; sleep 1.5           # 640 x 400 (PC-98)
+drive - pick 10 >/dev/null; sleep 1.5          # 640 x 400 (PC-98)
 check "640 x 400 writes 400 lines, 640 wide" "[ '$(ini source_lines)' = 400 ] && [ '$(ini source_width)' = 640 ]"
 click 1668 579 0.5
-drive - pick 7 >/dev/null; sleep 1.5           # 640 x 200 (PC-88)
+drive - pick 11 >/dev/null; sleep 1.5          # 640 x 200 (PC-88)
 check "640 x 200 writes 200 lines, 640 wide" "[ '$(ini source_lines)' = 200 ] && [ '$(ini source_width)' = 640 ]"
 shot 4-pc88
 check "Resolution is not a look setting: the model stays PC monitor" "[ '$(ini crt_model)' = 6 ]"
@@ -62,11 +62,11 @@ check "a TV model moves a game on a PC mode back to 240p" "[ '$(ini crt_model)' 
 check "and gives Game type back: 3D, as before PC monitor" "[ '$(ini decimate_x)' = 0 ]"
 click 420 840                                 # PC monitor: back to VGA
 click 1668 579 0.5
-drive - pick 2 >/dev/null; sleep 1.5           # 480p
+drive - pick 3 >/dev/null; sleep 1.5           # 480p
 check "a TV count clears the width" "[ '$(ini source_lines)' = 480 ] && [ '$(ini source_width)' = 0 ]"
 # Custom (0.52), the list's last item: a wrong number is refused, a good one saved for the game picked.
 click 1668 579 0.5
-drive - pick 8 >/dev/null
+drive - pick 12 >/dev/null
 drive Phosphor expect "Custom resolution" 0 > "$OUT/custom.txt"
 drive Phosphor field 0 900 >/dev/null
 drive Phosphor button 442 >/dev/null; sleep 1

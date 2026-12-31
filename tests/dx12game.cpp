@@ -1,6 +1,6 @@
 // Test stand-in for a Direct3D 12 game. Runs under Wine (vkd3d on lavapipe) or on Windows.
 //   dx12game.exe [--frames N | --seconds N] [--load PATH --load-at N] [--resize-at N] [--format unorm|bgra|rgb10|fp16]
-//                [--status-out FILE] [--hold-at N] [--load-early] [--ask-hdr-at N] [--hdr10-at N] [--own-runtime]
+//                [--status-out FILE] [--hold-at N] [--load-early] [--ask-hdr-at N] [--hdr10-at N] [--own-runtime] [--dither LINES] [--letterbox]
 // Draws color bars and a white box with clears, presents with Present(1, 0) on a flip-discard swap chain.
 // --load loads a DLL after N frames, the way Phosphor.exe injects phosphor_dx.dll into a running game.
 // --load-early loads it before the swap chain exists (Phosphor then sees the swap chain being made).
@@ -17,12 +17,14 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
 #include "../src/layer/status.h"
 #include "MinHook.h"
+#include "dither_picture.h"
 #include "game_status.h"
 
 namespace {
@@ -44,6 +46,8 @@ UINT64 g_fenceValue;
 UINT64 g_slotValue[kBuffers];
 HANDLE g_event;
 FILE* g_out;
+bool g_letterbox = false;
+int g_dither = 0;   // --dither: lines of dither_picture.h's picture, 0: the bars
 
 void Fail(const char* what, HRESULT hr) {
     std::fprintf(g_out ? g_out : stderr, "FAIL %s hr=0x%08lx\n", what, (unsigned long)hr);
@@ -90,18 +94,32 @@ void DrawFrame(int frame) {
     D3D12_CPU_DESCRIPTOR_HANDLE rtv{g_rtvHeap->GetCPUDescriptorHandleForHeapStart().ptr + (SIZE_T)i * g_rtvSize};
     const float bg[4] = {0.02f, 0.02f, 0.05f, 1.0f};
     g_list->ClearRenderTargetView(rtv, bg, 0, nullptr);
-    // Eight color bars across the top half
-    const float bars[8][4] = {{1, 1, 1, 1}, {1, 1, 0, 1}, {0, 1, 1, 1}, {0, 1, 0, 1},
-                              {1, 0, 1, 1}, {1, 0, 0, 1}, {0, 0, 1, 1}, {0.2f, 0.2f, 0.2f, 1}};
-    for (int b = 0; b < 8; ++b) {
-        D3D12_RECT r{b * g_width / 8, 0, (b + 1) * g_width / 8, g_height / 2};
-        g_list->ClearRenderTargetView(rtv, bars[b], 1, &r);
+    if (g_dither) {
+        DitherPicture(g_width, g_height, g_dither, frame, [&](int x, int y, int w, int h, float r, float g, float b) {
+            auto linear = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };   // an sRGB view
+            const float c[4] = {linear(r), linear(g), linear(b), 1};
+            const D3D12_RECT rc{x, y, x + w, y + h};
+            g_list->ClearRenderTargetView(rtv, c, 1, &rc);
+        });
+    } else {
+        // Eight color bars across the top half
+        const float bars[8][4] = {{1, 1, 1, 1}, {1, 1, 0, 1}, {0, 1, 1, 1}, {0, 1, 0, 1},
+                                  {1, 0, 1, 1}, {1, 0, 0, 1}, {0, 0, 1, 1}, {0.2f, 0.2f, 0.2f, 1}};
+        for (int b = 0; b < 8; ++b) {
+            D3D12_RECT r{b * g_width / 8, 0, (b + 1) * g_width / 8, g_height / 2};
+            g_list->ClearRenderTargetView(rtv, bars[b], 1, &r);
+        }
+        // A white box that moves until --hold-at
+        const int x = 40 + (frame * 7) % (g_width - 280);
+        D3D12_RECT box{x, g_height / 2 + 60, x + 200, g_height / 2 + 200};
+        const float white[4] = {1, 1, 1, 1};
+        g_list->ClearRenderTargetView(rtv, white, 1, &box);
     }
-    // A white box that moves until --hold-at
-    const int x = 40 + (frame * 7) % (g_width - 280);
-    D3D12_RECT box{x, g_height / 2 + 60, x + 200, g_height / 2 + 200};
-    const float white[4] = {1, 1, 1, 1};
-    g_list->ClearRenderTargetView(rtv, white, 1, &box);
+    if (g_letterbox) {   // black bars above and below, an eighth of the height each (the Auto picture shape test)
+        const float black[4] = {0, 0, 0, 1};
+        const D3D12_RECT bars[] = {{0, 0, g_width, g_height / 8}, {0, g_height - g_height / 8, g_width, g_height}};
+        g_list->ClearRenderTargetView(rtv, black, 2, bars);
+    }
     Barrier(g_buffers[i], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
     g_list->Close();
     ID3D12CommandList* lists[] = {g_list};
@@ -169,6 +187,8 @@ int main(int argc, char** argv) {
         else if (k == "--status-out") statusOut = next();
         else if (k == "--seconds") seconds = std::atoi(next().c_str()), frames = 0x7fffffff;
         else if (k == "--load-early") early = true;
+        else if (k == "--dither") g_dither = std::atoi(next().c_str());
+        else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--own-runtime") ownRuntime = true;
         else if (k == "--format") {
             std::string f = next();
@@ -243,6 +263,13 @@ int main(int argc, char** argv) {
             loaded = LoadLibraryW(w.c_str()) != nullptr;
             std::fprintf(g_out, "load %s at frame %d: %s\n", load.c_str(), f, loaded ? "ok" : "FAILED");
             std::fflush(g_out);
+            // The filter compiles its shaders before it sees a frame, and a fast PC draws hundreds in that time. Present
+            // until it does (10 s at most), so the frames counted here, and a resize among them, are with the filter.
+            for (const ULONGLONG end = GetTickCount64() + 10000; loaded && !PhosphorSeesFrames() && GetTickCount64() < end;) {
+                Pump();
+                DrawFrame(f);
+                if (FAILED(g_swap->Present(1, 0))) ++presentFails;
+            }
         }
         if (f == resizeAt) {
             g_queue->Signal(g_fence, ++g_fenceValue);

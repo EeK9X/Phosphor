@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Real composite (0.26) under Wine.
-#  Filter: the Direct3D 11 stand-in game (color bars and a white box) with the composite cable, while the app is open.
+#  Filter: the Direct3D 11 and 9 stand-in games (color bars and a white box) with the composite cable, while the app is open.
 #  "Real composite" changes the picture (the carrier's rainbows and dots at the bars' edges); the Mega Drive timing
 #  differs from the others.
 #  App: at 300%, the Signal page shows "Real composite" only for the
@@ -16,7 +16,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/game" "$OUT/app/Data" /run/user/0 2>/dev/null
 export WINEDEBUG=-all XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
-cp "$BIN/dx11game.exe" "$BIN/phosphor_dx.dll" "$OUT/game/"
+cp "$BIN"/{dx9game,dx11game}.exe "$BIN/phosphor_dx.dll" "$OUT/game/"
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
 printf '[app]\r\n[default]\r\ncrt_model=4\r\ncable=3\r\n' > "$OUT/app/Data/phosphor.ini"
 fail=0
@@ -29,14 +29,14 @@ Xvfb :95 -screen 0 1920x1080x24 >/dev/null 2>&1 &
 APID=$!
 sleep 1
 WINCONFIG="Z:$(echo "$OUT/game/phosphor.ini" | tr '/' '\\')"
-shot() {  # $1 name, $2 extra settings lines
+shot() {  # $1 name, $2 extra settings lines, $3 exe (the Direct3D 11 one)
     printf '[app]\ntest.filter_without_app = 1\noled_care = 0\n[default]\nsource_lines = 240\nmask_type = 0\nscanline_strength = 0\nblur = 0\nglow = 0\ncable = 3\n%b\n' "$2" > "$OUT/game/phosphor.ini"
-    (cd "$OUT/game" && DISPLAY=:92 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine dx11game.exe --frames 100000 --hold-at 5 \
+    (cd "$OUT/game" && DISPLAY=:92 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine "${3:-dx11game.exe}" --frames 100000 --hold-at 5 \
         --load phosphor_dx.dll --load-at 2 --status-out "$1.txt" >/dev/null 2>&1 &)
     for _ in $(seq 1 45); do grep -q 'at frame 2: ok' "$OUT/game/$1.txt" 2>/dev/null && break; sleep 1; done
     sleep 6
     import -display :92 -window root "$OUT/$1.png" 2>/dev/null
-    pkill -f dx11game.exe; sleep 2
+    pkill -f "${3:-dx11game.exe}"; sleep 2
 }
 # Root-mean-square difference (0..1) of two shots.
 rmse() { compare -metric RMSE "$OUT/$1.png" "$OUT/$2.png" null: 2>&1 | sed -n 's/.*(\([0-9.e-]*\)).*/\1/p'; }
@@ -46,11 +46,23 @@ gt() { awk "BEGIN{exit !($1 > $2)}"; }
 shot plain 'exp.composite = 0'
 shot most 'exp.composite = 1'
 shot megadrive 'exp.composite = 3'
+# Wine draws Direct3D 9 with OpenGL on a thread of its own; keep Phosphor's OpenGL pass out of it.
+wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d gl /f >/dev/null 2>&1
+export PHOSPHOR_TEST_NO_GL=1
+shot d3d9-first 'source_width = 256\nexp.composite = 0' dx9game.exe   # Mesa's first compile takes some seconds
+shot d3d9-plain 'source_width = 256\nexp.composite = 0' dx9game.exe
+shot d3d9-most 'source_width = 256\nexp.composite = 1' dx9game.exe
+shot d3d9-megadrive 'source_width = 256\nexp.composite = 3' dx9game.exe
+unset PHOSPHOR_TEST_NO_GL
+wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
 DISPLAY=:95 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID $APID 2>/dev/null; wait $XPID $APID 2>/dev/null
 echo "difference from plain: most $(rmse most plain), Mega Drive $(rmse megadrive plain)"
 check "real composite changes the picture" "gt $(rmse most plain) 0.004"
 check "the Mega Drive timing draws other patterns" "gt $(rmse megadrive most) 0.002"
+echo "Direct3D 9, difference from plain: most $(rmse d3d9-most d3d9-plain), Mega Drive $(rmse d3d9-megadrive d3d9-plain)"
+check "Direct3D 9: real composite changes the picture" "gt $(rmse d3d9-most d3d9-plain) 0.004"
+check "Direct3D 9: the Mega Drive timing draws other patterns" "gt $(rmse d3d9-megadrive d3d9-most) 0.002"
 
 # ---- app (300%)
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32

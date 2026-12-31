@@ -54,7 +54,7 @@ shot plain
 shot filtered --load phosphor_dx.dll --load-at 2
 run late --frames 240 --load phosphor_dx.dll --load-at 60
 run resize --frames 300 --load phosphor_dx.dll --load-at 20 --resize-at 150
-run bgra --frames 240 --format bgra --load phosphor_dx.dll --load-at 10   # as many frames as the other late loads: slow CI runners need them
+run bgra --frames 240 --format bgra --load phosphor_dx.dll --load-at 10
 run early --frames 120 --load phosphor_dx.dll --load-early
 run rgb10 --frames 120 --format rgb10 --load phosphor_dx.dll --load-early
 run fp16 --frames 120 --format fp16 --load phosphor_dx.dll --load-at 10
