@@ -67,6 +67,8 @@ foreach ($c in @('d3d9', 'x64\dx9game.exe', '--hold-at 5'), @('d3d10', 'x64\dx11
     }
     $log
     [U]::Front()
+    # Before the game ends: the copy shows the desktop for a moment after it.
+    $shown = Get-ChildItem "$root\$name-screen-hdr-*.bmp" | Sort-Object LastWriteTime | Select-Object -Last 1
     $modules = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).Modules.ModuleName
     Check "$($name): the game is filtered in HDR through the copy" ($log -match "settings of $exe" -and $log -match 'HDR output on' -and
         $log -match 'Screen copy started: 1280x720, screen copy' -and $log -match 'overlay shown')
@@ -78,8 +80,6 @@ foreach ($c in @('d3d9', 'x64\dx9game.exe', '--hold-at 5'), @('d3d10', 'x64\dx11
     $phosphor.Kill()
     $phosphor.WaitForExit()
     if ($name -ne 'moving') {
-        $shown = Get-ChildItem "$root\$name-screen-hdr-*.bmp" | Sort-Object LastWriteTime | Select-Object -Last 1
-        "pictures: $(@(Get-ChildItem "$root\$name-screen-hdr-*.bmp").Count), last $($shown.Name)"
         & $check hdr "$($shown.FullName)" "$root\$name-plain.bmp"
         if ($LASTEXITCODE) { Check "$($name): the picture" $false }
     } else {

@@ -106,7 +106,6 @@ function Run-Game([string]$name, [string[]]$gameArgs, [bool]$must, [bool]$minimi
 Run-Game "directdraw-borderless" @() $true
 Run-Game "direct3d8-borderless" @("--d3d8") $false
 Run-Game "directdraw-640x480" @("--exclusive", "640", "480") $true
-foreach ($n in 2..8) { Run-Game "directdraw-640x480-$n" @("--exclusive", "640", "480") $true }   # while a rare failure is looked at
 Run-Game "directdraw-late-640x480" @("--mode-wait", "3000", "--exclusive", "640", "480") $true
 Run-Game "directdraw-minimized" @("--exclusive", "640", "480") $true $true
 Run-Game "directdraw-exclusive" @("--exclusive") $true
