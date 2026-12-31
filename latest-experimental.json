@@ -1,7 +1,7 @@
 {
-  "version": "0.54.0",
-  "notes": "- Same as Stable 0.54.0, no new experimental changes.\n- New: Ctrl+F5 opens Phosphor over your game, on that game's settings. Press it again to go back. To switch a shortcut off, click its box in Options and press Backspace.\n- New: Find, next to Resolution, counts the lines a running game draws. It can't tell when the game smooths its picture.\n- New: Dither blending, on the Signal page. Shadows, waterfalls and colors that old games drew as dots or thin stripes blend together, as they did over a TV cable. It's off until you turn it on.\n- Resolution has 144 lines for Game Boy games, and the exact sizes dither blending needs: SNES 256 × 224, Mega Drive 320 × 224 and NES 256 × 240.\n- Real composite now works in DirectX 9 games, and Shape: Auto finds black bars in DirectX 10 and 12 games.\n- Video levels moved to the Tube page. A TV model now gives the game its own resolution back after you try the PC monitor model.\n- Test features, all off by default: the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
-  "zip": "Phosphor-0.54.0-experimental-portable.zip",
-  "sha256": "203d57ad626fe0ca1fb9d7668a5f2666ebea72bcd5829981dbe15ae9e98fddde",
+  "version": "0.54.1",
+  "notes": "- Same as Stable 0.54.1, no new experimental changes.\n- Fixed: the filter didn't show in some DirectX 12 games on Windows, though the Games tab said \"Filter on\". They draw on two queues at once, and Phosphor could pick the wrong one. Chrono Trigger's PC port with its CRT beam on is built this way.\n- Test features, all off by default: the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
+  "zip": "Phosphor-0.54.1-experimental-portable.zip",
+  "sha256": "375ea5d41075c1454a860a3f9e32371047117e370c0a287e5b18784fcebe8daf",
   "channel": "experimental"
 }
