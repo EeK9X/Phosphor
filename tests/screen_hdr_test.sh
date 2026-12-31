@@ -20,6 +20,9 @@ D="$OUT/app/Data"
 Xvfb :86 -screen 0 1280x720x24 >/dev/null 2>&1 &
 XPID=$!
 sleep 1
+# Wine draws Direct3D 9 with OpenGL here. A test before this one may have left Vulkan on: Phosphor then takes the game for a
+# Vulkan one, which gets HDR without a copy.
+wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d gl /f >/dev/null 2>&1
 running() { wine tasklist 2>/dev/null | grep -qi phosphor_screen.exe; }
 run() {  # $1 name, $2 game, $3 hdr_game
     rm -f "$D/phosphor.log"
