@@ -1,6 +1,6 @@
 {
-  "version": "0.52.1",
-  "notes": "- Fixed: the filter didn't show in any DirectX 9 or DirectX 10 game on Windows. The game just looked the same.\n- The filter also reaches games that load Vulkan but draw with DirectX or OpenGL, games in very small windows, and a second game you start while the first is still open.\n- The Games tab now says when the filter isn't showing in a game, and what to do. Before, it could say \"Filter on\" or keep saying \"Starting the filter\".\n",
-  "zip": "Phosphor-0.52.1-portable.zip",
-  "sha256": "dd00711b15106b4b4833153e699befc352ebb56915b1935407749d46fbce653b"
+  "version": "0.54.0",
+  "notes": "- New: Ctrl+F5 opens Phosphor over your game, on that game's settings. Press it again to go back. To switch a shortcut off, click its box in Options and press Backspace.\n- New: Find, next to Resolution, counts the lines a running game draws. It can't tell when the game smooths its picture.\n- New: Dither blending, on the Signal page. Shadows, waterfalls and colors that old games drew as dots or thin stripes blend together, as they did over a TV cable. It's off until you turn it on.\n- Resolution has 144 lines for Game Boy games, and the exact sizes dither blending needs: SNES 256 × 224, Mega Drive 320 × 224 and NES 256 × 240.\n- Real composite now works in DirectX 9 games, and Shape: Auto finds black bars in DirectX 10 and 12 games.\n- Video levels moved to the Tube page. A TV model now gives the game its own resolution back after you try the PC monitor model.\n",
+  "zip": "Phosphor-0.54.0-portable.zip",
+  "sha256": "87f678cdbc892e784445ae783d2c8c314eeb69e655db1c362f2f2d35e59a8ab5"
 }
