@@ -9,6 +9,20 @@ $ErrorActionPreference = 'Stop'
 $dir = (Resolve-Path $dir).Path
 $root = "$dir\dither-test"
 $check = "$dir\dither_check.exe"
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class U {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, int[] r);
+    public static string Front() {
+        var c = new System.Text.StringBuilder(64); var r = new int[4]; IntPtr w = GetForegroundWindow();
+        GetClassName(w, c, 64); GetWindowRect(w, r);
+        return "in front: " + c + " " + String.Join(",", r);
+    }
+}
+"@
 $env:PHOSPHOR_TEST_NO_AUTO_CHECK = '1'
 $env:PHOSPHOR_TEST_HDR_DISPLAY = '1'
 $env:GALLIUM_DRIVER = 'llvmpipe'
@@ -40,16 +54,19 @@ foreach ($c in @('d3d9', 'x64\dx9game.exe', '--hold-at 5'), @('d3d10', 'x64\dx11
         "dither_blend = 0`nhdr_output = 1`nhdr_game = 3`n")
     [IO.File]::WriteAllText("$app\Data\games.txt", "130000000000000000`t$game`tTest Game`r`n")
     Remove-Item "$app\Data\phosphor.log" -ErrorAction SilentlyContinue
-    $env:PHOSPHOR_SCREEN_DUMP = "$root\$name-screen-hdr.bmp"
-    $p = Run $game "--frames 1000000 --front 1 --dither 240 $($c[2])"
-    Start-Sleep 3
+    # Every filtered picture of a held game; the last one counts, as the first may be from before it held still.
+    $env:PHOSPHOR_SCREEN_DUMP = if ($name -eq 'moving') { '' } else { "$root\$name-screen-hdr-%d.bmp" }
+    $env:PHOSPHOR_SCREEN_DUMP_EVERY = '1'
     $phosphor = Run "$app\Phosphor.exe" ''
+    Start-Sleep 4
+    $p = Run $game "--frames 1000000 --front 1 --dither 240 $($c[2])"   # second: Windows gives a new program the front
     for ($i = 0; $i -lt 40; ++$i) {   # the log's summary comes 10 s after the copy starts
         Start-Sleep 1
         $log = Get-Content "$app\Data\phosphor.log" -Raw -ErrorAction SilentlyContinue
         if ($log -match 'in the first 10 s') { break }
     }
     $log
+    [U]::Front()
     $modules = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).Modules.ModuleName
     Check "$($name): the game is filtered in HDR through the copy" ($log -match "settings of $exe" -and $log -match 'HDR output on' -and
         $log -match 'Screen copy started: 1280x720, screen copy' -and $log -match 'overlay shown')
@@ -61,11 +78,13 @@ foreach ($c in @('d3d9', 'x64\dx9game.exe', '--hold-at 5'), @('d3d10', 'x64\dx11
     $phosphor.Kill()
     $phosphor.WaitForExit()
     if ($name -ne 'moving') {
-        & $check hdr $env:PHOSPHOR_SCREEN_DUMP "$root\$name-plain.bmp"
+        $shown = Get-ChildItem "$root\$name-screen-hdr-*.bmp" | Sort-Object LastWriteTime | Select-Object -Last 1
+        "pictures: $(@(Get-ChildItem "$root\$name-screen-hdr-*.bmp").Count), last $($shown.Name)"
+        & $check hdr "$($shown.FullName)" "$root\$name-plain.bmp"
         if ($LASTEXITCODE) { Check "$($name): the picture" $false }
     } else {
-        Check 'the lag is measured' ($log -match '([\d.]+) ms from Windows. picture to the filtered one' -and [double]$Matches[1] -gt 0)
-        "lag added here, on a software driver: $($Matches[1]) ms"
+        $lag = [regex]::Match("$log", '([\d.]+) ms from Windows. picture to the filtered one').Groups[1].Value
+        Check "the lag is measured (on a software driver: $lag ms)" ($lag -and [double]$lag -gt 0)
     }
 }
 exit $script:fail
