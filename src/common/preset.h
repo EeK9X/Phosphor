@@ -46,6 +46,7 @@ struct Preset {
     std::string madeWith, minVersion;        // "0.20.0"; minVersion empty when any version can use it
     int format = kPresetFormat;
     Settings look;                           // look values; everything else stays at the factory values
+    bool fitMask = false;                    // 0.55, from the preset library: FitMask sizes its mask for the screen
     int gameType = -1;                       // 0.31, game_type: 0 3D, 1 pixel art; -1 not in the file (kept as it is)
 };
 
@@ -95,7 +96,11 @@ void ApplyPresetLook(Settings& s, const Settings& look, bool withShape);
 // Using a preset (0.31): its look, its game type when it has one, and with withShape the tube and bezel it carries,
 // or, for a preset made without them (model_shape=0 and a flat screen), the tube and bezel of the model it was made
 // from (crt_model). s.baseModel becomes that model.
-void UsePresetOn(Settings& s, const Preset& p, bool withShape);
+void UsePresetOn(Settings& s, const Preset& p, bool withShape, int screenHeight = kMaskScreenHeight);
+// The preset's look on a screen this tall: a library preset's mask is sized for it (FitMask).
+Settings PresetLookOn(const Preset& p, int screenHeight);
+// The settings have this preset's look, tube and bezel included when the settings use them.
+bool PresetInUse(const Settings& s, const Preset& p, int screenHeight);
 // The preset's file sets the tube and bezel itself (made with "Tube and bezel" on, or a curve or bezel).
 bool PresetCarriesShape(const Settings& look);
 // The look of s equals the preset's, as written in a file (two decimals). withShape: the tube and bezel values too.

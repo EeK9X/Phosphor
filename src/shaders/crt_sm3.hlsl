@@ -6,7 +6,7 @@
 // variant per combination it meets:
 //   ENCODE, SPOT, DECIMATE_X, GLOW, BGR: 0 or 1 (SPOT 0 is the fallback without the horizontal spot: plain bilinear,
 //   or nearest pixel for pixel art)
-//   MASK: 0 off, 1 aperture grille, 2 slot mask, 3 shadow mask;  MASK_W: 2, 3, 4 or 6 pixels per color group
+//   MASK: 0 off, 1 aperture grille, 2 slot mask, 3 shadow mask;  MASK_W: 2, 3, 4, 6 or 8 pixels per color group
 //   CYL: 1 = cylindrical screen curve;  CONV: 1 = corner misconvergence;  FOCUS: 1 = corner focus (0.44);  BEZEL: 0 none, 1..4 the bezel style;
 //   BEZEL_EXT: 1 = the bezel reaches the screen's edges;  BEZEL_GRAY: 1 = dark gray plastic (0.31; else black);  TATE: 1 = vertical game (positions transposed, see crt.frag)
 //   DITHER: 1 = dither the encoded output (only with ENCODE; c7.w is the output step)
@@ -185,6 +185,8 @@ float3 stripes(float i) {
     return saturate(1.0 - abs(i - float3(0.0, 1.0, 2.0)));
 #elif MASK_W == 4
     return saturate(2.0 - 2.0 * abs(i - float3(0.5, 1.5, 2.5)));   // red, yellow, cyan, blue
+#elif MASK_W == 8
+    return saturate(2.0 - 2.0 * abs(floor(i * 0.5 + 0.25) - float3(0.5, 1.5, 2.5)));   // the same, each stripe twice as wide
 #else
     return saturate(1.0 - abs(floor(i * 0.5 + 0.25) - float3(0.0, 1.0, 2.0)));   // RRGGBB
 #endif
@@ -382,13 +384,15 @@ float4 main(float2 uvIn : TEXCOORD0, PIXEL_POS_TYPE vposIn : PIXEL_POS) : PIXEL_
     // From the picture's top-left pixel; + 5040 (a multiple of every mask period) keeps it positive.
     float x = floor(vpos.x) - floor(OUT_RECT.x) + ERF_B.w;
     float y = floor(vpos.y) - floor(OUT_RECT.y) + ERF_B.w;
-#if MASK_W == 2 || MASK_W == 4
+#if MASK_W == 2 || MASK_W == 4 || MASK_W == 8
     float avg = 0.5;
 #else
     float avg = 1.0 / 3.0;
 #endif
 #if MASK == 3 && MASK_W <= 3
     x += wrap(y, 2.0) * floor(MASK_W / 2.0);
+#elif MASK == 3 && MASK_W == 8
+    x += wrap(floor((y + 0.5) / 3.0), 2.0) * 4.0;
 #elif MASK == 3
     x += wrap(floor(y / 2.0), 2.0) * floor(MASK_W / 2.0);
 #endif
@@ -398,7 +402,12 @@ float4 main(float2 uvIn : TEXCOORD0, PIXEL_POS_TYPE vposIn : PIXEL_POS) : PIXEL_
 #endif
     float3 m = stripes(i);
 #if SOFT
-    float3 mSoft = 0.5 * m + 0.25 * (stripes(wrap(i - 1.0, MASK_W)) + stripes(wrap(i + 1.0, MASK_W)));
+#if MASK_W == 8
+    const float stripe = 2.0;
+#else
+    const float stripe = 1.0;
+#endif
+    float3 mSoft = 0.5 * m + 0.25 * (stripes(wrap(i + MASK_W - stripe, MASK_W)) + stripes(wrap(i + stripe, MASK_W)));
 #endif
 #if MASK == 2
     float hh = max(4.0, MASK_W + 1.0);

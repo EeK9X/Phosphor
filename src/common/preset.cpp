@@ -366,9 +366,20 @@ void ApplyPresetLook(Settings& s, const Settings& look, bool withShape) {
     s.model = kModelCustom;
 }
 
-void UsePresetOn(Settings& s, const Preset& p, bool withShape) {
+Settings PresetLookOn(const Preset& p, int screenHeight) {
+    Settings look = p.look;
+    if (p.fitMask) look.maskSize = FitMask(look.maskSize, screenHeight);
+    return look;
+}
+
+bool PresetInUse(const Settings& s, const Preset& p, int screenHeight) {
+    return PresetLookEquals(s, PresetLookOn(p, screenHeight), s.modelShape) ||
+           (p.fitMask && PresetLookEquals(s, p.look, s.modelShape));   // used before 0.55, or on a 4K screen
+}
+
+void UsePresetOn(Settings& s, const Preset& p, bool withShape, int screenHeight) {
     const bool own = PresetCarriesShape(p.look);
-    ApplyPresetLook(s, p.look, withShape && own);
+    ApplyPresetLook(s, PresetLookOn(p, screenHeight), withShape && own);
     if (p.look.model > kModelCustom && p.look.model < kModelCount) s.baseModel = p.look.model;
     if (withShape && !own) ApplyModelShape(s, ShapeModel(s));
     if (p.gameType >= 0) {

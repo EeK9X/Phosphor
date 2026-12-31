@@ -292,7 +292,6 @@ QString ValueText(const SliderDef& d, float v) {
 }
 
 const QStringList kPages = {"Picture", "Screen", "Signal", "Color", "Tube", "Bezel"};
-const int kMaskSizes[] = {2, 3, 4, 6};
 const int kPhosphorOrder[] = {0, 1, 3, 2};   // list position -> saved value
 
 struct KeyRow {
@@ -337,7 +336,10 @@ Window::Window(const QString& folder) : folder_(folder) {
     setFocusPolicy(Qt::ClickFocus);   // no control starts out with the keyboard, and shortcuts can be typed here
     setMinimumSize(480, 380);
     QSize room(1280, 720);
-    if (const QScreen* s = QGuiApplication::primaryScreen()) room = s->availableGeometry().size();
+    if (const QScreen* s = QGuiApplication::primaryScreen()) {
+        room = s->availableGeometry().size();
+        edit_.screenHeight = (int)std::lround(std::min(s->size().width(), s->size().height()) * s->devicePixelRatio());
+    }
     resize(std::min(800, room.width() - 20), std::min(680, room.height() - 60));
     if (edit_.HasRunning() && !edit_.Running().antiCheat[0]) picked_ = edit_.RunningGame().exe;
     ApplyTheme();
@@ -894,14 +896,14 @@ void Window::PageRows(QVBoxLayout* card) {
     }
     case kPageScreen: {
         int size = 1;
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < (int)std::size(kMaskSizes); ++i)
             if (kMaskSizes[i] == s.maskSize) size = i;
         add(Row("Mask", Segments("Mask", {"Off", "Grille", "Slot", "Dot"}, s.mask, [=](int i) { change(true, [i](Settings& n) { n.mask = i; }); }),
                 "Grille: Trinitron, PVM and BVM. Slot: arcade monitors and many TVs. Dot: most home TVs."));
         // Settings that do nothing right now are hidden: without a mask, a bezel or a curve.
-        if (s.mask != 0) add(Row("Mask size", Segments("Mask size", {"2 px", "3 px", "4 px", "6 px"}, size, [=](int i) {
+        if (s.mask != 0) add(Row("Mask size", Segments("Mask size", {"2 px", "3 px", "4 px", "6 px", "8 px"}, size, [=](int i) {
             change(true, [i](Settings& n) { n.maskSize = kMaskSizes[i]; });
-        }), "Screen pixels per color group. At 4K: 2 or 3 for studio monitors, 4 for TVs, 6 for coarse."));
+        }), "Screen pixels per color group. Models and downloaded presets pick the size for your screen."));
         if (s.mask != 0) slider(kMaskStrength);
         if (s.mask != 0) slider(kHighlights);
         if (s.mask == 1) add(Row("Soft stripes", MakeSwitch("Soft stripes", s.maskSoft, [=](bool on) { change(true, [on](Settings& n) { n.maskSoft = on; }); }),
@@ -1156,7 +1158,7 @@ bool Window::BrowsePresets() {
         const Preset& p = edit_.Presets()[i].preset;
         about->setText(p.description.empty() ? "A preset of CRT settings." : Q(p.description));
         Settings s = edit_.Look();
-        ApplyPresetLook(s, p.look, false);
+        ApplyPresetLook(s, PresetLookOn(p, edit_.screenHeight), false);
         pictureBox->addWidget(new Picture([this, s](int w, int h) { return Sample(s, w, h); }));
     });
     QObject::connect(list, &QListWidget::itemActivated, use, [use] { use->click(); });

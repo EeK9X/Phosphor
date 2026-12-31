@@ -147,6 +147,75 @@ TEST("a mask size of 5 becomes 4, and beam max is never below beam min") {
     CHECK_NEAR(s.beamMax, 0.5, 1e-6);
 }
 
+TEST("mask size: 8 is kept, a bigger or odd one becomes the size below") {
+    const std::pair<const char*, int> sizes[] = {{"8", 8}, {"7", 6}, {"99", 8}, {"1", 2}, {"6", 6}};
+    for (const auto& [text, want] : sizes) {
+        UseIni(std::string("[default]\nmask_size=") + text + "\n");
+        CHECK_EQ(LoadSettings("").maskSize, want);
+    }
+}
+
+TEST("mask sizes fit the screen's height, whatever its width") {
+    const int heights[] = {1080, 1440, 1600, 2160, 2880, 4320};
+    const int want[][6] = {{2, 2, 2, 2, 3, 4}, {2, 2, 2, 3, 4, 6}, {2, 3, 3, 4, 6, 8}, {3, 4, 4, 6, 8, 8}};   // of 2, 3, 4 and 6 at 4K
+    for (int size = 0; size < 4; ++size)
+        for (int h = 0; h < 6; ++h) CHECK_EQ(FitMask(kMaskSizes[size], heights[h]), want[size][h]);
+    CHECK_EQ(FitMask(3, 0), 3);
+}
+
+TEST("library presets fit the screen; the person's own presets stay as saved") {
+    Preset p;
+    p.look = FactorySettings();
+    p.look.model = kModelCustom;
+    p.look.maskSize = 6;
+    Settings own, library;
+    UsePresetOn(own, p, false, 1440);
+    CHECK_EQ(own.maskSize, 6);
+    CHECK(PresetInUse(own, p, 1440));
+    p.fitMask = true;
+    UsePresetOn(library, p, false, 1440);
+    CHECK_EQ(library.maskSize, 4);
+    CHECK(PresetInUse(library, p, 1440));
+    CHECK(PresetInUse(own, p, 1440));       // picked before 0.55: still named
+    CHECK(!PresetInUse(library, p, 2160));
+    CHECK(WritePreset(p).find("mask_size=6\n") != std::string::npos);   // shared as published
+}
+
+TEST("8 px mask: every pattern draws in the sample picture, with the light of the others") {
+    SampleView v;
+    v.width = 240; v.height = 144; v.pixelsPerLine = 9;
+    for (int mask : {1, 2, 3}) {
+        Settings s;
+        s.mask = mask; s.maskStrength = 0.4f; s.maskHighlights = 0.0f; s.maskSize = 4;
+        std::vector<uint32_t> four, eight;
+        RenderSample(s, v, four);
+        s.maskSize = 8;
+        RenderSample(s, v, eight);
+        CHECK(four != eight);
+        double a = 0, b = 0;
+        for (size_t i = 0; i < four.size(); ++i) a += (four[i] >> 8) & 255, b += (eight[i] >> 8) & 255;
+        CHECK_NEAR(b / a, 1.0, 0.03);
+    }
+}
+
+TEST("ultrawide: 480 lines keep square dots across a 32:9 screen, and a cable blurs no more than at 16:9") {
+    Settings st;
+    st.sourceLines = 480;
+    st.cable = 3;
+    const rt::PassParams wide = rt::MakeParamsFor(st, 5120, 1440, true, false), hd = rt::MakeParamsFor(st, 2560, 1440, true, false);
+    CHECK_EQ(wide.srcW, 1707u);
+    CHECK_EQ(rt::MakeParamsFor(st, 3440, 1440, true, false).srcW, 1147u);
+    CHECK_NEAR(wide.signal.cable[0], hd.signal.cable[0], 1e-6);
+    CHECK_NEAR(wide.signal.cable[1], hd.signal.cable[1], 1e-6);
+    st.composite = 1;   // Real composite decodes with a fixed reach
+    CHECK_EQ(rt::MakeParamsFor(st, 5120, 1440, true, false).srcW, 1280u);
+    st = Settings();
+    st.aspect = 1;      // a 4:3 game in the middle of an ultrawide screen
+    const rt::PassParams mid = rt::MakeParamsFor(st, 5120, 1440, true, false);
+    CHECK_EQ(mid.srcW, 640u);
+    CHECK_NEAR(mid.crt.outRect[2], 1920.0, 1e-3);
+}
+
 TEST("old mask key (0.7 and older) maps to the new mask settings") {
     struct Case { const char* value; int mask, size; bool bgr; };
     for (const Case& c : {Case{"0", 0, 3, false}, Case{"1", 1, 3, false}, Case{"2", 1, 3, true}, Case{"3", 1, 2, false}}) {
@@ -1014,7 +1083,7 @@ TEST("settings refuse nan, inf and hex numbers (a NaN turned the game's picture 
     CHECK_EQ(s.blur, 1.0f);
     CHECK_EQ(s.glow, 0.0f);
     CHECK(std::fabs(s.gamma - 2.6f) < 1e-6f);
-    CHECK_EQ(s.maskSize, 6);
+    CHECK_EQ(s.maskSize, 8);
 }
 
 // ---------------------------------------------------------------- presets (0.20)

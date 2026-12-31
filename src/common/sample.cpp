@@ -251,7 +251,7 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
     const bool maskSoft = s.maskSoft && s.mask == 1;
     const int maskType = std::clamp(s.mask, 0, 3);
     int maskW = s.maskSize;
-    if (maskW != 2 && maskW != 3 && maskW != 4 && maskW != 6) maskW = 3;
+    if (!ValidMaskSize(maskW)) maskW = 3;
     const bool bgr = s.maskBgr, decimate = s.decimateX;
     const float lineToPixel = 1.0f;   // square cells: (outH / srcH) / (outW / srcW)
     auto fetch = [&](float x, int line) { return S.At((int)std::floor(std::clamp(x, 0.5f, srcW - 0.5f)), line); };
@@ -276,10 +276,12 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
         return c * (Erf((d + h) * k) - Erf((d - h) * k)) / (4.0f * h);
     };
     const float h = 0.5f * srcH / (float)H;
+    const int stripe = maskW == 8 ? 2 : 1;   // 8 is the 4 pixel group drawn twice as wide (crt.frag)
     auto stripes = [&](int i) -> V3 {
+        if (maskW == 8) i /= 2;
         if (maskW == 2) return i == 0 ? V3{1, 0, 1} : V3{0, 1, 0};
         if (maskW == 3) return {(float)(i == 0), (float)(i == 1), (float)(i == 2)};
-        if (maskW == 4) return i == 0 ? V3{1, 0, 0} : i == 1 ? V3{1, 1, 0} : i == 2 ? V3{0, 1, 1} : V3{0, 0, 1};
+        if (maskW == 4 || maskW == 8) return i == 0 ? V3{1, 0, 0} : i == 1 ? V3{1, 1, 0} : i == 2 ? V3{0, 1, 1} : V3{0, 0, 1};
         return {(float)(i < 2), (float)(i >= 2 && i < 4), (float)(i >= 4)};
     };
     auto blurAt = [&](float cx, float cy) {
@@ -339,16 +341,16 @@ void RenderSample(const Settings& s, const SampleView& view, std::vector<uint32_
             if (maskType != 0 && maskStrength > 0.0f) {
                 int mx = px + 5040;
                 const int my = py + 5040;
-                float avg = (maskW == 2 || maskW == 4) ? 0.5f : 1.0f / 3.0f;
+                float avg = (maskW == 2 || maskW == 4 || maskW == 8) ? 0.5f : 1.0f / 3.0f;
                 if (maskType == 3) {
-                    const int dh = maskW <= 3 ? 1 : 2;
+                    const int dh = maskW <= 3 ? 1 : maskW == 8 ? 3 : 2;
                     mx += ((my / dh) & 1) * (maskW / 2);
                 }
                 int i = mx % maskW;
                 if (bgr) i = maskW - 1 - i;
                 V3 m = stripes(i);
                 V3 mSoft = m;
-                if (maskSoft) mSoft = m * 0.5f + (stripes((i + maskW - 1) % maskW) + stripes((i + 1) % maskW)) * 0.25f;
+                if (maskSoft) mSoft = m * 0.5f + (stripes((i + maskW - stripe) % maskW) + stripes((i + stripe) % maskW)) * 0.25f;
                 if (maskType == 2) {
                     const int hh = std::max(4, maskW + 1), off = ((mx / maskW) & 1) * (hh / 2);
                     if ((my + off) % hh == hh - 1) m = V3{};

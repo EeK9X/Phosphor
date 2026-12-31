@@ -797,10 +797,11 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     const double picW = iw * W, picH = ih * H;
 
     // Original grid.
-    static_assert(kCustomLinesMax == (int)kSignalTexH && kCustomWidthMax == (int)kSignalTexW);
+    static_assert(kCustomLinesMax == (int)kSignalTexH && kCustomWidthMax <= (int)kSignalTexW);
     double srcH = std::clamp(st.sourceLines, 16, (int)kSignalTexH);
     double srcW = st.sourceWidth > 0 ? (double)st.sourceWidth : std::floor(srcH * picW / picH + 0.5);
-    srcW = std::clamp(srcW, 16.0, (double)kSignalTexW);
+    const int cable = std::clamp(st.cable, 0, 4), composite = cable >= 3 ? std::clamp(st.composite, 0, 3) : 0;
+    srcW = std::clamp(srcW, 16.0, (double)(composite ? kCompositeMaxW : kSignalTexW));
     if (!st.interlaced || srcH < 400) field = 0;
     const double allLines = srcH;
     if (field) srcH = std::floor(srcH / 2);   // 480i: the grid is this field's lines, half of them, at the full width
@@ -862,10 +863,11 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     s.srcW = (float)srcW; s.srcH = (float)srcH;
     // Cable bandwidth as samples per active line (luma, chroma); blur sigma = 0.45 source pixels per sample.
     static const double band[5][2] = {{0, 0}, {600, 300}, {440, 140}, {300, 110}, {240, 80}};
-    const int cable = std::clamp(st.cable, 0, 4);
-    for (int i = 0; i < 2; ++i) s.cable[i] = band[cable][i] > 0 ? (float)(0.45 * srcW / band[cable][i]) : 0.0f;
+    // 0.55: at most as soft as on a 16:9 picture, or a wider screen would smear more the wider it is.
+    const double lineW = st.sourceWidth > 0 ? srcW : std::min(srcW, std::max(16.0, std::round(allLines * 16.0 / 9.0)));
+    for (int i = 0; i < 2; ++i) s.cable[i] = band[cable][i] > 0 ? (float)(0.45 * lineW / band[cable][i]) : 0.0f;
     if (cable == 4) {   // RF: a faint echo to the right and a little snow
-        s.cable[2] = (float)std::max(2.0, std::floor(0.015 * srcW + 0.5));
+        s.cable[2] = (float)std::max(2.0, std::floor(0.015 * lineW + 0.5));
         s.cable[3] = 0.12f;
         s.row2[3] = 0.03f;
     }
@@ -875,7 +877,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     s.black = std::clamp(st.blackLevel, 0.0f, 0.1f);
     s.limited = st.videoLevels == 1 ? 1 : 0;
     s.transpose = (tate ? 1 : 0) | field << 1;
-    s.composite = (cable >= 3 ? std::clamp(st.composite, 0, 3) : 0) | (st.ditherBlend ? 4 : 0);   // composite and RF only; any cable
+    s.composite = composite | (st.ditherBlend ? 4 : 0);   // composite and RF only; any cable
 
     CrtParams& c = pp.crt;
     c.outRect[0] = (float)ox; c.outRect[1] = (float)oy; c.outRect[2] = (float)ow; c.outRect[3] = (float)oh;
@@ -893,7 +895,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
     c.curve = std::clamp(st.curve, 0.0f, 1.0f);
     c.maskType = std::clamp(gState.maskOverride >= 0 ? gState.maskOverride.load() : st.mask, 0, 3);
     int size = st.maskSize;
-    if (size != 2 && size != 3 && size != 4 && size != 6) size = 3;
+    if (!phosphor::ValidMaskSize(size)) size = 3;
     c.maskSize = size | (st.maskBgr ? 16 : 0) | (st.maskSoft ? 32 : 0);   // +32: soft grille stripes (0.35)
     c.decimateX = st.decimateX ? 1 : 0;
     c.encodeSrgb = encodeSrgb ? 1 : 0;

@@ -93,7 +93,7 @@ std::string MpvShader(const Settings& in, const char* version) {
     const int bezel = std::clamp(st.bezel, 0, 4);
     const double bezelK = kBezelWidth[bezel] * std::clamp((double)st.bezelSize, 0.5, 1.5);
     int maskSize = st.maskSize;
-    if (maskSize != 2 && maskSize != 3 && maskSize != 4 && maskSize != 6) maskSize = 3;
+    if (!ValidMaskSize(maskSize)) maskSize = 3;
     const std::string fitW = RpnMin("OUTPUT.w", "OUTPUT.h MAIN.w * MAIN.h /");
     const std::string fitH = RpnMin("OUTPUT.h", "OUTPUT.w MAIN.h * MAIN.w /");
     out += "//!HOOK MAIN\n//!BIND PHOSPHOR_SIGNAL\n//!WIDTH " + fitW + "\n//!HEIGHT " + fitH +

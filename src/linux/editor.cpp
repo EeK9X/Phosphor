@@ -189,7 +189,10 @@ Settings Editor::Sample(int model) const {
     Settings s = look_;
     if (model == look_.model) return s;
     const auto custom = custom_.find(exe_);
-    if (model != kModelCustom) ApplyModel(s, model);
+    if (model != kModelCustom) {
+        ApplyModel(s, model);
+        s.maskSize = FitMask(s.maskSize, screenHeight);
+    }
     else if (custom != custom_.end()) CopyLook(custom->second, s);
     s.model = model;
     const auto type = gameType_.find(exe_);
@@ -207,9 +210,15 @@ void Editor::PickModel(int model) {
     Pick(before);
 }
 
+Settings Editor::Factory() const {
+    Settings s = FactorySettings();
+    s.maskSize = FitMask(s.maskSize, screenHeight);
+    return s;
+}
+
 void Editor::ResetPage(int page) {
     const Settings before = look_;
-    ResetPageValues(look_, page, exe_.empty() ? FactorySettings() : LoadSettings(""));
+    ResetPageValues(look_, page, exe_.empty() ? Factory() : LoadSettings(""));
     Pick(before);
 }
 
@@ -217,7 +226,7 @@ void Editor::UseDefaults() {
     const bool on = look_.enabledAtStart;
     undoOn_ = false;
     if (exe_.empty()) {
-        look_ = FactorySettings();
+        look_ = Factory();
         Save();
     } else {
         linux_store::DeleteProfile(exe_);
@@ -271,7 +280,9 @@ void Editor::ReadPresets() {
             std::ifstream in(it->path(), std::ios::binary);
             const std::string bytes{std::istreambuf_iterator<char>(in), {}};
             const PresetRead r = ReadPreset(bytes, PHOSPHOR_VERSION_STRING, it->path().stem().string());
-            if (r.ok() && !(downloaded && r.needsNewer)) presets_.push_back({it->path().string(), r.preset, downloaded});
+            if (!r.ok() || (downloaded && r.needsNewer)) continue;
+            presets_.push_back({it->path().string(), r.preset, downloaded});
+            presets_.back().preset.fitMask = downloaded;
         }
     }
     std::sort(presets_.begin(), presets_.end(), [](const PresetEntry& a, const PresetEntry& b) {
@@ -301,14 +312,14 @@ std::vector<PresetGroup> Editor::Groups() const {
 int Editor::ActivePreset() const {
     if (look_.model != kModelCustom) return -1;
     for (int i = 0; i < (int)presets_.size(); ++i)
-        if (PresetLookEquals(look_, presets_[i].preset.look, look_.modelShape)) return i;
+        if (PresetInUse(look_, presets_[i].preset, screenHeight)) return i;
     return -1;
 }
 
 void Editor::UsePreset(const Preset& p) {
     const Settings before = look_;
     if (before.model == kModelCustom && ActivePreset() < 0) custom_[exe_] = before;
-    UsePresetOn(look_, p, look_.modelShape);
+    UsePresetOn(look_, p, look_.modelShape, screenHeight);
     Pick(before);
 }
 
