@@ -26,7 +26,7 @@ struct ReportInfo {
     std::vector<std::string> hide;          // the user's and the computer's name
 };
 
-// Takes the folders out of every path ("C:\Users\Dana\Games\a.exe" -> "a.exe", a folder -> "<folder>") and the names
+// Takes the folders out of every path ("D:\Dana\Games\a.exe" -> "a.exe", a folder -> "<folder>") and the names
 // in `hide`, in any case, where they stand as a word of their own.
 std::string HidePersonal(const std::string& text, const std::vector<std::string>& hide);
 // The last whole lines of a log, at most `bytes`.
