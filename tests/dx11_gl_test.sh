@@ -65,7 +65,7 @@ L="--load phosphor_dx.dll"
 shot d3d11-plain dx11game.exe
 shot d3d11-filtered dx11game.exe $L --load-at 2
 for m in hold again; do shot d3d11-$m dx11game.exe --old-overlay $m $L --load-at 2; done
-run d3d11-beside dx11game.exe --frames 240 --old-overlay again $L --load-at 10
+run d3d11-beside dx11game.exe --seconds 12 --old-overlay again $L --load-at 10
 run d3d11-late dx11game.exe --frames 240 $L --load-at 60
 run d3d11-resize dx11game.exe --frames 300 $L --load-at 20 --resize-at 150
 run d3d11-flip dx11game.exe --frames 120 --flip $L --load-at 10
@@ -81,13 +81,13 @@ shot d3d10-filtered dx11game.exe --api d3d10 $L --load-at 2
 run d3d10-resize dx11game.exe --api d3d10 --frames 300 $L --load-at 20 --resize-at 150
 run d3d10-msaa dx11game.exe --api d3d10 --frames 120 --msaa 4 $L --load-at 10
 for m in hold again; do shot d3d10-$m dx11game.exe --api d3d10 --old-overlay $m $L --load-at 2; done
-run d3d10-beside dx11game.exe --api d3d10 --frames 240 --old-overlay again $L --load-at 10
+run d3d10-beside dx11game.exe --api d3d10 --seconds 12 --old-overlay again $L --load-at 10
 unset PHOSPHOR_TEST_D3D10_FIRST
 # OpenGL
 shot gl-plain glgame.exe
 shot gl-filtered glgame.exe $L --load-at 2
 for m in hold again; do shot gl-$m glgame.exe --old-overlay $m $L --load-at 2; done
-run gl-beside glgame.exe --frames 1000 --old-overlay again $L --load-at 10
+run gl-beside glgame.exe --seconds 12 --old-overlay again $L --load-at 10
 run gl-late glgame.exe --frames 240 $L --load-at 60
 run gl-resize glgame.exe --frames 300 $L --load-at 20 --resize-at 150
 run gl-core glgame.exe --frames 120 --core $L --load-at 10

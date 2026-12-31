@@ -763,27 +763,27 @@ using ResetExFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, D3DPRESENT_PA
 using ReleaseFn = ULONG(STDMETHODCALLTYPE*)(IDirect3DDevice9*);
 
 template <int N>
-struct PresentHook {
-    static inline PresentFn original = nullptr, next = nullptr;
+struct PresentHook : Shared<PresentFn, PresentHook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r) {
         if (tDepth == 0) OnPresent(d, nullptr);
-        return GoOn(original, next, d, s, t, w, r);
+        return GoOn<PresentHook, kFront>(d, s, t, w, r);
     }
 };
 
 template <int N>
-struct PresentExHook {
-    static inline PresentExFn original = nullptr, next = nullptr;
+struct PresentExHook : Shared<PresentExFn, PresentExHook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9Ex* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r,
                                             DWORD flags) {
         if (tDepth == 0 && !(flags & 0x00000004L /* D3DPRESENT_DONOTFLIP */)) OnPresent(d, nullptr);
-        return GoOn(original, next, d, s, t, w, r, flags);
+        return GoOn<PresentExHook, kFront>(d, s, t, w, r, flags);
     }
 };
 
 template <int N>
-struct SwapPresentHook {
-    static inline SwapPresentFn original = nullptr, next = nullptr;
+struct SwapPresentHook : Shared<SwapPresentFn, SwapPresentHook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DSwapChain9* sc, const RECT* s, const RECT* t, HWND w, const RGNDATA* r,
                                             DWORD flags) {
         if (tDepth == 0) {
@@ -798,25 +798,25 @@ struct SwapPresentHook {
                 --tDepth;
             }
         }
-        return GoOn(original, next, sc, s, t, w, r, flags);
+        return GoOn<SwapPresentHook, kFront>(sc, s, t, w, r, flags);
     }
 };
 
 template <int N>
-struct ResetHook {
-    static inline ResetFn original = nullptr, next = nullptr;
+struct ResetHook : Shared<ResetFn, ResetHook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* pp) {
         DropPass(d);   // Reset fails while our D3DPOOL_DEFAULT objects exist
-        return GoOn(original, next, d, pp);
+        return GoOn<ResetHook, kFront>(d, pp);
     }
 };
 
 template <int N>
-struct ResetExHook {
-    static inline ResetExFn original = nullptr, next = nullptr;
+struct ResetExHook : Shared<ResetExFn, ResetExHook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9Ex* d, D3DPRESENT_PARAMETERS* pp, D3DDISPLAYMODEEX* mode) {
         DropPass(d);
-        return GoOn(original, next, d, pp, mode);
+        return GoOn<ResetExHook, kFront>(d, pp, mode);
     }
 };
 
@@ -847,9 +847,9 @@ bool HookAt9(void* target, const char* name) {
         if (t == target) return true;
     for (int i = 0; i < 3; ++i) {
         if (targets[i]) continue;
-        bool ok = i == 0   ? Hook(target, (void*)&H<0>::Detour, (void**)&H<0>::original, name, NextOf<H<0>>(0))
-                  : i == 1 ? Hook(target, (void*)&H<1>::Detour, (void**)&H<1>::original, name, NextOf<H<1>>(0))
-                           : Hook(target, (void*)&H<2>::Detour, (void**)&H<2>::original, name, NextOf<H<2>>(0));
+        const bool ok = i == 0   ? HookFor<H<0>>(target, name, 0)
+                        : i == 1 ? HookFor<H<1>>(target, name, 0)
+                                 : HookFor<H<2>>(target, name, 0);
         if (ok) targets[i] = target;
         return ok;
     }

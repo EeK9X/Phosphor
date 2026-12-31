@@ -1,5 +1,5 @@
 // Test stand-in for an OpenGL game. Runs under Wine or on Windows.
-//   glgame.exe [--frames N] [--load PATH --load-at N] [--load-early] [--resize-at N] [--core] [--wgl]
+//   glgame.exe [--frames N | --seconds N] [--load PATH --load-at N] [--load-early] [--resize-at N] [--core] [--wgl]
 //              [--status-out FILE] [--hold-at N] [--dither LINES]
 // Draws color bars and a moving white box with scissored clears, swaps with SwapBuffers (gdi32), or with
 // wglSwapBuffers when --wgl is given. --core makes an OpenGL 3.3 core context instead of a legacy one.
@@ -80,6 +80,7 @@ void Pump() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    int seconds = 0;   // --seconds: runs that long instead of --frames
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1;
     std::string oldOverlay, load, statusOut;
     bool early = false, core = false, wgl = false;
@@ -87,6 +88,7 @@ int main(int argc, char** argv) {
         std::string k = argv[a];
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
         if (k == "--frames") frames = std::atoi(next().c_str());
+        else if (k == "--seconds") seconds = std::atoi(next().c_str()), frames = 0x7fffffff;
         else if (k == "--load") load = next();
         else if (k == "--load-at") loadAt = std::atoi(next().c_str());
         else if (k == "--resize-at") resizeAt = std::atoi(next().c_str());
@@ -152,7 +154,9 @@ int main(int argc, char** argv) {
 
     int swapFails = 0, stateLost = 0;
     bool resized = false;
+    const ULONGLONG start = GetTickCount64();
     for (int f = 0; f < frames; ++f) {
+        if (seconds > 0 && GetTickCount64() - start >= (ULONGLONG)seconds * 1000) frames = f + 1;   // this one is the last
         Pump();
         if (f == loadAt && !load.empty() && !early) loadModule(("at frame " + std::to_string(f)).c_str());
         if (f == resizeAt) {

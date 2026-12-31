@@ -3,7 +3,7 @@
 // a jump over the function's first bytes; on each call it puts the original bytes back, calls the function and writes its jump
 // again. A jump written over its own in between (Phosphor's) is gone after one call.
 //   --old-overlay plain    just that
-//   --old-overlay hold     is in the middle of a present when Phosphor's jump goes in, as with V-sync: it waits for that
+//   --old-overlay hold     as with V-sync: is in the middle of a present when Phosphor's jump goes in, and nearly always after
 //   --old-overlay again    when it finds other bytes than its jump, takes those for the function's own and writes its jump
 //                          over them, every 30 calls
 #include <windows.h>
@@ -22,7 +22,7 @@ struct OldOverlay<R(WINAPI*)(A...)> {
     static inline unsigned char* target = nullptr;
     static inline unsigned char clean[kSize], jump[kSize];
     static inline std::atomic<long> calls{0};
-    static inline bool hold = false, again = false;
+    static inline bool hold = false, vsync = false, again = false;
 
     static void Write(const unsigned char* bytes) {
         DWORD old = 0;
@@ -40,6 +40,7 @@ struct OldOverlay<R(WINAPI*)(A...)> {
             else Sleep(1);
         }
         R r = ((Fn)target)(args...);
+        if (vsync) Sleep(16);
         Write(jump);
         return r;
     }
@@ -50,7 +51,7 @@ struct OldOverlay<R(WINAPI*)(A...)> {
         Write(jump);
     }
     static void Install(void* function, const char* mode) {
-        hold = std::strcmp(mode, "hold") == 0;
+        hold = vsync = std::strcmp(mode, "hold") == 0;
         again = std::strcmp(mode, "again") == 0;
         target = (unsigned char*)function;
         std::memcpy(clean, target, kSize);

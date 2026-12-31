@@ -76,7 +76,7 @@ for arch in x64 x86; do
     shot d3d9-$arch-plain $d dx9game.exe
     shot d3d9-$arch-filtered $d dx9game.exe $L --load-at 2
     for m in hold again; do shot d3d9-$arch-$m $d dx9game.exe --old-overlay $m $L --load-at 2; done
-    run d3d9-$arch-beside $d dx9game.exe --seconds 8 --old-overlay again $L --load-at 10
+    run d3d9-$arch-beside $d dx9game.exe --seconds 12 --old-overlay again $L --load-at 10
     run d3d9-$arch-late $d dx9game.exe --frames 240 $L --load-at 60
     run d3d9-$arch-reset $d dx9game.exe --frames 300 $L --load-at 20 --resize-at 150
     run d3d9-$arch-ex $d dx9game.exe --frames 120 --ex $L --load-at 10

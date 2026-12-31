@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <dxgi1_6.h>
 
+#include <atomic>
 #include <cstddef>
 #include <vector>
 
@@ -31,27 +32,46 @@ inline void** VTable(void* object) { return *static_cast<void***>(object); }
 extern thread_local int tDepth;
 
 // MinHook wrapper that logs failures. Hooks are switched on in one go by EnableHooks().
-// next, for functions that show a picture or prepare for one: Phosphor stays in front there, next to other tools in the game
-// (hooks.cpp). The outermost call then goes on to *next when it is set, and `original` is always Windows' own function.
-bool Hook(void* target, void* detour, void** original, const char* name, void** next = nullptr);
+bool Hook(void* target, void* detour, void** original, const char* name);
 bool EnableHooks();
-void KeepHooks(void** next);   // after the outermost call of such a function
-void WatchHooks();             // once a second
 
-// Inside a detour with a `next`, for the call to the function itself.
-template <typename F, typename... A>
-auto GoOn(F original, F& next, A... args) {
+// For the functions that show a picture or prepare for one: other tools in the game hook those too (hooks.cpp).
+template <typename F, typename Self>
+struct Shared {
+    static inline F original = nullptr;   // Windows' own function
+    static inline F tool = nullptr;       // the tool that was there first, called when the game comes to Phosphor
+    static inline F next = nullptr;       // on into the tool's function, when the game goes there first
+    static inline std::atomic<unsigned> calls{0};
+};
+struct SharedSpot {
+    void *detour, *front;   // what the function itself and what the tool's function jumps to
+    void **original, **tool, **next;
+    std::atomic<unsigned>* calls;
+};
+bool HookShared(void* target, const SharedSpot& spot, const char* name);
+void WatchHooks();   // once a second
+
+// H's detour is a template: <false> stands in for the function itself, <true> for the tool's.
+template <typename H>
+auto HookFor(void* target, const char* name, int) -> decltype(H::next, bool()) {
+    return HookShared(target, {(void*)&H::template Detour<false>, (void*)&H::template Detour<true>, (void**)&H::original,
+                               (void**)&H::tool, (void**)&H::next, &H::calls}, name);
+}
+template <typename H>
+bool HookFor(void* target, const char* name, long) { return Hook(target, (void*)&H::Detour, (void**)&H::original, name); }
+
+// Inside such a detour, the call to the function.
+template <typename H, bool kFront, typename... A>
+auto GoOn(A... args) {
+    H::calls.fetch_add(1, std::memory_order_relaxed);
     ++tDepth;
-    F to = tDepth == 1 ? __atomic_load_n(&next, __ATOMIC_ACQUIRE) : nullptr;
-    const auto result = (to ? to : original)(args...);
-    if (--tDepth == 0) KeepHooks((void**)&next);
+    auto to = kFront ? H::next : H::original;
+    if (!kFront && tDepth == 1)
+        if (auto tool = __atomic_load_n(&H::tool, __ATOMIC_ACQUIRE)) to = tool;
+    const auto result = to(args...);
+    --tDepth;
     return result;
 }
-// A detour class's `next` for Hook, null when it has none.
-template <typename H>
-auto NextOf(int) -> decltype((void**)&H::next) { return (void**)&H::next; }
-template <typename H>
-void** NextOf(...) { return nullptr; }
 
 // Fullscreen-triangle vertex shader, HLSL.
 extern const char kVertexHlsl[];

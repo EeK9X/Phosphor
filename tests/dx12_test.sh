@@ -58,7 +58,7 @@ keeps() {  # $1 report: the overlay was called for every picture (at least once)
 shot plain
 shot filtered --load phosphor_dx.dll --load-at 2
 for m in hold again; do shot $m --old-overlay $m --load phosphor_dx.dll --load-at 2; done
-run beside --frames 240 --old-overlay again --load phosphor_dx.dll --load-at 10
+run beside --seconds 12 --old-overlay again --load phosphor_dx.dll --load-at 10
 run late --frames 240 --load phosphor_dx.dll --load-at 60
 run resize --frames 300 --load phosphor_dx.dll --load-at 20 --resize-at 150
 run bgra --frames 240 --format bgra --load phosphor_dx.dll --load-at 10

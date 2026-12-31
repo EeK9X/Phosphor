@@ -1031,20 +1031,20 @@ using CreateForCompositionFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnkn
                                                             IDXGIOutput*, IDXGISwapChain1**);
 
 template <int N>
-struct PresentHook {
-    static inline PresentFn original = nullptr, next = nullptr;
+struct PresentHook : Shared<PresentFn, PresentHook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain* swap, UINT sync, UINT flags) {
         if (tDepth == 0) OnPresent(swap, flags);
-        return GoOn(original, next, swap, sync, flags);
+        return GoOn<PresentHook, kFront>(swap, sync, flags);
     }
 };
 
 template <int N>
-struct Present1Hook {
-    static inline Present1Fn original = nullptr, next = nullptr;
+struct Present1Hook : Shared<Present1Fn, Present1Hook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
         if (tDepth == 0) OnPresent(swap, flags);
-        return GoOn(original, next, swap, sync, flags, p);
+        return GoOn<Present1Hook, kFront>(swap, sync, flags, p);
     }
 };
 
@@ -1122,9 +1122,9 @@ bool HookAt(void* target, const char* name) {
         if (t == target) return true;
     for (int i = 0; i < 3; ++i) {
         if (targets[i]) continue;
-        bool ok = i == 0   ? Hook(target, (void*)&H<0>::Detour, (void**)&H<0>::original, name, NextOf<H<0>>(0))
-                  : i == 1 ? Hook(target, (void*)&H<1>::Detour, (void**)&H<1>::original, name, NextOf<H<1>>(0))
-                           : Hook(target, (void*)&H<2>::Detour, (void**)&H<2>::original, name, NextOf<H<2>>(0));
+        const bool ok = i == 0   ? HookFor<H<0>>(target, name, 0)
+                        : i == 1 ? HookFor<H<1>>(target, name, 0)
+                                 : HookFor<H<2>>(target, name, 0);
         if (ok) targets[i] = target;
         return ok;
     }

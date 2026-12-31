@@ -1,12 +1,12 @@
 // Phosphor's jumps into the functions that show a picture, next to other tools in the game that do the same.
 //
-// MinHook writes the jumps. A tool that properly goes in front of or behind Phosphor needs nothing more. Some overlays and
-// frame tools work the old way: they put the function's own first bytes back, call it and write their jump again, on every
-// picture, which wipes Phosphor's jump out. For the functions hooked with `next`:
-//   - `original` always goes to Windows' own function, never through another tool, so calls can't go round in circles;
-//   - the outermost call goes on to the tool that was in front (`next`), so its overlay keeps working;
-//   - after each picture (KeepHooks) Phosphor's jump goes back when the tool wrote over it;
-//   - once a second (WatchHooks) the same for a function no call reaches Phosphor from anymore.
+// A tool that properly goes in front of or behind Phosphor needs nothing more. Some overlays and frame tools work the old
+// way: they put the function's own first bytes back, call it and write their jump again, on every picture, which wipes
+// Phosphor's jump out. Writing it back doesn't last: with V-sync the tool is in the middle of a picture nearly all the time,
+// and writes over it when it's done. So WatchHooks looks for functions no call reaches Phosphor from anymore, and hooks the
+// tool's own function there, which every picture goes through; the bytes the tool looks after stay as it wants them.
+//
+// `original` always goes to Windows' own function, never through another tool, so calls can't go round in circles.
 
 #include "dx_common.h"
 
@@ -26,20 +26,16 @@ namespace {
 
 constexpr size_t kJump = 5;    // what MinHook writes
 constexpr size_t kFirst = 16;  // the longest jump other tools write is 14 bytes
+constexpr int kTries = 500;    // looks at bytes that keep changing
 
 struct Hooked {
     unsigned char* target;
-    void* detour;
     const char* name;
-    void** original;
-    void** next;
+    SharedSpot spot;
     unsigned char real[kFirst];   // Windows' own first bytes
     unsigned char jump[kJump];    // Phosphor's
-    unsigned char front[kJump];   // the jump of the tool `tool` belongs to
-    void* tool;
-    bool whole;                   // `real` is known, not only what was there
-    bool on, logged;
-    unsigned calls;               // outermost calls that came by
+    void* tool;                   // the tool found there
+    bool on, front;               // front: its function is hooked
     unsigned lastCalls;           // WatchHooks': as of a second ago
     int passes;                   // and for how many seconds since the last one the jump has been gone
 };
@@ -57,7 +53,7 @@ public:
         e.dwSize = sizeof(e);
         for (BOOL ok = Thread32First(snap, &e); ok; ok = Thread32Next(snap, &e))
             if (e.th32OwnerProcessID == GetCurrentProcessId() && e.th32ThreadID != GetCurrentThreadId())
-                if (HANDLE t = OpenThread(THREAD_SUSPEND_RESUME, FALSE, e.th32ThreadID)) threads_.push_back(t);
+                if (HANDLE t = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, e.th32ThreadID)) threads_.push_back(t);
         CloseHandle(snap);
         for (HANDLE& t : threads_)
             if (SuspendThread(t) == (DWORD)-1) {   // it just ended
@@ -70,6 +66,21 @@ public:
             if (t) ResumeThread(t);
         for (HANDLE t : threads_)
             if (t) CloseHandle(t);
+    }
+    // Whether one of them is in the middle of the bytes to be written.
+    bool In(const unsigned char* target) const {
+        for (HANDLE t : threads_) {
+            CONTEXT c{};
+            c.ContextFlags = CONTEXT_CONTROL;
+            if (!t || !GetThreadContext(t, &c)) continue;
+#ifdef _WIN64
+            const uintptr_t at = c.Rip;
+#else
+            const uintptr_t at = c.Eip;
+#endif
+            if (at > (uintptr_t)target && at < (uintptr_t)target + kFirst) return true;
+        }
+        return false;
     }
     Stopped(const Stopped&) = delete;
     Stopped& operator=(const Stopped&) = delete;
@@ -87,16 +98,16 @@ bool Write(unsigned char* to, const unsigned char* bytes, size_t n) {
     return ok;
 }
 
-// Where the jump at `at` goes, or null when there is none.
-void* JumpTarget(const unsigned char* at) {
-    if (at[0] == 0xEB) at += 2 + (signed char)at[1];   // to the longer jump right above the function
+// Where the jump `at`, first bytes of the function at `target`, goes; null when there is none.
+void* JumpTarget(const unsigned char* at, const unsigned char* target) {
+    if (at[0] == 0xEB) at = target += 2 + (signed char)at[1];   // to the longer jump right above the function
     int32_t by;
     std::memcpy(&by, at + (at[0] == 0xE9 ? 1 : 2), sizeof(by));
     void* to = nullptr;
     if (at[0] == 0xE9) {
-        to = (void*)(at + 5 + by);
+        to = (void*)(target + 5 + by);
     } else if (at[0] == 0xFF && at[1] == 0x25) {   // through a pointer: next to the jump, in 32-bit games anywhere
-        const void* from = sizeof(void*) == 8 ? (const void*)(at + 6 + by) : (const void*)(uintptr_t)(uint32_t)by;
+        const void* from = sizeof(void*) == 8 ? (const void*)(target + 6 + by) : (const void*)(uintptr_t)(uint32_t)by;
         if (!ReadProcessMemory(GetCurrentProcess(), from, &to, sizeof(to), nullptr)) return nullptr;
     } else if (at[0] == 0x48 && at[1] == 0xB8 && at[10] == 0xFF && at[11] == 0xE0) {   // mov rax, address; jmp rax
         std::memcpy(&to, at + 2, sizeof(to));
@@ -113,179 +124,201 @@ HMODULE Keep(void* code) {
     return m;
 }
 
-// A tool's code is called for as long as the game runs: its DLL stays, also when the jump goes there in steps.
-void KeepTool(void* code) {
-    for (int i = 0; i < 4 && code && !Keep(code); ++i) code = JumpTarget((const unsigned char*)code);
+// Where a tool's jump ends up: its own function, or the first few steps on the way there. Its DLL stays loaded from now on.
+void* ToolCode(void* code) {
+    for (int i = 0; i < 4; ++i) {
+        void* to = JumpTarget((const unsigned char*)code, (const unsigned char*)code);
+        if (!to) break;
+        code = to;
+    }
+    Keep(code);
+    return code;
 }
 
-// Windows' own first bytes of a function another tool has written over, from the DLL's file.
+// Windows' own first bytes of a function, from the DLL's file: another tool may have written over them.
 bool RealBytes(const unsigned char* target, HMODULE module, unsigned char (&real)[kFirst]) {
     wchar_t path[MAX_PATH];
     const DWORD n = module ? GetModuleFileNameW(module, path, MAX_PATH) : 0;
     if (!n || n >= MAX_PATH) return false;
-    HMODULE file = LoadLibraryExW(path, nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE);
-    if (!file) return false;
-    const unsigned char* base = (const unsigned char*)((uintptr_t)file & ~(uintptr_t)0xFFFF);
-    const size_t at = target - (const unsigned char*)module;
-    unsigned char bytes[kFirst * 2];
-    SIZE_T got = 0;
-    const bool ok = ReadProcessMemory(GetCurrentProcess(), base + at, bytes, sizeof(bytes), &got) && got == sizeof(bytes) &&
-                    std::memcmp(bytes + kFirst, target + kFirst, kFirst) == 0;   // the same function past any jump
-    FreeLibrary(file);
+    const auto* base = (const unsigned char*)module;
+    const auto* nt = (const IMAGE_NT_HEADERS*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+    const size_t at = target - base;
+    DWORD offset = 0;   // in the file
+    const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section)
+        if (at >= section->VirtualAddress && at - section->VirtualAddress < section->SizeOfRawData)
+            offset = (DWORD)(at - section->VirtualAddress + section->PointerToRawData);
+    unsigned char bytes[kFirst * 2 + sizeof(DWORD)];
+    IMAGE_NT_HEADERS onDisk{};
+    const HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    const auto read = [&](DWORD from, void* to, DWORD size) {
+        DWORD got = 0;
+        return SetFilePointer(file, (LONG)from, nullptr, FILE_BEGIN) == from && ReadFile(file, to, size, &got, nullptr) && got == size;
+    };
+    bool ok = offset && read(offset, bytes, sizeof(bytes)) && read((DWORD)((const IMAGE_DOS_HEADER*)base)->e_lfanew, &onDisk, sizeof(onDisk));
+    CloseHandle(file);
+    // Addresses in 32-bit code are written for one place in memory: moved to where the DLL is.
+    const DWORD by = (DWORD)((uintptr_t)module - (uintptr_t)onDisk.OptionalHeader.ImageBase);
+    const IMAGE_DATA_DIRECTORY& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
+    for (DWORD i = 0; ok && by && i + sizeof(IMAGE_BASE_RELOCATION) <= dir.Size;) {
+        const auto* page = (const IMAGE_BASE_RELOCATION*)(base + dir.VirtualAddress + i);
+        if (page->SizeOfBlock < sizeof(*page)) break;
+        const auto* entries = (const WORD*)(page + 1);
+        for (size_t k = 0; k < (page->SizeOfBlock - sizeof(*page)) / sizeof(WORD); ++k) {
+            const size_t place = page->VirtualAddress + (entries[k] & 0xFFF);
+            if (entries[k] >> 12 != IMAGE_REL_BASED_HIGHLOW || place < at || place > at + kFirst * 2) continue;
+            DWORD address;
+            std::memcpy(&address, bytes + (place - at), sizeof(address));
+            address += by;
+            std::memcpy(bytes + (place - at), &address, sizeof(address));
+        }
+        i += page->SizeOfBlock;
+    }
+    ok = ok && std::memcmp(bytes + kFirst, target + kFirst, kFirst) == 0;   // the same function past any jump
     if (ok) std::memcpy(real, bytes, kFirst);
     return ok;
 }
 
-void PutBack(Hooked& h, void* tool) {
-    __atomic_store_n(h.next, tool, __ATOMIC_RELEASE);
-    // With the function's own bytes behind it: `original` goes on there, where a longer jump may have been.
+// What is at the function now, and which tool's jump that is, if any. False when it is neither that nor the function's own bytes.
+// Tools that take their jump away for each picture can write at any moment: go by this copy, and check that it still holds
+// once the threads are stopped.
+bool Look(Hooked& h, unsigned char (&now)[kFirst]) {
+    std::memcpy(now, h.target, kFirst);
+    if (std::memcmp(now, h.real, kFirst) == 0) return true;
+    void* to = JumpTarget(now, h.target);
+    if (!to) return false;
+    ToolCode(to);
+    h.tool = to;
+    return true;
+}
+
+// Phosphor's jump, with the function's own bytes behind it: `original` goes on there, where a longer jump may have been.
+void PutIn(Hooked& h, void* tool) {
+    __atomic_store_n(h.spot.tool, tool, __ATOMIC_RELEASE);
     unsigned char first[kFirst];
     std::memcpy(first, h.real, kFirst);
     std::memcpy(first, h.jump, kJump);
-    Write(h.target, first, h.whole ? kFirst : kJump);
-}
-
-void LogOnce(Hooked& h) {
-    if (!h.logged) Log("Another tool in the game wrote over Phosphor's part of %s. Phosphor puts it back.", h.name);
-    h.logged = true;
+    Write(h.target, first, kFirst);
 }
 
 // The jump MinHook writes: straight to the detour, or in 64-bit games by way of a jump behind its copy of the function's start.
 void FindJump(Hooked& h) {
-    const unsigned char* to = (const unsigned char*)h.detour;
+    const unsigned char* to = (const unsigned char*)h.spot.detour;
     if (sizeof(void*) == 8) {
         unsigned char relay[14] = {0xFF, 0x25};
-        std::memcpy(relay + 6, &h.detour, sizeof(h.detour) < 8 ? sizeof(h.detour) : 8);
-        const auto* copy = (const unsigned char*)*h.original;
+        std::memcpy(relay + 6, &h.spot.detour, sizeof(h.spot.detour) < 8 ? sizeof(h.spot.detour) : 8);
+        const auto* copy = (const unsigned char*)*h.spot.original;
         for (int i = 0; i < 64 - (int)sizeof(relay); ++i)
             if (std::memcmp(copy + i, relay, sizeof(relay)) == 0) to = copy + i;
     }
     const int32_t by = (int32_t)(to - (h.target + kJump));
     h.jump[0] = 0xE9;
     std::memcpy(h.jump + 1, &by, sizeof(by));
-    // Functions too short for it get a short jump to one right above them.
-    if (h.target[0] == 0xEB && h.target[1] == 0xF9) std::memcpy(h.jump, h.target, kJump);
 }
 
 }  // namespace
 
-bool Hook(void* target, void* detour, void** original, const char* name, void** next) {
+bool Hook(void* target, void* detour, void** original, const char* name) {
     std::lock_guard<std::mutex> lock(gMutex);
+    const MH_STATUS st = MH_CreateHook(target, detour, original);
+    if (st == MH_ERROR_ALREADY_CREATED) return true;
+    if (st != MH_OK) {
+        Log("Could not hook %s (MinHook %d).", name, (int)st);
+        return false;
+    }
+    MH_QueueEnableHook(target);
+    return true;
+}
+
+bool HookShared(void* target, const SharedSpot& spot, const char* name) {
+    std::unique_lock<std::mutex> lock(gMutex);
     Hooked h{};
-    MH_STATUS st;
-    if (next) {
-        h.target = (unsigned char*)target;
-        h.detour = detour;
-        h.name = name;
-        h.original = original;
-        h.next = next;
-        const HMODULE module = Keep(target);   // its bytes are read for as long as the game runs
-        unsigned char now[kFirst];
-        std::memcpy(now, target, kFirst);
-        std::memcpy(h.real, now, kFirst);
-        h.tool = JumpTarget(h.target);
-        h.whole = !h.tool || RealBytes(h.target, module, h.real);
-        if (h.tool && h.whole && std::memcmp(h.real, now, kFirst) != 0) {
-            KeepTool(h.tool);
-            std::memcpy(h.front, now, kJump);
-            Stopped threads;
+    h.target = (unsigned char*)target;
+    h.name = name;
+    h.spot = spot;
+    MH_STATUS st = MH_UNKNOWN;
+    // Not with a short jump first: that is too short for Phosphor's, and MinHook writes above the function then.
+    if (h.target[0] != 0xEB) {
+        const bool file = RealBytes(h.target, Keep(target), h.real);
+        for (int tries = 0; st == MH_UNKNOWN && tries < kTries; ++tries) {
+            if (tries) Sleep(1);
+            unsigned char now[kFirst];
             std::memcpy(now, target, kFirst);
+            if (!file && JumpTarget(now, h.target)) continue;   // until the tool puts the function's own bytes back
+            if (!file) std::memcpy(h.real, now, kFirst);
+            if (!Look(h, now)) continue;
+            Stopped threads;
+            if (threads.In(h.target) || std::memcmp(h.target, now, kFirst) != 0) continue;
             Write(h.target, h.real, kFirst);
-            st = MH_CreateHook(target, detour, original);
+            st = MH_CreateHook(target, spot.detour, spot.original);
             Write(h.target, now, kFirst);
-        } else {
-            h.tool = nullptr;   // as MinHook does it: `original` goes through the other tool, if there is one
-            st = MH_CreateHook(target, detour, original);
-            std::memcpy(h.front, now, kJump);
         }
-    } else {
-        st = MH_CreateHook(target, detour, original);
+    }
+    if (st == MH_UNKNOWN) {   // as MinHook does it then, and without WatchHooks
+        lock.unlock();
+        return Hook(target, spot.detour, spot.original, name);
     }
     if (st == MH_ERROR_ALREADY_CREATED) return true;
     if (st != MH_OK) {
         Log("Could not hook %s (MinHook %d).", name, (int)st);
         return false;
     }
-    if (next) {
-        *next = h.tool;
-        gHooked.push_back(h);
-    }
+    FindJump(h);
+    gHooked.push_back(h);
     return true;
 }
 
 bool EnableHooks() {
     std::lock_guard<std::mutex> lock(gMutex);
-    const MH_STATUS st = MH_EnableHook(MH_ALL_HOOKS);
+    const MH_STATUS st = MH_ApplyQueued();
     if (st != MH_OK) {
         Log("Could not switch the hooks on (MinHook %d).", (int)st);
         return false;
     }
+    // The shared ones go in here, not through MinHook: jump and the function's own bytes behind it in one go.
     for (Hooked& h : gHooked) {
-        if (h.on) continue;
-        FindJump(h);
-        h.on = true;
-        if (!h.tool) continue;
-        Stopped threads;
-        if (std::memcmp(h.target, h.jump, kJump) == 0) PutBack(h, h.tool);   // and what is left of the tool's longer jump goes
+        for (int tries = 0; !h.on && tries < kTries; ++tries) {
+            if (tries) Sleep(1);
+            unsigned char now[kFirst];
+            Look(h, now);
+            Stopped threads;
+            if (threads.In(h.target) || std::memcmp(h.target, now, kFirst) != 0) continue;
+            PutIn(h, h.tool);
+            h.on = true;
+        }
+        if (!h.on) Log("Could not switch Phosphor's part of %s on: another tool keeps writing there.", h.name);
     }
     return true;
 }
 
-void KeepHooks(void** next) {
+void WatchHooks() {
     std::lock_guard<std::mutex> lock(gMutex);
     for (Hooked& h : gHooked) {
-        if (h.next == next) ++h.calls;
-        if (!h.on || std::memcmp(h.target, h.jump, kJump) == 0) continue;
-        if (std::memcmp(h.target, h.front, kJump) == 0) PutBack(h, h.tool);
-        else if (std::memcmp(h.target, h.real, kJump) == 0) PutBack(h, nullptr);   // the tool has gone
-        else continue;   // a tool that went in front of Phosphor
-        LogOnce(h);
-    }
-}
-
-void WatchHooks() {
-    std::unique_lock<std::mutex> lock(gMutex);
-    std::vector<Hooked*> lost;
-    for (Hooked& h : gHooked) {
-        const bool quiet = h.calls == h.lastCalls;
-        h.lastCalls = h.calls;
+        const unsigned calls = h.spot.calls->load(std::memory_order_relaxed);
+        const bool quiet = calls == h.lastCalls;
+        h.lastCalls = calls;
         if (!quiet) h.passes = 0;
-        if (!h.on || !quiet || std::memcmp(h.target, h.jump, kJump) == 0) continue;
-        if (++h.passes <= 10 || h.passes % 10 == 0) lost.push_back(&h);
-    }
-    if (lost.empty()) return;
-    // A tool that was in the middle of a present when Phosphor's jump went in, which is most of the time with V-sync, wrote
-    // its own over it right after. Then the function's own bytes and the tool's jump take turns, once per picture. When
-    // they don't, a tool went in front of Phosphor and calls it, and the game just shows nothing: that one is left alone.
-    constexpr int kLooks = 200;
-    std::vector<int> real(lost.size());   // how many looks found the function's own bytes
-    for (int i = 0; i < kLooks; ++i) {
-        for (size_t k = 0; k < lost.size(); ++k) {
-            Hooked& h = *lost[k];
-            if (h.calls != h.lastCalls || std::memcmp(h.target, h.jump, kJump) == 0) continue;
-            if (std::memcmp(h.target, h.real, kJump) == 0) {
-                if (++real[k] < kLooks) continue;
-                Stopped threads;
-                PutBack(h, nullptr);   // the tool has gone
-            } else if (void* to = JumpTarget(h.target)) {
-                const bool same = std::memcmp(h.target, h.front, kJump) == 0;
-                if (!same && !real[k]) continue;
-                KeepTool(to);
-                Stopped threads;
-                if (JumpTarget(h.target) != to) continue;   // it was just being written
-                if (!same) {
-                    std::memcpy(h.front, h.target, kJump);
-                    h.tool = to;
-                }
-                PutBack(h, h.tool);
-            } else {
-                continue;
-            }
-            LogOnce(h);
+        if (!h.on || h.front || !quiet || std::memcmp(h.target, h.jump, kJump) == 0) continue;
+        if (++h.passes > 10 && h.passes % 10) continue;
+        // The tool's jump may be there for only a few microseconds per picture: look all the time, over several pictures.
+        void* to = nullptr;
+        unsigned char now[kFirst];
+        for (const ULONGLONG start = GetTickCount64(); !to && GetTickCount64() - start < 100;) {
+            std::memcpy(now, h.target, kFirst);
+            if (std::memcmp(now, h.real, kJump) == 0) continue;
+            to = JumpTarget(now, h.target);
+            if (std::memcmp(now, h.target, kFirst) != 0) to = nullptr;   // it was just being written
         }
-        lock.unlock();
-        Sleep(1);
-        lock.lock();
+        if (!to) {   // the tool has gone, or is in the middle of a long call and writes over this again
+            Stopped threads;
+            if (!threads.In(h.target) && std::memcmp(h.target, h.real, kFirst) == 0) PutIn(h, nullptr);
+            continue;
+        }
+        void* code = ToolCode(to);
+        if (code == h.spot.detour || MH_CreateHook(code, h.spot.front, h.spot.next) != MH_OK) continue;
+        h.front = MH_EnableHook(code) == MH_OK;
+        if (h.front) Log("Another tool in the game took over %s. Phosphor goes in front of it.", h.name);
     }
 }
 
