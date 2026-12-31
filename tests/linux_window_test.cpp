@@ -448,7 +448,9 @@ void TestFilter(Window& w) {
     OnDialog([](QDialog* d) { Press(d, "dangerReset"); });
     Press(&w, "Factory reset");
     Settle(100);
-    Check(SameLook(w.Edit().Look(), FactorySettings()), "Factory reset goes back to how Phosphor came");
+    Settings came = FactorySettings();
+    came.maskSize = FitMask(came.maskSize, w.Edit().screenHeight);
+    Check(SameLook(w.Edit().Look(), came), "Factory reset goes back to how Phosphor came, with the mask sized for this screen");
 }
 
 void TestOptions(Window& w) {

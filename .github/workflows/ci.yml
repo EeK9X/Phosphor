@@ -64,7 +64,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90   # about 40, and 15 more when Qt has to be built
+    timeout-minutes: 140   # 70 to 100 by how fast the machine is, and 15 more when Qt has to be built
     env:
       WINEDEBUG: -all
     outputs:
