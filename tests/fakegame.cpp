@@ -2,7 +2,8 @@
 //   fakegame.exe            a window that loads vulkan-1.dll (a Vulkan game without the layer)
 //   fakegame.exe --dll NAME a window that loads NAME instead (for example d3d8.dll: an old DirectX game)
 //   fakegame.exe --layer    also behaves like the layer: status block, messages to the app, reads the control block
-//                           (F10: like Ctrl+F10; F7 / F8: like the previous / next preset shortcuts)
+//                           (F10: like Ctrl+F10; F7 / F8: like the previous / next preset shortcuts;
+//                           F9: like Ctrl+=)
 //   fakegame.exe --core A --core2 B   like RetroArch (0.38): also loads core DLL A, titles the window "RetroArch A 1.0",
 //                           and F6 swaps to core B (unloads one, loads the other, retitles), as loading other content does
 //   fakegame.exe --layer --hdr   says its HDR output is waiting while Phosphor's HDR switch is on, so Phosphor turns
@@ -118,6 +119,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     if (m == WM_KEYDOWN && (w == VK_F7 || w == VK_F8)) {   // like Ctrl+F7 / Ctrl+F8: previous / next preset (0.37)
         Notify(w == VK_F8 ? phosphor::kEventPresetNext : phosphor::kEventPresetPrev);
+        return 0;
+    }
+    if (m == WM_KEYDOWN && w == VK_F9) {   // like Ctrl+=: one line more (0.56)
+        Notify(phosphor::LinesEvent(1));
         return 0;
     }
     if (m == WM_DESTROY) {

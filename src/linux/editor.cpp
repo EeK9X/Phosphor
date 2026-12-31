@@ -115,6 +115,7 @@ bool Editor::Poll() {
     if (lines) {
         Select(runningGame_.exe);
         Settings s = look_;
+        if (is.mask >= 0 && is.mask <= 3) s.mask = is.mask;   // the one picked with Ctrl+F11 stays
         StepLines(s, lines);
         Change(s, false);
     }

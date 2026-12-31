@@ -99,6 +99,14 @@ drive - key FakeGame 117 >/dev/null                     # F6: back to Genesis Pl
 sleep 4
 check "going back to the Genesis core sends the saved Genesis look" "[ \"\$(last)\" = \"\$G1\" ]"
 
+# Ctrl+= in the game (0.56): the console's look changes, not RetroArch's own.
+lines() { tr -d '\r' < "$OUT/app/Profiles/retroarch.exe@mega_drive.ini" | sed -n 's/^source_lines=//p'; }
+WAS=$(lines)
+drive - key FakeGame 120 >/dev/null                     # F9
+sleep 2
+check "one line more goes to the Genesis look" "[ -n '$WAS' ] && [ \"\$(lines)\" = $((WAS + 1)) ] && last | grep -q ' lines=$((WAS + 1)) '"
+check "and RetroArch's own look stays as it was" "[ ! -e '$OUT/app/Profiles/retroarch.exe.ini' ]"
+
 # The Presets menu switch (its commands reach the window while the CRT filter tab shows).
 drive - click 450 66 >/dev/null
 drive - send 9107 >/dev/null

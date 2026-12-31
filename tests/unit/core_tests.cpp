@@ -391,6 +391,11 @@ TEST("lines up and down: from any choice, within the limits, the width stays, 48
     CHECK_EQ(s.sourceLines, kCustomLinesMax);
     StepLines(s, -5000);
     CHECK_EQ(s.sourceLines, kCustomLinesMin);
+    s.sourceLines = 1080;   // from phosphor.ini: more never means fewer
+    StepLines(s, 1);
+    CHECK_EQ(s.sourceLines, 1080);
+    StepLines(s, -1);
+    CHECK_EQ(s.sourceLines, 1079);
     s.sourceLines = 480; s.interlaced = true;
     StepLines(s, -1);
     CHECK(!s.interlaced && s.sourceLines == 479);
@@ -2501,6 +2506,7 @@ struct FakeGame {
             do {
                 if (c == 'f') on = !on;
                 if (c == 'm') mask = 2;
+                if (c == 'o') mask = 3;
                 if (c == 'n') b->presetNext++;
                 if (c == 'l') b->lineSteps -= 23;
                 WriteStatus(&b->status, on, 0.2f, 240, 7, on, mask, 1);
@@ -2572,10 +2578,13 @@ TEST("linux window: a started game joins the list, its look is saved for it, and
     e.Change(s, false);
     const int model = e.Look().model;
     e.Select("");
+    game.Step('o');   // Ctrl+F11 while another one is shown: the mask stays
+    e.Poll();
     game.Step('l');
     CHECK(e.Poll());
     CHECK_EQ(e.Selected(), std::string("Game.exe"));
     CHECK_EQ(LoadSettings("game.exe").sourceLines, 217);
+    CHECK_EQ(LoadSettings("game.exe").mask, 3);
     CHECK_EQ(linux_link::OpenControl()->settings.sourceLines, 217);
     CHECK_EQ(e.Look().model, model);
     CHECK(!e.Poll());

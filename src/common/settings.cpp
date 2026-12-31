@@ -627,6 +627,8 @@ const char* DefaultSettingsText() {
         "reload = Ctrl+F9\n"
         "preset_prev = Ctrl+F7     ; previous and next preset (Phosphor must be open)\n"
         "preset_next = Ctrl+F8\n"
+        "more_lines = Ctrl+=       ; the resolution, line by line; hold to go faster (Phosphor must be open)\n"
+        "fewer_lines = Ctrl+-\n"
         "compare = Ctrl+F6         ; hold to see the game without the filter\n"
         "settings = Ctrl+F5        ; opens Phosphor over the game (Phosphor must be running). none = no shortcut\n";
 }
@@ -835,7 +837,8 @@ bool ApplyCustomResolution(Settings& s, const std::string& lines, const std::str
 }
 
 void StepLines(Settings& s, int steps) {
-    s.sourceLines = std::clamp(s.sourceLines + steps, kCustomLinesMin, kCustomLinesMax);
+    // A height outside the limits (typed into phosphor.ini) stays when the step leads further out.
+    s.sourceLines = std::clamp(s.sourceLines + steps, std::min(kCustomLinesMin, s.sourceLines), std::max(kCustomLinesMax, s.sourceLines));
     s.interlaced = false;
 }
 

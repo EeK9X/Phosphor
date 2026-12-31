@@ -4469,10 +4469,11 @@ void PickOverGameWindow() {
 // its card. False: not now.
 bool SelectGameInFront() {
     if (!g_hasCurrent) return false;
-    const std::wstring section = SectionFor(g_current.path);
+    const std::wstring section = SectionForProc(g_current);   // RetroArch: the look of the console it runs
     if (g_section == section) return true;
     if (!IsWindowEnabled(g_hwnd)) return false;   // a dialog or panel is open for other settings
     Select(section, g_current.path);
+    g_edit.mask = ShownMask();   // the one picked with Ctrl+F11 stays
     return true;
 }
 

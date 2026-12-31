@@ -52,7 +52,7 @@ struct GlobalState {
     bool keyPrev = false, keyNext = false;                // the preset shortcuts (0.37)
     bool keySettings = false;                             // opens the app (0.54)
     phosphor::rt::KeyRepeat keyMore, keyFewer;            // the resolution's lines (0.56)
-    std::atomic<int64_t> numberUntil{0};                  // the picture shows its lines as a number until then (Milliseconds), 0: no
+    std::atomic<int64_t> linesAsked{0}, numberUntil{0};   // the app was asked for other lines then; the picture shows them as a number until then (Milliseconds)
     phosphor::Hotkeys hotkeys;
     double gpuMsSum = 0.0;              // GPU cost of the pass over the current report period
     uint64_t gpuSamples = 0;
@@ -252,6 +252,10 @@ void NotifyApp(int event) {
 }
 #endif
 
+int64_t Milliseconds() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 // Applies settings the app changed. One memory read per present when nothing changed. frameMutex held.
 void PollControl() {
     const phosphor::ControlBlock* c = gState.control;
@@ -312,6 +316,8 @@ void PollControl() {
         gState.settings = fresh;
     }
     gState.maskOverride = -1;
+    // The number shows with the app's answer: a video player or a game without the app gets none, and keeps its lines.
+    if (const int64_t now = Milliseconds(); forThisGame && gState.linesAsked && now - gState.linesAsked < 3000) gState.numberUntil = now + 2000;
     // Settings sent for this game carry the on/off state the app shows, which follows Ctrl+F10: they always win.
     // (0.6 compared against the saved state, so after Ctrl+F10 off the app's switch could no longer turn it on.)
     if (fresh.enabledAtStart != wasOn) {
@@ -368,10 +374,6 @@ void NextField() {
     static int logged = 0;
     if (CurrentSettings().interlaced && before != (gState.field != 0) && logged++ < 20)
         Log("480i: %s.", before ? "the game is too slow, every line in every frame" : "every other line each frame");
-}
-
-int64_t Milliseconds() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 int MaskInUse() { return gState.maskOverride >= 0 ? gState.maskOverride.load() : CurrentSettings().mask; }
@@ -465,7 +467,7 @@ void PollHotkeysImpl(uint32_t api) {
     const auto pressed = [&](unsigned code) { return gState.enabled && Held(code) && OurWindowHasFocus(); };
     const int64_t now = Milliseconds();
     const int lines = gState.keyMore.Next(pressed(hk.moreLines), (double)now / 1000.0) - gState.keyFewer.Next(pressed(hk.fewerLines), (double)now / 1000.0);
-    if (lines) gState.numberUntil = now + 2000;
+    if (lines) gState.linesAsked = now;
     if (toggle) {
         gState.enabled = !gState.enabled;
         gState.offForQuit = false;   // the player chose: reopening the app does not override it
@@ -773,7 +775,10 @@ PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool dec
     PassParams p = MakeParamsFor(CurrentSettings(), width, height, encodeSrgb, decodeSrgb, outBits, kExperimentalBuild ? gState.field.load() : 0);
     // 480i: the composite signal's timing moves on once per pair of fields, or each line would always get the same phase.
     if (p.signal.transpose >> 1) p.signal.frame = (int32_t)gState.fieldPairs;
-    if (const int64_t until = gState.numberUntil; until && Milliseconds() < until) p.crt.decimateX |= CurrentSettings().sourceLines << 1;
+    if (const int64_t until = gState.numberUntil; until && Milliseconds() < until) {
+        const int lines = CurrentSettings().sourceLines;
+        if (lines < 1000) p.crt.decimateX |= lines << 1;   // three digits; more only from phosphor.ini
+    }
     return p;
 }
 
