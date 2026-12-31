@@ -109,7 +109,7 @@ format, its validation and canonical form are described in [`src/common/preset.h
   filtered twice.
 - The filter runs in two passes, in linear light:
   1. Signal pass (`signal.frag`), drawn at the original grid (for example 320 x 240) into a half-float signal
-     texture (1280 x 768 at most): each cell is the average of the part of the frame it covers (up to 4 x 4 bilinear
+     texture (1728 x 768 at most, enough for 480 lines across a 32:9 screen; 1280 wide with Real composite): each cell is the average of the part of the frame it covers (up to 4 x 4 bilinear
      taps), so a 3D game rendered at 4K is read back on its real line and pixel grid. The cell is gamma-encoded and
      split into luma and chroma (YIQ); both are band-limited like the chosen cable (RGB, component, S-Video,
      composite or RF), with optional ringing, an RF ghost and noise. "Video levels: Limited" first stretches 16-235 to
@@ -321,7 +321,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/preset_library_test.sh` | UI at 300% against a local stand-in for GitHub: nothing fetched at start, no-token message, new presets listed and added to `Presets\Downloaded`, one needing a newer Phosphor counted, Downloaded group, nothing new, an update, a wrong checksum and an older library refused, Remove and Bring back, own presets untouched; light theme |
 | `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
 | `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset size, scrolling, reopening |
-| `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the Not a game list, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws and the gaps, edges, columns, button widths and word counts of each layout (`tests/text_check.h`) |
+| `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the list of hidden programs, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws and the gaps, edges, columns, button widths and word counts of each layout (`tests/text_check.h`) |
 | `tests/update_test.sh` | Update check and install against a local stand-in for GitHub. Like the preset library and suggestion tests it runs `build/win/test/Phosphor.exe`, the only build that can use a local server |
 | `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Shape list |
 | `tests/old_games_test.sh` | DirectX 8 and older (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |
@@ -335,6 +335,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/mpv_test.sh` | Export for mpv: the shader loads in a real mpv (Vulkan on Mesa's software renderer, gpu-next and gpu) and shows scanlines and the bezel |
 | `tests/auto_shape_test.sh` | Auto shape finds the black bars in Direct3D 11, 9 and OpenGL, and keeps the whole frame without bars; Stretch to 4:3 (measured on the screen) |
 | `tests/other_files_test.sh` | Files that aren't Phosphor's survive a start, the settings copy and both uninstall choices; a copy loose in a picked folder moves into its own folder |
+| `tests/hidden_programs_test.sh` | Not a game: Undo on the same button, the Hidden programs link and its list |
 | `tests/games_list_test.sh` | The game list: Remove with two games that share a file name, listed games that have anti-cheat now, and a game still open from before an update |
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |

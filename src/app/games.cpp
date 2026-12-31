@@ -349,11 +349,12 @@ void UnregisterAll() {
 
 // ---------------------------------------------------------------- settings file
 
-void EnsureSettingsFile() {
+bool EnsureSettingsFile() {
     CreateDirectoryW(DataDirW().c_str(), nullptr);
     const std::wstring path = IniPath();
-    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES && !IsBlankFile(path)) return;
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES && !IsBlankFile(path)) return false;
     WriteFileUtf8(path, DefaultSettingsText());
+    return true;
 }
 
 namespace {

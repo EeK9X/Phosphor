@@ -12,7 +12,7 @@ real Windows PC can show. Add a row with every new feature.
 | Settings brought back from a copy: a profiles folder on another computer isn't kept | Unit, firstrun_uninstall_test | |
 | Windows' DLLs come from the system folder | build.sh (checks each release program), system_dll_test, tests/windows/system_dll_test.ps1 | |
 | Text size, window size, fits at 4K/300% | textsize_test, text_fit_test | Other DPI and monitor mixes |
-| Games tab: finds the game in front, Your games, Not a game list | Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
+| Games tab: finds the game in front, Your games, Not a game with Undo and the list of hidden programs | hidden_programs_test, Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
 | Filter in Vulkan games (layer), 64 and 32-bit | vkcube_test, vulkan_test; on Windows dither_test.ps1 | Real games, anti-cheat |
 | Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test; on Windows games_test.ps1 (the whole app with Direct3D 9 to 12 games) and dither_test.ps1 (every API, with a software driver for OpenGL and Vulkan) | Real games and drivers |
 | Linux version: launcher, filter in native, Wine and OpenGL (Zink) games, shortcuts, anti-cheat | linux_test, Unit | Steam, Proton, gamescope, real graphics cards |

@@ -63,21 +63,22 @@ for SIZE in ${SIZES:-100 70 150}; do
     click 1265 66;  drawn "Check at startup"
     click 400 858;  drawn "MinHook"
     [ $SIZE = 100 ] && shot 1-about
+    click 168 66;   drawn "Hidden programs (14)"
+    # The dialog has room for 12 programs and says there are more (0.31 review).
+    click 1896 561
+    text=$(drive Phosphor expect "Hidden programs" 1)
     click 1008 66;  drawn "OLED pixel shift"
-    # Programs that aren't games: the dialog has room for 12 and says there are more (0.31 review).
-    click 780 633
-    text=$(drive Phosphor expect "Programs that aren't games" 1)
-    check "text size $SIZE%: the Not a game list says when it shows only 12 of them" "echo \"\$text\" | grep -q 'Showing 12 of 14'"
+    check "text size $SIZE%: the list of hidden programs says when it shows only 12 of them" "echo \"\$text\" | grep -q 'Showing 12 of 14'"
     # Start in the tray shows only while Start with Windows is on.
-    click 588 873;  drawn "Start in the tray"
-    click 588 873
+    click 588 753;  drawn "Start in the tray"
+    click 588 753
     click 714 66;   drawn "Resolution"
     click 510 1548   # the model's tube and bezel: shows the settings that need a curve or a bezel
     for page in "1166 Mask strength" "1361 Edge ringing" "1555 White point" "1749 Curve shape" "1944 Picture size"; do
         click "${page%% *}" 408
         drawn "${page#* }"
     done
-    fits "text size $SIZE%, all tabs, settings pages and the Not a game list"
+    fits "text size $SIZE%, all tabs, settings pages and the hidden programs"
     if [ $SIZE = 100 ]; then
         # Browse presets, on All: names with their category.
         : > "$LOG"

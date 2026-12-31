@@ -32,7 +32,7 @@ struct Settings {
     float beamMin = 0.16f;       // beam width for black, in line heights
     float beamMax = 0.42f;       // beam width for white
     int   mask = 1;              // 0 off, 1 aperture grille, 2 slot mask, 3 shadow (dot) mask
-    int   maskSize = 3;          // screen pixels per color group: 2, 3, 4 or 6
+    int   maskSize = 3;          // screen pixels per color group, one of kMaskSizes
     bool  maskBgr = false;       // blue-green-red order
     float maskStrength = 0.30f;
     float maskHighlights = 0.0f; // 0 = mask fades where it would clip, 1 = full mask in highlights
@@ -89,6 +89,15 @@ const wchar_t* ModelDescription(int model);
 // settings file keep the plain values above, so files from older versions look as they did.
 Settings FactorySettings();
 void ApplyModel(Settings& s, int model);
+// Mask sizes, in screen pixels. The models and the preset library are tuned on a screen 2160 pixels tall (4K); FitMask
+// gives the size that looks the same on another screen (0.55): 3 px at 4K is 2 px at 1440p and 4 px at 2880.
+constexpr int kMaskSizes[] = {2, 3, 4, 6, 8};
+constexpr int kMaskScreenHeight = 2160;
+bool ValidMaskSize(int size);
+int FitMask(int size, int screenHeight);
+// The picture's width a cable's blur and echo are worked out from: at most 16:9 (0.55), or a wider screen would smear more
+// the wider it is. A width the person set is kept.
+double CableWidth(const Settings& s, double width, double lines);
 void ApplyModelShape(Settings& s, int model);   // the model's curve, misconvergence and bezel; Custom: all off
 // The model whose tube and bezel "Tube and bezel" brings: the model, else the last one picked, else the
 // factory model (settings from before 0.31 changed to Custom).

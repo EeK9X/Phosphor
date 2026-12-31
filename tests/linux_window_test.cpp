@@ -355,6 +355,15 @@ void TestFilter(Window& w) {
     Settle();
     Press(&w, "model1");
     Check(w.Edit().Look().model == 1, "a click on a CRT model picks it");
+    const int screen = w.Edit().screenHeight;
+    w.Edit().screenHeight = 1440;
+    Press(&w, "model3");
+    const int fitted = w.Edit().Look().maskSize;
+    w.Edit().screenHeight = 2160;
+    Press(&w, "model3");
+    Check(w.Edit().Look().model == 3 && w.Edit().Look().maskSize > fitted, "a click on the picked CRT model fits its mask to the screen");
+    w.Edit().screenHeight = screen;
+    Press(&w, "model1");
     Press(&w, "MaskGrille");
     if (auto* s = Find<QSlider>(&w, "Mask strength")) Click(s, 10.5 + (s->width() - 21) * s->value() / 100.0);
     Check(w.Edit().Look().model == 1, "a click on what is already picked changes nothing");
@@ -439,7 +448,9 @@ void TestFilter(Window& w) {
     OnDialog([](QDialog* d) { Press(d, "dangerReset"); });
     Press(&w, "Factory reset");
     Settle(100);
-    Check(SameLook(w.Edit().Look(), FactorySettings()), "Factory reset goes back to how Phosphor came");
+    Settings came = FactorySettings();
+    came.maskSize = FitMask(came.maskSize, w.Edit().screenHeight);
+    Check(SameLook(w.Edit().Look(), came), "Factory reset goes back to how Phosphor came, with the mask sized for this screen");
 }
 
 void TestOptions(Window& w) {

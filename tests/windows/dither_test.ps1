@@ -1,4 +1,4 @@
-# Dither blending (0.53), real composite, Find (0.54) and Vulkan's HDR output (0.55) on real Windows (GitHub's windows-2025 runner), with the drivers and shader
+# Dither blending (0.53), real composite, the 8 px mask (0.55), Find (0.54) and Vulkan's HDR output (0.55) on real Windows (GitHub's windows-2025 runner), with the drivers and shader
 # compilers Windows programs get. The stand-in games draw tests/dither_picture.h in each graphics API, with each effect off
 # and on; dither_check.exe measures the screen. dither_test.sh does the same under Wine, whose shader compiler accepts more.
 # OpenGL and Vulkan have no driver on GitHub's Windows machines, so they run on Mesa's software one, next to the game.
@@ -77,9 +77,10 @@ $cases = @(
 foreach ($c in $cases) {
     "===== $($c[0])"
     # name, dither blending, cable (3 composite), real composite
-    foreach ($s in @('plain', 0, 0, 0), @('blend', 1, 0, 0), @('cable', 0, 3, 0), @('composite', 0, 3, 2)) {
+    # mask8: the 8 px mask (0.55), for 5K and taller screens
+    foreach ($s in @('plain', 0, 0, 0), @('blend', 1, 0, 0), @('cable', 0, 3, 0), @('composite', 0, 3, 2), @('mask8', 0, 0, 0)) {
         $name = "$($c[0])-$($s[0])"
-        Settings $s[1] $s[2] $s[3]
+        Settings $s[1] $s[2] $s[3] $(if ($s[0] -eq 'mask8') { "mask_type = 1`nmask_size = 8`nmask_strength = 0.8`n" })
         $p = Run "$root\$($c[1])" "--frames 1000000 --hold-at 5 --dither 240 --status-out $name.txt $($c[2])"
         & $check wait $p.Id $c[3] 60
         if ($LASTEXITCODE) { Fail "$($name): filtered"; Get-Content "$(Split-Path "$root\$($c[1])")\$name.txt" -ErrorAction SilentlyContinue }
@@ -99,6 +100,8 @@ foreach ($c in $cases) {
     $p.WaitForExit()
     & $check differs "$root\$($c[0])-cable.bmp" "$root\$($c[0])-composite.bmp"
     if ($LASTEXITCODE) { Fail "$($c[0]): real composite" }
+    & $check mask8 "$root\$($c[0])-mask8.bmp"
+    if ($LASTEXITCODE) { Fail "$($c[0]): 8 px mask" }
     & $check compare "$root\$($c[0])-plain.bmp" "$root\$($c[0])-blend.bmp" 5 240
     if ($LASTEXITCODE) { Fail "$($c[0]): dither blending" }
 }
