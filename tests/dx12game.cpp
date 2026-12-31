@@ -13,6 +13,7 @@
 // --engine draws the way the Chrono Trigger port's engine does: Direct3D 11 is loaded too, the swap chain is made before
 // the window shows and has a waitable object, the queue has high priority, and the window goes from a normal one to the
 // whole screen. --beam adds its CRT beam: the pictures it shows are drawn in a second queue, from another thread.
+// --mixed uses a second queue too, from the thread that shows the picture and right before it does.
 // At the end it writes the Phosphor status block (if any) and the results to --status-out.
 
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS   // MSVC convention for methods that return structs
@@ -52,7 +53,7 @@ UINT64 g_slotValue[kBuffers];
 HANDLE g_event;
 FILE* g_out;
 bool g_letterbox = false;
-bool g_engine = false, g_beam = false;
+bool g_engine = false, g_beam = false, g_mixed = false;
 HANDLE g_waitable = nullptr;
 int g_dither = 0;   // --dither: lines of dither_picture.h's picture, 0: the bars
 
@@ -135,29 +136,33 @@ void DrawFrame(int frame) {
     g_slotValue[i] = g_fenceValue;
 }
 
-// --beam: the picture's own drawing, submitted to a second direct queue all the time.
-void WorkBehind(const std::atomic<bool>& stop) {
-    D3D12_COMMAND_QUEUE_DESC qd{};
-    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+// --beam and --mixed: a second direct queue, with empty work.
+struct SecondQueue {
     ID3D12CommandQueue* queue = nullptr;
     ID3D12CommandAllocator* alloc = nullptr;
     ID3D12GraphicsCommandList* list = nullptr;
     ID3D12Fence* fence = nullptr;
-    if (FAILED(g_device->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&queue)) ||
-        FAILED(g_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, __uuidof(ID3D12CommandAllocator), (void**)&alloc)) ||
-        FAILED(g_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc, nullptr, __uuidof(ID3D12GraphicsCommandList), (void**)&list)) ||
-        FAILED(g_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&fence)))
-        return;
-    const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    list->Close();
-    for (UINT64 n = 1; !stop; ++n) {
+    HANDLE event = nullptr;
+    UINT64 value = 0;
+
+    void Make() {
+        D3D12_COMMAND_QUEUE_DESC qd{};
+        qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        HRESULT hr = g_device->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&queue);
+        if (SUCCEEDED(hr)) hr = g_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, __uuidof(ID3D12CommandAllocator), (void**)&alloc);
+        if (SUCCEEDED(hr)) hr = g_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc, nullptr, __uuidof(ID3D12GraphicsCommandList), (void**)&list);
+        if (SUCCEEDED(hr)) hr = g_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&fence);
+        if (FAILED(hr)) Fail("the second queue", hr);
+        event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        list->Close();
+    }
+    void Work() {
         ID3D12CommandList* lists[] = {list};
         queue->ExecuteCommandLists(1, lists);
-        queue->Signal(fence, n);
-        if (fence->GetCompletedValue() < n && SUCCEEDED(fence->SetEventOnCompletion(n, event))) WaitForSingleObject(event, 1000);
-        Sleep(1);
+        queue->Signal(fence, ++value);
+        if (fence->GetCompletedValue() < value && SUCCEEDED(fence->SetEventOnCompletion(value, event))) WaitForSingleObject(event, 1000);
     }
-}
+};
 
 void Pump() {
     MSG m;
@@ -223,6 +228,7 @@ int main(int argc, char** argv) {
         else if (k == "--own-runtime") ownRuntime = true;
         else if (k == "--engine") g_engine = true;
         else if (k == "--beam") g_engine = g_beam = true;
+        else if (k == "--mixed") g_mixed = true;
         else if (k == "--format") {
             std::string f = next();
             g_format = f == "bgra" ? DXGI_FORMAT_B8G8R8A8_UNORM : f == "rgb10" ? DXGI_FORMAT_R10G10B10A2_UNORM
@@ -306,7 +312,9 @@ int main(int argc, char** argv) {
     }
     std::atomic<bool> behindStop{false};
     std::thread behind;
-    if (g_beam) behind = std::thread([&] { WorkBehind(behindStop); });
+    SecondQueue second;
+    if (g_beam || g_mixed) second.Make();
+    if (g_beam) behind = std::thread([&] { for (; !behindStop; Sleep(1)) second.Work(); });
     int presentFails = 0;
     bool resized = false, loaded = false;
     const ULONGLONG start = GetTickCount64();
@@ -357,6 +365,7 @@ int main(int argc, char** argv) {
         }
         if (g_waitable) WaitForSingleObject(g_waitable, 1000);
         DrawFrame(holdAt >= 0 && f >= holdAt ? holdAt : f);
+        if (g_mixed) second.Work();
         hr = g_swap->Present(1, 0);
         if (FAILED(hr)) ++presentFails;
     }
