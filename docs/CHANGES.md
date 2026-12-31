@@ -13,6 +13,9 @@ right under its heading.
 - 480p looks sharper across a 32:9 screen, and TV cables no longer blur more on a wider picture.
 - Clicked "Not a game" by accident? The button now turns into Undo. The full list moved from Options to the Games tab, under Hidden programs.
 
+## 0.54.2
+- Fixed: with some other overlays or frame counters in a game, the filter showed for one picture and then never again. The game looked the same, Ctrl+F5 and the other shortcuts did nothing, and the Games tab still said "Filter on". This happened in DirectX 9 to 12 and OpenGL games.
+
 ## 0.54.1
 - Fixed: the filter didn't show in some DirectX 12 games on Windows, though the Games tab said "Filter on". They draw on two queues at once, and Phosphor could pick the wrong one. Chrono Trigger's PC port with its CRT beam on is built this way.
 

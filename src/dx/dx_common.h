@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <dxgi1_6.h>
 
+#include <atomic>
 #include <cstddef>
 #include <vector>
 
@@ -33,6 +34,50 @@ extern thread_local int tDepth;
 // MinHook wrapper that logs failures. Hooks are switched on in one go by EnableHooks().
 bool Hook(void* target, void* detour, void** original, const char* name);
 bool EnableHooks();
+
+// For the functions that show a picture or prepare for one: other tools in the game hook those too (hooks.cpp).
+// kPicture: called for every picture.
+template <typename F, typename Self, bool kPicture = true>
+struct Shared {
+    static constexpr bool picture = kPicture;
+    static inline F original = nullptr;   // Windows' own function
+    static inline F tool = nullptr;       // the tool that was there first, called when the game comes to Phosphor
+    static inline F next = nullptr;       // on into the tool's function, when the game goes there first
+    static inline std::atomic<unsigned> calls{0};
+    static inline thread_local int inside = 0;   // tDepth for this function alone
+};
+struct SharedSpot {
+    void *detour, *front;   // what the function itself and what the tool's function jumps to
+    void **original, **tool, **next;
+    std::atomic<unsigned>* calls;
+    bool picture;
+};
+bool HookShared(void* target, const SharedSpot& spot, const char* name);
+void WatchHooks();   // once a second
+
+// H's detour is a template: <false> stands in for the function itself, <true> for the tool's.
+template <typename H>
+auto HookFor(void* target, const char* name, int) -> decltype(H::next, bool()) {
+    return HookShared(target, {(void*)&H::template Detour<false>, (void*)&H::template Detour<true>, (void**)&H::original,
+                               (void**)&H::tool, (void**)&H::next, &H::calls, H::picture}, name);
+}
+template <typename H>
+bool HookFor(void* target, const char* name, long) { return Hook(target, (void*)&H::Detour, (void**)&H::original, name); }
+
+// Inside such a detour, the call to the function.
+template <typename H, bool kFront, typename... A>
+auto GoOn(A... args) {
+    H::calls.fetch_add(1, std::memory_order_relaxed);
+    ++tDepth;
+    ++H::inside;
+    auto to = kFront ? H::next : H::original;
+    if (!kFront && H::inside == 1)
+        if (auto tool = __atomic_load_n(&H::tool, __ATOMIC_ACQUIRE)) to = tool;
+    const auto result = to(args...);
+    --H::inside;
+    --tDepth;
+    return result;
+}
 
 // Fullscreen-triangle vertex shader, HLSL.
 extern const char kVertexHlsl[];

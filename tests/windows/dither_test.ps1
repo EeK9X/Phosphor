@@ -72,7 +72,7 @@ $cases = @(
     @('d3d9', 'x64\dx9game.exe', $load, 6), @('d3d9-32bit', 'x86\dx9game.exe', $load, 6),
     @('d3d11', 'x64\dx11game.exe', $load, 3), @('d3d11-32bit', 'x86\dx11game.exe', $load, 3),
     @('d3d10', 'x64\dx11game.exe', "$load --api d3d10", 4), @('d3d12', 'x64\dx12game.exe', $load, 2),
-    @('opengl', 'x64\gl\glgame.exe', $load, 5), @('opengl-32bit', 'x86\gl\glgame.exe', $load, 5),
+    @('opengl', 'x64\gl\glgame.exe', $load, 5), @('opengl-overlay', 'x64\gl\glgame.exe', "$load --old-overlay hold", 5), @('opengl-overlay-again', 'x64\gl\glgame.exe', "$load --old-overlay again", 5), @('opengl-32bit', 'x86\gl\glgame.exe', $load, 5),
     @('vulkan', 'vk\vkgame.exe', '', 1), @('vulkan-32bit', 'vk32\vkgame.exe', '', 1))
 foreach ($c in $cases) {
     "===== $($c[0])"
