@@ -39,26 +39,6 @@
 
 namespace phosphor::dx {
 
-
-bool Hook(void* target, void* detour, void** original, const char* name) {
-    MH_STATUS st = MH_CreateHook(target, detour, original);
-    if (st == MH_ERROR_ALREADY_CREATED) return true;
-    if (st != MH_OK) {
-        Log("Could not hook %s (MinHook %d).", name, (int)st);
-        return false;
-    }
-    return true;
-}
-
-bool EnableHooks() {
-    const MH_STATUS st = MH_EnableHook(MH_ALL_HOOKS);
-    if (st != MH_OK) {
-        Log("Could not switch the hooks on (MinHook %d).", (int)st);
-        return false;
-    }
-    return true;
-}
-
 namespace {
 
 HMODULE gModule = nullptr;
@@ -89,9 +69,14 @@ float4 main(float2 uv : TEXCOORD0, float4 pos : SV_Position) : SV_Target {
 
 // ---------------------------------------------------------------- hooked functions
 
-// The last direct queue the game submitted work on: the queue for swap chains created before Phosphor loaded.
+// The direct queues the game submits work on, for swap chains created before Phosphor loaded (FindQueue).
+std::atomic<ID3D12CommandQueue*> gDirectQueues[16];
+std::atomic<unsigned> gDirectQueueCount{0};
 std::atomic<ID3D12CommandQueue*> gLastDirectQueue{nullptr};
-std::atomic<ID3D12CommandQueue*> gLastOtherQueue{nullptr};
+thread_local ID3D12CommandQueue* tLastQueue = nullptr;         // of any kind
+thread_local ID3D12CommandQueue* tLastDirectQueue = nullptr;
+// Where a swap chain keeps the queue it was made with, in bytes, read off Phosphor's own throwaway one. 0: not known.
+std::atomic<size_t> gQueueOffset{0};
 
 // ---------------------------------------------------------------- per swap chain
 
@@ -162,6 +147,7 @@ struct Chain final : IUnknown {
     ID3D12Device* device = nullptr;
     ID3D12CommandQueue* queue = nullptr;
     bool queuesHooked = false;        // FindQueue has hooked the queues of this device's runtime
+    int queueWaits = 0;               // presents FindQueue has let go by without being sure
     ID3D12Fence* fence = nullptr;
     UINT64 fenceNext = 0;
     HANDLE event = nullptr;
@@ -559,14 +545,38 @@ void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_
 
 bool HookQueues(ID3D12Device* device);
 
-// Picks the queue for a swap chain made before Phosphor loaded: the last direct queue on the same device.
+ID3D12CommandQueue* QueueAt(IDXGISwapChain* swap, size_t offset) {
+    ID3D12CommandQueue* q = nullptr;
+    SIZE_T got = 0;   // ReadProcessMemory: another tool's swap chain may be smaller than Windows' own
+    return ReadProcessMemory(GetCurrentProcess(), (const char*)swap + offset, &q, sizeof(q), &got) && got == sizeof(q) ? q : nullptr;
+}
+
+// Presents to wait for a sure answer before taking the queue used last.
+constexpr int kQueueWaits = 60;
+
+// Picks the queue for a swap chain made before Phosphor loaded. A game may draw on several direct queues, and drawing on
+// the back buffer from another one than the swap chain's own removes the graphics device on Windows (0.54.1).
 bool FindQueue(Chain* c) {
     if (c->queue) return true;
     if (!c->queuesHooked) {
         c->queuesHooked = true;
         if (HookQueues(c->device)) EnableHooks();
     }
-    ID3D12CommandQueue* q = gLastDirectQueue.load(std::memory_order_acquire);
+    ID3D12CommandQueue* q = nullptr;
+    const char* how = "the one its swap chain holds";
+    if (const size_t offset = gQueueOffset.load()) {
+        ID3D12CommandQueue* held = QueueAt(c->swap, offset);
+        for (const auto& seen : gDirectQueues)
+            if (held && seen.load(std::memory_order_acquire) == held) q = held;
+    }
+    if (!q && ++c->queueWaits > (gQueueOffset.load() ? kQueueWaits / 2 : 1)) {
+        q = tLastDirectQueue;
+        how = "the one the presenting thread used last";
+    }
+    if (!q && c->queueWaits > kQueueWaits) {
+        q = gLastDirectQueue.load(std::memory_order_acquire);
+        how = "the one used last";
+    }
     if (!q) return false;
     ID3D12Device* d = nullptr;
     if (FAILED(q->GetDevice(__uuidof(ID3D12Device), (void**)&d)) || !d) return false;
@@ -575,7 +585,8 @@ bool FindQueue(Chain* c) {
     if (!same) return false;
     q->AddRef();
     c->queue = q;
-    Log("Direct3D 12: using the game's direct queue for a swap chain made before Phosphor loaded.");
+    Log("Direct3D 12: the swap chain was made before Phosphor loaded. Its queue: %s (direct queues seen: %u).", how,
+        gDirectQueueCount.load());
     return true;
 }
 
@@ -1020,26 +1031,20 @@ using CreateForCompositionFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnkn
                                                             IDXGIOutput*, IDXGISwapChain1**);
 
 template <int N>
-struct PresentHook {
-    static inline PresentFn original = nullptr;
+struct PresentHook : Shared<PresentFn, PresentHook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain* swap, UINT sync, UINT flags) {
         if (tDepth == 0) OnPresent(swap, flags);
-        ++tDepth;
-        HRESULT hr = original(swap, sync, flags);
-        --tDepth;
-        return hr;
+        return GoOn<PresentHook, kFront>(swap, sync, flags);
     }
 };
 
 template <int N>
-struct Present1Hook {
-    static inline Present1Fn original = nullptr;
+struct Present1Hook : Shared<Present1Fn, Present1Hook<N>> {
+    template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
         if (tDepth == 0) OnPresent(swap, flags);
-        ++tDepth;
-        HRESULT hr = original(swap, sync, flags, p);
-        --tDepth;
-        return hr;
+        return GoOn<Present1Hook, kFront>(swap, sync, flags, p);
     }
 };
 
@@ -1117,9 +1122,9 @@ bool HookAt(void* target, const char* name) {
         if (t == target) return true;
     for (int i = 0; i < 3; ++i) {
         if (targets[i]) continue;
-        bool ok = i == 0   ? Hook(target, (void*)&H<0>::Detour, (void**)&H<0>::original, name)
-                  : i == 1 ? Hook(target, (void*)&H<1>::Detour, (void**)&H<1>::original, name)
-                           : Hook(target, (void*)&H<2>::Detour, (void**)&H<2>::original, name);
+        const bool ok = i == 0   ? HookFor<H<0>>(target, name, 0)
+                        : i == 1 ? HookFor<H<1>>(target, name, 0)
+                                 : HookFor<H<2>>(target, name, 0);
         if (ok) targets[i] = target;
         return ok;
     }
@@ -1159,13 +1164,21 @@ bool HookDxgi(IDXGISwapChain* swap, IDXGIFactory* factory) {
 
 using ExecuteFn = void(STDMETHODCALLTYPE*)(ID3D12CommandQueue*, UINT, ID3D12CommandList* const*);
 
+void NoteDirectQueue(ID3D12CommandQueue* q) {
+    tLastDirectQueue = q;
+    gLastDirectQueue.store(q, std::memory_order_release);
+    for (const auto& seen : gDirectQueues)
+        if (seen.load(std::memory_order_acquire) == q) return;
+    gDirectQueues[gDirectQueueCount.fetch_add(1) % std::size(gDirectQueues)].store(q, std::memory_order_release);
+}
+
 template <int N>
 struct ExecuteHook {
     static inline ExecuteFn original = nullptr;
     static void STDMETHODCALLTYPE Detour(ID3D12CommandQueue* q, UINT n, ID3D12CommandList* const* lists) {
-        if (q != gLastDirectQueue.load(std::memory_order_relaxed) && q != gLastOtherQueue.load(std::memory_order_relaxed)) {
-            D3D12_COMMAND_QUEUE_DESC d = q->GetDesc();
-            (d.Type == D3D12_COMMAND_LIST_TYPE_DIRECT ? gLastDirectQueue : gLastOtherQueue).store(q, std::memory_order_release);
+        if (q != tLastQueue) {
+            tLastQueue = q;
+            if (q->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_DIRECT) NoteDirectQueue(q);
         }
         original(q, n, lists);
     }
@@ -1245,6 +1258,8 @@ bool InstallD3D12Hooks() {
         }
     }
     if (ok) {
+        for (size_t at = sizeof(void*); at < 0x600 && !gQueueOffset.load(); at += sizeof(void*))
+            if (QueueAt(swap, at) == queue) gQueueOffset.store(at);
         ok = HookQueues(device) && HookDxgi(swap, factory);
     } else {
         Log("Direct3D 12: could not create a probe swap chain; the filter stays off.");
@@ -1411,9 +1426,11 @@ DWORD WINAPI Attach(LPVOID) {
     StartLoaded();
     auto reg = (RegisterFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
     if (reg && reg(0, OnDllLoaded, nullptr, &gCookie) == 0) StartLoaded();   // anything that loaded in between
-    Sleep(15000);
-    if (!rt::FramesSeen() && !VulkanLayerDraws()) LogNoFrames();
-    return 0;
+    for (int second = 1;; ++second) {
+        Sleep(1000);
+        WatchHooks();
+        if (second == 15 && !rt::FramesSeen() && !VulkanLayerDraws()) LogNoFrames();
+    }
 }
 
 }  // namespace
