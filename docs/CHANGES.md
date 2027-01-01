@@ -5,6 +5,9 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.55.1
+- Fixed: a game that was still starting up when it came to the front could go without the filter until you pressed Alt+Tab. Phosphor now keeps checking while the game stays in front.
+
 ## 0.55.0
 - The filter now works in 32-bit Vulkan games. Restart the game once after you turn it on, as with other Vulkan games.
 - Experimental: HDR on the Picture page also works in Vulkan games, 64-bit and 32-bit, so the mask no longer darkens them on an HDR screen.
