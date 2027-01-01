@@ -44,11 +44,20 @@ $games = @(
     @('over11', 'dx11game.exe', '--seconds 14 --flip --old-overlay hold', 3), @('over11again', 'dx11game.exe', '--seconds 14 --flip --old-overlay again', 3),
     @('over1132', 'x86\dx11game.exe', '--seconds 14 --old-overlay again', 3),
     @('over12', 'dx12game.exe', '--seconds 14 --old-overlay hold', 2), @('over12again', 'dx12game.exe', '--seconds 14 --old-overlay again', 2),
-    @('over11closes', 'dx11game.exe', '--seconds 24 --flip --old-overlay closes', 3))
+    @('over11closes', 'dx11game.exe', '--seconds 24 --flip --old-overlay closes', 3),
+    # still starting when their window comes to the front (slow_start.h)
+    @('cloak9', 'dx9game.exe', '--seconds 24 --slow-start cloak', 6), @('cloak932', 'x86\dx9game.exe', '--seconds 24 --slow-start cloak', 6),
+    @('cloak10', 'dx11game.exe', '--seconds 24 --api d3d10 --slow-start cloak', 4),
+    @('cloak11', 'dx11game.exe', '--seconds 24 --flip --slow-start cloak', 3), @('cloak12', 'dx12game.exe', '--seconds 24 --slow-start cloak', 2),
+    @('late9', 'late\dx9game.exe', '--seconds 24 --slow-start vulkan', 6), @('late10', 'late\dx11game.exe', '--seconds 24 --api d3d10 --slow-start vulkan', 4),
+    @('late11', 'late\dx11game.exe', '--seconds 24 --flip --slow-start vulkan', 3), @('late12', 'late\dx12game.exe', '--seconds 24 --slow-start vulkan', 2),
+    @('busy11', 'dx11game.exe', '--seconds 24 --flip --slow-start busy', 3), @('busy12', 'dx12game.exe', '--seconds 24 --slow-start busy', 2))
 $list = ''
 foreach ($g in $games + , @('first', 'dx9game.exe', '')) {
     New-Item -ItemType Directory "$root\$($g[0])" | Out-Null
     Copy-Item "$dir\games\$($g[1])" "$root\$($g[0])\$($g[0]).exe"
+    # by name only: these machines have no Vulkan
+    if ($g[0] -like 'late*') { Copy-Item "$env:windir\System32\version.dll" "$root\$($g[0])\vulkan-1.dll" }
     $list += "130000000000000000`t$root\$($g[0])\$($g[0]).exe`t$($g[0])`r`n"
 }
 [IO.File]::WriteAllText("$app\Data\games.txt", $list)
@@ -72,7 +81,7 @@ $phosphor = Run "$app\Phosphor.exe" ''
 Start-Sleep 5
 foreach ($g in $games) {
     $p = Run "$root\$($g[0])\$($g[0]).exe" "--status-out out.txt $($g[2])"
-    Start-Sleep $(if ($g[0] -like '*closes') { 19 } else { 9 })
+    Start-Sleep $(if ($g[2] -match 'closes|slow-start') { 19 } else { 9 })
     $white = DarkestWhite "$dir\game-$($g[0]).png"
     if (!$p.WaitForExit(60000)) { $p.Kill() }
     $r = Report $g[0]

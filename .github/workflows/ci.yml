@@ -390,6 +390,7 @@ jobs:
           mkdir -p build/screen-win/games/x86
           cp build/win/dx9game.exe build/screen-win/games/; cp build/win/x86/{dx9game,dx11game,glgame,vkgame}.exe build/screen-win/games/x86/
           cp build/win/{dx11game,dx12game,glgame,vkgame}.exe build/screen-win/games/
+          cp -r build/win/late build/screen-win/games/
           cp build/win/{sm3check,dither_check}.exe tests/windows/{games_test,dither_test,get_drivers}.ps1 build/screen-win/
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
           mkdir -p build/screen-win/old
