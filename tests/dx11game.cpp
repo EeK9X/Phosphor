@@ -52,9 +52,9 @@ std::vector<uint32_t> Picture(int frame) {
                               0xffff00ffu, 0xff0000ffu, 0xffff0000u, 0xff333333u};   // ABGR
     for (int y = 0; y < g_height / 2; ++y)
         for (int x = 0; x < g_width; ++x) px[(size_t)y * g_width + x] = bars[x * 8 / g_width];
-    const int bx = 40 + (frame * 7) % (g_width - 280);
+    const int bw = g_width < 300 ? 60 : 200, bx = 40 + (frame * 7) % (g_width - bw - 80);
     for (int y = g_height / 2 + 60; y < g_height / 2 + 200 && y < g_height; ++y)
-        for (int x = bx; x < bx + 200; ++x) px[(size_t)y * g_width + x] = 0xffffffffu;
+        for (int x = bx; x < bx + bw; ++x) px[(size_t)y * g_width + x] = 0xffffffffu;
     if (g_letterbox)   // black bars above and below, an eighth of the height each (the Auto picture shape test)
         for (int y = 0; y < g_height; ++y)
             if (y < g_height / 8 || y >= g_height - g_height / 8)
@@ -260,7 +260,7 @@ int main(int argc, char** argv) {
         else if (k == "--flip") flip = true;
         else if (k == "--old-overlay") oldOverlay = next();   // old_overlay.h
         else if (k == "--slow-start") slowStart = next();   // slow_start.h
-        else if (k == "--small") g_width = 400, g_height = 300;   // fast enough for 60 fps on a software driver
+        else if (k == "--small") g_width = 160, g_height = 300;   // over 40 fps on a software driver, on a slow machine too
         else if (k == "--slow") slow = true;   // under 20 fps on any machine
         else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--pillarbox") g_pillarbox = true;
