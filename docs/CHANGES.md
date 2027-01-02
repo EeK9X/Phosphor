@@ -5,18 +5,12 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
-## 0.57.1
-- Fixed: with Flatline's motion clarity on, a game could look darker and blurrier in front than in the background. Phosphor filtered the picture twice if you opened it after the game.
-- Keep and Undo in Pick over the game now take you back to the game. Keep also saves the look for that game.
-- Fixed: opening Phosphor while the Pick over the game panel was up left two windows, and the main one couldn't be closed.
-- Fixed: clicking an open list again reopened it instead of closing it.
-
 ## 0.57.0
 - New: Ctrl+= and Ctrl+- raise and lower the resolution line by line while you play. Hold them to go faster. The game shows the number, and you can change the keys in Options.
-- New: "Save report" on the Games tab, above the game list. If a game isn't filtered, one click saves a text file and opens its folder. Phosphor sends nothing; you send it.
-- The Games tab no longer says "Filter on" when the filter hasn't drawn anything. After 5 seconds it tells you so and points you to Save report.
-- Find now names the width too, such as 256 × 224, when the picture's shape doesn't already give it.
-- Fixed: on a black screen with a few lines of text, Find could name a wrong number. Now it gets it right or says it can't tell.
+- New: "Save report" on the Games tab. If a game isn't filtered, it saves a text file and opens its folder. Phosphor sends nothing; you send it. The tab also stops saying "Filter on" when nothing has been drawn for 5 seconds.
+- Fixed: with Flatline's motion clarity on, a game could look darker and blurrier in front than in the background. Phosphor filtered the picture twice if you opened it after the game.
+- Pick over the game: Keep saves the look for that game, and Keep and Undo take you back to it. Opening Phosphor closes the panel, so two windows no longer get stuck. Clicking an open list now closes it.
+- Find names the width too, such as 256 × 224, when the picture's shape doesn't already give it. It no longer names a wrong number on a black screen with a few lines of text.
 - Experimental: Auto, first in the Resolution list on the Picture page, follows a game that changes its number of lines. Ctrl+= and Ctrl+- turn it off.
 
 ## 0.55.1
