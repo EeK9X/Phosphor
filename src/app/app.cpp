@@ -38,6 +38,7 @@
 #include "../common/sample.h"
 #include "../common/mpv_shader.h"
 #include "../common/preset.h"
+#include "../common/report.h"
 #include "../common/settings.h"
 #include "../common/suggest.h"
 #include "../common/system_dll.h"
@@ -46,6 +47,7 @@
 #include "../layer/status.h"
 #include "anticheat.h"
 #include "detect.h"
+#include "pc_info.h"
 #include "windows_hdr.h"
 #include "games.h"
 #include "textsize.h"
@@ -259,6 +261,7 @@ enum WidgetId : int {
     W_BEZEL_REFL,
     W_BEZEL_GLOW,
     W_MODEL_SHAPE,
+    W_REPORT,          // 0.56: Games tab, "Save report"
     W_GUIDE,           // 0.51: the guide's section for the open tab, right of the tabs
     W_TAB_VIDEOS,      // 0.16: the Videos tab (shown while Options > "Videos tab" is on) and its controls
     W_OPT_VIDEOS,
@@ -515,6 +518,7 @@ HANDLE g_procHandle = nullptr;
 HANDLE g_wait = nullptr;
 StatusBlock g_lastStatus{};
 bool g_statusValid = false;
+ULONGLONG g_undrawnSince = 0;   // the running game has the filter on and hasn't shown it once since then (0: it has)
 bool g_screenshotDemo = false;   // the screenshot build's made-up game stays; nothing is scanned
 
 std::wstring g_section = L"default";   // settings section being edited: lower-case exe name or "default"
@@ -568,6 +572,7 @@ UINT g_taskbarCreated = 0;
 constexpr UINT kMsgTray = WM_APP + 0x53;
 constexpr UINT_PTR kTipTimer = 1;
 constexpr UINT_PTR kTipHideTimer = 2;
+constexpr UINT_PTR kUndrawnTimer = 7;     // the same for a game whose picture comes but is never filtered
 constexpr UINT_PTR kNoPictureTimer = 4;   // the card says so when a game shows no picture through the filter
 constexpr UINT_PTR kLinesTimer = 9;       // 0.56: the shortcuts for the resolution rest, its file is still owed
 constexpr UINT_PTR kAutoCheckTimer = 3;   // 0.39: once, a few seconds after start
@@ -872,7 +877,10 @@ void ApplyGames() {
 
 // ---------------------------------------------------------------- the running game
 
+void NoteSeen();
 void CloseStatus() {
+    NoteSeen();
+    g_undrawnSince = 0;
     if (g_status) UnmapViewOfFile(g_status);
     if (g_statusMap) CloseHandle(g_statusMap);
     g_status = nullptr;
@@ -915,6 +923,11 @@ void ReadStatus() {
             if (g_lastStatus.version < 4) g_lastStatus.hdr = kHdrOff;
             if (g_lastStatus.version < 5) g_lastStatus.control = 0;
             g_statusValid = true;
+            if (!g_lastStatus.filterOn || g_lastStatus.output != 0) g_undrawnSince = 0;
+            else if (!g_undrawnSince) {
+                g_undrawnSince = GetTickCount64();
+                SetTimer(g_hwnd, kUndrawnTimer, kNotDrawnMs + 500, nullptr);   // no news comes from a game that shows nothing new
+            }
             return;
         }
     }
@@ -1631,12 +1644,19 @@ CardView BuildCard() {
             v.statusColor = col::warn;
         } else if (st.filterOn && st.output == kOutputCantDraw) {
             v.dot = col::bad;
-            v.status = L"The filter can't draw in this game. The reason is in phosphor.log, in Phosphor's Data folder.";
+            v.status = L"The filter can't draw in this game. Use Save report below to get help.";
             v.statusColor = col::bad;
         } else if (!st.filterOn) {
             v.dot = col::muted;
             v.status = L"Filter off. Turn it on with the switch on the right" +
                        (g_hotkeys.toggle ? L", or press " + Utf8ToWide(HotkeyName(g_hotkeys.toggle)) + L" in game." : L".");
+        } else if (st.output == 0) {
+            // Not for a screen copy: it may stand still on a still picture.
+            const bool late = !copied && NothingDrawn(true, 0, GetTickCount64() - g_undrawnSince);
+            v.dot = late ? col::warn : col::muted;
+            v.status = late ? L"The filter hasn't shown in this game yet. If it stays that way, use Save report below."
+                            : L"Starting the filter\u2026";
+            if (late) v.statusColor = col::warn;
         } else {
             v.dot = col::ok;
             v.status = L"Filter on.";
@@ -1685,7 +1705,7 @@ CardView BuildCard() {
             } else {
                 v.dot = col::bad;
                 v.status = g_foreign.empty()
-                    ? L"The filter didn't load. The game may ship an old Vulkan loader. See phosphor.log."
+                    ? L"The filter didn't load. The game may ship an old Vulkan loader. Save report below has the details."
                     : L"Vulkan Configurator is blocking Phosphor. Close it, then restart the game.";
                 v.statusColor = col::bad;
             }
@@ -1728,6 +1748,89 @@ CardView BuildCard() {
         v.status = L"Turn on \u201cUse Phosphor\u201d to try the filter. It works with " +
                    std::wstring(kSupportedApis) + L" games.";
     return v;
+}
+
+// ---------------------------------------------------------------- Save report (0.56; report.h)
+
+struct SeenGame {
+    std::wstring path, section;
+    ReportGame about;
+};
+std::vector<SeenGame> g_seen;   // the games since Phosphor was opened, the newest last
+
+// Keeps what the Games tab says about the running game, for a report made after it closed.
+void NoteSeen() {
+    if (!g_hasCurrent || g_screenshotDemo) return;
+    ReadStatus();   // the last frames bring no news; the block stays readable after the game has closed
+    if (!g_statusValid && !g_games.Contains(g_current.path)) return;
+    const ProcInfo& p = g_current;
+    const CardView card = BuildCard();
+    SeenGame s{p.path, SectionForProc(p), {}};
+    s.about.name = WideToUtf8(card.name);
+    s.about.exe = WideToUtf8(FileName(p.path));
+    s.about.card = WideToUtf8(card.status);
+    const std::wstring api = g_statusValid ? ApiName(g_lastStatus.api) : ApiName(p);
+    s.about.facts.push_back(WideToUtf8(api.empty() ? L"No graphics API found" : api) + (p.is32bit ? ", 32-bit" : ", 64-bit") +
+                            (p.fullscreen ? ", full screen" : ", in a window") + (p.wrapper ? ", graphics files of its own" : ""));
+    if (g_statusValid) {
+        const StatusBlock& st = g_lastStatus;
+        s.about.facts.push_back("Pictures: " + std::to_string(st.frames) + ", output " + std::to_string(st.output) + ", drawing " +
+                                std::to_string(st.enabled) + ", HDR " + std::to_string(st.hdr) + ", lines " + std::to_string(st.sourceLines));
+    }
+    g_seen.erase(std::remove_if(g_seen.begin(), g_seen.end(), [&](const SeenGame& o) { return o.path == p.path; }), g_seen.end());
+    if (g_seen.size() >= 10) g_seen.erase(g_seen.begin());
+    g_seen.push_back(s);
+}
+
+void SaveReport() {
+    if (g_dirty) CommitEdit();
+    NoteSeen();
+    const auto file = [](const std::wstring& path) {
+        std::string text;
+        ReadFileBytes(path, text);
+        return text;
+    };
+    const auto utf8 = [](const std::vector<std::wstring>& list) {
+        std::vector<std::string> out;
+        for (const auto& s : list) out.push_back(WideToUtf8(s));
+        return out;
+    };
+    ReportInfo r;
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    char made[32];
+    std::snprintf(made, sizeof(made), "%04d-%02d-%02d %02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
+    r.made = made;
+    r.version = std::string(PHOSPHOR_VERSION_STRING) + (kExperimentalBuild ? " Experimental" : " Stable");
+    r.system = WideToUtf8(WindowsText());
+    r.cards = utf8(GraphicsCards());
+    r.screens = utf8(Screens());
+    r.hide = utf8(OwnerNames());
+    for (auto it = g_seen.rbegin(); it != g_seen.rend(); ++it) {
+        ReportGame g = it->about;
+        g.running = g_hasCurrent && g_current.path == it->path;
+        g.settings = IniSection(file(ProfilesDirW() + L"\\" + it->section + L".ini"), "profile");
+        r.games.push_back(g);
+    }
+    const std::string ini = file(DataDirW() + L"\\phosphor.ini");
+    r.defaults = IniSection(ini, "default");
+    r.shortcuts = IniSection(ini, "hotkeys");
+    r.log = file(DataDirW() + L"\\phosphor.log");
+
+    std::string text;
+    for (char c : ReportText(r)) {
+        if (c == '\n') text += '\r';
+        text += c;
+    }
+    const std::wstring path = DataDirW() + L"\\" + Utf8ToWide(kReportFile);
+    if (!WriteFileUtf8(path, text)) {
+        ShowMessage(g_hwnd, DlgIcon::Error, L"Couldn't save the report", L"Phosphor can't write to its Data folder. Free some space or move Phosphor, then try again.");
+        return;
+    }
+    // The folder opens with the file selected, ready to drag into a message.
+    PIDLIST_ABSOLUTE item = nullptr;
+    if (SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr))) SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+    CoTaskMemFree(item);
 }
 
 // ---------------------------------------------------------------- settings shown (live values when the game runs)
@@ -1950,7 +2053,8 @@ void LayoutGames() {
     }
     if (!g_hidden.path.empty())
         g_widgets.push_back({W_NOT_GAME, kButton, Rc(kCardCtrlX, kCardY + kCardH - 16 - kButtonH, kCardCtrlW, kButtonH)});
-    if (!g_notGames.empty()) g_widgets.push_back({W_HIDDEN, kLink, Rc(kWidth - kMargin - kHiddenLinkW, kListLabelY - 5, kHiddenLinkW, 24)});
+    if (!g_notGames.empty()) g_widgets.push_back({W_HIDDEN, kLink, Rc(kWidth - kMargin - 88 - 16 - kHiddenLinkW, kListLabelY - 6, kHiddenLinkW, 26)});
+    g_widgets.push_back({W_REPORT, kLink, Rc(kWidth - kMargin - 88, kListLabelY - 6, 88, 26)});
     const auto rows = Rows();
     const int maxScroll = std::max(0, (int)rows.size() - kVisibleRows);
     g_listScroll = std::clamp(g_listScroll, 0, maxScroll);
@@ -2764,6 +2868,7 @@ void PaintGamesText(HDC dc, const CardView& card) {
     Heading(dc, L"Your games", kMargin, kListLabelY - 4, 300);
     if (const Widget* w = Find(W_HIDDEN))
         Link(dc, W_HIDDEN, w->rc, (L"Hidden programs (" + std::to_wstring(SplitNameList(g_notGames).size()) + L")").c_str(), true);
+    if (const Widget* w = Find(W_REPORT)) Link(dc, w->id, w->rc, L"Save report", true, true);
     const auto rows = Rows();
     for (const auto& w : g_widgets) {
         if (w.kind != kRow) continue;
@@ -5138,6 +5243,7 @@ void Activate(int id, int x) {
     else if (id == W_FIND) FindLines();
     else if (id == W_UPD_CHECK) CheckForUpdates();
     else if (id == W_BROWSE) PresetsButton();
+    else if (id == W_REPORT) SaveReport();
     else if (id == W_UPD_AUTO) SetAutoCheck(!AutoCheckEnabled());
     else if (id == W_SOURCE) ShellExecuteW(g_hwnd, L"open", kSourceUrl, nullptr, nullptr, SW_SHOWNORMAL);
     else if (id == W_SUPPORT) ShellExecuteW(g_hwnd, L"open", kSupportUrl, nullptr, nullptr, SW_SHOWNORMAL);
@@ -5596,6 +5702,7 @@ const wchar_t* TipText(int id) {
     case W_KEY_SETTINGS: return L"Opens Phosphor over the game. Press it again to go back.";
     case W_KEY_COMPARE: return L"Click, then press the new keys. In the game, hold them to see it without the filter.";
     case W_BROWSE: return g_presetsNew > 0 ? L"Shows what is new and asks before adding it." : L"Presets are ready-made looks. Use puts one on the game selected in the list.";
+    case W_REPORT: return L"Game not filtered? This saves a text file to send for help. Phosphor sends nothing.";
     case W_UPD_AUTO: return L"Asks GitHub once a day for a newer version and new presets, so GitHub sees your IP address. Installs nothing.";
     case W_UPD_CHANNEL: return L"Experimental gets new features early, and they may not work.";
     case W_SOURCE: return L"Opens Phosphor's page on GitHub.";
@@ -6065,6 +6172,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             OnFrontTimer();
         } else if (wp == kFindTimer) {
             NothingFoundYet();
+        } else if (wp == kUndrawnTimer) {
+            KillTimer(hwnd, kUndrawnTimer);
+            ReadStatus();
+            InvalidateRect(hwnd, nullptr, FALSE);
         } else if (wp == kNoPictureTimer) {
             KillTimer(hwnd, kNoPictureTimer);
             ProcInfo fresh;   // the graphics DLLs may have come after the module

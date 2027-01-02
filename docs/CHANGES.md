@@ -7,6 +7,8 @@ right under its heading.
 
 ## 0.56.0
 - New: Ctrl+= and Ctrl+- raise and lower the resolution line by line while you play. Hold them to go faster. The game shows the number, and you can change the keys in Options.
+- New: "Save report" on the Games tab, above the game list. If a game isn't filtered, one click saves a text file and opens its folder. Phosphor sends nothing; you send it.
+- The Games tab no longer says "Filter on" when the filter hasn't drawn anything. After 5 seconds it tells you so and points you to Save report.
 
 ## 0.55.1
 - Fixed: a game that was still starting up when it came to the front could go without the filter until you pressed Alt+Tab. Phosphor now keeps checking while the game stays in front.

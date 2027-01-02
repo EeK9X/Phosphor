@@ -34,6 +34,9 @@ adds a feature or fixes a bug adds or changes its line.
 - Next to an overlay or frame tool that keeps writing its own code over the function that shows the picture, the filter stays on and the overlay keeps working. Direct3D 9 to 12 and OpenGL, 32- and 64-bit. `dx11_gl_test`, `dx12_test`, `dx9_32bit_test`, `games_test.ps1` and `dither_test.ps1` (Windows CI)
 - A listed game in a very small window is filtered, and so is a second listed game while the first is still open. `games_test.ps1` (Windows CI)
 - A game that sets Vulkan up but draws with Direct3D is filtered after a few seconds; one that runs on DXVK is never filtered twice. `dx9_32bit_test`
+- While the filter hasn't shown in a game, the game card never says "Filter on": after 5 seconds it says so and points to Save report. `games_list_test`, `linux_window_test`
+- A Direct3D game that lost its graphics device isn't called filtered. `games_test.ps1` (Windows CI)
+- Save report writes one text file, also after the game has closed: versions, graphics card, screens, recent games, settings and the log, without folder, user or PC names. Nothing is sent. `games_list_test`, `linux_window_test`, unit tests
 - The game card says when no picture comes from a game, or when the filter can't draw in it. unit tests
 - If a game asks whether the screen can do HDR10 but doesn't use it, the filter stays on. `dx12_test`
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`

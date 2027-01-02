@@ -53,6 +53,7 @@ Presets\<name>.phosphor    your presets: next to Phosphor.exe (portable), or in
                            AppData\Roaming\Phosphor\Presets (standard)
 update.ini                 your update channel (only when Experimental is picked)
 phosphor.log               the filter's GPU cost every 10 seconds, and any problems
+Phosphor report.txt        the last report you saved (Save report on the Games tab)
 games.txt                  the games Phosphor is on for
 players.txt                the video players Phosphor is on for (Videos tab)
 screen_apps.txt            the browsers and apps for the screen copy (Videos tab)

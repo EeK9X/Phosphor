@@ -95,6 +95,7 @@ void SetShortcutProcess(unsigned long pid);
 void NoteFrame(bool drawing, double gpuMs);
 // What the status block reports as output: 0 no swapchain yet, 1 filtered, 2 not supported.
 void SetOutput(uint32_t output);
+void CantDraw();   // kOutputCantDraw from now on, until a pass is set up again
 // Phosphor's HDR output state for the status block (status.h kHdrOff...), once per present.
 void SetHdrState(uint32_t hdr);
 
@@ -111,6 +112,8 @@ void NoteFailure(RetryGate& gate, const char* what);
 bool ShouldRetry(RetryGate& gate);
 // True once a frame has come by in this process.
 bool FramesSeen();
+uint64_t FrameCount();    // pictures seen so far
+uint64_t FramesDrawn();   // those that got the filter
 
 // "Auto" picture shape (Settings::aspect == kShapeAuto): finds black bars around the picture (a 4:3 video in a
 // 16:9 player, a widescreen film letterboxed in a 16:9 frame), so the line grid covers the picture, not the bars.

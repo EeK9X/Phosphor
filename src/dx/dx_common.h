@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <string>
 #include <vector>
 
 #include "../layer/runtime.h"
@@ -54,6 +55,7 @@ struct SharedSpot {
 };
 bool HookShared(void* target, const SharedSpot& spot, const char* name);
 void WatchHooks();   // once a second
+std::string ChangedHooks();   // for phosphor.log: the hooked functions another tool has written over
 
 // H's detour is a template: <false> stands in for the function itself, <true> for the tool's.
 template <typename H>

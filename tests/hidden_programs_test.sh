@@ -34,7 +34,7 @@ sleep 4
 (cd "$APP" && wine Phosphor.exe >/dev/null 2>&1 &)
 sleep 8
 shot 1-found
-drive - click 1896 561 >/dev/null
+drive - click 1620 561 >/dev/null
 check "nothing hidden: no link to a list" "! timeout 30 wine '$OUT/uidrive.exe' Phosphor wait >/dev/null 2>&1"
 button; shot 2-hidden
 check "Not a game hides the program" "hidden"
@@ -45,7 +45,7 @@ check "it was found again, so it can be hidden again" "hidden"
 drive - click 744 66 >/dev/null; drive - click 168 66 >/dev/null; shot 4-came-back
 button
 check "after leaving the tab the card is free for the next game" "hidden"
-drive - click 1896 561 >/dev/null
+drive - click 1620 561 >/dev/null
 drive Phosphor wait > "$OUT/list.txt"; shot 5-list
 check "Hidden programs lists it" "grep -q 'Hidden programs' '$OUT/list.txt' && grep -qi 'courier.exe' '$OUT/list.txt'"
 drive Phosphor button 1000 >/dev/null

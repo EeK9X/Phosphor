@@ -927,6 +927,8 @@ void UpdateHdrKind(Chain* c, const DXGI_SWAP_CHAIN_DESC& d, const rt::HdrSetting
     c->loggedUnsupported = false;
 }
 
+std::atomic<bool> gDeviceLost{false};   // the game's last present failed because its graphics device is gone (AfterPresent)
+
 // Called from the present hooks, before the game's present goes ahead.
 void OnPresent(IDXGISwapChain* swap, UINT flags) {
     if (flags & (DXGI_PRESENT_TEST | DXGI_PRESENT_DO_NOT_SEQUENCE)) return;
@@ -971,6 +973,10 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
         c->hdrNudges++;
         c->hdrNudgeAt = now + 4000;
     }
+    if (gDeviceLost) {
+        rt::NoteFrame(false, -1.0);
+        return;
+    }
     if (!rt::Enabled() || c->failed) {
         // A converted swap chain shows only what Phosphor draws into it: the game's picture, unfiltered.
         if (converted && c->api == Api::D3D11) c->other->PassThrough(swap);
@@ -1014,6 +1020,17 @@ void NoteNewSwapChain(IUnknown* deviceOrQueue, IUnknown* swap) {
     sc->Release();
 }
 
+// After a present: a game whose graphics device is gone shows nothing new, so the Games tab must not say "Filter on".
+void AfterPresent(HRESULT hr) {
+    if (hr != DXGI_ERROR_DEVICE_REMOVED && hr != DXGI_ERROR_DEVICE_RESET && hr != DXGI_ERROR_DEVICE_HUNG) {
+        if (SUCCEEDED(hr)) gDeviceLost = false;
+        return;
+    }
+    if (gDeviceLost.exchange(true)) return;
+    Log("The game lost its graphics device (0x%08lx).", (unsigned long)hr);
+    rt::CantDraw();
+}
+
 // ---------------------------------------------------------------- hooks
 //
 // DXGI may hand out swap chains with different code for different APIs, so each DXGI function can be hooked at up
@@ -1035,7 +1052,9 @@ struct PresentHook : Shared<PresentFn, PresentHook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain* swap, UINT sync, UINT flags) {
         if (tDepth == 0) OnPresent(swap, flags);
-        return GoOn<PresentHook, kFront>(swap, sync, flags);
+        const HRESULT hr = GoOn<PresentHook, kFront>(swap, sync, flags);
+        if (tDepth == 0) AfterPresent(hr);
+        return hr;
     }
 };
 
@@ -1044,7 +1063,9 @@ struct Present1Hook : Shared<Present1Fn, Present1Hook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
         if (tDepth == 0) OnPresent(swap, flags);
-        return GoOn<Present1Hook, kFront>(swap, sync, flags, p);
+        const HRESULT hr = GoOn<Present1Hook, kFront>(swap, sync, flags, p);
+        if (tDepth == 0) AfterPresent(hr);
+        return hr;
     }
 };
 
@@ -1395,12 +1416,28 @@ void StartLoaded() {
         if (GetModuleHandleW(name)) Start((LPVOID)(INT_PTR)WhichFor(name, wcslen(name)));
 }
 
-// For phosphor.log when no picture has come by: which graphics DLLs the game uses, and whether they are Windows' own
-// (ReShade, DXVK and others put theirs in the game's folder).
-void LogNoFrames() {
+// For phosphor.log: how many pictures came by and got the filter, which graphics DLLs the game uses, whether they are
+// Windows' own (ReShade, DXVK and others put theirs in the game's folder), and which other tools are in the game.
+// The largest window the game shows: next to the size of its picture it tells how much Windows scales that up.
+BOOL CALLBACK Larger(HWND w, LPARAM to) {
+    DWORD pid = 0;
+    RECT r{};
+    GetWindowThreadProcessId(w, &pid);
+    auto& size = *(SIZE*)to;
+    if (pid == GetCurrentProcessId() && IsWindowVisible(w) && GetClientRect(w, &r) && r.right * r.bottom > size.cx * size.cy)
+        size = {r.right, r.bottom};
+    return TRUE;
+}
+std::string WindowSize() {
+    SIZE best{};
+    EnumWindows(Larger, (LPARAM)&best);
+    return std::to_string(best.cx) + "x" + std::to_string(best.cy);
+}
+
+void LogPictures() {
     wchar_t windows[MAX_PATH] = {};
     const UINT n = GetWindowsDirectoryW(windows, MAX_PATH);
-    std::string found;
+    std::string found, tools;
     HMODULE mods[1024];
     DWORD bytes = 0;
     if (!K32EnumProcessModules(GetCurrentProcess(), mods, sizeof(mods), &bytes)) return;
@@ -1411,15 +1448,30 @@ void LogNoFrames() {
         const wchar_t* name = slash ? slash + 1 : path;
         for (const wchar_t* known : {L"d3d12.dll", L"d3d11.dll", L"d3d10.dll", L"d3d10_1.dll", L"d3d9.dll", L"d3d8.dll", L"ddraw.dll",
                                      L"dxgi.dll", L"opengl32.dll", L"vulkan-1.dll", L"phosphor_layer.dll", L"phosphor_layer32.dll",
-                                     L"libEGL.dll"}) {
+                                     L"libEGL.dll", L"D3D12Core.dll"}) {
             if (_wcsicmp(name, known)) continue;
             char item[80];
             std::snprintf(item, sizeof(item), "%s%ls%s", found.empty() ? "" : ", ", known,
                           n && _wcsnicmp(path, windows, n) == 0 ? "" : " (not Windows' own)");
             found += item;
         }
+        // RivaTuner, ReShade, Special K, Steam, Discord, NVIDIA (overlay, Smooth Motion), AMD, OBS, Flatline.
+        for (const wchar_t* known : {L"RTSSHooks", L"ReShade", L"SpecialK", L"GameOverlayRenderer", L"DiscordHook", L"nvspcap", L"nvpresent",
+                                     L"amdxc", L"graphics-hook", L"FlatlinePacer", L"dgVoodoo"})
+            if (_wcsnicmp(name, known, wcslen(known)) == 0) {
+                char item[80];
+                std::snprintf(item, sizeof(item), "%s%ls", tools.empty() ? "" : ", ", name);
+                tools += item;
+            }
     }
-    Log("No picture from this game yet. Graphics files in it: %s.", found.empty() ? "none" : found.c_str());
+    if (rt::FramesSeen())
+        Log("%llu pictures so far, %llu with the filter. Window: %s. Graphics files in it: %s.", (unsigned long long)rt::FrameCount(),
+            (unsigned long long)rt::FramesDrawn(), WindowSize().c_str(), found.empty() ? "none" : found.c_str());
+    else
+        Log("No picture from this game yet. Graphics files in it: %s.", found.empty() ? "none" : found.c_str());
+    if (!tools.empty()) Log("Other tools in the game: %s.", tools.c_str());
+    if (const std::string changed = ChangedHooks(); !changed.empty())
+        Log("Another program changed these after Phosphor: %s.", changed.c_str());
 }
 
 DWORD WINAPI Attach(LPVOID) {
@@ -1429,7 +1481,8 @@ DWORD WINAPI Attach(LPVOID) {
     for (int second = 1;; ++second) {
         Sleep(1000);
         WatchHooks();
-        if (second == 15 && !rt::FramesSeen() && !VulkanLayerDraws()) LogNoFrames();
+        // the second time for games that start slowly or with a launcher
+        if ((second == 15 || second == 120) && !VulkanLayerDraws()) LogPictures();
     }
 }
 

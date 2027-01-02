@@ -73,6 +73,8 @@ struct Game {
             linux_link::GameBlock* b = linux_link::OpenGame(exe, std::string("/games/") + exe, antiCheat);
             if (b) {
                 InitStatus(&b->status, kApiVulkan);
+                if (!std::strcmp(exe, "Undrawn.exe")) WriteStatus(&b->status, false, -1.0f, 240, 1, true, 1, 0);
+                else
                 WriteStatus(&b->status, true, 0.18f, 240, 7, true, 1, 1);
             }
             char c = 1;
@@ -271,6 +273,27 @@ void TestGames(Window& w) {
     w.Refresh();
     Settle();
     Check(Shows(&w, "No game is running"), "an ended game stays in the list without running");
+
+    Game undrawn("Undrawn.exe");
+    w.Refresh();
+    Settle();
+    Check(Shows(&w, "Starting the filter") && !Shows(&w, "Filter on"), "a game that shows no filter yet isn't called filtered");
+    Settle(5500);
+    w.Refresh();
+    Settle();
+    Check(Shows(&w, "The filter hasn't shown in this game yet"), "after five seconds the card says so");
+    undrawn.End();
+    w.Refresh();
+    Settle();
+    if (FILE* log = std::fopen((DataDir() + "/phosphor.log").c_str(), "a")) {
+        std::fputs("made up: /media/somebody/Private/x.dll\n", log);
+        std::fclose(log);
+    }
+    Press(&w, "linkSave report");
+    QFile report(QString::fromStdString(DataDir() + "/" + kReportFile));
+    const QString text = report.open(QIODevice::ReadOnly) ? QString::fromUtf8(report.readAll()) : QString();
+    Check(text.contains("(Undrawn.exe), closed\n  Games tab: The filter hasn't shown"), "Save report has a closed game and what the card said");
+    Check(text.contains("made up: x.dll") && !text.contains("Private"), "and the log, without folder names");
 }
 
 void Release(QWidget* to, int key, unsigned code) {

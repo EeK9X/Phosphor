@@ -19,6 +19,7 @@ Start a game and switch on **Use Phosphor**. DirectX and OpenGL games get the fi
 - **Games run as administrator** can't be filtered.
 - **Games with anti-cheat** are always left alone. Don't use Phosphor in online games, because anti-cheat can treat a filter as cheating.
 - **The filter stopped showing:** press Ctrl+F9.
+- **The filter never shows:** start the game, then click **Save report** above the list, also after you closed the game. It makes one text file, "Phosphor report.txt" in the Data folder, and opens that folder. Send the file to whoever helps you, for example in a [GitHub issue](https://github.com/EeK9X/Phosphor/issues). It has your Phosphor and Windows versions, graphics card, screens, the games you ran since opening Phosphor, their settings and the log. Names of folders, your account and your PC are left out, and Phosphor sends nothing by itself.
 - **Two CRT looks at once:** the emulator's or ReShade's own CRT shader is on too. Switch one off.
 
 ## CRT filter

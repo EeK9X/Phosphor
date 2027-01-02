@@ -4,6 +4,7 @@
 // Draws color bars and a white box with clears, presents with Present(1, 0) on a flip-discard swap chain.
 // --load loads a DLL after N frames, the way Phosphor.exe injects phosphor_dx.dll into a running game.
 // --load-early loads it before the swap chain exists (Phosphor then sees the swap chain being made).
+// --lose-after takes the graphics device away N seconds after Phosphor drew first; the game then goes on without one.
 // --resize-at calls ResizeBuffers mid-run (fails if anything still holds the old back buffers).
 // --ask-hdr-at N asks whether the swap chain could show HDR10, as many games do, without turning HDR on.
 // --hdr10-at N says that the picture is HDR10, as a game that turns its own HDR on does.
@@ -209,7 +210,7 @@ void UseOwnRuntime(ID3D12Device* device, ID3D12CommandQueue* queue) {
 
 int main(int argc, char** argv) {
     int seconds = 0;   // --seconds: runs that long instead of --frames
-    int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, askHdrAt = -1, hdr10At = -1;
+    int frames = 300, loadAt = -1, resizeAt = -1, loseAfter = -1, holdAt = -1, askHdrAt = -1, hdr10At = -1;
     std::string oldOverlay, load, statusOut, slowStart;
     bool early = false, ownRuntime = false;
     for (int a = 1; a < argc; ++a) {
@@ -219,6 +220,7 @@ int main(int argc, char** argv) {
         else if (k == "--load") load = next();
         else if (k == "--load-at") loadAt = std::atoi(next().c_str());
         else if (k == "--resize-at") resizeAt = std::atoi(next().c_str());
+        else if (k == "--lose-after") loseAfter = std::atoi(next().c_str());
         else if (k == "--ask-hdr-at") askHdrAt = std::atoi(next().c_str());
         else if (k == "--hdr10-at") hdr10At = std::atoi(next().c_str());
         else if (k == "--hold-at") holdAt = std::atoi(next().c_str());
@@ -325,6 +327,7 @@ int main(int argc, char** argv) {
     int presentFails = 0;
     bool resized = false, loaded = false;
     const ULONGLONG start = GetTickCount64();
+    ULONGLONG seenAt = 0;
     for (int f = 0; f < frames; ++f) {
         if (seconds > 0 && GetTickCount64() - start >= (ULONGLONG)seconds * 1000) frames = f + 1;   // this one is the last
         Pump();
@@ -339,6 +342,17 @@ int main(int argc, char** argv) {
                 Pump();
                 DrawFrame(f);
                 if (FAILED(g_swap->Present(1, 0))) ++presentFails;
+            }
+        }
+        if (loseAfter >= 0 && !seenAt && PhosphorSeesFrames()) seenAt = GetTickCount64();
+        if (seenAt && GetTickCount64() - seenAt >= (ULONGLONG)loseAfter * 1000) {
+            loseAfter = -1;
+            seenAt = 0;
+            const GUID device5 = {0x8b4f173b, 0x2fea, 0x4b80, {0x8f, 0x58, 0x43, 0x07, 0x19, 0x1a, 0xb9, 0x5d}};   // not in MinGW's headers
+            IUnknown* d5 = nullptr;
+            if (SUCCEEDED(g_device->QueryInterface(device5, (void**)&d5)) && d5) {
+                ((void(STDMETHODCALLTYPE*)(IUnknown*))(*(void***)d5)[58])(d5);   // RemoveDevice
+                d5->Release();
             }
         }
         if (f == resizeAt) {
@@ -375,7 +389,7 @@ int main(int argc, char** argv) {
         DrawFrame(holdAt >= 0 && f >= holdAt ? holdAt : f);
         if (g_mixed) second.Work();
         hr = g_swap->Present(1, 0);
-        if (FAILED(hr)) ++presentFails;
+        if (FAILED(hr)) ++presentFails, Sleep(16);
     }
     behindStop = true;
     if (behind.joinable()) behind.join();

@@ -2,6 +2,7 @@
 // profiles, old keys, clamping), shortcuts, anti-cheat detection, and where the filter draws the picture.
 #include "../../src/app/anticheat.h"
 #include "../../src/app/game_filter.h"
+#include "../../src/common/report.h"
 #include "../../src/common/sample.h"
 #include "../../src/common/library.h"
 #include "../../src/common/control.h"
@@ -2033,11 +2034,72 @@ TEST("the game shown follows the program in front unless a game Phosphor is on r
     CHECK(!FollowForeground(1, 0));   // never a non-game
 }
 
+TEST("a report leaves out folder names and the owner's name") {
+    const std::vector<std::string> owner = {"Dana", "DANA-PC", "Dana Smith"};
+    const auto hide = [&](const char* t) { return HidePersonal(t, owner); };
+    CHECK_EQ(hide("Settings: C:\\People\\Dana Smith\\My Games\\Phosphor\\Data\\phosphor.ini"), std::string("Settings: phosphor.ini"));
+    CHECK_EQ(hide("load D:/Dana/a.b/game.exe failed (5)"), std::string("load game.exe failed (5)"));
+    CHECK_EQ(hide("folder \"C:\\People\\Dana Smith\" is full"), std::string("folder \"<folder>\" is full"));
+    CHECK_EQ(hide("C:\\People\\Dana Smith couldn't be opened"), std::string("<folder>"));   // no way to tell where the name ends
+    CHECK_EQ(hide("profiles=\\\\nas\\Dana\\Looks\nglow=0.5"), std::string("profiles=<folder>\nglow=0.5"));
+    CHECK_EQ(hide("C:\\Secret\\a.dll, E:\\Private\\b.dll"), std::string("a.dll, b.dll"));
+    CHECK_EQ(hide("file:///media/dana/Games/x.exe"), std::string("file://x.exe"));
+    CHECK_EQ(hide("/media/dana/.steam/Best Game/run.exe"), std::string("run.exe"));
+    CHECK_EQ(hide("DANA's save on dana-pc, Danaher stays"), std::string("<name>'s save on <name>, Danaher stays"));
+    CHECK_EQ(hide("0.18 ms per frame, 256 x 224, 4:3, and/or"), std::string("0.18 ms per frame, 256 x 224, 4:3, and/or"));
+    CHECK_EQ(hide("C:\\"), std::string("<folder>"));
+    // Any path, wherever it stands: no folder is left.
+    unsigned seed = 7;
+    const auto next = [&](unsigned n) { seed = seed * 1103515245u + 12345u; return (seed >> 16) % n; };
+    const char* starts[] = {"C:\\", "z:/", "\\\\server\\", "/home/", "/run/media/"};
+    const char* files[] = {"game.exe", "phosphor.ini", "", "a b.dll"};
+    for (int i = 0; i < 500; ++i) {
+        std::string t = next(2) ? "x " : "[g.exe] ";
+        const char* start = starts[next(5)];
+        t += start;
+        for (unsigned k = 0; k <= next(4); ++k) t += std::string("Private") + (next(2) ? " Folder.old" : "") + (start[0] == '/' || start[1] == '/' ? "/" : "\\");
+        t += files[next(4)];
+        t += next(2) ? "\n" : ", then C:\\Private\\";
+        const std::string out = HidePersonal(t, {});
+        if (out.find("Private") != std::string::npos) std::printf("left in: %s\n", t.c_str());
+        CHECK(out.find("Private") == std::string::npos);
+    }
+}
+
+TEST("a report has what a fix needs, and the end of the log") {
+    ReportInfo r;
+    r.made = "2026-12-31 02:20";
+    r.version = "0.56.0 Stable";
+    r.system = "Windows 11 (10.0.26100)";
+    r.cards = {"Test Card, driver 1.2.3.4"};
+    r.screens = {"2560 x 1440, 360 Hz, 100%, HDR off, main"};
+    r.games.push_back({"Best Game", "best.exe", false, "Filter off.", {"DirectX 12, 64-bit"}, "glow=0.5\r\nmask=1\r\n"});
+    r.games.push_back({"Other", "other.exe", true, "Starting", {}, ""});
+    r.defaults = IniSection("; note\r\n[app]\r\nprofiles=C:\\Me\r\n[Default]\r\nsource_lines=240\r\n[x.exe]\r\nglow=1\r\n", "default");
+    for (int i = 0; i < 20000; ++i) r.log += "[best.exe] line " + std::to_string(i) + "\r\n";
+    const std::string t = ReportText(r);
+    for (const char* want : {"Phosphor: 0.56.0 Stable\n", "Windows 11 (10.0.26100)\n", "Test Card, driver 1.2.3.4\n", "2560 x 1440",
+                             "Best Game (best.exe), closed\n  Games tab: Filter off.\n  DirectX 12, 64-bit\n  Settings:\n    glow=0.5\n    mask=1\n",
+                             "Other (other.exe), running\n", "  Settings: the default ones\n", "== Default settings ==\nsource_lines=240\n\n",
+                             "[best.exe] line 19999\n"}) {
+        if (t.find(want) == std::string::npos) std::printf("missing: %s\n", want);
+        CHECK(t.find(want) != std::string::npos);
+    }
+    CHECK(t.find("line 100\n") == std::string::npos);
+    CHECK(t.size() < kReportLogBytes + 4096);
+    CHECK_EQ(LogEnd("one\ntwo\nthree\n", 8), std::string("three\n"));   // whole lines only
+}
+
 TEST("the game card says when a game's picture isn't filtered") {
     // Until 0.52.0 the card said "Starting the filter" for good, or "Filter on." when nothing was drawn.
     CHECK(!NoPictureComes(false, 5000));
     CHECK(NoPictureComes(false, 15000));
     CHECK(!NoPictureComes(true, 60000));
+    // Until 0.54.0 it said "Filter on." for a game whose picture was seen once and never filtered.
+    CHECK(!NothingDrawn(true, 0, 4000));
+    CHECK(NothingDrawn(true, 0, 5000));
+    CHECK(!NothingDrawn(false, 0, 60000));
+    CHECK(!NothingDrawn(true, 1, 60000));
     uint32_t missed = 0, output = 0;
     for (int i = 0; i < 1000; ++i) output = OutputAfterFrame(output, false, false, missed);
     CHECK_EQ(output, 0u);                     // off: nothing to draw

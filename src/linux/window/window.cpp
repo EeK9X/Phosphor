@@ -17,16 +17,19 @@
 #include <QMimeData>
 #include <QPointer>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStyleHints>
+#include <QSysInfo>
 #include <QUrl>
 
 #include <algorithm>
 #include <clocale>
 #include <cmath>
 
+#include "../../app/game_filter.h"
 #include "../../app/textsize.h"
 #include "../../common/sample.h"
 #include "../../common/version.h"
@@ -407,7 +410,15 @@ void Window::resizeEvent(QResizeEvent* e) {
 
 void Window::Refresh() {
     const bool wasRunning = edit_.HasRunning();
-    if (!edit_.Poll()) return;
+    NoteSeen();   // before the poll, which forgets a game that has ended
+    const bool changed = edit_.Poll();
+    NoteSeen();
+    const StatusBlock& s = edit_.Running().status;
+    if (!edit_.HasRunning() || edit_.Running().antiCheat[0] || !s.filterOn || s.output != 0) undrawn_.invalidate();
+    else if (!undrawn_.isValid()) undrawn_.start();
+    const bool late = undrawn_.isValid() && NothingDrawn(true, 0, (uint64_t)undrawn_.elapsed());
+    if (!changed && late == late_) return;
+    late_ = late;
     if (edit_.HasRunning() && !wasRunning && !edit_.Running().antiCheat[0]) picked_ = edit_.RunningGame().exe;
     if (find_ && !edit_.HasRunning()) find_ = 0;
     if (edit_.TakeOpenSettings()) OpenOverGame();
@@ -585,6 +596,80 @@ void Window::Footer() {
 
 // ---------------------------------------------------------------- Games
 
+Window::CardLine Window::CardStatus() const {
+    const StatusBlock& s = edit_.Running().status;
+    if (s.output == 2) return {"Can't filter this game: it draws in HDR or an unusual format.", "warn"};
+    if (s.filterOn && s.output == kOutputCantDraw) return {"The filter can't draw in this game. Use Save report below to get help.", "warn"};
+    if (!edit_.FilterOn(edit_.RunningGame().exe)) return {"Filter off", "muted"};
+    if (s.output == 0)
+        return late_ ? CardLine{"The filter hasn't shown in this game yet. If it stays that way, use Save report below.", "warn"}
+                     : CardLine{"Starting the filter\u2026", "muted"};
+    return {s.gpuMs >= 0 ? QString("Filter on (%1 ms per frame)").arg(s.gpuMs, 0, 'f', 2) : QString("Filter on"), "good"};
+}
+
+// Keeps what the card says about the running game, for a report made after it closed.
+void Window::NoteSeen() {
+    if (!edit_.HasRunning()) return;
+    const auto& block = edit_.Running();
+    const StatusBlock& s = block.status;
+    static const char* const kApis[] = {"No picture yet", "Vulkan", "DirectX 12", "DirectX 11", "DirectX 10", "OpenGL", "DirectX 9"};
+    ReportGame g;
+    g.name = edit_.RunningGame().name;
+    g.exe = block.exe;
+    g.running = true;
+    g.card = block.antiCheat[0] ? std::string("Left alone: ") + block.antiCheat : CardStatus().text.toStdString();
+    g.facts.push_back(std::string(s.api < std::size(kApis) ? kApis[s.api] : "?") + (edit_.RunningGame().windows ? ", Windows game" : ", Linux game"));
+    g.facts.push_back("Pictures: " + std::to_string(s.frames) + ", output " + std::to_string(s.output) + ", drawing " +
+                      std::to_string(s.enabled) + ", lines " + std::to_string(s.sourceLines));
+    std::erase_if(seen_, [&](const auto& o) { return o.first == g.exe; });
+    if (seen_.size() >= 10) seen_.erase(seen_.begin());
+    seen_.emplace_back(g.exe, g);
+}
+
+// "Save report" (report.h): one file in the data folder, which then opens.
+void Window::SaveReport() {
+    NoteSeen();
+    const auto read = [](const std::string& path) {
+        QFile f(Q(path));
+        return f.open(QIODevice::ReadOnly) ? f.readAll().toStdString() : std::string();
+    };
+    ReportInfo r;
+    r.made = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm").toStdString();
+    r.version = PHOSPHOR_VERSION_STRING " Linux preview";
+    r.system = (QSysInfo::prettyProductName() + ", kernel " + QSysInfo::kernelVersion() + ", " + QGuiApplication::platformName() + ", " +
+                qEnvironmentVariable("XDG_CURRENT_DESKTOP", "unknown desktop")).toStdString();
+    const QDir drm("/sys/class/drm");
+    for (const QString& card : drm.entryList({"card?", "card??"})) {
+        const QString device = drm.filePath(card + "/device/");
+        const std::string vendor = read((device + "vendor").toStdString()), id = read((device + "device").toStdString());
+        if (!vendor.empty())
+            r.cards.push_back((Q(vendor).trimmed() + ":" + Q(id).trimmed() + ", driver " +
+                               QFileInfo(QFileInfo(device + "driver").symLinkTarget()).fileName()).toStdString());
+    }
+    for (const QScreen* s : QGuiApplication::screens()) {
+        const QSize px = s->size() * s->devicePixelRatio();
+        r.screens.push_back(QString("%1 x %2, %3 Hz, %4%").arg(px.width()).arg(px.height()).arg(s->refreshRate(), 0, 'f', 0)
+                                .arg(s->devicePixelRatio() * 100, 0, 'f', 0).toStdString());
+    }
+    r.hide = {qEnvironmentVariable("USER").toStdString(), QDir::home().dirName().toStdString(), QSysInfo::machineHostName().toStdString()};
+    for (auto it = seen_.rbegin(); it != seen_.rend(); ++it) {
+        ReportGame g = it->second;
+        g.running = edit_.IsRunning(it->first);
+        g.settings = IniSection(read(ProfilePath(it->first)), "profile");
+        r.games.push_back(g);
+    }
+    const std::string ini = read(SettingsPath());
+    r.defaults = IniSection(ini, "default");
+    r.shortcuts = IniSection(ini, "hotkeys");
+    r.log = read(DataDir() + "/phosphor.log");
+
+    QSaveFile file(Q(DataDir() + "/" + kReportFile));
+    const std::string text = ReportText(r);
+    if (!file.open(QIODevice::WriteOnly) || file.write(text.data(), (qint64)text.size()) != (qint64)text.size() || !file.commit())
+        return Tell("Couldn't save the report", "Phosphor can't write to its Data folder.");
+    QDesktopServices::openUrl(QUrl::fromLocalFile(Q(DataDir())));
+}
+
 QString Window::Line() const { return "\"" + folder_ + "/phosphor\" %command%"; }
 
 void Window::AddSteps(QVBoxLayout* box) {
@@ -654,18 +739,14 @@ void Window::GamesTab(QVBoxLayout* page) {
         c->addWidget(Text("You can take Phosphor's line out of its Launch Options.", "caption"));
     } else {
         const auto& g = edit_.RunningGame();
-        const StatusBlock& s = edit_.Running().status;
-        const bool on = edit_.FilterOn(g.exe);
         auto* card = Card(page);
         auto* row = new QHBoxLayout;
         row->setSpacing(Px(16));
         auto* left = new QVBoxLayout;
         left->addWidget(Text(Q(g.name), "title"));
         left->addWidget(Text(Q(g.exe) + (g.windows ? " \u00b7 Windows game" : " \u00b7 Linux game"), "muted"));
-        if (s.output == 2) left->addWidget(Text("Can't filter this game: it draws in HDR or an unusual format.", "warn"));
-        else if (s.filterOn && s.output == kOutputCantDraw) left->addWidget(Text("The filter can't draw in this game. The reason is in phosphor.log.", "warn"));
-        else if (!on) left->addWidget(Text("Filter off", "muted"));
-        else left->addWidget(Text(s.gpuMs >= 0 ? QString("Filter on (%1 ms per frame)").arg(s.gpuMs, 0, 'f', 2) : QString("Filter on"), "good"));
+        const CardLine line = CardStatus();
+        left->addWidget(Text(line.text, line.role));
         row->addLayout(left, 1);
         auto* right = new QVBoxLayout;
         auto* filter = new QHBoxLayout;
@@ -678,7 +759,12 @@ void Window::GamesTab(QVBoxLayout* page) {
         card->addLayout(row);
     }
 
-    page->addWidget(Text("Your games", "heading"));
+    auto* heading = new QHBoxLayout;
+    heading->addWidget(Text("Your games", "heading"), 1);
+    auto* report = Button("Save report", "link", [this] { SaveReport(); });
+    report->setToolTip("Game not filtered? This saves a text file to send for help. Phosphor sends nothing.");
+    heading->addWidget(report);
+    page->addLayout(heading);
     auto* list = Card(page);
     list->setContentsMargins(Px(6), Px(6), Px(6), Px(6));
     list->setSpacing(Px(2));
