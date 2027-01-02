@@ -350,7 +350,7 @@ bool AskCopyPlace(std::wstring& restoring, std::wstring& place) {
     for (;;) {
         DlgSpec d;
         d.heading = L"Keep a copy of your settings?";
-        d.text = L"It survives if Phosphor's folder is deleted.";
+        d.text = L"The copy stays even if you delete Phosphor's folder.";
         d.choices = {
             {300, L"No copy", L""},
             {301, L"Copy to my Windows account", L"In AppData. Phosphor finds it again.", true},
