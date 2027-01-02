@@ -293,12 +293,13 @@ enum WidgetId : int {
     W_KEY_FEWER_LINES,
     W_KEY_SETTINGS,    // 0.54: Options, the shortcut that opens Phosphor over the game
     W_FIND,            // 0.54: Picture page, "Find" beside Resolution
-    W_ROW = 100,      // + row index (0 = defaults)
-    W_REMOVE = 300,   // + row index
-    W_MODEL_ROW = 400,   // + model (CRT model list)
-    W_VID_REMOVE = 500,  // + listed player (Videos tab)
-    W_VID_SUGGEST = 600, // + suggested player (Videos tab)
+    W_ROW = 1000,      // + row index (0 = defaults)
+    W_REMOVE = 1200,   // + row index
+    W_MODEL_ROW = 1300,   // + model (CRT model list)
+    W_VID_REMOVE = 1400,  // + listed player (Videos tab)
+    W_VID_SUGGEST = 1500, // + suggested player (Videos tab)
 };
+static_assert(W_FIND < W_ROW);   // the last of the single ones: a row with the same number would act as both
 
 enum Kind { kSwitch, kSegmented, kSlider, kButton, kRow, kRemove, kTab, kKeyBox, kDropdown, kModelRow, kLink, kCheck };
 

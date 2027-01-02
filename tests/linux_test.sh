@@ -144,5 +144,5 @@ run wine_game d3d11 73 "$REPO/build/win/dx11game.exe" & run wine_game d3d12 74 "
 run wine_game d3d11-32bit 75 "$REPO/build/win/x86/dx11game.exe" &
 wait
 cat "$OUT"/*.result
-# 11 + 3 + 1 + 3 + 3 games x 4: a part that stopped early must not pass
-[ "$(grep -h -c '^PASS' "$OUT"/*.result | paste -sd+ | bc)" -eq 30 ] && ! grep -q '^FAIL' "$OUT"/*.result
+# 14 + 3 + 1 + 3 + 3 games x 4: a part that stopped early must not pass
+[ "$(grep -h -c '^PASS' "$OUT"/*.result | paste -sd+ | bc)" -eq 33 ] && ! grep -q '^FAIL' "$OUT"/*.result
