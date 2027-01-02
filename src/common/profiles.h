@@ -49,7 +49,6 @@ struct Profiles {
     void Save(int profile);              // the look now becomes that profile, and the one in use
     void AutoSave();                     // with Autosave, after each change: saves it, and Undo still goes back
     void Undo();
-    void SetDefaults(const Settings& defaults);   // they changed: a game on Default follows
     // The next one for the shortcut: the saved profiles in turn, with Default when there is only one.
     int Next() const;
     bool Nothing() const;                // a game that needs no file (besides its Filter switch)

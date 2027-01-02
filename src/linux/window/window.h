@@ -70,7 +70,7 @@ private:
     void ModelCard(QVBoxLayout* card);
     void PageRows(QVBoxLayout* card);
     void AddSteps(QVBoxLayout* box);
-    QWidget* FilterSwitch(const std::string& exe, const QString& name);
+    QWidget* FilterSwitch(const std::string& exe, const QString& name, bool on);
     QString LookName(const Settings& s) const;
     QString LookText(const Settings& s) const;
     QImage Sample(const Settings& s, int width, int height) const;

@@ -883,9 +883,9 @@ void Window::AddSteps(QVBoxLayout* box) {
     ways[steam_ ? 1 : 0]->hide();
 }
 
-QWidget* Window::FilterSwitch(const std::string& exe, const QString& name) {
-    auto* s = MakeSwitch("Filter for " + name, edit_.FilterOn(exe), [this, exe](bool on) {
-        edit_.SetFilter(exe, on);
+QWidget* Window::FilterSwitch(const std::string& exe, const QString& name, bool on) {
+    auto* s = MakeSwitch("Filter for " + name, on, [this, exe](bool now) {
+        edit_.SetFilter(exe, now);
         Later();
     });
     s->setObjectName("Filter" + Q(exe));
@@ -951,7 +951,7 @@ QWidget* Window::NowRow() {
     auto* name = new ElidedLabel(running ? Q(edit_.RunningGame().name) : QString("No game running"), "heading");
     name->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     top->addWidget(name);
-    if (filtered) top->addWidget(FilterSwitch(exe, Q(edit_.RunningGame().name)));
+    if (filtered) top->addWidget(FilterSwitch(exe, Q(edit_.RunningGame().name), edit_.FilterOn(exe)));
     top->addStretch(1);
     left->addLayout(top);
     auto* status = Text(line.text, line.role);
@@ -1007,7 +1007,7 @@ QWidget* Window::GameRow(const linux_store::ListedGame& g) {
     if (p.Count() > 1) box->addWidget(ProfileButtons(g.exe, p, false));
     box->addStretch(1);
     l->addWidget(title, 0, 0);
-    l->addWidget(FilterSwitch(g.exe, name), 0, 1);
+    l->addWidget(FilterSwitch(g.exe, name, p.live.enabledAtStart), 0, 1);
     l->addWidget(about, wide_ ? 0 : 1, wide_ ? 2 : 0);
     l->addWidget(profiles, wide_ ? 0 : 1, wide_ ? 3 : 1);
     l->setColumnStretch(0, 1);
@@ -1485,7 +1485,7 @@ void Window::FilterTab(QVBoxLayout* page) {
     });
     pick->setMaximumWidth(Px(284));
     top->addWidget(pick, 1);
-    if (now) top->addWidget(FilterSwitch(edit_.Selected(), Q(edit_.SelectedName())));
+    if (now) top->addWidget(FilterSwitch(edit_.Selected(), Q(edit_.SelectedName()), edit_.FilterOn(edit_.Selected())));
     top->addStretch(wide_ ? 1 : 0);
     page->addLayout(top);
 

@@ -73,13 +73,6 @@ void Profiles::Undo() {
     live.enabledAtStart = on;
 }
 
-void Profiles::SetDefaults(const Settings& defaults) {
-    const bool follow = !shared && active == 0 && !Changed(), on = live.enabledAtStart;
-    saved[0] = defaults;
-    if (follow) live = defaults;
-    live.enabledAtStart = on;
-}
-
 int Profiles::Next() const {
     if (shared) return active;
     const int count = Count();
@@ -98,8 +91,8 @@ bool Profiles::Nothing() const {
 
 Profiles ParseProfiles(const std::string& text, const Settings& defaults) {
     Profiles p;
-    Settings live = defaults, saved[kProfiles + 1], unsaved[kProfiles + 1];
-    for (int i = 0; i <= kProfiles; ++i) saved[i] = unsaved[i] = defaults;
+    Settings live = defaults;
+    for (int i = 0; i <= kProfiles; ++i) p.saved[i] = p.unsaved[i] = defaults;
     bool hasLive = false, hasUse = false, hasOn = false, on = true;
     long use = 0, before = 0;
     std::string section;
@@ -124,8 +117,8 @@ Profiles ParseProfiles(const std::string& text, const Settings& defaults) {
         value = Trim(value.substr(0, value.find_first_of(";#")));
         const int s = number(section, "saved"), u = number(section, "unsaved");
         if (section == "profile") ApplySettingValue(live, key, value);
-        else if (s >= 1 && s <= kProfiles) ApplySettingValue(saved[s], key, value);
-        else if (u >= 0 && u <= kProfiles) ApplySettingValue(unsaved[u], key, value);
+        else if (s >= 1 && s <= kProfiles) ApplySettingValue(p.saved[s], key, value);
+        else if (u >= 0 && u <= kProfiles) ApplySettingValue(p.unsaved[u], key, value);
         else if (section == "game") {
             if (key == "profile") hasUse = ParseCount(value, use) && use <= kProfiles;
             else if (key == "before" && (!ParseCount(value, before) || before > kProfiles)) before = 0;
@@ -138,11 +131,6 @@ Profiles ParseProfiles(const std::string& text, const Settings& defaults) {
         }
     }
     if (!hasOn) on = live.enabledAtStart;
-    p.saved[0] = defaults;
-    for (int i = 0; i <= kProfiles; ++i) {
-        if (i) p.saved[i] = saved[i];
-        p.unsaved[i] = unsaved[i];
-    }
     if (!hasUse && hasLive) {   // from before 0.58
         use = 1;
         p.has[1] = true;

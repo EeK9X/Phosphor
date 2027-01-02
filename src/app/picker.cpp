@@ -25,7 +25,7 @@ struct Ui {
     UINT dpi = 96;
     float s = 1.f;   // pixels per DIP
     HFONT heading = nullptr, body = nullptr, strong = nullptr, small = nullptr;
-    int bodyH = 0, strongH = 0, smallH = 0, headingH = 0;   // line heights
+    int bodyH = 0, strongH = 0, smallH = 0;   // line heights
 };
 
 int P(const Ui& ui, float dip) { return (int)std::lround(dip * ui.s); }
@@ -54,7 +54,6 @@ void MakeUi(Ui& ui, UINT dpi) {
     ui.body = font(14, FW_NORMAL);
     ui.strong = font(14, FW_SEMIBOLD);
     ui.small = font(12, FW_NORMAL);
-    ui.headingH = LineHeight(ui.heading);
     ui.bodyH = LineHeight(ui.body);
     ui.strongH = LineHeight(ui.strong);
     ui.smallH = LineHeight(ui.small);

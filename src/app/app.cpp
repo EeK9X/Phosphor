@@ -469,6 +469,7 @@ struct ListArea {
 } g_lists[kLists];
 RECT g_foot{};                         // the save box while the page scrolls under it
 int g_hover = W_NONE, g_pressed = W_NONE, g_focus = W_TAB_GAMES;
+int g_hoverSegment = -1;     // the choice of a segmented control under the pointer
 bool g_keyboardFocus = false;
 int g_dragSlider = W_NONE;
 int g_dragList = -1;                   // the list whose scroll thumb is being dragged
@@ -667,6 +668,7 @@ struct GameInfo {
     std::wstring section;
     bool on = true;
     int active = 0, count = 0;       // the profile in use, and how many are saved
+    bool nothing = true;             // nothing of its own yet
     bool has[kProfiles + 1] = {};
     std::wstring look[kProfiles + 1];   // "Sony PVM · 240p"
 };
@@ -1756,6 +1758,7 @@ bool SelectedIsRunning() { return g_hasCurrent && g_section == SectionForProc(g_
 
 // The name of the look a section has: its preset or CRT model.
 std::wstring LookName(const Settings& s);
+std::wstring LookText(const Settings& s) { return LookName(s) + L" \u00b7 " + ResolutionText(s, false); }   // and its resolution
 
 const GameInfo& InfoOf(const std::wstring& section) {
     for (const auto& i : g_infos)
@@ -1766,10 +1769,11 @@ const GameInfo& InfoOf(const std::wstring& section) {
     i.on = p.live.enabledAtStart;
     i.active = p.active;
     i.count = p.Count();
+    i.nothing = p.Nothing();
     for (int n = 0; n <= kProfiles; ++n) {
         i.has[n] = p.has[n];
-        if (n == p.active && (n || p.Changed())) i.look[n] = LookName(p.live) + L" \u00b7 " + ResolutionText(p.live, false);
-        else if (n && p.has[n]) i.look[n] = LookName(p.saved[n]) + L" \u00b7 " + ResolutionText(p.saved[n], false);
+        if (n == p.active && (n || p.Changed())) i.look[n] = LookText(p.live);
+        else if (n && p.has[n]) i.look[n] = LookText(p.saved[n]);
     }
     g_infos.push_back(i);
     return g_infos.back();
@@ -1936,6 +1940,7 @@ std::vector<GameRow> Rows() {
     return rows;
 }
 // Every game by name, for the list of "Settings for".
+std::vector<GameRow> g_rows;   // the ones on the Games tab, for what the pointer is on
 std::vector<GameRow> AllRows() {
     std::vector<GameRow> rows{{L"", L"Default settings"}};
     for (const auto& e : g_games.Distinct()) rows.push_back({e.path, EntryName(e)});
@@ -2081,7 +2086,6 @@ struct Suggestion {
     std::wstring path, name;
     bool running = false;
     bool screen = false;   // 0.22: for the screen-copy filter (a browser or Store app)
-    bool store = false;    // comes with Windows
 };
 std::vector<Suggestion> g_suggest;
 
@@ -2122,7 +2126,7 @@ void RefreshSuggestions() {
             if (_wcsicmp(FileName(e.path).c_str(), k.exe) == 0) return;
         for (const auto& s : g_suggest)
             if (s.name == k.name) return;
-        g_suggest.push_back({path, k.name, false, true, k.store});
+        g_suggest.push_back({path, k.name, false, true});
     };
     for (const wchar_t* var : {L"ProgramW6432", L"ProgramFiles", L"ProgramFiles(x86)", L"LOCALAPPDATA"}) {
         const DWORD n = GetEnvironmentVariableW(var, root, MAX_PATH);
@@ -2235,11 +2239,6 @@ std::vector<PresetGroup> PresetGroups() {
     }
     return out;
 }
-std::wstring GroupOf(int preset) {
-    for (const PresetGroup& g : PresetGroups())
-        if (std::find(g.items.begin(), g.items.end(), preset) != g.items.end()) return g.name;
-    return {};
-}
 
 // The preset for the console an emulator runs (0.38), when it should be suggested: Phosphor is on for the game and shows
 // its filter, nothing was changed or saved for the game (or, in RetroArch, the console) yet, and the person hasn't said
@@ -2255,8 +2254,8 @@ PresetSuggestion CurrentSuggestion(const CardView& card) {
     if (!m.console || m.console->preset.empty()) return v;
     v.section = SectionForProc(g_current);
     v.console = Utf8ToWide(m.console->name);
-    if (!(v.section == g_section ? g_look : LoadLook(v.section)).Nothing()) return v;
     if (std::find(g_suggestOff.begin(), g_suggestOff.end(), WideToUtf8(v.section)) != g_suggestOff.end()) return v;
+    if (!InfoOf(v.section).nothing) return v;
     const auto& list = Presets();
     for (int i = 0; i < (int)list.size(); ++i)
         if (!list[i].own && WideToUtf8(list[i].path) == m.console->preset) v.preset = i;
@@ -2441,7 +2440,8 @@ void LayoutGames() {
     Add(W_SORT, kDropdown, At(kWidth - buttons - 272, header + 8, 272, kButtonH),
         std::wstring(L"Sort by: ") + kSortNames[g_sort] + (g_show == kShowAll ? L"" : std::wstring(L" \u00b7 Show: ") + kShowNames[g_show]));
 
-    const auto rows = Rows();
+    g_rows = Rows();
+    const auto& rows = g_rows;
     const int selected = SelectedRow(rows);
     auto row = [&](int i, float y) {
         Widget& w = Add(W_ROW + i, kRow, At(left, y, width, kRowH), rows[i].name);
@@ -2543,7 +2543,11 @@ void LayoutPresets() {
     const int active = ActivePreset();
     const int suggested = g_offer.preset >= 0 && g_offer.section == g_section ? g_offer.preset : -1;
     std::wstring open = g_openGroup;
-    if (open == kGroupInUse) open = active >= 0 ? GroupOf(active) : suggested >= 0 || groups.empty() ? std::wstring() : groups.front().name;
+    if (open == kGroupInUse) {
+        open = active >= 0 || suggested >= 0 || groups.empty() ? std::wstring() : groups.front().name;
+        for (const auto& g : groups)
+            if (std::find(g.items.begin(), g.items.end(), active) != g.items.end()) open = g.name;
+    }
 
     const float top = suggested >= 0 ? 2 * kItemH + 11 : 0;
     float content = top, shown = -1, openY = 0, openEnd = 0;
@@ -2649,10 +2653,6 @@ void LayoutSaveBar() {
     }
     g_put = {};
 }
-
-int SegmentIndex(int id);
-std::vector<std::wstring> SegmentLabels(int id);
-bool SwitchOn(int id);
 
 void LayoutFilter() {
     g_card = BuildCard();
@@ -2852,7 +2852,7 @@ void Layout() {
 
 // What is on top at a point: the save box over the page, a group's heading over its list, a control over its row.
 bool Shown(const RECT& rc, int layer, int list, int x, int y) {
-    if (!Inside(rc, x, y) || (!layer && Inside(g_foot, x, y)) || (layer == 1 && Inside(g_foot, x, y))) return false;
+    if (!Inside(rc, x, y) || (layer < 2 && Inside(g_foot, x, y))) return false;
     return list < 0 || Inside(g_lists[list].view, x, y);
 }
 int HitTest(int x, int y) {
@@ -3314,8 +3314,7 @@ void StepSlider(int id, int dir) {
 
 void SetChannel(bool experimental);
 std::wstring RowSection(int index) {
-    const auto rows = Rows();
-    return index > 0 && index < (int)rows.size() ? SectionFor(rows[index].path) : std::wstring();
+    return index > 0 && index < (int)g_rows.size() ? SectionFor(g_rows[index].path) : std::wstring();
 }
 
 // A profile button in a row, on top or in the save box was pressed.
@@ -3791,7 +3790,7 @@ int PickProfileToReplace() {
     d.heading = L"Replace which profile?";
     d.text = L"All three are in use.";
     for (int n = 1; n <= kProfiles; ++n)
-        d.choices.push_back({100 + n, L"Profile " + std::to_wstring(n), LookName(g_look.saved[n]) + L" \u00b7 " + ResolutionText(g_look.saved[n], false)});
+        d.choices.push_back({100 + n, L"Profile " + std::to_wstring(n), LookText(g_look.saved[n])});
     d.buttons = {{IDCANCEL, L"Cancel"}};
     const int pick = ShowDialog(g_hwnd, d);
     return pick > 100 ? pick - 100 : 0;
@@ -4390,14 +4389,15 @@ void BrowsePresetsWindow() {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-// Whether a key that just went down is this shortcut, with what is held beside it.
-bool IsShortcut(UINT vk, unsigned shortcut) {
+unsigned HeldMods() {
     unsigned mods = 0;
     if (GetKeyState(VK_CONTROL) < 0) mods |= kModCtrl;
     if (GetKeyState(VK_MENU) < 0) mods |= kModAlt;
     if (GetKeyState(VK_SHIFT) < 0) mods |= kModShift;
-    return shortcut && (vk | mods << 16) == shortcut;
+    return mods;
 }
+// Whether a key that just went down is this shortcut, with what is held beside it.
+bool IsShortcut(UINT vk, unsigned shortcut) { return shortcut && (vk | HeldMods() << 16) == shortcut; }
 
 // Filter Overlay (0.37): the window steps aside for a small panel at the bottom left of the game's screen. Picks apply
 // live. Undo puts back everything from before the panel opened; Save saves the profile.
@@ -4655,10 +4655,7 @@ bool CaptureKey(UINT vk) {
     if (vk == VK_CONTROL || vk == VK_MENU || vk == VK_SHIFT || vk == VK_LWIN || vk == VK_RWIN || vk == VK_LCONTROL ||
         vk == VK_RCONTROL || vk == VK_LMENU || vk == VK_RMENU || vk == VK_LSHIFT || vk == VK_RSHIFT)
         return true;   // wait for the key that goes with them
-    unsigned mods = 0;
-    if (GetKeyState(VK_CONTROL) < 0) mods |= kModCtrl;
-    if (GetKeyState(VK_MENU) < 0) mods |= kModAlt;
-    if (GetKeyState(VK_SHIFT) < 0) mods |= kModShift;
+    const unsigned mods = HeldMods();
     const bool clear = !mods && (vk == VK_BACK || vk == VK_DELETE);
     const unsigned code = clear ? 0 : vk | (mods << 16);
     g_captureNote.clear();
@@ -5188,9 +5185,8 @@ std::wstring TipText(int id, int segment) {
     if (id >= W_ROW_ON) return TipText(W_FILTER, 0);
     if (id == W_ROW) return L"Used by games set to Default.";
     if (id > W_ROW) {   // only what the row cuts off
-        const auto rows = Rows();
-        if (id - W_ROW >= (int)rows.size()) return {};
-        const GameRow& r = rows[id - W_ROW];
+        if (id - W_ROW >= (int)g_rows.size()) return {};
+        const GameRow& r = g_rows[id - W_ROW];
         if (Cut(r.name, kNameW - 12)) return Sentence(r.name);
         const std::wstring section = SectionFor(r.path);
         const GameInfo& info = InfoOf(section);
@@ -5760,8 +5756,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         TrackTip(x, y);
         const int hit = HitTest(x, y);
-        if (hit != g_hover || (Find(hit) && Find(hit)->kind == kSegmented)) {
+        const Widget* over = Find(hit);
+        const int segment = over && over->kind == kSegmented ? SegmentAt(*over, x) : -1;
+        if (hit != g_hover || segment != g_hoverSegment) {
             g_hover = hit;
+            g_hoverSegment = segment;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
@@ -5769,11 +5768,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSELEAVE:
         g_tracking = false;
         g_tip.Hide(hwnd);
+        g_hover = W_NONE;
         InvalidateRect(hwnd, nullptr, FALSE);
-        if (g_hover != W_NONE) {
-            g_hover = W_NONE;
-            InvalidateRect(hwnd, nullptr, FALSE);
-        }
         return 0;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {

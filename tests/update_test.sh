@@ -241,9 +241,7 @@ start_auto
 check "start-up check: offline is silent and saves no day" "! dialog_shows && ! grep -q LastCheck '$OUT/app/Data/update.ini' 2>/dev/null"
 quit_app
 start
-about
 press_check
-sleep 4
 shot 5-offline
 
 DISPLAY=:94 wineserver -k 2>/dev/null
