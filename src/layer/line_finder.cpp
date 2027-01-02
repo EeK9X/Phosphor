@@ -90,7 +90,7 @@ bool GridSearch::Step() {
         g.fit = GridFit(rows_, all_, g, soft_);
         // Lines of uneven height: a game that enlarges its picture itself may round every start up, or every one down, where
         // a graphics card takes the nearest row. About half of them are on this grid then.
-        if (!soft_ && g.fit > 0.2 && g.fit < 0.95 && std::fmod(high, next_) != 0)
+        if (!soft_ && g.fit > 0.2 && g.fit < 0.95 && (int)high % next_)
             for (const double shift : {0.5, -0.499}) {
                 LineGrid other{next_, g.pitch, before_ + shift, 0};
                 other.fit = GridFit(rows_, all_, other, false);
