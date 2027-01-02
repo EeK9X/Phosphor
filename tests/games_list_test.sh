@@ -152,6 +152,7 @@ quit
 
 # ---- part 8: a game whose picture Phosphor saw once and never filtered; until 0.54.0 the card said "Filter on."
 # Then Save report, after the game has closed: a click at the right end of "Your games".
+list conker/conker.exe
 rm -f "$APP/Data/Phosphor report.txt"
 printf '[conker.exe] made up: C:\\\\Users\\\\Somebody Private\\\\x.dll\r\n' >> "$APP/Data/phosphor.log"
 (cd "$OUT/conker" && wine "$(win "$OUT/conker/conker.exe")" --layer --one-picture >/dev/null 2>&1 &); sleep 4

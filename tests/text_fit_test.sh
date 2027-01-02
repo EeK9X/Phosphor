@@ -65,7 +65,7 @@ for SIZE in ${SIZES:-100 70 150}; do
     [ $SIZE = 100 ] && shot 1-about
     click 168 66;   drawn "Hidden programs (14)"
     # The dialog has room for 12 programs and says there are more (0.31 review).
-    click 1896 561
+    click 1620 561
     text=$(drive Phosphor expect "Hidden programs" 1)
     click 1008 66;  drawn "OLED pixel shift"
     check "text size $SIZE%: the list of hidden programs says when it shows only 12 of them" "echo \"\$text\" | grep -q 'Showing 12 of 14'"
