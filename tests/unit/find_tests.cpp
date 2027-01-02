@@ -185,6 +185,24 @@ TEST("Find: a few lines of text on a black screen are not a picture between bars
     CHECK(found == 0 || found == 224);
 }
 
+TEST("Find: a black strip at one end is part of the game's picture, and dots that start rounded up between side bars") {
+    rt::LineFinder f, over;
+    for (int k = 0; !f.Full(); ++k) {
+        std::vector<uint8_t> cols = Columns(224, 1080, k), rows(1920 * 8);
+        for (int i = 0; i < 8; ++i) std::fill_n(&cols[(size_t)i * 1080 + 1041], 39, 0);   // the last 8 lines
+        const std::vector<uint8_t> dots = Columns(640, 640, k);
+        for (int i = 0; i < 8; ++i)
+            for (int x = 0; x < 1440; ++x) rows[(size_t)i * 1920 + 240 + x] = (uint8_t)std::max(20, (int)dots[(size_t)i * 640 + x * 640 / 1440]);
+        f.Add(cols.data(), 1080);
+        over.Add(rows.data(), 1920);
+    }
+    while (!f.Step()) {}
+    while (!over.Step()) {}
+    CHECK_EQ(f.Answer().lines, 224);
+    CHECK(!f.Answer().bars);
+    CHECK_EQ(over.Answer().lines, 640);
+}
+
 TEST("Auto: finds the lines, sharp or with a blended row between them, and follows a change within a second") {
     for (int rows : {1080, 1440, 2160})
         for (double soft : {0., 1.}) {
@@ -227,6 +245,9 @@ TEST("Auto: the filter's lines lie exactly on the ones found") {
     CHECK_EQ(set.srcH, (uint32_t)s.sourceLines);
     CHECK_NEAR(p.signal.inRect[1] * 1440, 3, 1e-3);
     CHECK_NEAR(p.signal.inRect[3] * 1440, 1434, 1e-3);
+    s.evenLines = true;   // whole rows already: the picture keeps its size
+    const rt::LineGrid tall{224, 9, 432, 1};
+    CHECK_NEAR(rt::MakeParamsFor(s, 5120, 2880, true, false, 8, 0, &tall).crt.outRect[3], 2016, 1e-3);
 }
 
 TEST("Auto: only in the Experimental build, never for videos, and any other pick ends it") {

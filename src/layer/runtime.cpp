@@ -911,7 +911,7 @@ PassParams MakeParamsFor(const Settings& set, uint32_t width, uint32_t height, b
         ox = cx - ow * 0.5; oy = cy - oh * 0.5;
     }
     if (st.evenLines) {
-        const double k = std::floor(oh / allLines);
+        const double k = std::floor(oh / allLines + 1e-6);   // 8.9999999 rows a line are 9
         if (k >= 1.0 && k * allLines < oh) {
             const double nh = k * allLines, nw = std::floor(ow * nh / oh + 0.5);
             ox = std::floor(ox + (ow - nw) * 0.5);

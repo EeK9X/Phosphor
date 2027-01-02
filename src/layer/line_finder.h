@@ -5,6 +5,7 @@
 // the smallest wins. A game that smooths its enlarged picture, or draws at the screen's own size, fits no grid: no answer.
 // Used by "Find" (LineFinder, once for the lines and once for the width) and by Resolution: Auto (LineTracker).
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>
@@ -48,7 +49,7 @@ private:
 };
 
 // Where the picture starts and ends, over one probe or more, and whether that is really its border: text on a black
-// screen starts anywhere. Bars under 1% count as picture, as the Auto shape has it (the grid may still find them).
+// screen starts anywhere. Bars under 1% on either side count as picture, as the Auto shape has it (the grid may still find them).
 struct Borders {
     int before = -1, after = -1;         // the narrowest black seen at each end, -1: all dark
     int lit = 0, straight = 0;           // columns with picture, and those that start and end within a row of these
@@ -56,7 +57,7 @@ struct Borders {
     int Before() const { return thin_ ? 0 : before; }
     int After() const { return thin_ ? 0 : after; }
     bool Sure(uint32_t n) {
-        thin_ = before * 100 < (int)n && after * 100 < (int)n;
+        thin_ = std::min(before, after) * 100 < (int)n;   // black at one end only belongs to the game's picture
         return before >= 0 && (thin_ || (straight * 2 >= lit && std::abs(before - after) <= 2 && before * 4 <= (int)n));
     }
 private:

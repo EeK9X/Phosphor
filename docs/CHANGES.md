@@ -6,9 +6,9 @@ dialog lists them as bullets (six at most). A version for the Experimental chann
 right under its heading.
 
 ## 0.57.0
-- Find now names the width as well as the height, such as 256 × 224, when the picture's shape doesn't already give the right width.
-- Fixed: on a black screen with a few lines of text, Find could name a wrong number. It now says it can't tell.
-- Experimental: Auto, at the top of the Resolution list on the Picture page, follows a game that changes its resolution while you play. Ctrl+= and Ctrl+- turn it off.
+- Find now names the width too, such as 256 × 224, when the picture's shape doesn't already give it.
+- Fixed: on a black screen with a few lines of text, Find could name a wrong number. Now it gets it right or says it can't tell.
+- Experimental: Auto, first in the Resolution list on the Picture page, follows a game that changes its number of lines. Ctrl+= and Ctrl+- turn it off.
 
 ## 0.56.0
 - New: Ctrl+= and Ctrl+- raise and lower the resolution line by line while you play. Hold them to go faster. The game shows the number, and you can change the keys in Options.

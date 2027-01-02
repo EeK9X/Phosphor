@@ -3518,8 +3518,9 @@ void SetChoice(int id, int index) {
 void StepValue(int id, int dir) {
     int now = StepperIndex(id);
     if (id == W_LINES && kExperimentalBuild && !IsVideoSection()) {   // Auto comes before the first choice
+        if (now == kResolutionAuto && dir < 0) return;
+        if (now == 0 && dir < 0) return SetChoice(id, kResolutionAuto);
         if (now == kResolutionAuto) now = -1;
-        if (now + dir < 0) return now ? void() : SetChoice(id, kResolutionAuto);
     }
     SetChoice(id, now + dir);
 }
@@ -4652,6 +4653,7 @@ bool SelectGameInFront() {
 // The shortcuts for more or fewer lines (0.56). They repeat while held, so the file is written once they rest.
 void StepLinesForGame(int steps) {
     if (!SelectGameInFront()) return;
+    ReadStatus();
     if (const int lines = LiveLines()) g_edit.sourceLines = lines;   // Auto: on from the lines it found
     StepLines(g_edit, steps);
     ApplyEdit(false);
