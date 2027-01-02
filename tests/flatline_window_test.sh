@@ -10,7 +10,7 @@ OUT=$(realpath -m "${1:-build/test/flatline-window}")
 BIN=$(pwd)/build/win
 rm -rf "$OUT"
 mkdir -p "$OUT/x86"
-export WINEDEBUG=-all
+export WINEDEBUG=-all DISPLAY=:91   # also for the registry changes: what Wine starts for those stays for the game
 renderer() { wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d "$1" /f >/dev/null 2>&1; }
 cp "$BIN"/{dx12game,dx11game,dx9game,glgame}.exe "$BIN/phosphor_dx.dll" "$BIN/test/FlatlinePacer.dll" "$OUT/"
 cp "$BIN"/x86/{dx11game,dx9game,glgame}.exe "$BIN/x86/phosphor_dx32.dll" "$BIN/x86/test/FlatlinePacer32.dll" "$OUT/x86/"
@@ -31,7 +31,7 @@ fail=0
 
 shot() {  # $1 name, $2 folder, $3 exe, $4 DLL to load, $5 order, $6.. game arguments
     rm -f "$OUT/$2/flatline.txt"
-    (cd "$OUT/$2" && DISPLAY=:91 PHOSPHOR_CONFIG="$WINCONFIG" FLATLINE_TEST_ORDER="$5" timeout 60 wine "$3" --frames 100000 \
+    (cd "$OUT/$2" && PHOSPHOR_CONFIG="$WINCONFIG" FLATLINE_TEST_ORDER="$5" timeout 60 wine "$3" --frames 100000 \
         --hold-at 5 --status-out "$1.txt" ${4:+--load "$4" --load-at 2} "${@:6}" >/dev/null 2>&1 &)
     for _ in $(seq 60); do   # until the game shows something; the first start after a change is slow
         import -display :91 -window root "$OUT/$1.png" 2>/dev/null

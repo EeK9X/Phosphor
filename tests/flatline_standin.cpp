@@ -86,7 +86,7 @@ DWORD WINAPI Screen(void*) {
                                              &swap, &d, nullptr, &ctx))) return 1;
     ShowWindow(w, SW_SHOWNOACTIVATE);
     for (int shown = 0;; ++shown) {
-        if (shown == 30) {   // for the test: the player sees this window now
+        if (shown == 5) {   // for the test: the player sees this window now
             if (FILE* f = std::fopen("flatline.txt", "w")) {
                 std::fprintf(f, "shown %d\n", IsWindowVisible(w) ? 1 : 0);
                 std::fclose(f);
