@@ -82,8 +82,15 @@ DWORD WINAPI Screen(void*) {
     sd.OutputWindow = w;
     sd.Windowed = TRUE;
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    if (FAILED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &sd,
-                                             &swap, &d, nullptr, &ctx))) return 1;
+    const HRESULT made = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION,
+                                                       &sd, &swap, &d, nullptr, &ctx);
+    if (FAILED(made)) {
+        if (FILE* f = std::fopen("flatline.txt", "w")) {
+            std::fprintf(f, "no window: 0x%08lX\n", (unsigned long)made);
+            std::fclose(f);
+        }
+        return 1;
+    }
     ShowWindow(w, SW_SHOWNOACTIVATE);
     for (int shown = 0;; ++shown) {
         if (shown == 5) {   // for the test: the player sees this window now

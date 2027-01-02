@@ -40,7 +40,7 @@ function Show($name, $exe, $dll, $order, $extra) {
     if (!$p.WaitForExit(60000)) { $p.Kill() }
     if ($order) {
         $script:shown = (Get-Content "$folder\flatline.txt" -Raw -ErrorAction SilentlyContinue) -match 'shown 1'
-        if (!$script:shown) { Get-Content "$folder\$name.txt" -ErrorAction SilentlyContinue | Out-Host }
+        if (!$script:shown) { Get-Content "$folder\flatline.txt", "$folder\$name.txt" -ErrorAction SilentlyContinue | Out-Host }
     }
 }
 foreach ($g in @('nine', 'dx9game.exe', ''), @('ten', 'dx11game.exe', '--api d3d10'), @('eleven', 'dx11game.exe', '--flip'), @('twelve', 'dx12game.exe', ''),
