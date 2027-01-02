@@ -49,12 +49,12 @@ foreach ($look in @(@{ name = "dark"; theme = 0; border = 118, 127, 141 }, @{ na
     $p = Start-Process -PassThru (Join-Path $app "Phosphor.exe") -WorkingDirectory $app
     Start-Sleep 6
     [F]::SetCursorPos(2, 2) | Out-Null
-    & $drive - click 150 22 | Out-Null    # CRT filter tab
+    & $drive - press TAB_FILTER | Out-Null
     Start-Sleep 1
     $main = [F]::Bounds("PhosphorMainWindow")
     $before = Shot $main $null
-    & $drive - click 556 193 | Out-Null   # the Resolution list
-    & $drive - pick last | Out-Null       # Custom
+    & $drive - press LINES | Out-Null        # the Resolution list
+    & $drive - pick last | Out-Null          # Custom
     & $drive Phosphor wait | Out-Host
     $open = $LASTEXITCODE -eq 0
     Check "$($look.name): the dialog opens" $open
