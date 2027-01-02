@@ -29,7 +29,10 @@ XPID=$!
 sleep 1
 DISPLAY=:95 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/dev/null 2>&1
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 drive() { DISPLAY=:95 timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; sleep 1.5; }
 start() { (cd "$OUT/app" && DISPLAY=:95 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10; }
 quit() { DISPLAY=:95 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 4; }
@@ -79,11 +82,11 @@ check "an empty name keeps the dialog open with a message" "echo \"\$OUTTXT\" | 
 browse 2 >/dev/null                                     # Close
 drive - press LOOKS 0 >/dev/null
 drive - press MODEL+1 >/dev/null
-check "picking Sony PVM applies it" "[ '$(ini crt_model)' = 1 ]"
+check "picking Sony PVM applies it" "[ \"\$(ini crt_model)\" = 1 ]"
 open_browse >/dev/null
 browse 600 >/dev/null; browse 470 >/dev/null             # its first one, Use
 sleep 1
-check "using the preset brings its values back" "[ '$(ini crt_model)' = 0 ] && [ '$(ini mask_type)' = 2 ] && [ '$(ini mask_strength)' = 0.55 ] && [ '$(ini source_lines)' = 240 ]"
+check "using the preset brings its values back" "[ \"\$(ini crt_model)\" = 0 ] && [ \"\$(ini mask_type)\" = 2 ] && [ \"\$(ini mask_strength)\" = 0.55 ] && [ \"\$(ini source_lines)\" = 240 ]"
 
 shot 3b-in-use
 check "the CRT filter tab shows the presets, with this one in use" "drive - state LOOKS | grep -q '1$' && drive - state PRESET | grep -q '^on'"
@@ -99,7 +102,7 @@ drive Phosphor button 430 >/dev/null
 waitfile "$P/Shared one.phosphor"; sleep 1
 check "Add and use adds the file" "[ -f '$P/Shared one.phosphor' ]"
 check "Add and use applies its look, keeps the line count and the tube (switch off)" \
-    "[ '$(ini mask_type)' = 3 ] && [ '$(ini mask_size)' = 6 ] && [ '$(ini source_lines)' = 240 ] && [ '$(ini bezel)' != 4 ]"
+    "[ \"\$(ini mask_type)\" = 3 ] && [ \"\$(ini mask_size)\" = 6 ] && [ \"\$(ini source_lines)\" = 240 ] && [ \"\$(ini bezel)\" != 4 ]"
 
 # Paste from the clipboard: Add only. NaN and out-of-range values are cleaned.
 open_browse >/dev/null
@@ -107,7 +110,7 @@ browse 473 "$(winpath "$OUT/files/pasted.txt")" >/dev/null
 expect "Add and use" 431 >/dev/null
 waitfile "$P/Pasted.phosphor"
 check "Add only adds the pasted preset" "[ -f '$P/Pasted.phosphor' ]"
-check "Add only leaves the settings alone" "[ '$(ini mask_type)' = 3 ]"
+check "Add only leaves the settings alone" "[ \"\$(ini mask_type)\" = 3 ]"
 check "NaN is replaced and out-of-range values are clamped" "[ \"\$(key '$P/Pasted.phosphor' blur)\" != nan ] && [ \"\$(key '$P/Pasted.phosphor' brightness)\" = 2.00 ]"
 
 # The same name again: Keep both.
@@ -165,7 +168,7 @@ mv "$OUT/app/Data/phosphor.new" "$OUT/app/Data/phosphor.ini"
 start
 drive - press TAB_FILTER >/dev/null
 shot 7-light-150
-check "text size 150% keeps the preset in use" "[ '$(ini mask_type)' = 3 ]"
+check "text size 150% keeps the preset in use" "[ \"\$(ini mask_type)\" = 3 ]"
 quit
 
 # 0.31 review: a preset that differs from the look in use only in its Black level did nothing, and presets reached

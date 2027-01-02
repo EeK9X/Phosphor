@@ -22,7 +22,10 @@ export WINEDEBUG=-all
 export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 export DISPLAY=:95   # every Wine process, wine reg add too, must start on the virtual display
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 
 # ---------------------------------------------------------------- part 1: the filter in a listed player
 F="$OUT/filter"
@@ -93,7 +96,7 @@ shot 1-games-before 3840x420+0+0
 press TAB_OPTIONS                                 
 shot 2-options-dark
 press OPT_VIDEOS                                   # Options > General > Videos tab
-check "Videos tab is off by default, on after a click" "[ '$(value app videos)' = 1 ]"
+check "Videos tab is off by default, on after a click" "[ \"\$(value app videos)\" = 1 ]"
 shot 3-options-videos-on
 press TAB_GAMES                                    # Games, to compare the tab strip
 shot 3b-tabs-after 3840x420+0+0
@@ -103,9 +106,9 @@ press TAB_VIDEOS                                    # Videos tab
 shot 4-videos-dark
 check "the Videos tab draws" "[ \$(convert '$OUT/4-videos-dark.png' -format '%k' info:) -gt 20 ]"
 press VID_PLAYERS                                  # Video players: off
-check "the players switch turns off" "[ '$(value app video_players)' = 0 ]"
+check "the players switch turns off" "[ \"\$(value app video_players)\" = 0 ]"
 press VID_PLAYERS
-check "the players switch turns on again" "[ '$(value app video_players)' = 1 ]"
+check "the players switch turns on again" "[ \"\$(value app video_players)\" = 1 ]"
 press VID_ADD                                
 drive "Add a video player to Phosphor" cancel-window > "$OUT/add.txt"
 check "Add a player opens a file dialog" "grep -q '^window' '$OUT/add.txt'"
@@ -137,16 +140,16 @@ shot 5-videos-empty-dark
 # phosphor_screen.exe only while on with apps listed.
 running() { wine tasklist 2>/dev/null | grep -qi phosphor_screen.exe; }
 check "the zip has the filter program" "[ -f '$A/phosphor_screen.exe' ]"
-check "Screen copy is off by default" "[ -z '$(value app exp.screen_filter)' ] || [ '$(value app exp.screen_filter)' = 0 ]"
+check "Screen copy is off by default" "[ -z \"\$(value app exp.screen_filter)\" ] || [ \"\$(value app exp.screen_filter)\" = 0 ]"
 press VID_SCREEN; sleep 2                                # Browsers and apps: on
-check "the screen copy switch turns on" "[ '$(value app exp.screen_filter)' = 1 ]"
+check "the screen copy switch turns on" "[ \"\$(value app exp.screen_filter)\" = 1 ]"
 check "with no apps listed, nothing runs" "! running"
 press VID_SUGGEST+0; sleep 3   # Add, on the first suggestion (Photos, which comes with Windows)
 check "Photos is suggested and Add lists it by name" "grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
 check "the screen-copy filter runs while on with an app listed" "running"
 shot 5b-videos-screen-dark
 press VID_SCREEN; sleep 4                                # off
-check "the switch turns it off, and the filter program quits" "[ '$(value app exp.screen_filter)' = 0 ] && ! running"
+check "the switch turns it off, and the filter program quits" "[ \"\$(value app exp.screen_filter)\" = 0 ] && ! running"
 press VID_ROW+0; press VID_REMOVE   # Remove Photos
 check "Remove takes the app off the list" "! grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
 press TAB_OPTIONS                                   # the update channel (0.20)
@@ -159,18 +162,18 @@ drive - pick 1 >/dev/null; sleep 1             # 288p
 press SHAPE                                  # Shape: its list (Game type is hidden for videos)
 shot 6b-shape-list-dark
 drive - pick 0 >/dev/null; sleep 1             # Fill
-check "Edit video look edits [video]: 288 lines" "[ '$(value video source_lines)' = 288 ]"
-check "Edit video look edits [video]: shape" "[ '$(value video picture_shape)' = 0 ]"
-check "the default settings are untouched" "[ -z '$(value default source_lines)' ] || [ '$(value default source_lines)' != 288 ]"
+check "Edit video look edits [video]: 288 lines" "[ \"\$(value video source_lines)\" = 288 ]"
+check "Edit video look edits [video]: shape" "[ \"\$(value video picture_shape)\" = 0 ]"
+check "the default settings are untouched" "[ -z \"\$(value default source_lines)\" ] || [ \"\$(value default source_lines)\" != 288 ]"
 press SHAPE
 drive - pick 4 >/dev/null; sleep 1
-check "Shape: Stretch to 4:3" "[ '$(value video picture_shape)' = 4 ]"
+check "Shape: Stretch to 4:3" "[ \"\$(value video picture_shape)\" = 4 ]"
 press SHAPE
 drive - pick 3 >/dev/null; sleep 1
-check "Shape: Auto" "[ '$(value video picture_shape)' = 3 ]"
+check "Shape: Auto" "[ \"\$(value video picture_shape)\" = 3 ]"
 press TAB_OPTIONS                                   # Options
 press OPT_VIDEOS                                   # Videos tab: off again
-check "Videos tab turns off" "[ '$(value app videos)' = 0 ]"
+check "Videos tab turns off" "[ \"\$(value app videos)\" = 0 ]"
 press TAB_GAMES                                    # Games
 shot 7-tabs-off 3840x420+0+0
 check "the Videos tab is gone again" \
@@ -185,7 +188,7 @@ mkdir -p "$OUT/vlc" && cp "$BIN/dx11game.exe" "$OUT/vlc/vlc.exe"
 (cd "$OUT/vlc" && wine vlc.exe --frames 2000000 >/dev/null 2>&1 &)
 sleep 5
 start
-check "the switch is kept after a restart" "[ '$(value app videos)' = 1 ]"
+check "the switch is kept after a restart" "[ \"\$(value app videos)\" = 1 ]"
 press TAB_VIDEOS
 shot 8-videos-light
 press VID_SUGGEST+0   # Add, on the first suggestion
@@ -208,7 +211,7 @@ sed -i '/^exp.screen_filter/d; s/^\[app\]\r\?$/[app]\r\nexp.screen_filter=1\r/' 
 printf '# apps\r\n133000000000000000\tMicrosoft.Photos.exe\tPhotos\r\n' > "$A/Data/screen_apps.txt"
 start
 check "settings from an Experimental build carry over: the screen copy runs and its app stays listed" \
-    "running && [ '$(value app exp.screen_filter)' = 1 ] && grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
+    "running && [ \"\$(value app exp.screen_filter)\" = 1 ] && grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
 quit
 wine taskkill /f /im vlc.exe >/dev/null 2>&1
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null

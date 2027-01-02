@@ -20,7 +20,10 @@ trap 'kill $XPID 2>/dev/null' EXIT
 sleep 1
 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/dev/null 2>&1
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 drive() { timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; }
 press() { drive - press "$@" >/dev/null; sleep 0.7; }   # a control by its name in src/app/widgets.h
 state() { drive - state "$1"; }

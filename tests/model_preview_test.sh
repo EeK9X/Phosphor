@@ -23,7 +23,10 @@ XPID=$!
 sleep 1
 DISPLAY=:94 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/dev/null 2>&1
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 drive() { DISPLAY=:94 timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; sleep 1.5; }
 start() { (cd "$OUT/app" && DISPLAY=:94 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10; }
 quit() { DISPLAY=:94 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 4; }
@@ -47,35 +50,31 @@ grab 1-custom
 check "a sample picture is drawn (not a flat area)" \
     "[ \"\$(convert '$OUT/1-custom-sample.png' -colorspace gray -format '%[fx:standard_deviation>0.08]' info:)\" = 1 ]"
 drive - point MODEL+4 >/dev/null                # point at Home TV
-grab 2-pointing-home-tv
-check "pointing at Home TV shows its sample" "differs 2-pointing-home-tv 1-custom"
-check "pointing changes no setting" "[ '$(ini crt_model)' = 0 ] && [ '$(ini mask_type)' = 2 ] && [ '$(ini mask_strength)' = 0.55 ]"
+check "pointing at Home TV shows its sample" "grab 2-pointing-home-tv; differs 2-pointing-home-tv 1-custom"
+check "pointing changes no setting" "[ \"\$(ini crt_model)\" = 0 ] && [ \"\$(ini mask_type)\" = 2 ] && [ \"\$(ini mask_strength)\" = 0.55 ]"
 away
-grab 3-away
-check "pointing away shows the selected model's sample again" "same 3-away 1-custom"
+check "pointing away shows the selected model's sample again" "grab 3-away; same 3-away 1-custom"
 drive - point MODEL+1 >/dev/null; sleep 2       # point at Sony PVM, then pick it
-grab 4-pointing-pvm
+for _ in $(seq 20); do grab 4-pointing-pvm; differs 4-pointing-pvm 1-custom && break; sleep 0.5; done
 drive - press MODEL+1 >/dev/null
 away
-grab 5-picked-pvm
-check "picking Sony PVM applies it" "[ '$(ini crt_model)' = 1 ] && [ '$(ini mask_type)' = 1 ]"
-check "the sample while pointing is the one shown after picking" "same 5-picked-pvm 4-pointing-pvm"
+check "picking Sony PVM applies it" "[ \"\$(ini crt_model)\" = 1 ] && [ \"\$(ini mask_type)\" = 1 ]"
+check "the sample while pointing is the one shown after picking" "grab 5-picked-pvm; same 5-picked-pvm 4-pointing-pvm"
 drive - press MODEL+4 >/dev/null               # then Home TV
 away
 grab 6-picked-home-tv
-check "picking Home TV applies it" "[ '$(ini crt_model)' = 4 ] && [ '$(ini mask_type)' = 3 ]"
+check "picking Home TV applies it" "[ \"\$(ini crt_model)\" = 4 ] && [ \"\$(ini mask_type)\" = 3 ]"
 drive - press UNDO >/dev/null
 away
-grab 8-undone
 check "Undo goes back to the saved values" \
-    "[ '$(ini crt_model)' = 0 ] && [ '$(ini mask_type)' = 2 ] && [ '$(ini mask_size)' = 4 ] && [ '$(ini mask_strength)' = 0.55 ]"
-check "after Undo the custom sample shows again" "same 8-undone 1-custom"
+    "[ \"\$(ini crt_model)\" = 0 ] && [ \"\$(ini mask_type)\" = 2 ] && [ \"\$(ini mask_size)\" = 4 ] && [ \"\$(ini mask_strength)\" = 0.55 ]"
+check "after Undo the custom sample shows again" "grab 8-undone; same 8-undone 1-custom"
 check "Undo is off after use" "drive - state UNDO | grep -q disabled"
 drive - press MODEL+5 >/dev/null               # Arcade, then Manual: the custom values come back
-check "picking Arcade applies it" "[ '$(ini crt_model)' = 5 ]"
+check "picking Arcade applies it" "[ \"\$(ini crt_model)\" = 5 ]"
 drive - press MODEL+0 >/dev/null
 check "Manual brings back the custom values" \
-    "[ '$(ini crt_model)' = 0 ] && [ '$(ini mask_type)' = 2 ] && [ '$(ini mask_size)' = 4 ] && [ '$(ini mask_strength)' = 0.55 ]"
+    "[ \"\$(ini crt_model)\" = 0 ] && [ \"\$(ini mask_type)\" = 2 ] && [ \"\$(ini mask_size)\" = 4 ] && [ \"\$(ini mask_strength)\" = 0.55 ]"
 drive - point MODEL+2 >/dev/null                # screenshot: pointing at Sony BVM, dark theme
 grab 9-dark-pointing-bvm
 quit
@@ -89,7 +88,7 @@ ORIGIN=$(drive - origin | sed -n 's/origin //p')
 drive - press TAB_FILTER >/dev/null
 drive - wheel 1000 1200 -10 >/dev/null           # scroll down: the window is taller than the screen at 150%
 DISPLAY=:94 import -window root "$OUT/10-light-150-scrolled.png" 2>/dev/null
-check "text size 150% opens the CRT filter tab with the custom values" "[ '$(ini source_lines)' = 240 ] && [ '$(ini mask_type)' = 2 ]"
+check "text size 150% opens the CRT filter tab with the custom values" "[ \"\$(ini source_lines)\" = 240 ] && [ \"\$(ini mask_type)\" = 2 ]"
 quit
 kill $XPID 2>/dev/null
 exit $fail

@@ -67,7 +67,7 @@ cp "$BIN/dx11game.exe" "$OUT/game/"
 drive() { timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; }
 shot() { import -window root "$OUT/$1.png" 2>/dev/null; }
 soon() { for _ in $(seq 40); do eval "$1" && return; sleep 0.5; done; return 1; }
-saved() { sed -n "s/^$1=\([0-9]*\).*/\1/p" "$APP/Profiles/dx11game.exe.ini"; }
+saved() { sed -n "/^\[profile\]/,/^\[saved/s/^$1=\([0-9]*\).*/\1/p" "$APP/Profiles/dx11game.exe.ini"; }   # of the look in use
 printf 'mode=portable\r\nbackup=\r\n' > "$APP/Data/install.ini"
 printf '[app]\r\noled_care=0\r\n[default]\r\nsource_lines=240\r\n' > "$APP/Data/phosphor.ini"
 printf '[profile]\r\nsource_lines=240\r\n' > "$APP/Profiles/dx11game.exe.ini"

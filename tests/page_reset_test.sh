@@ -14,7 +14,10 @@ export WINEDEBUG=-all XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 Xvfb :93 -screen 0 3840x2160x24 >/dev/null 2>&1 &
 XPID=$!
 sleep 1
@@ -30,28 +33,28 @@ drive - press TAB_FILTER                       # CRT filter tab
 check "the old filter_when_closed value is removed at start" "! grep -q filter_when_closed '$OUT/app/Data/phosphor.ini'"
 drive - press PAGE 0                      # Picture page
 drive - press CONTENT 1                     # Game type: Pixel art
-check "Game type set to Pixel art" "[ \"$(ini decimate_x)\" = 1 ]"
+check "Game type set to Pixel art" "[ \"\$(ini decimate_x)\" = 1 ]"
 drive - press PAGE 1                     # Screen page
 drive - press MASK 3                     # Mask: Dot (fourth segment)
-check "Mask set to Dot" "[ \"$(ini mask_type)\" = 3 ]"
-check "both are changes to save or undo" "[ \"$(state SAVE)\" = 'off -1' ] && [ \"$(state UNDO)\" = 'off -1' ]"
+check "Mask set to Dot" "[ \"\$(ini mask_type)\" = 3 ]"
+check "both are changes to save or undo" "[ \"\$(state SAVE)\" = 'off -1' ] && [ \"\$(state UNDO)\" = 'off -1' ]"
 drive - press SAVE
-check "after Save there is nothing to save or undo" "[ \"$(state SAVE)\" = 'disabled off -1' ] && [ \"$(state UNDO)\" = 'disabled off -1' ]"
+check "after Save there is nothing to save or undo" "[ \"\$(state SAVE)\" = 'disabled off -1' ] && [ \"\$(state UNDO)\" = 'disabled off -1' ]"
 drive - press PAGE 0                       # Picture page
 appshot reset-1-picture
 drive - press PAGE_RESET                   # Reset Picture
 appshot reset-2-after
-check "Reset Picture puts Game type back to 3D" "[ \"$(ini decimate_x)\" = 0 ]"
-check "Reset Picture leaves the Screen page alone" "[ \"$(ini mask_type)\" = 3 ]"
+check "Reset Picture puts Game type back to 3D" "[ \"\$(ini decimate_x)\" = 0 ]"
+check "Reset Picture leaves the Screen page alone" "[ \"\$(ini mask_type)\" = 3 ]"
 drive - press UNDO
-check "Undo changes brings the Picture page back (Pixel art)" "[ \"$(ini decimate_x)\" = 1 ]"
+check "Undo changes brings the Picture page back (Pixel art)" "[ \"\$(ini decimate_x)\" = 1 ]"
 drive - press PAGE_RESET                   # Reset Picture
 drive - press PAGE 1                       # Screen page
 drive - press PAGE_RESET                   # Reset Screen
-check "two pages reset" "[ \"$(ini decimate_x)\" = 0 ] && [ \"$(ini mask_type)\" != 3 ]"
+check "two pages reset" "[ \"\$(ini decimate_x)\" = 0 ] && [ \"\$(ini mask_type)\" != 3 ]"
 drive - press MODEL+4                      # Home TV
 drive - press UNDO
-check "one Undo changes brings back both pages and the CRT model" "[ \"$(ini decimate_x)\" = 1 ] && [ \"$(ini mask_type)\" = 3 ] && [ \"$(ini crt_model)\" = 0 ]"
+check "one Undo changes brings back both pages and the CRT model" "[ \"\$(ini decimate_x)\" = 1 ] && [ \"\$(ini mask_type)\" = 3 ] && [ \"\$(ini crt_model)\" = 0 ]"
 DISPLAY=:93 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

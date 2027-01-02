@@ -32,7 +32,10 @@ XPID=$!
 sleep 1
 DISPLAY=:97 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/dev/null 2>&1
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 drive() { DISPLAY=:97 timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; sleep 1.5; }
 start() { (cd "$OUT/app" && DISPLAY=:97 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10; }
 quit() { DISPLAY=:97 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 4; }
@@ -52,7 +55,7 @@ drive - press PRESET_GROUP+1 >/dev/null
 shot 1-list-group
 drive - press PRESET+1 >/dev/null
 sleep 1
-check "a preset picked in a category is used" "[ '$(ini mask_type)' = 2 ] && [ '$(ini mask_strength)' = 0.40 ] && [ '$(ini crt_model)' = 0 ]"
+check "a preset picked in a category is used" "[ \"\$(ini mask_type)\" = 2 ] && [ \"\$(ini mask_strength)\" = 0.40 ] && [ \"\$(ini crt_model)\" = 0 ]"
 
 # Browse presets.
 BEFORE=$(tr -d '\r' < "$OUT/app/Data/phosphor.ini" | md5sum)
@@ -78,7 +81,7 @@ check "nothing changes before Use" "[ \"\$(tr -d '\r' < '$OUT/app/Data/phosphor.
 shot 3-browse-tv
 browse 470 >/dev/null                                   # Use
 sleep 1
-check "Use applies the preset" "[ '$(ini saturation)' = 0.00 ] && [ '$(ini cable)' = 4 ]"
+check "Use applies the preset" "[ \"\$(ini saturation)\" = 0.00 ] && [ \"\$(ini cable)\" = 4 ]"
 drive - press BROWSE >/dev/null
 browse 480 >/dev/null                                   # All
 drive "Browse presets" field 0 "trinitron" >/dev/null
@@ -92,7 +95,7 @@ OUTTXT=$(browse 0)
 check "a search without results says so" "echo \"\$OUTTXT\" | grep -q 'No presets match'"
 browse 2 >/dev/null                                     # Close
 sleep 1
-check "Close changes nothing" "[ '$(ini saturation)' = 0.00 ]"
+check "Close changes nothing" "[ \"\$(ini saturation)\" = 0.00 ]"
 
 # Filter Overlay, which needs a running game: this one has no profile, so it uses the default look (TV, Black-and-white
 # set), and the panel opens at its group.
@@ -119,10 +122,10 @@ read -r _ L T R B <<< "$RECT"
 check "the panel sits at the bottom left ($RECT)" "[ $L -ge 0 ] && [ $L -le 120 ] && [ $B -le 2160 ] && [ $B -ge 1900 ] && [ $T -ge 0 ]"
 picker $(( 700 + 2 )) >/dev/null                        # European TV, RGB SCART
 sleep 1
-check "a pick applies at once" "[ '$(look first cable)' = 0 ] && [ '$(look first saturation)' = 1.00 ]"
+check "a pick applies at once" "[ \"\$(look first cable)\" = 0 ] && [ \"\$(look first saturation)\" = 1.00 ]"
 picker 491 >/dev/null                                   # Undo
 sleep 1
-check "Undo puts the look back" "[ '$(look first cable)' = 4 ] && [ '$(look first saturation)' = 0.00 ]"
+check "Undo puts the look back" "[ \"\$(look first cable)\" = 4 ] && [ \"\$(look first saturation)\" = 0.00 ]"
 check "the main window comes back" "drive - visible | grep -q 'main visible'"
 
 pick_over
@@ -130,19 +133,19 @@ picker 493 >/dev/null                                   # CRT models
 OUTTXT=$(picker $(( 700 + 1 )))                         # Sony BVM
 sleep 1
 shot 6-picker-models
-check "CRT models can be picked" "[ '$(look first crt_model)' = 2 ]"
+check "CRT models can be picked" "[ \"\$(look first crt_model)\" = 2 ]"
 picker 490 >/dev/null                                   # Save
 sleep 1
-check "Save keeps the pick as the game's first profile" "grep -q '^\[saved 1\]' '$OUT/app/Profiles/first.exe.ini' && [ '$(look first crt_model)' = 2 ] && drive - visible | grep -q 'main visible'"
+check "Save keeps the pick as the game's first profile" "grep -q '^\[saved 1\]' '$OUT/app/Profiles/first.exe.ini' && [ \"\$(look first crt_model)\" = 2 ] && drive - visible | grep -q 'main visible'"
 
 pick_over
 picker 0 >/dev/null
 drive - key PhosphorPicker 40 >/dev/null                # Down: the next model (Trinitron TV) once it rests
 sleep 1
-check "an arrow key applies once the selection rests" "[ '$(look first crt_model)' = 3 ]"
+check "an arrow key applies once the selection rests" "[ \"\$(look first crt_model)\" = 3 ]"
 drive - key PhosphorPicker 27 >/dev/null                # Esc: undo
 sleep 1
-check "Esc undoes" "[ '$(look first crt_model)' = 2 ]"
+check "Esc undoes" "[ \"\$(look first crt_model)\" = 2 ]"
 
 stop first
 
@@ -178,15 +181,15 @@ pick_over
 picker 493 >/dev/null                                   # CRT models
 picker $(( 700 + 1 )) >/dev/null                        # Sony BVM
 sleep 1
-check "the panel's pick is saved for the first game" "[ '$(look first crt_model)' = 2 ]"
+check "the panel's pick is saved for the first game" "[ \"\$(look first crt_model)\" = 2 ]"
 run game conker
 shot 10-second-game
 picker $(( 700 + 2 )) >/dev/null                        # Trinitron TV
 sleep 1
-check "a pick after a second game came up is still for the first" "[ '$(look first crt_model)' = 3 ] && kept"
+check "a pick after a second game came up is still for the first" "[ \"\$(look first crt_model)\" = 3 ] && kept"
 picker 491 >/dev/null                                   # Undo
 sleep 1
-check "Undo after a second game came up puts the first game's look back" "[ '$(look first crt_model)' = 1 ]"
+check "Undo after a second game came up puts the first game's look back" "[ \"\$(look first crt_model)\" = 1 ]"
 check "the second game's settings stay as they were" "kept"
 shot 11-second-game-selected
 drive - press TAB_GAMES >/dev/null

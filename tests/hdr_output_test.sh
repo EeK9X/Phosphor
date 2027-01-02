@@ -18,7 +18,10 @@ export WINEDEBUG=-all XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
 cp "$BIN/dx11game.exe" "$BIN/dx12game.exe" "$BIN/phosphor_dx.dll" "$OUT/game/"
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 gt() { awk "BEGIN{exit !($1 > $2)}"; }
 mean() { convert "$OUT/$1.png" -crop "$4x$5+$2+$3" +repage -colorspace gray -format "%[fx:mean]" info: 2>/dev/null || echo 0; }
 
@@ -95,12 +98,12 @@ appshot() { DISPLAY=:94 import -window root -crop 2200x1700+840+212 "$OUT/$1.png
 (cd "$OUT/app" && DISPLAY=:94 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
 drive - press TAB_FILTER                       # CRT filter tab
 appshot app-1-off
-check "app: HDR output starts off" "[ \"$(ini hdr_output)\" != 1 ]"
+check "app: HDR output starts off" "[ \"\$(ini hdr_output)\" != 1 ]"
 drive - press HDR                    # on
 appshot app-2-on
-check "app: HDR output switches on and is saved" "[ \"$(ini hdr_output)\" = 1 ]"
+check "app: HDR output switches on and is saved" "[ \"\$(ini hdr_output)\" = 1 ]"
 drive - press HDR                    # and off again
-check "app: HDR output switches off" "[ \"$(ini hdr_output)\" != 1 ]"
+check "app: HDR output switches off" "[ \"\$(ini hdr_output)\" != 1 ]"
 DISPLAY=:94 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

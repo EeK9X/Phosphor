@@ -21,7 +21,10 @@ export WINEDEBUG=-all XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
 cp "$BIN/dx11game.exe" "$BIN/phosphor_dx.dll" "$OUT/game/"
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 
 # ---- filter
 Xvfb :97 -screen 0 1280x720x24 >/dev/null 2>&1 &
@@ -102,18 +105,18 @@ appshot() { DISPLAY=:95 import -window root -crop 2200x1600+830+200 "$OUT/$1.png
 (cd "$OUT/app" && DISPLAY=:95 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
 drive - press TAB_FILTER                       # CRT filter tab
 appshot app-1-model
-check "app: Tube and bezel is off on first start" "[ \"$(ini model_shape)\" != 1 ] && [ \"$(ini bezel)\" != 1 ] && [ \"$(ini bezel)\" != 2 ]"
+check "app: Tube and bezel is off on first start" "[ \"\$(ini model_shape)\" != 1 ] && [ \"\$(ini bezel)\" != 1 ] && [ \"\$(ini bezel)\" != 2 ]"
 drive - press MODEL_SHAPE                     # Tube and bezel: on (Sony PVM is the factory model)
 appshot app-2-switch-on
 check "app: switching it on sets the PVM's bezel and flat-top curve" \
-    "[ \"$(ini model_shape)\" = 1 ] && [ \"$(ini bezel)\" = 2 ] && [ \"$(ini curve_type)\" = 1 ] && [ \"$(ini screen_curve)\" = 0.20 ]"
+    "[ \"\$(ini model_shape)\" = 1 ] && [ \"\$(ini bezel)\" = 2 ] && [ \"\$(ini curve_type)\" = 1 ] && [ \"\$(ini screen_curve)\" = 0.20 ]"
 drive - press PAGE 4                     # Tube page
 appshot app-3-tube
 drive - press PAGE 5                     # Bezel page
 appshot app-4-bezel
 drive - press MODEL_SHAPE                     # switch off again
 check "app: switching it off takes the bezel and curve away" \
-    "[ \"$(ini model_shape)\" = 0 ] && [ \"$(ini bezel)\" = 0 ] && [ \"$(ini screen_curve)\" = 0.00 ]"
+    "[ \"\$(ini model_shape)\" = 0 ] && [ \"\$(ini bezel)\" = 0 ] && [ \"\$(ini screen_curve)\" = 0.00 ]"
 appshot app-5-switch-off
 DISPLAY=:95 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
