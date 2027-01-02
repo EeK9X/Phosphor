@@ -7,7 +7,7 @@ description: Use before each commit in Phosphor, and when asked to check that Ph
 
 Proves the golden paths in `docs/golden-paths.md` still hold. It adds to the tests and never replaces them.
 
-1. Quick check (always, about 5 minutes): `bash tools/lint.sh && ./build.sh && bash tests/unit/run.sh 2>&1 | tail -5`.
+1. Quick check (always, about 5 minutes): `set -o pipefail; bash tools/lint.sh && ./build.sh && bash tests/unit/run.sh 2>&1 | tail -5`.
 2. Walk in the real app (when the change touches `src/` or anything a user sees). Each golden path names its test. Run
    the ones for what changed, for example `bash tests/page_reset_test.sh`. They start the built app and test games under
    Wine and print PASS or FAIL lines; exit code 0 means all passed. `docs/FEATURES.md` lists the test for each feature.
