@@ -57,7 +57,7 @@ sleep 2; shot 1-opened
 click 642 193 0.2                              # Find, beside Resolution
 drive Phosphor expect "This game draws 256" 0 > "$OUT/find.txt"   # waits 15 s
 shot 2-find
-check "Find names the width and height the game draws" "grep -q 'text: This game draws 256 .* 217' '$OUT/find.txt'"
+check "Find names the width and height the game draws" "LC_ALL=C grep -q 'text: This game draws 256 .* 217' '$OUT/find.txt'"   # × comes as one byte of Windows' own
 drive Phosphor button 445 >/dev/null
 check "Use 256 × 217 saves both for this game" "soon \"grep -q 'source_lines=217' '$APP/Profiles/dx11game.exe.ini'\" && [ \"\$(lines source_width)\" = 256 ]"
 sleep 1; shot 3-used
