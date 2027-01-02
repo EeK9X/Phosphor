@@ -239,7 +239,10 @@ HRESULT STDMETHODCALLTYPE Present(IDXGISwapChain* swap, UINT sync, UINT flags) {
     if (GetCurrentThreadId() != g_screenThread) {
         DXGI_SWAP_CHAIN_DESC sd{};
         swap->GetDesc(&sd);
-        if (!Copy12(swap, sd) && !Copy11(swap, sd)) Copy10(swap, sd);
+        // Asked by the game's API: Windows hands out a Direct3D 11 device for a Direct3D 10 game too, and its copies are black.
+        static const bool ten = wcsstr(GetCommandLineW(), L"d3d10") != nullptr;
+        if (ten) Copy10(swap, sd);
+        else if (!Copy12(swap, sd)) Copy11(swap, sd);
     }
     const HRESULT volatile hr = oPresent(swap, sync, flags);
     return hr;

@@ -28,14 +28,15 @@ function White($file) {
     [math]::Round($sum / (63 * 31), 1)
 }
 function Show($name, $exe, $dll, $order, $extra) {
+    $wait = if ($exe -like 'dx12*') { 26 } else { 13 }   # these machines draw in software, Direct3D 12 at 3 pictures a second
     $env:FLATLINE_TEST_ORDER = $order
     $folder = Split-Path "$root\$exe"
     Remove-Item "$folder\flatline.txt" -ErrorAction SilentlyContinue
-    $s = New-Object Diagnostics.ProcessStartInfo "$root\$exe", "--seconds 16 --hold-at 5 --status-out $name.txt $extra --load $dll --load-at 2"
+    $s = New-Object Diagnostics.ProcessStartInfo "$root\$exe", "--seconds $($wait + 3) --hold-at 5 --status-out $name.txt $extra --load $dll --load-at 2"
     $s.UseShellExecute = $false
     $s.WorkingDirectory = $folder
     $p = [Diagnostics.Process]::Start($s)
-    Start-Sleep 13
+    Start-Sleep $wait
     White "$dir\flatline-$name.png"
     if (!$p.WaitForExit(60000)) { $p.Kill() }
     if ($order) {
