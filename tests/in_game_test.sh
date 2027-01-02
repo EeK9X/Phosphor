@@ -69,6 +69,10 @@ drive - ctrl $F5
 check "Ctrl+F5 opens it from the tray too" "soon 'front PhosphorMainWindow' && drive - visible | grep -q 'main visible'"
 drive - ctrl $F5
 check "and it goes back there" "soon 'front dx11game' && drive - visible | grep -q hidden"
+drive - ctrl $F5; soon "front PhosphorMainWindow"; sleep 1
+click 486 78; soon "front PhosphorPicker"       # Pick over the game
+drive "Pick over the game" expect "Showing:" 490 >/dev/null
+check "also after Keep in Pick over the game" "soon 'front dx11game' && drive - visible | grep -q hidden"
 
 # ---- more and fewer lines, from the 217 saved above, while Phosphor shows the default settings
 number() {   # the one in the game's picture

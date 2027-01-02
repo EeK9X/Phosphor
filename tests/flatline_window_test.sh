@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Flatline shows some games' pictures in a window of its own on top of the game (motion clarity, "Make this game HDR").
+# Checks that the filter is drawn once in what the player then sees, whichever of the two was in the game first, in
+# Direct3D 12, 11, 10, 9 and OpenGL, 64-bit and 32-bit, and that it still goes on and off. A stand-in for Flatline
+# (flatline_standin.cpp) does the same under Wine.
+# Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers, libgl1-mesa-dri. Build first: ./build.sh windows
+set -uo pipefail
+cd "$(dirname "$0")/.."
+OUT=$(realpath -m "${1:-build/test/flatline-window}")
+BIN=$(pwd)/build/win
+rm -rf "$OUT"
+mkdir -p "$OUT/x86"
+export WINEDEBUG=-all
+renderer() { wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d "$1" /f >/dev/null 2>&1; }
+cp "$BIN"/{dx12game,dx11game,dx9game,glgame}.exe "$BIN/phosphor_dx.dll" "$BIN/test/FlatlinePacer.dll" "$OUT/"
+cp "$BIN"/x86/{dx11game,dx9game,glgame}.exe "$BIN/x86/phosphor_dx32.dll" "$BIN/x86/test/FlatlinePacer.dll" "$OUT/x86/"
+cat > "$OUT/phosphor.ini" <<INI
+[default]
+source_lines = 120
+mask = 1
+mask_strength = 0.5
+[app]
+test.filter_without_app = 1
+INI
+WINCONFIG="Z:$(echo "$OUT/phosphor.ini" | tr '/' '\\')"
+Xvfb :91 -screen 0 1280x720x24 >/dev/null 2>&1 &
+XPID=$!
+trap 'kill $XPID' EXIT
+sleep 1
+fail=0
+
+shot() {  # $1 name, $2 folder, $3 exe, $4 DLL to load, $5 order, $6.. game arguments
+    rm -f "$OUT/$2/flatline.txt"
+    (cd "$OUT/$2" && DISPLAY=:91 PHOSPHOR_CONFIG="$WINCONFIG" FLATLINE_TEST_ORDER="$5" timeout 60 wine "$3" --frames 100000 \
+        --hold-at 5 --status-out "$1.txt" ${4:+--load "$4" --load-at 2} "${@:6}" >/dev/null 2>&1 &)
+    for _ in $(seq 60); do   # until the game shows something; the first start after a change is slow
+        import -display :91 -window root "$OUT/$1.png" 2>/dev/null
+        [ "$(identify -format '%k' "$OUT/$1.png")" -gt 1 ] && break
+        sleep 0.5
+    done
+    sleep "${WAIT:-8}"
+    import -display :91 -window root "$OUT/$1.png" 2>/dev/null
+    pkill -f "$3"; sleep 1
+    [ -z "$5" ] || grep -q 'shown 1' "$OUT/$2/flatline.txt" 2>/dev/null || { echo "FAIL $1: the stand-in's window never came up"; fail=1; }
+}
+same() {  # the two screenshots show the same picture, but for the small differences between the graphics APIs' passes
+    [ "$(compare -metric AE -fuzz 10% "$OUT/$1.png" "$OUT/$2.png" null: 2>&1)" -lt 1000 ]
+}
+check() {  # $1 description, $2 condition (shell)
+    if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
+}
+
+api() {  # $1 name, $2 folder, $3 exe, $4 Phosphor's DLL, $5.. game arguments
+    shot "$1-plain" "$2" "$3" "" "" "${@:5}"
+    shot "$1-one" "$2" "$3" "$4" "" "${@:5}"
+    shot "$1-first" "$2" "$3" FlatlinePacer.dll first "${@:5}"
+    WAIT=$((${WAIT:-8} + 4)) shot "$1-last" "$2" "$3" FlatlinePacer.dll last "${@:5}"
+    check "$1: the filter draws" "! same $1-plain $1-one"
+    check "$1: once with Flatline in the game first" "once $1 $1-first"
+    check "$1: once with Flatline in the game after Phosphor" "once $1 $1-last"
+}
+once() { same "$1-one" "$2" || same d3d11-ref "$2"; }   # in the game, or in Flatline's window by the Direct3D 11 pass
+
+renderer vulkan
+shot d3d11-ref . dx11game.exe phosphor_dx.dll ""
+
+for a in ${APIS:-d3d12 d3d11 d3d10 d3d9 gl d3d11-x86 d3d9-x86 gl-x86}; do
+    # Wine draws Direct3D 9 with OpenGL on a thread of its own; Phosphor's OpenGL pass stays out of it.
+    unset PHOSPHOR_TEST_NO_GL
+    case $a in d3d9*) renderer gl; export PHOSPHOR_TEST_NO_GL=1 ;; *) renderer vulkan ;; esac
+    case $a in
+        d3d12) api d3d12 . dx12game.exe phosphor_dx.dll ;;
+        d3d11) api d3d11 . dx11game.exe phosphor_dx.dll ;;
+        d3d10) PHOSPHOR_TEST_D3D10_FIRST=1 api d3d10 . dx11game.exe phosphor_dx.dll --api d3d10 ;;
+        d3d9) WAIT=12 api d3d9 . dx9game.exe phosphor_dx.dll ;;
+        gl) api gl . glgame.exe phosphor_dx.dll ;;
+        d3d11-x86) api d3d11-x86 x86 dx11game.exe phosphor_dx32.dll ;;
+        d3d9-x86) WAIT=12 api d3d9-x86 x86 dx9game.exe phosphor_dx32.dll ;;
+        gl-x86) api gl-x86 x86 glgame.exe phosphor_dx32.dll ;;
+    esac
+done
+exit $fail

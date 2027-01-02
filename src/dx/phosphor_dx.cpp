@@ -133,6 +133,7 @@ struct Chain final : IUnknown {
     bool failed = false;              // set-up failed: frames pass through until the retry gate opens
     rt::RetryGate retry;
     bool loggedUnsupported = false;
+    bool flatline = false;            // Flatline's window over the game (dx_common.h)
     std::atomic<bool> lost{false};    // its last present failed because its graphics device is gone (AfterPresent)
     // HDR output (0.31): nudges sent to the game (a WM_SIZE) so it resizes its swap chain and HDR starts without
     // Alt+Enter; a few at most, a few seconds apart (Windows HDR may still be switching on).
@@ -298,6 +299,9 @@ Chain* GetChain(IDXGISwapChain* swap, ID3D12CommandQueue* queue = nullptr, bool 
         queue->AddRef();
         c->queue = queue;
     }
+    DXGI_SWAP_CHAIN_DESC d{};
+    c->flatline = FlatlineLoaded() && SUCCEEDED(swap->GetDesc(&d)) && FlatlineWindow(d.OutputWindow);
+    if (c->flatline) Log("Flatline shows this game's pictures in a window of its own.");
     if (c->api == Api::D3D12) c->event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     {
         std::lock_guard<std::mutex> lock(gChainMutex);
@@ -929,14 +933,10 @@ void UpdateHdrKind(Chain* c, const DXGI_SWAP_CHAIN_DESC& d, const rt::HdrSetting
 }
 
 
-// Called from the present hooks, before the game's present goes ahead.
-void OnPresent(IDXGISwapChain* swap, UINT flags) {
-    if (flags & (DXGI_PRESENT_TEST | DXGI_PRESENT_DO_NOT_SEQUENCE)) return;
-    if (GlRecentlyPresented()) return;   // an OpenGL driver presenting through DXGI: already filtered
-    if (VulkanLayerActive()) return;
-    Chain* c = GetChain(swap);
-    if (!c || c->api == Api::None) return;
-    rt::PollHotkeys(ApiCode(c->api));
+// True when the picture in the swap chain's buffer, as other tools in the game read it, now has the filter.
+bool FilterPicture(IDXGISwapChain* swap, Chain* c) {
+    // In Flatline's window only the picture is Phosphor's business: shortcuts, fields and HDR state go by the game's own.
+    if (!c->flatline) rt::PollHotkeys(ApiCode(c->api));
     if (c->failed && rt::ShouldRetry(c->retry)) {
         c->failed = false;
         DropGpu(c);
@@ -959,7 +959,7 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
                          : kind == HdrKind::kHdr10 || kind == HdrKind::kScRgb ? phosphor::kHdrGame
                          : kind == HdrKind::kAsk ? phosphor::kHdrAsk
                          : hdr::CanConvert(d.BufferDesc.Format) ? phosphor::kHdrWaiting : phosphor::kHdrNotThisGame;
-    rt::SetHdrState(state);
+    if (!c->flatline) rt::SetHdrState(state);
     if (!wanted) c->hdrNudges = 0;
     const ULONGLONG now = GetTickCount64();
     if (state == phosphor::kHdrWaiting && c->hdrNudges < 3 && now >= c->hdrNudgeAt) {
@@ -975,27 +975,36 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
     }
     if (c->lost) {
         rt::NoteFrame(false, -1.0);
-        return;
+        return false;
     }
-    if (!rt::Enabled() || c->failed) {
+    if (!rt::Enabled() || c->failed || (c->flatline && FlatlineHasFilter())) {
         // A converted swap chain shows only what Phosphor draws into it: the game's picture, unfiltered.
         if (converted && c->api == Api::D3D11) c->other->PassThrough(swap);
         if (converted && c->api == Api::D3D12 && Ready12(c)) RunPass(c, true);
-        rt::NoteFrame(false, -1.0);
-        return;
+        if (!c->flatline) rt::NoteFrame(false, -1.0);
+        return false;
     }
-    if (c->api != Api::D3D12) {
-        c->other->Draw(swap, c->color);
-        return;
-    }
+    // A converted swap chain: other tools read the game's own picture, without the filter.
+    if (c->api != Api::D3D12) return c->other->Draw(swap, c->color) && !converted;
     if (!Ready12(c)) {
         rt::NoteFrame(false, -1.0);   // the queue shows up with the game's next submit
-        return;
+        return false;
     }
-    if (!RunPass(c)) {
-        if (converted) RunPass(c, true);   // never leave an HDR swap chain's picture empty
-        rt::NoteFrame(false, -1.0);
-    }
+    if (RunPass(c)) return !converted;
+    if (converted) RunPass(c, true);   // never leave an HDR swap chain's picture empty
+    rt::NoteFrame(false, -1.0);
+    return false;
+}
+
+// Called from the present hooks, before the game's present goes ahead. from: as for NoteForFlatline.
+void OnPresent(IDXGISwapChain* swap, UINT flags, void* from) {
+    if (flags & (DXGI_PRESENT_TEST | DXGI_PRESENT_DO_NOT_SEQUENCE)) return;
+    const bool gl = GlRecentlyPresented();   // an OpenGL driver presenting through DXGI: already filtered
+    if ((gl && !FlatlineLoaded()) || VulkanLayerActive()) return;
+    Chain* c = GetChain(swap);
+    if (!c || c->api == Api::None || (gl && !c->flatline)) return;
+    const bool filtered = FilterPicture(swap, c);
+    if (!c->flatline) NoteForFlatline(filtered, from);
 }
 
 void OnSetColorSpace(IDXGISwapChain* swap, DXGI_COLOR_SPACE_TYPE space) {
@@ -1057,7 +1066,7 @@ template <int N>
 struct PresentHook : Shared<PresentFn, PresentHook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain* swap, UINT sync, UINT flags) {
-        if (tDepth == 0) OnPresent(swap, flags);
+        if (tDepth == 0) OnPresent(swap, flags, __builtin_return_address(0));
         const HRESULT hr = GoOn<PresentHook, kFront>(swap, sync, flags);
         if (tDepth == 0) AfterPresent(swap, hr);
         return hr;
@@ -1068,7 +1077,7 @@ template <int N>
 struct Present1Hook : Shared<Present1Fn, Present1Hook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
-        if (tDepth == 0) OnPresent(swap, flags);
+        if (tDepth == 0) OnPresent(swap, flags, __builtin_return_address(0));
         const HRESULT hr = GoOn<Present1Hook, kFront>(swap, sync, flags, p);
         if (tDepth == 0) AfterPresent(swap, hr);
         return hr;

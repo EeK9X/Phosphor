@@ -309,6 +309,31 @@ int wmain(int argc, wchar_t** argv) {
         PostMessageW(main, WM_LBUTTONUP, 0, at);
         return 0;
     }
+    if (std::wstring(argv[2]) == L"mouseclick" && argc > 4) {   // as click, with the mouse itself: an open menu sees it first
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        POINT pt{At(argv[3]), At(argv[4])};
+        if (!main || !ClientToScreen(main, &pt) || !SetCursorPos(pt.x, pt.y)) return 2;
+        Sleep(100);
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+        Sleep(60);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"menushown") {   // whether a popup menu is open right now; leaves it alone
+        const HWND m = FindWindowW(L"#32768", nullptr);
+        std::wprintf(m && IsWindowVisible(m) ? L"menu open\n" : L"no menu\n");
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"windows") {   // the windows of Phosphor and the stand-in game, front to back
+        for (HWND w = GetTopWindow(nullptr); w; w = GetWindow(w, GW_HWNDNEXT)) {
+            wchar_t name[64] = {};
+            GetClassNameW(w, name, 64);
+            if (IsWindowVisible(w) && (wcsncmp(name, L"Phosphor", 8) == 0 || std::wcscmp(name, L"FakeGame") == 0))
+                std::wprintf(L"%ls%ls ", name, IsWindowEnabled(w) ? L"" : L"(disabled)");
+        }
+        std::wprintf(L"\n");
+        return 0;
+    }
     if (std::wstring(argv[2]) == L"doubleclick" && argc > 4) {
         HWND h = FindWindowW(L"PhosphorMainWindow", nullptr);
         if (!h) return 2;

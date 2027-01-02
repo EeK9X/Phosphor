@@ -3653,6 +3653,25 @@ void NothingFoundYet() {
                 L"It shows no new pictures while Phosphor is in front. Play for a few seconds, then come back for the answer.");
 }
 
+// A list under a button (id) closes when that button is pressed again. Windows hands the press that closed the list on to
+// the window, where it must not open the list once more.
+struct {
+    int id = W_NONE;
+    DWORD at = 0;
+} g_closedList;
+
+// Shows a list under w, lined up with its right or left edge, and returns what was picked (0: nothing).
+int PickFromList(HMENU menu, const Widget& w, bool right) {
+    POINT pt{right ? w.rc.right : w.rc.left, ClientY(w.rc.bottom) + Px(2)};
+    ClientToScreen(g_hwnd, &pt);
+    HideTip();
+    const int id = w.id;   // the widgets may be laid out again meanwhile
+    const int pick = (int)TrackPopupMenu(menu, TPM_RETURNCMD | (right ? TPM_RIGHTALIGN : TPM_LEFTALIGN) | TPM_TOPALIGN | TPM_NONOTIFY, pt.x, pt.y, 0, g_hwnd, nullptr);
+    g_closedList = {id, GetTickCount()};
+    DestroyMenu(menu);   // destroys submenus with it
+    return pick;
+}
+
 constexpr int kPickVideo = 9000;   // the game picker's "Video players" item
 constexpr int kPickCustom = 9001, kPickAuto = 9002;  // the Resolution list's "Custom" and "Auto"
 void OpenDropdown(int id) {
@@ -3700,11 +3719,7 @@ void OpenDropdown(int id) {
         }
     }
     const bool right = id == W_LINES || id == W_SHAPE || id == W_COMPOSITE || id == W_HDR;   // lists wider than their box grow to the left (0.23)
-    POINT pt{right ? w->rc.right : w->rc.left, ClientY(w->rc.bottom) + Px(2)};
-    ClientToScreen(g_hwnd, &pt);
-    HideTip();
-    const int pick = (int)TrackPopupMenu(menu, TPM_RETURNCMD | (right ? TPM_RIGHTALIGN : TPM_LEFTALIGN) | TPM_TOPALIGN | TPM_NONOTIFY, pt.x, pt.y, 0, g_hwnd, nullptr);
-    DestroyMenu(menu);
+    const int pick = PickFromList(menu, *w, right);
     if (pick <= 0) return;
     if (id == W_GAME_PICK) {
         const int index = pick - 1;
@@ -4585,6 +4600,7 @@ void BrowsePresetsWindow(bool yours) {
 
 // Pick over the game (0.37): the window steps aside for a small panel at the bottom left of the game's screen. Picks
 // apply live (like picking a model on the card); Undo puts back the look from before the panel opened.
+bool BackToGame();
 void PickOverGameWindow() {
     if (g_dirty) CommitEdit();
     PickerHost h;
@@ -4634,7 +4650,9 @@ void PickOverGameWindow() {
         h.startEntry = (int)(std::find(models.begin(), models.end(), g_edit.model) - models.begin());
     }
     HideTip();
-    PickOverGame(g_hwnd, h);
+    bool inGame = false;
+    h.backToGame = [&inGame] { return inGame = SelectedIsRunning() && BackToGame(); };
+    if (PickOverGame(g_hwnd, h) && inGame && Pending(g_section)) SaveForGame();   // "Not saved yet" is out of sight then
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -4741,12 +4759,7 @@ void OpenPresetsMenu() {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuLibrary, L"Get new presets");
     AppendMenuW(menu, MF_STRING | (g_suggestOn ? MF_CHECKED : 0), kMenuSuggest, L"Suggest presets for emulators");   // 0.38
-    POINT pt{w->rc.right, ClientY(w->rc.bottom) + Px(2)};
-    ClientToScreen(g_hwnd, &pt);
-    HideTip();
-    const int pick = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_TOPALIGN | TPM_NONOTIFY, pt.x, pt.y, 0, g_hwnd, nullptr);
-    DestroyMenu(menu);   // destroys the submenus with it
-    PresetCommand(pick);
+    PresetCommand(PickFromList(menu, *w, true));
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -5572,7 +5585,7 @@ void OpenOverGame(DWORD pid) {
     HWND front = GetForegroundWindow();
     if (front == g_hwnd) return;
     g_over.game = front ? GetAncestor(front, GA_ROOT) : nullptr;
-    g_over.before = !IsWindowVisible(g_hwnd) ? SW_HIDE : IsIconic(g_hwnd) ? SW_MINIMIZE : SW_SHOW;
+    g_over.before = PickerOpen() ? SW_SHOW : !IsWindowVisible(g_hwnd) ? SW_HIDE : IsIconic(g_hwnd) ? SW_MINIMIZE : SW_SHOW;
     if (IsWindowEnabled(g_hwnd)) {   // else a dialog is open: it comes up as it is
         if (g_hasCurrent && pid == g_current.pid && g_games.Contains(g_current.path)) {
             Select(SectionForProc(g_current), g_current.path);
@@ -5599,17 +5612,20 @@ void OpenOverGame(DWORD pid) {
     }
 }
 
-// The same shortcut in Phosphor's window: back to the game, and Phosphor's window as it was.
-void BackToGame() {
+// The same shortcut in Phosphor's window, or the end of Pick over the game: back to the game, and Phosphor's window as it was.
+bool BackToGame() {
     HWND game = IsWindow(g_over.game) ? g_over.game : g_hasCurrent ? MainWindowOf(g_current.pid) : nullptr;
-    if (!game) return;
+    if (!game) return false;
     if (g_dirty) CommitEdit();
     HideTip();
     const int before = g_over.game ? g_over.before : SW_SHOW;
     LeaveGameScreen();
     if (IsIconic(game)) ShowWindowAsync(game, SW_RESTORE);
     SetForegroundWindow(game);
-    if (before != SW_SHOW) ShowWindow(g_hwnd, before);
+    if (before != SW_SHOW) ShowWindow(g_hwnd, before == SW_MINIMIZE ? SW_SHOWMINNOACTIVE : before);
+    else if (!IsWindowVisible(g_hwnd))   // Pick over the game hid it
+        SetWindowPos(g_hwnd, game, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    return true;
 }
 
 // Back when the key comes up: a game that sees it still down would open Phosphor again. Repeats don't count: they are
@@ -6224,6 +6240,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         EndPaint(hwnd, &ps);
         return 0;
     }
+    case WM_SHOWWINDOW:   // from the tray, by the shortcut or by starting Phosphor again, with the panel of Pick over the game open
+        if (wp) ClosePicker();
+        break;
     case WM_ENABLE:   // a dialog opened or closed over this window
         ApplyTheme(hwnd);
         return 0;
@@ -6301,6 +6320,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (hit == W_NONE) hit = LabelSwitch(x, y);
         const Widget* w = Find(hit);
         if (!w || !w->enabled) return 0;
+        if (hit == g_closedList.id && (LONG)((DWORD)GetMessageTime() - g_closedList.at) <= 0) return 0;   // the press that closed its list
         if (msg == WM_LBUTTONDBLCLK && hit == W_NOT_GAME) return 0;   // its second click would undo the first
         if (msg == WM_LBUTTONDBLCLK && w->kind == kRow) {
             Activate(hit, x);

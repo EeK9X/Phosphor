@@ -118,8 +118,8 @@ bool PlanFormat(DXGI_FORMAT format, const ColorInfo& color, bool& shaderSrgb);
 struct Backend {
     virtual ~Backend() = default;
     // Draws the CRT pass into the current back buffer, ahead of the present. Reports the frame to the runtime
-    // (rt::NoteFrame / rt::SetOutput) whatever happens.
-    virtual void Draw(IDXGISwapChain* swap, const ColorInfo& color) = 0;
+    // (rt::NoteFrame / rt::SetOutput) whatever happens. False when it didn't draw.
+    virtual bool Draw(IDXGISwapChain* swap, const ColorInfo& color) = 0;
     // The color space changed: decide the format again on the next present.
     virtual void Reset() = 0;
     // HDR output with the filter off: the game's picture into the real back buffer, unfiltered (Direct3D 11).
@@ -141,6 +141,16 @@ bool VulkanLayerDraws();
 // Asked at every present: true while the Direct3D and OpenGL passes must stay out of the layer's way. Some games only
 // ask Vulkan about the graphics card and draw with something else: those are left to the passes after a few seconds.
 bool VulkanLayerActive();
+
+// Flatline can show a game's pictures in a window of its own on top of the game: it copies each one while the game presents
+// it. That window gets the filter only when the copy doesn't have it yet, which depends on who of the two hooked the
+// present first.
+bool FlatlineLoaded();
+bool FlatlineWindow(HWND window);
+// From a present hook, once per picture of the game. filtered: the picture that can be read there now has the filter.
+// from: the hook's __builtin_return_address(0). When Flatline itself is calling, it took its copy before.
+void NoteForFlatline(bool filtered, void* from);
+bool FlatlineHasFilter();
 
 // Direct3D 9 and 9Ex: hooks the device's Present, Reset and Release. Called once d3d9.dll is in the game.
 bool InstallD3D9Hooks();

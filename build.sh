@@ -171,6 +171,9 @@ build_windows() {
         $C $CXXFLAGS tests/glgame.cpp -o "$o/glgame.exe" $LDFLAGS -lopengl32 -lgdi32
         $C $CXXFLAGS tests/vkgame.cpp -o "$o/vkgame.exe" $LDFLAGS
         $C $CXXFLAGS tests/dx9game.cpp -o "$o/dx9game.exe" $LDFLAGS -ld3d9
+        # Stands in for Flatline in these games (flatline_window_test.sh)
+        mkdir -p "$o/test"
+        $C $CXXFLAGS -shared -Ithird_party/minhook/include tests/flatline_standin.cpp "$o"/{buffer,hook,trampoline,hde}*.o -o "$o/test/FlatlinePacer.dll" $LDFLAGS -ld3d11 -ldxgi -ldxguid
     done
     # The same games, loading their graphics API on first use instead of at the start (--slow-start vulkan)
     mkdir -p "$out/late"

@@ -1211,6 +1211,19 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
     return ok ? b.result : -1;
 }
 
+namespace {
+HWND g_panel = nullptr;      // of Pick over the game, while it is open
+bool g_panelLeft = false;    // ClosePicker closed it
+}  // namespace
+
+void ClosePicker() {
+    if (!g_panel) return;
+    g_panelLeft = true;
+    PostMessageW(g_panel, WM_COMMAND, kPickKeep, 0);
+}
+
+bool PickerOpen() { return g_panel != nullptr; }
+
 bool PickOverGame(HWND owner, PickerHost& host) {
     RegisterClassOnce(kPickerClass, PickerProc, 0);
     ULONG_PTR gdiplus = 0;
@@ -1249,17 +1262,22 @@ bool PickOverGame(HWND owner, PickerHost& host) {
                  k.height, SWP_NOACTIVATE);
 
     const bool ownerShown = owner && IsWindowVisible(owner);
-    if (ownerShown) {
-        ShowWindow(owner, SW_HIDE);
-        EnableWindow(owner, FALSE);   // as for a dialog: a panel is open
-    }
     ShowWindow(hwnd, SW_SHOW);
     SetForegroundWindow(hwnd);
     SetFocus(hwnd);
+    if (ownerShown) {   // after the panel is in front, or Windows would bring another program there
+        ShowWindow(owner, SW_HIDE);
+        EnableWindow(owner, FALSE);   // as for a dialog: a panel is open
+    }
+    g_panel = hwnd;
+    g_panelLeft = false;
     const bool ok = ModalLoop(k.done);
+    g_panel = nullptr;
+    if (ownerShown) EnableWindow(owner, TRUE);
+    // While the panel is still there: Windows lets only the program in front choose the next one.
+    const bool inGame = ok && !g_panelLeft && host.backToGame && host.backToGame();
     DestroyWindow(hwnd);
-    if (ownerShown) {
-        EnableWindow(owner, TRUE);
+    if (ownerShown && !inGame) {
         ShowWindow(owner, SW_SHOW);
         SetForegroundWindow(owner);
     }

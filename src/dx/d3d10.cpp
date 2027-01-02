@@ -112,8 +112,10 @@ public:
         loggedUnsupported_ = false;
     }
 
-    void Draw(IDXGISwapChain* swap, const ColorInfo& color) override {
-        if (!Run(swap, color)) rt::NoteFrame(false, -1.0);
+    bool Draw(IDXGISwapChain* swap, const ColorInfo& color) override {
+        if (Run(swap, color)) return true;
+        rt::NoteFrame(false, -1.0);
+        return false;
     }
 
 private:

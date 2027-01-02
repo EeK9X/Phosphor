@@ -545,26 +545,25 @@ bool MakeContext(Target* t, HDC dc, HGLRC game) {
     return true;
 }
 
-void OnSwap(HDC dc) {
-    if (VulkanLayerActive()) return;
-    gLastSwap.store(GetTickCount64(), std::memory_order_relaxed);
+// True when the picture in the window's back buffer now has the filter.
+bool FilterPicture(HDC dc) {
     const HGLRC game = gl.GetCurrentContext();
     const HDC gameDc = gl.GetCurrentDC();
-    if (!game) return;   // nothing to share with: the game swaps with no context current
+    if (!game) return false;   // nothing to share with: the game swaps with no context current
     const HWND window = WindowFromDC(dc);
     RECT rc{};
-    if (!window || !GetClientRect(window, &rc) || rc.right <= 0 || rc.bottom <= 0) return;
+    if (!window || !GetClientRect(window, &rc) || rc.right <= 0 || rc.bottom <= 0) return false;
     rt::PollHotkeys(kApiOpenGL);
     if (!rt::Enabled() || !LoadModern()) {
         rt::NoteFrame(false, -1.0);
-        return;
+        return false;
     }
     Target* t = TargetFor(window);
     if (t->ours && t->game != game) DropContext(t);   // the game made a new context (emulators do on a reset)
     if (t->failed && t->copyFailed && rt::ShouldRetry(t->retry)) t->failed = t->copyFailed = false;
     if (t->failed || (!t->ours && !MakeContext(t, dc, game))) {
         rt::NoteFrame(false, -1.0);
-        return;
+        return false;
     }
 
     GLsync gameDone = gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -572,7 +571,7 @@ void OnSwap(HDC dc) {
     if (!gl.MakeCurrent(dc, t->ours)) {
         gl.DeleteSync(gameDone);
         rt::NoteFrame(false, -1.0);
-        return;
+        return false;
     }
     gl.WaitSync(gameDone, 0, GL_TIMEOUT_IGNORED);
     gl.DeleteSync(gameDone);
@@ -587,6 +586,14 @@ void OnSwap(HDC dc) {
         rt::SetOutput(1);
     }
     rt::NoteFrame(drew, gpuMs);
+    return drew;
+}
+
+// from: as for NoteForFlatline.
+void OnSwap(HDC dc, void* from) {
+    if (VulkanLayerActive()) return;
+    gLastSwap.store(GetTickCount64(), std::memory_order_relaxed);
+    NoteForFlatline(FilterPicture(dc), from);
 }
 
 // ---------------------------------------------------------------- hooks
@@ -597,7 +604,7 @@ using SwapLayerBuffersFn = BOOL(WINAPI*)(HDC, UINT);
 struct SwapBuffersHook : Shared<SwapBuffersFn, SwapBuffersHook> {
     template <bool kFront>
     static BOOL WINAPI Detour(HDC dc) {
-        if (tDepth == 0) OnSwap(dc);
+        if (tDepth == 0) OnSwap(dc, __builtin_return_address(0));
         return GoOn<SwapBuffersHook, kFront>(dc);
     }
 };
@@ -605,7 +612,7 @@ struct SwapBuffersHook : Shared<SwapBuffersFn, SwapBuffersHook> {
 struct SwapLayerBuffersHook : Shared<SwapLayerBuffersFn, SwapLayerBuffersHook> {
     template <bool kFront>
     static BOOL WINAPI Detour(HDC dc, UINT planes) {
-        if (tDepth == 0 && (planes & WGL_SWAP_MAIN_PLANE)) OnSwap(dc);
+        if (tDepth == 0 && (planes & WGL_SWAP_MAIN_PLANE)) OnSwap(dc, __builtin_return_address(0));
         return GoOn<SwapLayerBuffersHook, kFront>(dc, planes);
     }
 };

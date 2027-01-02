@@ -260,6 +260,11 @@ jobs:
         timeout-minutes: 15
         run: bash tests/composite_test.sh
 
+      - name: "Filter test: drawn once with Flatline's window over the game"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 20
+        run: bash tests/flatline_window_test.sh
+
       - name: "Filter and UI test: dither blending"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15
@@ -279,6 +284,11 @@ jobs:
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15
         run: bash tests/in_game_test.sh
+
+      - name: "UI test: lists close on a second press, Pick over the game goes back to the game"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/lists_and_panel_test.sh
 
       - name: "Filter test: screen copy under Wine"
         if: env.FULL_TESTS == 'true'
@@ -396,7 +406,8 @@ jobs:
           cp build/win/dx9game.exe build/screen-win/games/; cp build/win/x86/{dx9game,dx11game,glgame,vkgame}.exe build/screen-win/games/x86/
           cp build/win/{dx11game,dx12game,glgame,vkgame}.exe build/screen-win/games/
           cp -r build/win/late build/screen-win/games/
-          cp build/win/{sm3check,dither_check}.exe tests/windows/{games_test,dither_test,get_drivers}.ps1 build/screen-win/
+          cp build/win/test/FlatlinePacer.dll build/screen-win/games/; cp build/win/x86/test/FlatlinePacer.dll build/screen-win/games/x86/
+          cp build/win/{sm3check,dither_check}.exe tests/windows/{games_test,flatline_test,dither_test,get_drivers}.ps1 build/screen-win/
           x86_64-w64-mingw32-g++-posix -O2 -municode -mwindows tests/fullscreen_app.cpp -o build/screen-win/msedge.exe -static -s -luser32 -lgdi32
           mkdir -p build/screen-win/old
           cp -r dist/Phosphor-*-experimental/* build/screen-win/old/
@@ -445,7 +456,7 @@ jobs:
     needs: build-and-test
     if: needs.build-and-test.outputs.windows == 'true'
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -462,6 +473,10 @@ jobs:
         if: always()
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File screen\games_test.ps1 screen
+      - name: "Games: drawn once with Flatline's window over the game, Direct3D 9 to 12"
+        if: always()
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File screen\flatline_test.ps1 screen
       - name: "Old games: DirectDraw and Direct3D 8 through the screen copy (Experimental)"
         if: always()
         shell: powershell

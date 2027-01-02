@@ -5,6 +5,12 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.57.1
+- Fixed: with Flatline's motion clarity on, a game could look darker and blurrier in front than in the background. Phosphor filtered the picture twice if you opened it after the game.
+- Keep and Undo in Pick over the game now take you back to the game. Keep also saves the look for that game.
+- Fixed: opening Phosphor while the Pick over the game panel was up left two windows, and the main one couldn't be closed.
+- Fixed: clicking an open list again reopened it instead of closing it.
+
 ## 0.57.0
 - New: Ctrl+= and Ctrl+- raise and lower the resolution line by line while you play. Hold them to go faster. The game shows the number, and you can change the keys in Options.
 - New: "Save report" on the Games tab, above the game list. If a game isn't filtered, one click saves a text file and opens its folder. Phosphor sends nothing; you send it.

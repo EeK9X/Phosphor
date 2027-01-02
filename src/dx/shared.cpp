@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <cstring>
+#include <cwchar>
 #include <mutex>
 #include <vector>
 
@@ -68,6 +69,47 @@ bool VulkanLayerActive() {
     if (said.exchange(2) != 2) Log("This game set Vulkan up but doesn't draw with it: the Direct3D/OpenGL passes filter it.");
     return false;
 }
+
+namespace {
+std::atomic<bool> gFlatlineFiltered{false};
+
+HMODULE Flatline() {
+    static std::atomic<HMODULE> known{nullptr};   // it stays in the game until the game closes
+    HMODULE m = known.load(std::memory_order_relaxed);
+    if (!m && (m = GetModuleHandleW(L"FlatlinePacer.dll"))) known = m;
+    return m;
+}
+
+bool In(HMODULE module, const void* code) {
+    const auto* base = (const unsigned char*)module;
+    const auto* nt = (const IMAGE_NT_HEADERS*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+    return code >= base && code < base + nt->OptionalHeader.SizeOfImage;
+}
+}  // namespace
+
+bool FlatlineLoaded() { return Flatline() != nullptr; }
+
+bool FlatlineWindow(HWND window) {
+    wchar_t name[32] = L"";
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    return pid == GetCurrentProcessId() && GetClassNameW(window, name, 32) &&
+           (std::wcscmp(name, L"FlatlineMotionPresenter") == 0 || std::wcscmp(name, L"FlatlineHdrScreen") == 0);
+}
+
+void NoteForFlatline(bool filtered, void* from) {
+    const HMODULE flatline = Flatline();
+    if (!flatline) return;
+    if (filtered && In(flatline, from)) filtered = false;
+#ifdef _WIN64
+    // Another tool's hook may be in between.
+    void* calls[16];
+    for (int i = filtered ? RtlCaptureStackBackTrace(0, 16, calls, nullptr) : 0; i-- > 0 && filtered;) filtered = !In(flatline, calls[i]);
+#endif
+    gFlatlineFiltered.store(filtered, std::memory_order_relaxed);
+}
+
+bool FlatlineHasFilter() { return gFlatlineFiltered.load(std::memory_order_relaxed); }
 
 bool CompileHlsl(const char* src, size_t len, const char* target, std::vector<char>& out, const char* api,
                  unsigned flags) {

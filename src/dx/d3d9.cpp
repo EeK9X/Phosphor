@@ -740,25 +740,26 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
     return true;
 }
 
-void OnPresent(IDirect3DDevice9* d, IDirect3DSwapChain9* swap) {
-    if (GlRecentlyPresented() || VulkanLayerActive()) return;
+// True when the picture in the back buffer now has the filter.
+bool FilterPicture(IDirect3DDevice9* d, IDirect3DSwapChain9* swap) {
     rt::PollHotkeys(kApiD3D9);
-    if (!rt::Enabled()) {
-        rt::NoteFrame(false, -1.0);
-        return;
-    }
     IDirect3DSurface9* back = nullptr;
-    HRESULT hr = swap ? swap->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back)
-                      : d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back);
-    if (FAILED(hr) || !back) {
-        rt::NoteFrame(false, -1.0);
-        return;
+    bool drew = false;
+    if (rt::Enabled() && SUCCEEDED(swap ? swap->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back)
+                                        : d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) && back) {
+        ++tDepth;   // our own calls into the device (and its Release) are not the game's
+        drew = Run(d, back);
+        --tDepth;
+        back->Release();
     }
-    ++tDepth;   // our own calls into the device (and its Release) are not the game's
-    const bool drew = Run(d, back);
-    --tDepth;
-    back->Release();
     if (!drew) rt::NoteFrame(false, -1.0);
+    return drew;
+}
+
+// from: as for NoteForFlatline.
+void OnPresent(IDirect3DDevice9* d, IDirect3DSwapChain9* swap, void* from) {
+    if (GlRecentlyPresented() || VulkanLayerActive()) return;
+    NoteForFlatline(FilterPicture(d, swap), from);
 }
 
 // ---------------------------------------------------------------- hooks
@@ -775,7 +776,7 @@ template <int N>
 struct PresentHook : Shared<PresentFn, PresentHook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r) {
-        if (tDepth == 0) OnPresent(d, nullptr);
+        if (tDepth == 0) OnPresent(d, nullptr, __builtin_return_address(0));
         return GoOn<PresentHook, kFront>(d, s, t, w, r);
     }
 };
@@ -785,7 +786,7 @@ struct PresentExHook : Shared<PresentExFn, PresentExHook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9Ex* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r,
                                             DWORD flags) {
-        if (tDepth == 0 && !(flags & 0x00000004L /* D3DPRESENT_DONOTFLIP */)) OnPresent(d, nullptr);
+        if (tDepth == 0 && !(flags & 0x00000004L /* D3DPRESENT_DONOTFLIP */)) OnPresent(d, nullptr, __builtin_return_address(0));
         return GoOn<PresentExHook, kFront>(d, s, t, w, r, flags);
     }
 };
@@ -801,7 +802,7 @@ struct SwapPresentHook : Shared<SwapPresentFn, SwapPresentHook<N>> {
             const bool ok = SUCCEEDED(sc->GetDevice(&d)) && d;
             --tDepth;
             if (ok) {
-                OnPresent(d, sc);
+                OnPresent(d, sc, __builtin_return_address(0));
                 ++tDepth;
                 d->Release();
                 --tDepth;
