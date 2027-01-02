@@ -5,6 +5,7 @@
 //   dither_check.exe compare OFF ON FRAME LINES    PASS or FAIL per part of the picture: the same limits as dither_test.sh
 //   dither_check.exe differs A B                  PASS if the two pictures aren't the same (Real composite on and off)
 //   dither_check.exe mask8 FILE                   PASS if the plain part shows the 8 px grille: red, yellow, cyan and blue stripes of 2 px
+//   dither_check.exe number FILE                  prints the number shown in the game (src/shaders/digits.h), or "none"
 //   dither_check.exe hdr HDR [PLAIN]               PASS if HDR output shows the colors of PLAIN, the same filtered picture in SDR,
 //                                                  or without it, with the filter off, those the game draws in frame 5
 #include <windows.h>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "../src/layer/status.h"
+#include "../src/shaders/digits.h"
 #include "dither_picture.h"
 
 namespace {
@@ -200,6 +202,23 @@ int Size() {
 
 }  // namespace
 
+int Number(const char* file) {
+    const Picture px = Read(file);
+    const int k = phosphor::NumberScale(H);
+    int found = 0;
+    for (int n = 100; n < 1000 && !found; ++n) {
+        bool same = true;
+        for (int y = phosphor::kNumberLeft; same && y < phosphor::kNumberLeft + phosphor::kNumberH; ++y)
+            for (int x = phosphor::kNumberLeft; same && x < phosphor::kNumberLeft + phosphor::kNumberW; ++x)
+                for (int i = 0; same && i < k * k; ++i)   // every pixel of the cell
+                    same = px[(size_t)(y * k + i / k) * W + x * k + i % k] == (phosphor::NumberCell(n, x, y) ? 0xffffffu : 0u);
+        if (same) found = n;
+    }
+    if (found) std::printf("%d\n", found);
+    else std::puts("none");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     SetProcessDPIAware();
     const std::string what = argc > 1 ? argv[1] : "";
@@ -209,6 +228,7 @@ int main(int argc, char** argv) {
     if (what == "compare" && argc == 6) return Compare(argv[2], argv[3], std::atoi(argv[4]), std::atoi(argv[5]));
     if (what == "differs" && argc == 4) return Differs(argv[2], argv[3]);
     if (what == "mask8" && argc == 3) return Mask8(argv[2]);
+    if (what == "number" && argc == 3) return Number(argv[2]);
     if (what == "hdr" && argc >= 3) return Hdr(argv[2], argc > 3 ? argv[3] : nullptr);
     std::printf("FAIL dither_check: unknown arguments\n");
     return 1;

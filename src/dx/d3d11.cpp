@@ -172,11 +172,11 @@ public:
         loggedUnsupported_ = false;
     }
 
-    void Draw(IDXGISwapChain* swap, const ColorInfo& color) override {
-        if (!Run(swap, color)) {
-            if (hdr::Converted(swap)) PassThrough(swap);   // never leave an HDR swap chain's picture empty
-            rt::NoteFrame(false, -1.0);
-        }
+    bool Draw(IDXGISwapChain* swap, const ColorInfo& color) override {
+        if (Run(swap, color)) return true;
+        if (hdr::Converted(swap)) PassThrough(swap);   // never leave an HDR swap chain's picture empty
+        rt::NoteFrame(false, -1.0);
+        return false;
     }
 
     void PassThrough(IDXGISwapChain* swap) override {

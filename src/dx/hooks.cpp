@@ -342,4 +342,12 @@ void WatchHooks() {
     }
 }
 
+std::string ChangedHooks() {
+    std::string out;
+    std::lock_guard<std::mutex> lock(gMutex);
+    for (const Hooked& h : gHooked)
+        if (h.on && std::memcmp(h.jump, h.target, kJump) != 0) out += (out.empty() ? "" : ", ") + std::string(h.name);
+    return out;
+}
+
 }  // namespace phosphor::dx

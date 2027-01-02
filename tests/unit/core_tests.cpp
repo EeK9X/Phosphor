@@ -2,6 +2,7 @@
 // profiles, old keys, clamping), shortcuts, anti-cheat detection, and where the filter draws the picture.
 #include "../../src/app/anticheat.h"
 #include "../../src/app/game_filter.h"
+#include "../../src/common/report.h"
 #include "../../src/common/sample.h"
 #include "../../src/common/library.h"
 #include "../../src/common/control.h"
@@ -29,6 +30,7 @@
 #include <random>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -339,6 +341,66 @@ TEST("shortcuts: Open settings is Ctrl+F5, a cleared one stays cleared, and what
     CHECK_EQ(back.toggle, h.toggle);
     CHECK_EQ(back.settings, h.settings);
     CHECK_EQ(back.reload, 0u);
+}
+
+TEST("shortcuts for the resolution's lines: Ctrl+= and Ctrl+-, unless another shortcut has those keys") {
+    UseIni("");
+    Hotkeys h = LoadHotkeys();
+    CHECK_EQ(HotkeyName(h.moreLines), std::string("Ctrl+="));
+    CHECK_EQ(HotkeyName(h.fewerLines), std::string("Ctrl+-"));
+    std::set<unsigned> all;
+    for (const auto& [key, value] : HotkeyValues(h)) CHECK(all.insert(ParseHotkey(value)).second);   // no two alike
+    UseIni("[hotkeys]\nmask=Ctrl+-\nmore_lines=none\n");
+    h = LoadHotkeys();
+    CHECK_EQ(h.moreLines, 0u);
+    CHECK_EQ(h.fewerLines, 0u);
+}
+
+TEST("a held shortcut: one line at once, more after 0.4 s, five at a time after 2 s, nothing after letting go") {
+    rt::KeyRepeat k;
+    int at[4] = {}, total = 0;
+    for (int ms = 0; ms < 3000; ms += 10) {   // 100 frames a second
+        total += k.Next(true, 7.0 + ms / 1000.0);
+        if (ms == 0) at[0] = total;
+        if (ms == 390) at[1] = total;
+        if (ms == 1000) at[2] = total;
+        if (ms == 1990) at[3] = total;
+    }
+    CHECK_EQ(at[0], 1);
+    CHECK_EQ(at[1], 1);
+    CHECK(at[2] >= 11 && at[2] <= 14);
+    CHECK(at[3] >= 27 && at[3] <= 34);
+    CHECK(total >= at[3] + 75 && total <= at[3] + 105);
+    rt::KeyRepeat slow;   // as far in a game at 15 frames a second
+    int far = 0;
+    for (int i = 0; i < 45; ++i) far += slow.Next(true, 7.0 + i / 15.0);
+    CHECK(std::abs(far - total) <= 10);
+    CHECK(slow.Next(true, 60.0) <= 20);   // a game that stood still for a while
+    CHECK_EQ(k.Next(false, 11.0), 0);
+    CHECK_EQ(k.Next(true, 11.01), 1);
+    CHECK_EQ(k.Next(true, 11.02), 0);
+}
+
+TEST("lines up and down: from any choice, within the limits, the width stays, 480i ends") {
+    Settings s;
+    s.sourceLines = 224; s.sourceWidth = 256;
+    StepLines(s, 1);
+    CHECK(ResolutionText(s, false) == L"256 \u00d7 225");
+    StepLines(s, -1);
+    CHECK_EQ(s.sourceLines, 224);
+    StepLines(s, 5000);
+    CHECK_EQ(s.sourceLines, kCustomLinesMax);
+    StepLines(s, -5000);
+    CHECK_EQ(s.sourceLines, kCustomLinesMin);
+    s.sourceLines = 1080;   // from phosphor.ini: more never means fewer
+    StepLines(s, 1);
+    CHECK_EQ(s.sourceLines, 1080);
+    StepLines(s, -1);
+    CHECK_EQ(s.sourceLines, 1079);
+    s.sourceLines = 480; s.interlaced = s.autoLines = true;
+    StepLines(s, -1);
+    CHECK(!s.interlaced && !s.autoLines && s.sourceLines == 479);
+    for (int n : {1, -1, 5, -5}) CHECK(EventSteps(LinesEvent(n)) == n && (LinesEvent(n) & 0xffff) == kEventLines);
 }
 
 TEST("shortcut names round-trip through ParseHotkey") {
@@ -1599,11 +1661,29 @@ TEST("480i: kept, sent to the game, reset with its page, and shown as 480p by th
     CHECK(!s.interlaced);
 }
 
+TEST("Auto resolution: kept, sent to the game, reset with its page, and only the lines in the Stable build") {
+    UseIni("[default]\nsource_lines=224\nauto_lines=1\n[old.exe]\nsource_lines=240\n");
+    Settings s = LoadSettings("game.exe");
+    CHECK(s.autoLines);
+    CHECK(FromLive(ToLive(s)).autoLines);
+    Settings same = s;
+    same.autoLines = false;
+    CHECK(!SamePageValues(s, same));
+    CHECK(linux_store::SaveProfile("saved.exe", s) && LoadSettings("saved.exe").autoLines);
+    CHECK(!LoadSettings("old.exe").autoLines);   // a look saved for a game before 0.57 doesn't take it over
+    CHECK(!FollowsLines(s, false));              // find_tests is an Experimental build too
+    CHECK(ResolutionText(s, false) == L"224p");
+    CopyPageValues(kPagePicture, Settings(), s);
+    CHECK(!s.autoLines);
+}
+
 TEST("Find: using the answer sets the lines, and Shape only for black bars it would miss") {
     Settings s;
     s.sourceWidth = 320;
     s.interlaced = true;
     s.aspect = 0;
+    CHECK_EQ(FoundSize({217, 0, false}), std::string("217 lines"));
+    CHECK_EQ(FoundSize({224, 0, false, 256}), std::string("256 \u00d7 224"));
     CHECK_EQ(FoundText(s, {217, 0, false}), std::string());
     CHECK(FoundText(s, {217, 360, false}).find("360 lines") != std::string::npos);
     CHECK(FoundText(s, {217, 0, true}).find("Shape changes to Auto") != std::string::npos);
@@ -1612,7 +1692,10 @@ TEST("Find: using the answer sets the lines, and Shape only for black bars it wo
     CHECK_EQ(s.sourceWidth, 0);
     CHECK(!s.interlaced);
     CHECK_EQ(s.aspect, 0);
-    UseFound(s, {240, 0, true});
+    s.autoLines = true;
+    UseFound(s, {240, 0, true, 256});
+    CHECK_EQ(s.sourceWidth, 256);
+    CHECK(!s.autoLines);
     CHECK_EQ(s.aspect, 3);
     s.aspect = 4;   // Stretch to 4:3 finds the bars too
     CHECK_EQ(FoundText(s, {240, 0, true}), std::string());
@@ -1972,11 +2055,84 @@ TEST("the game shown follows the program in front unless a game Phosphor is on r
     CHECK(!FollowForeground(1, 0));   // never a non-game
 }
 
+TEST("a report leaves out folder names and the owner's name") {
+    const std::vector<std::string> owner = {"Dana", "DANA-PC", "Dana Smith"};
+    const auto hide = [&](const char* t) { return HidePersonal(t, owner); };
+    CHECK_EQ(hide("Settings: C:\\People\\Dana Smith\\My Games\\Phosphor\\Data\\phosphor.ini"), std::string("Settings: phosphor.ini"));
+    CHECK_EQ(hide("load D:/Dana/a.b/game.exe failed (5)"), std::string("load game.exe failed (5)"));
+    CHECK_EQ(hide("folder \"C:\\People\\Dana Smith\" is full"), std::string("folder \"<folder>\" is full"));
+    CHECK_EQ(hide("C:\\People\\Dana Smith couldn't be opened"), std::string("<folder>"));   // no way to tell where the name ends
+    CHECK_EQ(hide("profiles=\\\\nas\\Dana\\Looks\nglow=0.5"), std::string("profiles=<folder>\nglow=0.5"));
+    CHECK_EQ(hide("C:\\Secret\\a.dll, E:\\Private\\b.dll"), std::string("a.dll, b.dll"));
+    CHECK_EQ(hide("file:///media/dana/Games/x.exe"), std::string("file://x.exe"));
+    CHECK_EQ(hide("/media/dana/.steam/Best Game/run.exe"), std::string("run.exe"));
+    CHECK_EQ(hide("DANA's save on dana-pc, Danaher stays"), std::string("<name>'s save on <name>, Danaher stays"));
+    CHECK_EQ(hide("0.18 ms per frame, 256 x 224, 4:3, and/or"), std::string("0.18 ms per frame, 256 x 224, 4:3, and/or"));
+    CHECK_EQ(hide("C:\\"), std::string("<folder>"));
+    CHECK_EQ(hide("Settings: D:\\Games;Old\\a=b\\Private\\phosphor.ini"), std::string("Settings: phosphor.ini"));
+    CHECK_EQ(hide("C:\\Secret\\a.dll;E:\\Private\\b.dll"), std::string("a.dll;b.dll"));
+    // Any path, wherever it stands: no folder is left.
+    unsigned seed = 7;
+    const auto next = [&](unsigned n) { seed = seed * 1103515245u + 12345u; return (seed >> 16) % n; };
+    const char* starts[] = {"C:\\", "z:/", "\\\\server\\", "/home/", "/run/media/"};
+    const char* files[] = {"game.exe", "phosphor.ini", "", "a b.dll"};
+    for (int i = 0; i < 500; ++i) {
+        std::string t = next(2) ? "x " : "[g.exe] ";
+        const char* start = starts[next(5)];
+        t += start;
+        for (unsigned k = 0; k <= next(4); ++k) t += std::string("Private") + (next(2) ? " Folder.old" : "") + (start[0] == '/' || start[1] == '/' ? "/" : "\\");
+        t += files[next(4)];
+        t += next(2) ? "\n" : ", then C:\\Private\\";
+        const std::string out = HidePersonal(t, {});
+        if (out.find("Private") != std::string::npos) std::printf("left in: %s\n", t.c_str());
+        CHECK(out.find("Private") == std::string::npos);
+    }
+}
+
+TEST("a long session's filter cost lines don't push out the rest of the log") {
+    std::string log = "[a.exe] No picture from this game yet.\n";
+    for (int i = 0; i < 2000; ++i) log += "[b.exe] Filter cost: 0.296 ms per frame on the GPU (average of 551 frames).\n";
+    log += "[c.exe] Filter cost: 1.000 ms per frame on the GPU (average of 60 frames).";
+    CHECK_EQ(OneCostLine(log), std::string("[a.exe] No picture from this game yet.\n"
+                                           "[b.exe] Filter cost: 0.296 ms per frame on the GPU (average of 551 frames).\n"
+                                           "[c.exe] Filter cost: 1.000 ms per frame on the GPU (average of 60 frames)."));
+    CHECK_EQ(OneCostLine(""), std::string());
+}
+
+TEST("a report has what a fix needs, and the end of the log") {
+    ReportInfo r;
+    r.made = "2026-12-31 02:20";
+    r.version = "0.56.0 Stable";
+    r.system = "Windows 11 (10.0.26100)";
+    r.cards = {"Test Card, driver 1.2.3.4"};
+    r.screens = {"2560 x 1440, 360 Hz, 100%, HDR off, main"};
+    r.games.push_back({"Best Game", "best.exe", false, "Filter off.", {"DirectX 12, 64-bit"}, "glow=0.5\r\nmask=1\r\n"});
+    r.games.push_back({"Other", "other.exe", true, "Starting", {}, ""});
+    r.defaults = IniSection("; note\r\n[app]\r\nprofiles=C:\\Me\r\n[Default]\r\nsource_lines=240\r\n[x.exe]\r\nglow=1\r\n", "default");
+    for (int i = 0; i < 20000; ++i) r.log += "[best.exe] line " + std::to_string(i) + "\r\n";
+    const std::string t = ReportText(r);
+    for (const char* want : {"Phosphor: 0.56.0 Stable\n", "Windows 11 (10.0.26100)\n", "Test Card, driver 1.2.3.4\n", "2560 x 1440",
+                             "Best Game (best.exe), closed\n  Games tab: Filter off.\n  DirectX 12, 64-bit\n  Settings:\n    glow=0.5\n    mask=1\n",
+                             "Other (other.exe), running\n", "  Settings: the default ones\n", "== Default settings ==\nsource_lines=240\n\n",
+                             "[best.exe] line 19999\n"}) {
+        if (t.find(want) == std::string::npos) std::printf("missing: %s\n", want);
+        CHECK(t.find(want) != std::string::npos);
+    }
+    CHECK(t.find("line 100\n") == std::string::npos);
+    CHECK(t.size() < kReportLogBytes + 4096);
+    CHECK_EQ(LogEnd("one\ntwo\nthree\n", 8), std::string("three\n"));   // whole lines only
+}
+
 TEST("the game card says when a game's picture isn't filtered") {
     // Until 0.52.0 the card said "Starting the filter" for good, or "Filter on." when nothing was drawn.
     CHECK(!NoPictureComes(false, 5000));
     CHECK(NoPictureComes(false, 15000));
     CHECK(!NoPictureComes(true, 60000));
+    // Until 0.54.0 it said "Filter on." for a game whose picture was seen once and never filtered.
+    CHECK(!NothingDrawn(true, 0, 4000));
+    CHECK(NothingDrawn(true, 0, 5000));
+    CHECK(!NothingDrawn(false, 0, 60000));
+    CHECK(!NothingDrawn(true, 1, 60000));
     uint32_t missed = 0, output = 0;
     for (int i = 0; i < 1000; ++i) output = OutputAfterFrame(output, false, false, missed);
     CHECK_EQ(output, 0u);                     // off: nothing to draw
@@ -2445,7 +2601,9 @@ struct FakeGame {
             do {
                 if (c == 'f') on = !on;
                 if (c == 'm') mask = 2;
+                if (c == 'o') mask = 3;
                 if (c == 'n') b->presetNext++;
+                if (c == 'l') b->lineSteps -= 23;
                 WriteStatus(&b->status, on, 0.2f, 240, 7, on, mask, 1);
                 if (write(from[1], &c, 1) != 1) _exit(1);
             } while (read(to[0], &c, 1) == 1);
@@ -2508,6 +2666,23 @@ TEST("linux window: a started game joins the list, its look is saved for it, and
     CHECK_EQ(e.Selected(), std::string("Game.exe"));
     CHECK_EQ(e.ActivePreset(), 0);
     CHECK(e.CanUndo());
+
+    // Ctrl+- held: so many lines fewer, saved for the running game, also while another one is shown
+    s = e.Look();
+    s.sourceLines = 240;
+    e.Change(s, false);
+    const int model = e.Look().model;
+    e.Select("");
+    game.Step('o');   // Ctrl+F11 while another one is shown: the mask stays
+    e.Poll();
+    game.Step('l');
+    CHECK(e.Poll());
+    CHECK_EQ(e.Selected(), std::string("Game.exe"));
+    CHECK_EQ(LoadSettings("game.exe").sourceLines, 217);
+    CHECK_EQ(LoadSettings("game.exe").mask, 3);
+    CHECK_EQ(linux_link::OpenControl()->settings.sourceLines, 217);
+    CHECK_EQ(e.Look().model, model);
+    CHECK(!e.Poll());
 
     game.Stop();
     CHECK(e.Poll());

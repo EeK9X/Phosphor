@@ -22,6 +22,7 @@ struct Settings {
                                  // Custom): "Tube and bezel" uses its tube. 0 = unknown
     int   sourceLines = 480;     // the game's original line count (240, 480, ...)
     bool  interlaced = false;    // 480i (0.45, Experimental): every other line each frame; needs 400 lines or more
+    bool  autoLines = false;     // Resolution: Auto (0.57, Experimental): the lines follow the game, sourceLines until they are found
     int   sourceWidth = 0;       // 0 = derive from the picture's aspect ratio
     int   aspect = 0;            // picture shape: 0 fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9,
                                  // 3 = auto: finds black bars around the picture (0.16), 4 = auto, shown as 4:3 (0.43)
@@ -115,13 +116,18 @@ struct ResolutionChoice {
     bool interlaced = false;   // 480i (Experimental build)
 };
 const ResolutionChoice* ResolutionChoices(bool video, int* count);
-int ResolutionIndex(const Settings& s, bool video);       // -1 when the values match no choice
+constexpr int kResolutionAuto = -2;
+int ResolutionIndex(const Settings& s, bool video);       // -1 when the values match no choice, or kResolutionAuto
 std::wstring ResolutionText(const Settings& s, bool video);   // the choice's label, else "<lines>p" or "<width> x <lines>"
 void ApplyResolution(Settings& s, bool video, int index);
+// Resolution: Auto. Only the Experimental build's filter follows a game, and only in games (not in videos).
+bool FollowsLines(const Settings& s, bool video);
 // "Custom", under the choices (0.52). The upper limits are the filter's signal texture (runtime.h).
 constexpr int kCustomLinesMin = 120, kCustomLinesMax = 768, kCustomWidthMin = 160, kCustomWidthMax = 1280;
 // What was typed: whole numbers, an empty width follows the picture's shape. Outside the limits: false, s unchanged.
 bool ApplyCustomResolution(Settings& s, const std::string& lines, const std::string& width);
+// The in-game shortcuts (0.56): so many lines more or fewer from any choice, within the limits. The width stays.
+void StepLines(Settings& s, int steps);
 
 // The CRT filter tab's pages (0.31, each has a "Reset page" link): copies the values one page shows from `from`.
 enum SettingsPage { kPagePicture = 0, kPageScreen, kPageSignal, kPageColor, kPageTube, kPageBezel, kSettingsPages };
@@ -173,7 +179,8 @@ bool VideoPlayersActive();
 // Reads [video] for a listed video player. Otherwise reads [default], then the game's profile (or, from Phosphor 0.6 and older, a [<exe>] section in phosphor.ini).
 Settings LoadSettings(const std::string& exeName);
 
-// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next, compare, settings = e.g. "Ctrl+F10",
+// In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next, compare, settings, more_lines,
+// fewer_lines = e.g. "Ctrl+F10",
 // or "none" for one the person cleared. A shortcut is packed as key code | modifiers << 16 (kModCtrl, kModAlt, kModShift); 0 = none.
 constexpr unsigned kModCtrl = 1, kModAlt = 2, kModShift = 4;
 struct Hotkeys {
@@ -185,6 +192,9 @@ struct Hotkeys {
     unsigned presetNext = 0x77 | (kModCtrl << 16);   // Ctrl+F8
     unsigned compare = 0x75 | (kModCtrl << 16);      // Ctrl+F6 (0.43): shows the game without the filter while held
     unsigned settings = 0x74 | (kModCtrl << 16);     // Ctrl+F5 (0.54): opens Phosphor over the game, or goes back to it
+    // 0.56: the resolution one line up or down, faster while held (the app applies it; it must be open)
+    unsigned moreLines = 0xBB | (kModCtrl << 16);    // Ctrl+=, the + key on every keyboard
+    unsigned fewerLines = 0xBD | (kModCtrl << 16);   // Ctrl+-
 };
 // A new shortcut's default never takes keys already given to another one: it stays unset then.
 Hotkeys LoadHotkeys();

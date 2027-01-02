@@ -34,6 +34,7 @@ https://github.com/EeK9X/Phosphor/blob/main/docs/GUIDE.md
 
 IN GAME (change them on the Options tab)
     Ctrl+F10   filter on/off
+    Ctrl+= and Ctrl+-   more or fewer lines, one at a time (hold to go faster; Phosphor must be open)
     Ctrl+F11   next mask: off, aperture grille, slot mask, dot (shadow) mask
     Ctrl+F9    reload settings and restart the filter (use it if the filter ever stops showing)
     Ctrl+F6    hold it to see the game without the filter
@@ -52,6 +53,7 @@ Presets\<name>.phosphor    your presets: next to Phosphor.exe (portable), or in
                            AppData\Roaming\Phosphor\Presets (standard)
 update.ini                 your update channel (only when Experimental is picked)
 phosphor.log               the filter's GPU cost every 10 seconds, and any problems
+Phosphor report.txt        the last report you saved (Save report on the Games tab)
 games.txt                  the games Phosphor is on for
 players.txt                the video players Phosphor is on for (Videos tab)
 screen_apps.txt            the browsers and apps for the screen copy (Videos tab)

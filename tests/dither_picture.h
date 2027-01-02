@@ -2,12 +2,18 @@
 // The dither blending test's picture (0.53): 256 dots by 224 or 240, as an old console draws them, stretched over the
 // window by the stand-in games' --dither LINES. A black checkerboard (dots 20..60, both ways), light columns (100..140, 20..90), a
 // checkerboard strip three dots wide (160..163, 20..60) and one-dot letters (20.., 120..127). They move one dot per frame.
+// LINES 217240: a game that draws 217 lines, then 240 from frame 100 on, six seconds in at the earliest (Auto, 0.57).
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <vector>
 
 template <typename Rect>   // rect(x, y, w, h, r, g, b), y from the top
 void DitherPicture(int width, int height, int lines, int frame, Rect rect) {
+    if (lines > 1000) {
+        static const auto start = std::chrono::steady_clock::now();
+        lines = frame < 100 || std::chrono::steady_clock::now() - start < std::chrono::seconds(6) ? lines / 1000 : lines % 1000;
+    }
     const int move = frame % 32;
     auto dot = [&](int x, int y, float r, float g, float b) {
         const int x0 = (x + move) * width / 256, x1 = (x + move + 1) * width / 256, y0 = y * height / lines, y1 = (y + 1) * height / lines;

@@ -8,7 +8,7 @@ adds a feature or fixes a bug adds or changes its line.
 - Always: a first start asks how to keep the settings and writes nothing outside the app folder unless you say so. `firstrun_uninstall_test`
 - Always: no text is cut off, on any tab or settings page, at 70, 100 and 150% text size on a 4K screen at 300%. `text_fit_test`
 - Boxes keep 8 pixels between them, dialog text and choices share a left edge, tooltips stay within 20 words and dialogs within 35. `text_fit_test`
-- Controls start in one column right after their names, a switch says On or Off beside it, and buttons in a row are equally wide. `text_fit_test`, `linux_window_test`
+- Controls start in one column right after their names, a switch has no On or Off beside it, and buttons in a row are equally wide. `text_fit_test`, `linux_window_test`
 - An open dialog has a clear border and dims the window behind it. `pc_monitor_test`, `linux_window_test`, `tests/windows/dialog_frame_test.ps1`
 - A setting that does nothing right now is hidden: mask, bezel, curve and tray settings show only when they apply. `soft_stripes_test`, `text_fit_test`, `linux_window_test`
 - If a settings copy keeps game profiles on another computer, they come back in Phosphor's own folder and Phosphor says so. `firstrun_uninstall_test`
@@ -32,8 +32,12 @@ adds a feature or fixes a bug adds or changes its line.
 - On real Windows, Phosphor finds and filters Direct3D 9 to 12 games, 32- and 64-bit, Direct3D 9 also in full screen. `games_test.ps1` (Windows CI)
 - A game that is still starting when its window comes up gets the filter without Alt+Tab: its picture not shown yet, its graphics API not loaded yet, or its DLLs changing. `games_list_test`, `games_test.ps1` (Windows CI)
 - Next to an overlay or frame tool that keeps writing its own code over the function that shows the picture, the filter stays on and the overlay keeps working. Direct3D 9 to 12 and OpenGL, 32- and 64-bit. `dx11_gl_test`, `dx12_test`, `dx9_32bit_test`, `games_test.ps1` and `dither_test.ps1` (Windows CI)
+- With Flatline's motion clarity window over the game, the filter is drawn once in what you see, whichever of the two was in the game first. Direct3D 9 to 12 and OpenGL, 32- and 64-bit. `flatline_window_test`, `flatline_test.ps1` (Windows CI)
 - A listed game in a very small window is filtered, and so is a second listed game while the first is still open. `games_test.ps1` (Windows CI)
 - A game that sets Vulkan up but draws with Direct3D is filtered after a few seconds; one that runs on DXVK is never filtered twice. `dx9_32bit_test`
+- While the filter hasn't shown in a game, the game card never says "Filter on": after 5 seconds it says so and points to Save report. `games_list_test`, `linux_window_test`
+- A Direct3D game that lost its graphics device isn't called filtered. `games_test.ps1` (Windows CI)
+- Save report writes one text file, also after the game has closed: versions, graphics card, screens, recent games, settings and the log, without folder, user or PC names. Nothing is sent. `games_list_test`, `linux_window_test`, unit tests
 - The game card says when no picture comes from a game, or when the filter can't draw in it. unit tests
 - If a game asks whether the screen can do HDR10 but doesn't use it, the filter stays on. `dx12_test`
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
@@ -50,7 +54,9 @@ adds a feature or fixes a bug adds or changes its line.
 - After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
 - While Ctrl+F6 is held in a game, it shows without the filter; after letting go, the filter is back and still on. `quit_test`
 - Ctrl+F5 in a filtered game brings Phosphor up on that game's settings, from the tray too; again goes back to the game. `in_game_test`
-- Find names the lines a game draws in Direct3D 9 to 12, OpenGL and Vulkan, or says it can't tell. "Use" saves them for that game. `find_test`, `in_game_test`, `linux_test`, `dither_test.ps1` (Windows CI), unit tests
+- Find names the lines a game draws, and its width when the picture's shape doesn't give it, in Direct3D 9 to 12, OpenGL and Vulkan, or says it can't tell. "Use" saves them for that game. `find_test`, `in_game_test`, `linux_test`, `dither_test.ps1` (Windows CI), unit tests
+- Auto (Experimental) goes to a game's new lines within a second or so when they change, in Direct3D 9 to 12, OpenGL and Vulkan. It stays put in fades, dark scenes and smoothed pictures, saves nothing it finds, and Ctrl+= or Ctrl+- ends it. `auto_lines_test`, `dither_test.ps1` (Windows CI), unit tests
+- Ctrl+= and Ctrl+- change the running game's lines one by one, faster while held, from 120 to 768, saved for that game. The game shows the number for two seconds, in Direct3D 9 to 12, OpenGL and Vulkan. `in_game_test`, `find_test`, `linux_test`, `dither_test.ps1` (Windows CI), unit tests
 - A cleared or changed shortcut takes effect in a running game at once. `in_game_test`
 - With Stretch to 4:3, a DOS-shaped picture between side bars shows 4:3 at the same height; widescreen and vertical games keep their shape. `auto_shape_test`, unit tests
 - With Dither blending on and the exact resolution, checkerboards and dotted columns turn flat with the same light, also while scrolling. Letters and pictures without dithering don't change by a single pixel. Direct3D 9 to 12, OpenGL and Vulkan. `dither_test`, `dither_test.ps1` (Windows CI), unit tests
@@ -78,6 +84,9 @@ adds a feature or fixes a bug adds or changes its line.
 - 480 lines stay sharp across a 32:9 screen, and a cable blurs no more there than at 16:9. `core_tests`
 - Using a preset applies everything in it, even if only the Black level differs from the current look. `presets_test`
 - The Pick over the game button on the CRT filter tab opens the panel over the game; Keep keeps the look, Undo puts the old one back. `preset_picker_test`
+- When that panel closes, the game is in front and Phosphor's window behind it, or back in the tray if it came from there. Keep saves the look for the game. `lists_and_panel_test`, `in_game_test`
+- Opening Phosphor while that panel is up closes the panel and keeps the pick; the two are never open together. `lists_and_panel_test`
+- A press on the button of an open list closes the list. `lists_and_panel_test`
 - One Undo brings back every page reset in a row, also after another CRT model was tried. `page_reset_test`
 - When a shortcut is pressed in a game, the app reads the new filter state at once, also over a still picture. `screen_test`, `quit_test`
 - A second game that comes up while Pick over the game or a dialog is open doesn't change what a pick, Undo or Reset is for. It is selected once the panel or dialog closes. `preset_picker_test`

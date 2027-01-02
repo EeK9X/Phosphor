@@ -29,14 +29,14 @@ int main(int argc, char** argv) {
                 if (!g.running || std::string(g.block.exe) != argv[2] || !s.pid) continue;
                 if (!asked) AskLines(c, s.pid, asked = s.pid);
                 if (s.findId != asked) continue;
-                std::printf("lines=%u finer=%u bars=%u\n", s.findLines, s.findFiner, s.findBars);
+                std::printf("lines=%u width=%u finer=%u bars=%u\n", s.findLines, s.findWidth, s.findFiner, s.findBars);
                 return 0;
             }
         return 1;
     }
     for (const auto& g : linux_link::Games()) {
         const auto& b = g.block;
-        std::printf("%s %s lines=%u filter=%u presets=%u/%u settings=%u %s\n", b.exe, g.running ? "running" : "ended", b.status.sourceLines,
-                    b.status.filterOn, b.presetPrev, b.presetNext, b.openSettings, b.antiCheat);
+        std::printf("%s %s lines=%u filter=%u presets=%u/%u settings=%u steps=%d %s\n", b.exe, g.running ? "running" : "ended", b.status.sourceLines,
+                    b.status.filterOn, b.presetPrev, b.presetNext, b.openSettings, b.lineSteps, b.antiCheat);
     }
 }

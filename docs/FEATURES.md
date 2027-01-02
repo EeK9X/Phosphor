@@ -19,7 +19,7 @@ real Windows PC can show. Add a row with every new feature.
 | Quit turns the filter off; games started before the app; Ctrl+F10 and hold to compare (Ctrl+F6) | quit_test | |
 | Linux settings window: games, CRT settings, presets, shortcuts, themes, text sizes, update check, uninstall | linux_window_test, Unit | GNOME, KDE and Steam Deck desktops, the file pickers |
 | CRT look: models, mask, scanlines, signal, color | Unit (golden model pictures in `tests/golden/`; soft stripes: light kept, never past white, grille only), truer_crt_test, model_preview_test, sm3check, soft_stripes_test | How it looks to the eye |
-| Find beside Resolution, Open settings (Ctrl+F5), clearing shortcuts | find_test, in_game_test, linux_test; on Windows dither_test.ps1 (Find in every API); Unit | Real games, games in exclusive fullscreen |
+| Find beside Resolution, Open settings (Ctrl+F5), more and fewer lines (Ctrl+=, Ctrl+-), clearing shortcuts | find_test, in_game_test, linux_test; on Windows dither_test.ps1 (Find and more lines in every API); Unit | Real games, games in exclusive fullscreen |
 | PC monitor model and Resolution list | pc_monitor_test, Unit | |
 | Tube and bezel: curve, bezel color, picture size | bezel_test (measured pixels), Unit | OLED black level |
 | Presets and the preset library | presets_test, preset_library_test, Unit | GitHub itself (the test uses a local stand-in) |
@@ -35,6 +35,7 @@ real Windows PC can show. Add a row with every new feature.
 | HDR output in Vulkan games (Experimental), 64 and 32-bit | vulkan_test, vkcube_test (Khronos' validation); on Windows dither_test.ps1 (measured colors) | An HDR screen, graphics card drivers, real games, other overlays |
 | HDR through a screen copy (Experimental): DirectX 9, 10 and OpenGL | screen_hdr_test (a test card), tests/windows/screen_hdr_test.ps1 (measured colors, nothing loaded into the game), Unit | An HDR screen, the lag on a real graphics card, G-SYNC and FreeSync, real games |
 | HDR games (Experimental): HDR10 and scRGB in DirectX 11 and 12 | hdr_game_test (stand-in games, patches of known brightness), tests/windows/hdr_game_test.ps1 (a game that turns HDR10 on itself), Unit | An HDR screen, real HDR games |
+| Auto resolution (Experimental) | auto_lines_test (stand-in games that change their lines, every API, the Resolution list); on Windows dither_test.ps1 (every API); Unit (fades, dark and smoothed pictures, blended rows) | Real games and emulators that change resolution |
 | 480i (Experimental) | interlace_test (measured fields, a stand-in game, the Resolution list), dx9_32bit_test (both shader versions agree), Unit | How it looks in motion on a real screen; Vulkan games |
 | Corner softness | dx9_32bit_test (both shader versions agree), Unit | |
 | DirectX 8 and older games, and DirectDraw, through the screen copy (Experimental) | old_games_test, tests/windows/old_games_test.ps1 (a stand-in game) | Real old games; games in real full screen or a low resolution |

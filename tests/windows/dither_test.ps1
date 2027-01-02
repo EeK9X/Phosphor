@@ -1,10 +1,10 @@
-# Dither blending (0.53), real composite, the 8 px mask (0.55), Find (0.54) and Vulkan's HDR output (0.55) on real Windows (GitHub's windows-2025 runner), with the drivers and shader
+# Dither blending (0.53), real composite, the 8 px mask (0.55), Find (0.54), the shortcut for more lines (0.56), Auto (0.57) and Vulkan's HDR output (0.55) on real Windows (GitHub's windows-2025 runner), with the drivers and shader
 # compilers Windows programs get. The stand-in games draw tests/dither_picture.h in each graphics API, with each effect off
 # and on; dither_check.exe measures the screen. dither_test.sh does the same under Wine, whose shader compiler accepts more.
 # OpenGL and Vulkan have no driver on GitHub's Windows machines, so they run on Mesa's software one, next to the game.
 #   dither_test.ps1 <folder with app\ (Phosphor), games\ (stand-in games), dither_check.exe, fakeapp.exe and, for OpenGL and Vulkan,
 #                    mesa\ (Mesa's x64\ and x86\) and loader\ (vulkan-1.dll and x86\vulkan-1.dll); hdr\: the Experimental
-#                    layer, phosphor_layer.dll and phosphor_layer32.dll>
+#                    layer, phosphor_layer.dll and phosphor_layer32.dll; old\: the Experimental Phosphor>
 param([string]$dir = 'screen')
 $ErrorActionPreference = 'Stop'
 $dir = (Resolve-Path $dir).Path
@@ -95,9 +95,27 @@ foreach ($c in $cases) {
     & $check wait $p.Id $c[3] 60
     $found = & "$dir\fakeapp.exe" 60 --find 1 $exe
     "$($c[0]): $found"
-    if ("$found" -ne 'found lines=217 finer=0 bars=0') { Fail "$($c[0]): Find reads the lines the game draws" }
+    if ("$found" -ne 'found lines=217 width=256 finer=0 bars=0') { Fail "$($c[0]): Find reads the lines the game draws" }
     if (!$p.HasExited) { $p.Kill() }
     $p.WaitForExit()
+    # The shortcut for more lines (0.56): one more than 240, and the game shows the number for two seconds.
+    $p = Run "$root\$($c[1])" "--frames 1000000 --hold-at 5 --dither 240 --status-out $($c[0])-lines.txt $($c[2])"
+    & $check wait $p.Id $c[3] 60
+    $more = & "$dir\fakeapp.exe" 60 --lines 1 $exe
+    # Direct3D 12 on the runner takes 0.3 s a frame and shows it a few frames later: look until the number is there.
+    foreach ($try in 1..8) {
+        & $check grab "$root\$($c[0])-lines.bmp"
+        $shown = & $check number "$root\$($c[0])-lines.bmp"
+        if ("$shown" -ne 'none') { break }
+        Start-Sleep -Milliseconds 200
+    }
+    Start-Sleep 4
+    & $check grab "$root\$($c[0])-lines-after.bmp"
+    if (!$p.HasExited) { $p.Kill() }
+    $p.WaitForExit()
+    $after = & $check number "$root\$($c[0])-lines-after.bmp"
+    "$($c[0]): $more, shown $shown, later $after"
+    if ("$more" -notmatch '^lines=(\d+) steps=\d+$' -or $Matches[1] -ne "$shown" -or [int]$Matches[1] -le 240 -or "$after" -ne 'none') { Fail "$($c[0]): the shortcut for more lines" }
     & $check differs "$root\$($c[0])-cable.bmp" "$root\$($c[0])-composite.bmp"
     if ($LASTEXITCODE) { Fail "$($c[0]): real composite" }
     & $check mask8 "$root\$($c[0])-mask8.bmp"
@@ -127,6 +145,26 @@ foreach ($c in @('vulkan', 'vk'), @('vulkan-32bit', 'vk32')) {
     }
 }
 Remove-Item Env:PHOSPHOR_TEST_HDR_DISPLAY
+# Resolution: Auto (0.57), in the Experimental build: games that go from 217 to 240 lines while they run, set to 200.
+foreach ($p in @('x64', ''), @('x86', '32')) {
+    Copy-Item "$dir\old\phosphor_dx$($p[1]).dll" "$root\$($p[0])\phosphor_dx.dll" -Force
+    Copy-Item "$dir\old\phosphor_dx$($p[1]).dll" "$root\$($p[0])\gl\phosphor_dx.dll" -Force
+}
+Settings 0 0 0 "source_lines = 200`nauto_lines = 1`n"
+foreach ($c in $cases | Where-Object { $_[0] -notlike '*overlay*' }) {
+    $before = @(Get-Content "$root\phosphor.log" -ErrorAction SilentlyContinue).Count
+    $p = Run "$root\$($c[1])" "--frames 1000000 --dither 217240 --status-out $($c[0])-auto.txt $($c[2])"
+    foreach ($try in 1..90) {
+        Start-Sleep 1
+        $seen = (@(Get-Content "$root\phosphor.log" -ErrorAction SilentlyContinue | Select-Object -Skip $before) |
+            Select-String 'Resolution: Auto, (\d+) lines' | ForEach-Object { $_.Matches[0].Groups[1].Value }) -join ' '
+        if ($seen -match '240$') { break }
+    }
+    if (!$p.HasExited) { $p.Kill() }
+    $p.WaitForExit()
+    "$($c[0]): Auto went to $seen"
+    if ($seen -ne '217 240') { Fail "$($c[0]): Auto follows the game's lines" }
+}
 $log = Get-Content "$root\phosphor.log" -ErrorAction SilentlyContinue
 $log | Select-Object -Last 60
 if (!($log -match 'Direct3D 9 back buffer') -or $log -match 'needs a simpler|pass fits|refused a') { Fail "Direct3D 9: Windows' compiler and driver take every pass as it is" }

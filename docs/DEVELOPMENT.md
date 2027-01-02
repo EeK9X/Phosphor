@@ -193,11 +193,21 @@ format, its validation and canonical form are described in [`src/common/preset.h
   any size the signal texture holds. Picking the PC monitor model for a game on a
   TV count moves it to VGA and pixel art, and a TV model moves a game on a PC mode back to 240p, in the same undoable step.
 - Find (0.54): the app writes a question into the control block (`AskLines`), `PollFind` in `src/layer/runtime.cpp` takes
-  24 of the black-bar probes with moving columns, and `src/layer/line_finder.cpp` looks for the line count whose row
-  steps repeat most evenly. The answer goes into the status block. It says 0 lines rather than guess.
+  24 of the black-bar probes with moving columns and rows, and `src/layer/line_finder.cpp` lays every line count over them
+  as a grid: the smallest one that holds nearly all changes in the picture wins (0.57). It says 0 lines rather than guess.
+  The width comes the same way, and is given only when the picture's shape makes it another one. Don't round a line's first
+  row one way only: graphics cards take the nearest row, other games round up or down.
+- Auto (0.57, Experimental, `auto_lines`): `LineTracker` gets the same probes all the time. It keeps its grid while the
+  picture fits it, and takes another after 3 looks in a row agree (8 for half or a third of the lines, which always fit too).
+  `MakeParams` puts the filter's lines on that grid, and the status block tells the app the lines. `source_lines` stays what
+  the person set. A new size of the window starts over.
 - Open settings (0.54): the game first lets Phosphor take the foreground (`AllowSetForegroundWindow`), as only the
   program in front may, then posts `kEventSettings`. On Linux it raises a counter in the game's file. A cleared shortcut
   is `none` in `phosphor.ini`; 0 in the control block.
+- More and fewer lines (0.56): the game counts the steps (`KeyRepeat`) and posts them with `kEventLines`; the app changes and
+  saves the lines, as with the preset shortcuts, so two presses in a row never overwrite each other. The number comes from
+  `crt.frag` (`src/shaders/digits.h`), in full screen too; Direct3D 9 clears the same rectangles in black and white, because its shader
+  has no room for it.
 - The CRT model card's sample picture (0.18, `src/common/sample.cpp`) is drawn on the CPU with the same math as
   `signal.frag` and `crt.frag` (no curve, misconvergence or bezel), at the screen's real pixels per game line. Each
   look is drawn once (about 10 ms) and kept, at most 8, so painting only copies pixels; they are freed when the window
@@ -328,7 +338,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/screen_hdr_test.sh`, `tests/windows/screen_hdr_test.ps1` | HDR through the screen copy (Experimental build) with Direct3D 9, 10 and OpenGL stand-in games: under Wine it starts, filters a test card and ends with the game, with nothing loaded into the game; on Windows the colors are measured against the same filter inside the game |
 | `tests/screen_test.sh` | Screen copy under Wine (test card in place of the screen copy): the filter starts for a listed full-screen app, draws scanlines, keeps the picture in place over time, steps aside while the picture is black and comes back, and leaves windowed and unlisted apps alone |
 | `tests/windows/games_test.ps1` | The whole app on a real Windows runner with Direct3D 9 to 12 stand-in games: Microsoft's compiler takes every shader variant, and each listed game gets the filter (32- and 64-bit, 9Ex, full screen, a very small window, a second game while the first is open) |
-| `tests/windows/dither_test.ps1` | Dither blending, Find and HDR in Vulkan on a real Windows runner in Direct3D 9 to 12, OpenGL and Vulkan, 64- and 32-bit, measured on the screen; `get_drivers.ps1` fetches the software driver OpenGL and Vulkan need there |
+| `tests/windows/dither_test.ps1` | Dither blending, Find, Auto resolution and HDR in Vulkan on a real Windows runner in Direct3D 9 to 12, OpenGL and Vulkan, 64- and 32-bit, measured on the screen; `get_drivers.ps1` fetches the software driver OpenGL and Vulkan need there |
 | `tests/windows/screen_test.ps1` | Screen copy on a real Windows runner with a stand-in app (job "Screen copy on Windows", full set or `windows_only`): the overlay shows over a full-screen app, has scanlines, lets clicks through, is left out of screenshots, and goes away when the app closes |
 | `tests/system_dll_test.sh`, `tests/windows/system_dll_test.ps1` | Phosphor.exe and phosphor_screen.exe start with junk files named like Windows' DLLs next to them, under Wine and on real Windows; a program linked the usual way doesn't |
 | `tests/windows/browser_test.ps1` | Screen copy with a real VP9 video (`video.html`) in full-screen Edge and Firefox on the Windows runner, mouse still: the filter keeps drawing, the video keeps playing and the page stays visible under the overlay, the picture holds still (the video's frame at the same place in every saved picture), scanlines, clicks through, steps aside on a black picture and comes back, no new frames on a still page, hides behind another window and when the browser closes |
@@ -340,9 +350,10 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
 | `tests/dither_test.sh` | Dither blending in Direct3D 9 to 12 and OpenGL: checkerboard, columns and a narrow strip turn flat with the same light, still and scrolled, letters and a plain picture stay identical; UI at 300%: the switch and the SNES's exact size |
+| `tests/auto_lines_test.sh` | Auto resolution (Experimental build): games that go from 217 to 240 lines, in every graphics API, 64- and 32-bit; Stable ignores it. At 300%: picking it, nothing found is saved, Ctrl+= goes on from it |
 | `tests/interlace_test.sh` | 480i (Experimental build): brightness and line places of both fields, moving lines in a stand-in game, still ones at 480p and in Stable, the Resolution list |
-| `tests/find_test.sh` | Find in Direct3D 9 to 12 and OpenGL: stand-in games that draw 217 lines |
-| `tests/in_game_test.sh` | UI at 300% with a running game: Open settings and back, Find and using its answer, clearing and changing shortcuts |
+| `tests/find_test.sh` | Find in Direct3D 9 to 12 and OpenGL: stand-in games that draw 217 lines. Ctrl+= in each: one line more, with the number in the picture |
+| `tests/in_game_test.sh` | UI at 300% with a running game: Open settings and back, Find and using both sizes of its answer, more and fewer lines, clearing and changing shortcuts |
 | `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type, Custom with its limits |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
 | `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve, a smooth reflection |

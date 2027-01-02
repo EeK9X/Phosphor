@@ -68,7 +68,7 @@ LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/line_fin
 LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
-    src/app/update.cpp src/common/settings.cpp src/common/edit.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp"
+    src/app/pc_info.cpp src/app/update.cpp src/common/settings.cpp src/common/edit.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp src/common/report.cpp"
 # Windows looks for a program's DLLs in the program's own folder first, except for the KnownDLLs, and does so before any
 # of its code runs. The others (delay_*) load on first use instead, after UseSystemDllsOnly() (src/common/system_dll.h).
 APP_LIBS="-L$GEN/delay -lgdiplus -lgdi32 -ldelay_dxgi -ldelay_dwmapi -lcomdlg32 -ldelay_version -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -ldelay_winhttp -lcrypt32 -ldelay_bcrypt"
@@ -171,6 +171,10 @@ build_windows() {
         $C $CXXFLAGS tests/glgame.cpp -o "$o/glgame.exe" $LDFLAGS -lopengl32 -lgdi32
         $C $CXXFLAGS tests/vkgame.cpp -o "$o/vkgame.exe" $LDFLAGS
         $C $CXXFLAGS tests/dx9game.cpp -o "$o/dx9game.exe" $LDFLAGS -ld3d9
+        # Stands in for Flatline in these games (flatline_window_test.sh)
+        mkdir -p "$o/test"
+        local flatline=FlatlinePacer; [ $arch = i686 ] && flatline=FlatlinePacer32
+        $C $CXXFLAGS -shared -Ithird_party/minhook/include tests/flatline_standin.cpp "$o"/{buffer,hook,trampoline,hde}*.o -o "$o/test/$flatline.dll" $LDFLAGS -ld3d11 -ldxgi -ldxguid
     done
     # The same games, loading their graphics API on first use instead of at the start (--slow-start vulkan)
     mkdir -p "$out/late"
@@ -184,7 +188,7 @@ build_windows() {
 
 # The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
 # Empty: no Experimental build is made or published.
-EXP_FEATURES="the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR, and HDR output for Vulkan, DirectX 9, DirectX 10 and OpenGL games (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution)."
+EXP_FEATURES="the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR, and HDR output for Vulkan, DirectX 9, DirectX 10 and OpenGL games (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution); Auto resolution, which follows games that change their number of lines (CRT filter, Picture page, Resolution)."
 
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),

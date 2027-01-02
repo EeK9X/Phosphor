@@ -2,12 +2,14 @@
 //   fakegame.exe            a window that loads vulkan-1.dll (a Vulkan game without the layer)
 //   fakegame.exe --dll NAME a window that loads NAME instead (for example d3d8.dll: an old DirectX game)
 //   fakegame.exe --layer    also behaves like the layer: status block, messages to the app, reads the control block
-//                           (F10: like Ctrl+F10; F7 / F8: like the previous / next preset shortcuts)
+//                           (F10: like Ctrl+F10; F7 / F8: like the previous / next preset shortcuts;
+//                           F9: like Ctrl+=)
 //   fakegame.exe --core A --core2 B   like RetroArch (0.38): also loads core DLL A, titles the window "RetroArch A 1.0",
 //                           and F6 swaps to core B (unloads one, loads the other, retitles), as loading other content does
 //   fakegame.exe --layer --hdr   says its HDR output is waiting while Phosphor's HDR switch is on, so Phosphor turns
 //                           Windows HDR on (0.44)
 //   fakegame.exe --layer --cant-draw   says its filter never draws
+//   fakegame.exe --layer --one-picture   shows one picture the filter isn't on, then nothing Phosphor sees
 //   fakegame.exe --layer --before-update   a game still open from before an update, with 0.44's filter in it: keeps that
 //                           version's control block alive and logs "old block changed" if the app writes to it
 // With --layer it appends every settings change it receives to fakegame.log next to itself.
@@ -26,6 +28,7 @@ namespace {
 bool g_layer = false;
 bool g_hdr = false;     // --hdr
 bool g_cantDraw = false;
+bool g_onePicture = false;
 bool g_hdrOn = true;    // the HDR switch in the settings Phosphor sent last
 phosphor::StatusBlock* g_status = nullptr;
 phosphor::ControlBlock* g_control = nullptr;
@@ -96,7 +99,7 @@ void Frame() {
             g_mask = s.mask;
         }
     }
-    phosphor::WriteStatus(g_status, g_on, g_on ? 0.42f : -1.0f, 480, g_frames, g_on, g_mask, g_cantDraw ? phosphor::kOutputCantDraw : 1,
+    phosphor::WriteStatus(g_status, g_on, g_on ? 0.42f : -1.0f, 480, g_frames, g_on, g_mask, g_cantDraw ? phosphor::kOutputCantDraw : g_onePicture ? 0 : 1,
                           g_hdr && g_hdrOn ? phosphor::kHdrWaiting : phosphor::kHdrOff);
 }
 
@@ -120,6 +123,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         Notify(w == VK_F8 ? phosphor::kEventPresetNext : phosphor::kEventPresetPrev);
         return 0;
     }
+    if (m == WM_KEYDOWN && w == VK_F9) {   // like Ctrl+=: one line more (0.56)
+        Notify(phosphor::LinesEvent(1));
+        return 0;
+    }
     if (m == WM_DESTROY) {
         PostQuitMessage(0);
         return 0;
@@ -133,6 +140,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmd, int) {
     g_layer = wcsstr(cmd, L"--layer") != nullptr;
     g_hdr = wcsstr(cmd, L"--hdr") != nullptr;
     g_cantDraw = wcsstr(cmd, L"--cant-draw") != nullptr;
+    g_onePicture = wcsstr(cmd, L"--one-picture") != nullptr;
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     char selfA[MAX_PATH];
@@ -167,8 +175,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmd, int) {
         } else {
             Notify(phosphor::kEventStarted);
         }
-        SetTimer(w, 1, 16, nullptr);     // frames
-        SetTimer(w, 2, 1000, nullptr);   // once-a-second tick, like the layer
+        if (g_onePicture) {
+            Frame();
+        } else {
+            SetTimer(w, 1, 16, nullptr);     // frames
+            SetTimer(w, 2, 1000, nullptr);   // once-a-second tick, like the layer
+        }
         Log("started with layer");
     }
     MSG m;

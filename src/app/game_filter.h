@@ -63,6 +63,9 @@ bool FollowForeground(int shownScore, int newScore);
 
 // The filter is in a game but no picture has come by, for the game card. The first seconds are normal: games start slowly.
 constexpr uint64_t kNoPictureMs = 15000;
+// The filter is on in the game and hasn't drawn once: normal for a moment, then the card says so (0.56).
+constexpr uint64_t kNotDrawnMs = 5000;
+inline bool NothingDrawn(bool filterOn, uint32_t output, uint64_t msSinceSeen) { return filterOn && output == 0 && msSinceSeen >= kNotDrawnMs; }
 inline bool NoPictureComes(bool statusSeen, uint64_t msSinceLoaded) { return !statusSeen && msSinceLoaded >= kNoPictureMs; }
 
 

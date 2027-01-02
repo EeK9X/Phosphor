@@ -5,6 +5,14 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.57.0
+- New: Ctrl+= and Ctrl+- raise and lower the resolution line by line while you play. Hold them to go faster. The game shows the number, and you can change the keys in Options.
+- New: "Save report" on the Games tab. If a game isn't filtered, it saves a text file and opens its folder. Phosphor sends nothing; you send it. The tab also stops saying "Filter on" when nothing has been drawn for 5 seconds.
+- Fixed: with Flatline's motion clarity on, a game could look darker and blurrier in front than in the background. Phosphor filtered the picture twice if you opened it after the game.
+- Pick over the game: Keep saves the look for that game, and Keep and Undo take you back to it. Opening Phosphor closes the panel, so two windows no longer get stuck. Clicking an open list now closes it.
+- Find names the width too, such as 256 × 224, when the picture's shape doesn't already give it. It no longer names a wrong number on a black screen with a few lines of text.
+- Experimental: Auto, first in the Resolution list on the Picture page, follows a game that changes its number of lines. Ctrl+= and Ctrl+- turn it off.
+
 ## 0.55.1
 - Fixed: a game that was still starting up when it came to the front could go without the filter until you pressed Alt+Tab. Phosphor now keeps checking while the game stays in front.
 

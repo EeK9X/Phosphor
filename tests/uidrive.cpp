@@ -19,7 +19,7 @@
 //   uidrive.exe - pick <n>                      waits for a popup menu and picks its n-th item (from 0) with the keyboard, or "last"
 //   uidrive.exe - menukeys <vk>...              sends keys (decimal virtual-key codes) to the open popup menu on top
 //   uidrive.exe - key <class> <vk>              sends a key press to the first window of a class (a test game)
-//   uidrive.exe - ctrl <vk>                     holds Ctrl and a key for a second, for whatever window has the keyboard
+//   uidrive.exe - ctrl <vk> [ms]                holds Ctrl and a key for a second, or that long, for whatever window has the keyboard
 //   uidrive.exe - focus <class>                 brings the first window of a class to the front, as a click on it does
 //   uidrive.exe - front                         prints the class of the window in front
 //   uidrive.exe - close                         closes the main window, as its X does
@@ -251,7 +251,7 @@ int wmain(int argc, wchar_t** argv) {
         const BYTE vk = (BYTE)_wtoi(argv[3]);
         keybd_event(VK_CONTROL, 0, 0, 0);
         keybd_event(vk, 0, 0, 0);
-        Sleep(1000);   // a game looks once per frame
+        Sleep(argc > 4 ? _wtoi(argv[4]) : 1000);   // a game looks once per frame
         keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
         keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0);
         return 0;
@@ -307,6 +307,31 @@ int wmain(int argc, wchar_t** argv) {
         PostMessageW(main, WM_MOUSEMOVE, 0, at);
         PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, at);
         PostMessageW(main, WM_LBUTTONUP, 0, at);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"mouseclick" && argc > 4) {   // as click, with the mouse itself: an open menu sees it first
+        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
+        POINT pt{At(argv[3]), At(argv[4])};
+        if (!main || !ClientToScreen(main, &pt) || !SetCursorPos(pt.x, pt.y)) return 2;
+        Sleep(100);
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+        Sleep(60);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"menushown") {   // whether a popup menu is open right now; leaves it alone
+        const HWND m = FindWindowW(L"#32768", nullptr);
+        std::wprintf(m && IsWindowVisible(m) ? L"menu open\n" : L"no menu\n");
+        return 0;
+    }
+    if (std::wstring(argv[2]) == L"windows") {   // the windows of Phosphor and the stand-in game, front to back
+        for (HWND w = GetTopWindow(nullptr); w; w = GetWindow(w, GW_HWNDNEXT)) {
+            wchar_t name[64] = {};
+            GetClassNameW(w, name, 64);
+            if (IsWindowVisible(w) && (wcsncmp(name, L"Phosphor", 8) == 0 || std::wcscmp(name, L"FakeGame") == 0))
+                std::wprintf(L"%ls%ls ", name, IsWindowEnabled(w) ? L"" : L"(disabled)");
+        }
+        std::wprintf(L"\n");
         return 0;
     }
     if (std::wstring(argv[2]) == L"doubleclick" && argc > 4) {

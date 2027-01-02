@@ -1,7 +1,9 @@
 // Stands in for Phosphor.exe in tests/quit_test.sh: opens the control block and a window like the app does,
 // then quits cleanly (clears guiWindow) or, with --crash, ends without clearing it.
 //   fakeapp.exe <seconds open> [--crash] [--ctrl-f10 <s>] [--ctrl-f5 <s>] [--hold-ctrl-f6 <s>] [--switch-on <s> <exe>]
-//                              [--find <s> <process name>]
+//                              [--find <s> <process name>] [--lines <s> <process name>]
+// --lines holds the shortcut for more lines (Ctrl+=) until that game says so, sends it that many lines more, as the app does,
+// and quits once the game draws them: "lines=241 steps=1". The game shows the number for two seconds.
 // --find asks that game how many lines it draws, as "Find" does, and quits once it answers: "found lines=217 finer=0 bars=0".
 // --hold-ctrl-f6 holds the compare shortcut from s seconds on, for 8 seconds.
 // --ctrl-f10 presses the filter's on/off shortcut after s seconds (the game must have the focus); --switch-on sends the
@@ -43,6 +45,11 @@ static void SwitchOn(phosphor::ControlBlock* c, const wchar_t* exe) {
     __atomic_fetch_add(&c->generation, 1, __ATOMIC_ACQ_REL);
 }
 
+static void Ctrl(BYTE key, bool down) {
+    keybd_event(down ? VK_CONTROL : key, 0, down ? 0 : KEYEVENTF_KEYUP, 0);
+    keybd_event(down ? key : VK_CONTROL, 0, down ? 0 : KEYEVENTF_KEYUP, 0);
+}
+
 static bool ReadGame(DWORD pid, phosphor::StatusBlock& out) {
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
@@ -73,8 +80,9 @@ static DWORD PidOf(const wchar_t* exe) {
 int wmain(int argc, wchar_t** argv) {
     const int seconds = argc > 1 ? _wtoi(argv[1]) : 5;
     bool crash = false;
-    DWORD keyAt = 0, openAt = 0, holdAt = 0, onAt = 0, findAt = 0;   // seconds, 0: never
-    const wchar_t *onExe = L"", *findExe = L"";
+    DWORD keyAt = 0, openAt = 0, holdAt = 0, onAt = 0, findAt = 0, linesAt = 0;   // seconds, 0: never
+    const wchar_t *onExe = L"", *findExe = L"", *linesExe = L"";
+    int steps = 0, lines = 0;
     DWORD findPid = 0;
     bool found = false;
     for (int a = 2; a < argc; ++a) {
@@ -82,6 +90,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (wcscmp(argv[a], L"--ctrl-f10") == 0 && a + 1 < argc) keyAt = _wtoi(argv[++a]);
         else if (wcscmp(argv[a], L"--ctrl-f5") == 0 && a + 1 < argc) openAt = _wtoi(argv[++a]);
         else if (wcscmp(argv[a], L"--find") == 0 && a + 2 < argc) findAt = _wtoi(argv[++a]), findExe = argv[++a];
+        else if (wcscmp(argv[a], L"--lines") == 0 && a + 2 < argc) linesAt = _wtoi(argv[++a]), linesExe = argv[++a];
         else if (wcscmp(argv[a], L"--hold-ctrl-f6") == 0 && a + 1 < argc) holdAt = _wtoi(argv[++a]);
         else if (wcscmp(argv[a], L"--switch-on") == 0 && a + 2 < argc) onAt = _wtoi(argv[++a]), onExe = argv[++a];
     }
@@ -107,8 +116,19 @@ int wmain(int argc, wchar_t** argv) {
             if (m.message == phosphor::kMsgGameEvent && m.lParam == phosphor::kEventSettings) std::puts("settings"), std::fflush(stdout);
             phosphor::StatusBlock s;
             if (m.message == phosphor::kMsgGameEvent && m.lParam == phosphor::kEventFound && m.wParam == findPid && ReadGame(findPid, s)) {
-                std::printf("found lines=%u finer=%u bars=%u\n", s.findLines, s.findFiner, s.findBars);
+                std::printf("found lines=%u width=%u finer=%u bars=%u\n", s.findLines, s.findWidth, s.findFiner, s.findBars);
                 found = s.findId == findPid;
+            }
+            if (m.message == phosphor::kMsgGameEvent && ((int)m.lParam & 0xffff) == phosphor::kEventLines && m.wParam == PidOf(linesExe) && ReadGame((DWORD)m.wParam, s)) {
+                if (!lines) lines = (int)s.sourceLines;
+                Ctrl(VK_OEM_PLUS, false);
+                findPid = (DWORD)m.wParam;
+                steps += phosphor::EventSteps((int)m.lParam);
+                phosphor::Settings look;
+                look.sourceLines = lines += phosphor::EventSteps((int)m.lParam);
+                char exe[128] = {};
+                for (int i = 0; linesExe[i] && i < 127; ++i) exe[i] = (char)towlower(linesExe[i]);
+                phosphor::WriteControl(c, exe, look, phosphor::Hotkeys(), false);
             }
             DispatchMessageW(&m);
         }
@@ -120,6 +140,14 @@ int wmain(int argc, wchar_t** argv) {
         if (findAt && GetTickCount() - start >= findAt * 1000 && (findPid = PidOf(findExe)) != 0) {
             findAt = 0;
             phosphor::AskLines(c, findPid, findPid);   // any number does, once per game
+        }
+        if (linesAt && GetTickCount() - start >= linesAt * 1000) linesAt = 0, Ctrl(VK_OEM_PLUS, true);
+        phosphor::StatusBlock drawn;
+        if (steps && ReadGame(findPid, drawn) && (int)drawn.sourceLines == lines) {
+            std::printf("lines=%d steps=%d\n", lines, steps);
+            found = true;
+            std::fflush(stdout);
+            Sleep(500);   // the screen shows a frame a few frames after the game has drawn it
         }
         if (holdAt && GetTickCount() - start >= holdAt * 1000) holdAt = 0, HoldCtrl(VK_F6, 8000);
         if (onAt && GetTickCount() - start >= onAt * 1000) onAt = 0, SwitchOn(c, onExe);

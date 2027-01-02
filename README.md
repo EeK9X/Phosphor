@@ -41,8 +41,8 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
 - Optional filter for full-screen video in browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player). Video
   with copy protection, such as Netflix, stays unfiltered.
-- Find: counts the lines a running game draws, so you know which resolution to pick.
-- Hotkeys in game: Ctrl+F5 opens the settings over the game. Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it. All of them can be changed.
+- Find: reads the number of lines a running game draws, and the width when needed, and sets the resolution for you.
+- Hotkeys in game: Ctrl+F5 opens the settings over the game. Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it. Ctrl+= and Ctrl+- change the resolution line by line. All of them can be changed.
 - Stretch to 4:3, for emulators that draw DOS and console games with square pixels.
 
 The [guide](docs/GUIDE.md) explains every tab.
@@ -56,7 +56,7 @@ The [guide](docs/GUIDE.md) explains every tab.
   The Experimental build can also filter DirectDraw and DirectX 8 and older games by copying the screen, without a
   wrapper.
 - SDR games. Games running in their own HDR mode are left unfiltered. The Experimental build can filter them in
-  DirectX 11 and 12, and has HDR output for Vulkan, DirectX 9, DirectX 10 and OpenGL games. It also has 480i for PS2-era games, with the line shimmer of an older TV.
+  DirectX 11 and 12, and has HDR output for Vulkan, DirectX 9, DirectX 10 and OpenGL games. It also has 480i for PS2-era games, with the line shimmer of an older TV, and Auto resolution for games that change their number of lines.
 
 Phosphor refuses games with anti-cheat. Don't use it with online multiplayer games.
 
@@ -115,7 +115,7 @@ IP address. Once you have added presets from the library, it looks for new ones 
 list. Nothing is added or installed by itself. Turn all of this off with **Check at startup** on the About tab.
 
 The About tab also has the Experimental channel, for features that are still being tested. Right now those are the
-filter for DirectX 8 and older games, for games in their own HDR, and 480i. All are off until you turn them on.
+filter for DirectX 8 and older games, for games in their own HDR, 480i and Auto resolution. All are off until you turn them on.
 
 ## Uninstall
 

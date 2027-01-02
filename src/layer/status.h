@@ -41,6 +41,8 @@ struct StatusBlock {
     uint32_t findLines;     // 0 = can't tell
     uint32_t findFiner;     // parts of the picture have about this many lines, 0 = none seen
     uint32_t findBars;      // 1 = black bars above and below, the lines are the picture's between them
+    // version 7 (0.57)
+    uint32_t findWidth;     // dots across, 0 = the picture's shape gives them, or can't tell
 };
 
 // The filter is on and has let many frames in a row through without ever drawing. The first seconds are normal: the
@@ -73,6 +75,6 @@ void WriteStatus(StatusBlock* s, bool enabled, float gpuMs, int sourceLines, uin
                  uint32_t output, uint32_t hdr = kHdrOff);
 // Only what the shortcuts change, before the app is told to look.
 void WriteSwitches(StatusBlock* s, bool filterOn, int mask);
-void WriteFound(StatusBlock* s, uint32_t id, int lines, int finer, bool bars);
+void WriteFound(StatusBlock* s, uint32_t id, int lines, int finer, bool bars, int width = 0);
 
 }  // namespace phosphor

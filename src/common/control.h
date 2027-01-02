@@ -19,7 +19,7 @@
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 16;
+constexpr uint32_t kControlVersion = 18;
 inline std::wstring ControlName() { return L"Local\\PhosphorControl-" + std::to_wstring(kControlVersion); }
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 // App -> phosphor_screen.exe's window: wParam = the old game to filter through the screen copy, 0 for none (0.43).
@@ -27,7 +27,10 @@ constexpr unsigned kMsgScreenGame = 0x8000 + 0x51;
 
 // kEventPresetPrev / kEventPresetNext (0.37): the in-game preset shortcuts; the app applies the preset.
 // kEventSettings (0.54): the shortcut that opens the app over the game. kEventFound: the answer to findId is in the status block.
-enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventPresetPrev = 5, kEventPresetNext = 6, kEventSettings = 7, kEventFound = 8 };
+enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventPresetPrev = 5, kEventPresetNext = 6, kEventSettings = 7, kEventFound = 8, kEventLines = 9 };
+// kEventLines (0.56): the shortcuts for more or fewer lines; how many goes with it, above the event's number.
+inline int LinesEvent(int steps) { return kEventLines | (int)((unsigned)steps << 16); }
+inline int EventSteps(int event) { return event >> 16; }
 
 struct LiveSettings {             // fixed-size copy of phosphor::Settings
     uint32_t enabled;
@@ -78,6 +81,7 @@ struct LiveSettings {             // fixed-size copy of phosphor::Settings
     float    cornerFocus;
     uint32_t interlaced;          // version 14: 480i
     uint32_t ditherBlend;         // version 15: dither blending
+    uint32_t autoLines;           // version 18: the lines follow the game
 };
 
 // Settings <-> LiveSettings (the app writes, the game reads).
@@ -99,6 +103,7 @@ inline LiveSettings ToLive(const Settings& s) {
     l.hdrGame = s.hdrGame; l.hdrWhite = s.hdrWhite; l.cornerFocus = s.cornerFocus;
     l.interlaced = s.interlaced;
     l.ditherBlend = s.ditherBlend;
+    l.autoLines = s.autoLines;
     return l;
 }
 inline Settings FromLive(const LiveSettings& l) {
@@ -119,6 +124,7 @@ inline Settings FromLive(const LiveSettings& l) {
     s.hdrGame = l.hdrGame; s.hdrWhite = l.hdrWhite; s.cornerFocus = l.cornerFocus;
     s.interlaced = l.interlaced != 0;
     s.ditherBlend = l.ditherBlend != 0;
+    s.autoLines = l.autoLines != 0;
     return s;
 }
 
@@ -147,6 +153,7 @@ struct ControlBlock {
     uint32_t hotkeySettings;
     uint32_t findPid;
     uint32_t findId;
+    uint32_t hotkeyMoreLines, hotkeyFewerLines;   // version 17: the resolution's lines
 };
 
 // Asks a running game how many lines it draws. id: any number not used before; the answer carries it (status.h).
@@ -169,6 +176,8 @@ inline void WriteControl(ControlBlock* c, const std::string& exe, const Settings
     c->hotkeyPresetNext = keys.presetNext;
     c->hotkeyCompare = keys.compare;
     c->hotkeySettings = keys.settings;
+    c->hotkeyMoreLines = keys.moreLines;
+    c->hotkeyFewerLines = keys.fewerLines;
     c->oledCare = oledCare ? 1u : 0u;
     __atomic_fetch_add(&c->sequence, 1u, __ATOMIC_ACQ_REL);
     __atomic_fetch_add(&c->generation, 1u, __ATOMIC_ACQ_REL);

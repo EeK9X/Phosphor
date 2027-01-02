@@ -14,6 +14,7 @@
 //   device goes away as the game expects.
 
 #include "dx_common.h"
+#include "../shaders/digits.h"
 
 #include <d3d9.h>
 
@@ -63,7 +64,7 @@ uint32_t SignalKey(const rt::SignalParams& sp) {
 
 uint32_t CrtKey(const rt::CrtParams& cp) {
     const uint32_t size = (uint32_t)(cp.maskSize & 15);
-    return (cp.encodeSrgb ? 1u : 0u) | 2u | (cp.decimateX ? 4u : 0u) | (cp.glow > 0.0f ? 8u : 0u) |
+    return (cp.encodeSrgb ? 1u : 0u) | 2u | ((cp.decimateX & 1) ? 4u : 0u) | (cp.glow > 0.0f ? 8u : 0u) |
            ((cp.maskSize & 16) ? 16u : 0u) | ((uint32_t)(cp.maskType & 3) << 5) | (size << 7) |
            (cp.curveType ? 1u << 11 : 0u) | (std::fmod(cp.convergence, 2.0f) > 0.0f ? 1u << 12 : 0u) |
            ((uint32_t)(cp.bezelStyle & 7) << 13) | (cp.bezelExtended ? 1u << 16 : 0u) | ((cp.transpose & 1) ? 1u << 17 : 0u) |
@@ -707,6 +708,14 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
                           cr.bezelSize, cr.bezelReflect, cr.bezelGlow, cr.ditherStep};  // c7
     d->SetPixelShaderConstantF(0, cc, 8);
     draw(desc.Width, desc.Height);
+    if (const int number = cr.decimateX >> 1) {   // the resolution's lines, while a shortcut changes them (NumberCell)
+        std::vector<D3DRECT> cells[2];
+        const LONG k = NumberScale(desc.Height);
+        for (LONG y = kNumberLeft; y < kNumberLeft + kNumberH; ++y)
+            for (LONG x = kNumberLeft; x < kNumberLeft + kNumberW; ++x)
+                cells[NumberCell(number, x, y)].push_back({x * k, y * k, (x + 1) * k, (y + 1) * k});
+        for (int i = 0; i < 2; ++i) d->Clear((DWORD)cells[i].size(), cells[i].data(), D3DCLEAR_TARGET, i ? 0xffffffff : 0xff000000, 1.0f, 0);
+    }
     d->EndScene();
     if (timed) {
         timer.end->Issue(D3DISSUE_END);
@@ -731,25 +740,26 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
     return true;
 }
 
-void OnPresent(IDirect3DDevice9* d, IDirect3DSwapChain9* swap) {
-    if (GlRecentlyPresented() || VulkanLayerActive()) return;
+// True when the picture in the back buffer now has the filter.
+bool FilterPicture(IDirect3DDevice9* d, IDirect3DSwapChain9* swap) {
     rt::PollHotkeys(kApiD3D9);
-    if (!rt::Enabled()) {
-        rt::NoteFrame(false, -1.0);
-        return;
-    }
     IDirect3DSurface9* back = nullptr;
-    HRESULT hr = swap ? swap->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back)
-                      : d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back);
-    if (FAILED(hr) || !back) {
-        rt::NoteFrame(false, -1.0);
-        return;
+    bool drew = false;
+    if (rt::Enabled() && SUCCEEDED(swap ? swap->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back)
+                                        : d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) && back) {
+        ++tDepth;   // our own calls into the device (and its Release) are not the game's
+        drew = Run(d, back);
+        --tDepth;
+        back->Release();
     }
-    ++tDepth;   // our own calls into the device (and its Release) are not the game's
-    const bool drew = Run(d, back);
-    --tDepth;
-    back->Release();
     if (!drew) rt::NoteFrame(false, -1.0);
+    return drew;
+}
+
+// from: as for NoteForFlatline.
+void OnPresent(IDirect3DDevice9* d, IDirect3DSwapChain9* swap, void* from) {
+    if (GlRecentlyPresented() || VulkanLayerActive()) return;
+    NoteForFlatline(FilterPicture(d, swap), from);
 }
 
 // ---------------------------------------------------------------- hooks
@@ -766,7 +776,7 @@ template <int N>
 struct PresentHook : Shared<PresentFn, PresentHook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r) {
-        if (tDepth == 0) OnPresent(d, nullptr);
+        if (tDepth == 0) OnPresent(d, nullptr, __builtin_return_address(0));
         return GoOn<PresentHook, kFront>(d, s, t, w, r);
     }
 };
@@ -776,7 +786,7 @@ struct PresentExHook : Shared<PresentExFn, PresentExHook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDirect3DDevice9Ex* d, const RECT* s, const RECT* t, HWND w, const RGNDATA* r,
                                             DWORD flags) {
-        if (tDepth == 0 && !(flags & 0x00000004L /* D3DPRESENT_DONOTFLIP */)) OnPresent(d, nullptr);
+        if (tDepth == 0 && !(flags & 0x00000004L /* D3DPRESENT_DONOTFLIP */)) OnPresent(d, nullptr, __builtin_return_address(0));
         return GoOn<PresentExHook, kFront>(d, s, t, w, r, flags);
     }
 };
@@ -792,7 +802,7 @@ struct SwapPresentHook : Shared<SwapPresentFn, SwapPresentHook<N>> {
             const bool ok = SUCCEEDED(sc->GetDevice(&d)) && d;
             --tDepth;
             if (ok) {
-                OnPresent(d, sc);
+                OnPresent(d, sc, __builtin_return_address(0));
                 ++tDepth;
                 d->Release();
                 --tDepth;

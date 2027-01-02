@@ -42,7 +42,9 @@ struct CrtParams {
     float srcW, srcH;
     float texW, texH;                  // signal texture size
     float scanStrength, beamMin, beamMax, maskStrength, maskHighlights, blur, glow, brightness, curve;
-    int32_t maskType, maskSize, decimateX, encodeSrgb;
+    int32_t maskType, maskSize;
+    int32_t decimateX;                 // + 2 x the lines to show as a number, 0 = none (shaders/digits.h)
+    int32_t encodeSrgb;
     float convergence;                 // PackConvergence (look.h)
     float bezelSize, bezelReflect, bezelGlow;   // 0.14: tube and bezel
     int32_t curveType, bezelStyle, bezelExtended;
@@ -93,6 +95,7 @@ void SetShortcutProcess(unsigned long pid);
 void NoteFrame(bool drawing, double gpuMs);
 // What the status block reports as output: 0 no swapchain yet, 1 filtered, 2 not supported.
 void SetOutput(uint32_t output);
+void CantDraw();   // kOutputCantDraw from now on, until a pass is set up again
 // Phosphor's HDR output state for the status block (status.h kHdrOff...), once per present.
 void SetHdrState(uint32_t hdr);
 
@@ -109,6 +112,8 @@ void NoteFailure(RetryGate& gate, const char* what);
 bool ShouldRetry(RetryGate& gate);
 // True once a frame has come by in this process.
 bool FramesSeen();
+uint64_t FrameCount();    // pictures seen so far
+uint64_t FramesDrawn();   // those that got the filter
 
 // "Auto" picture shape (Settings::aspect == kShapeAuto): finds black bars around the picture (a 4:3 video in a
 // 16:9 player, a widescreen film letterboxed in a 16:9 frame), so the line grid covers the picture, not the bars.
@@ -164,21 +169,24 @@ struct BarFinder {
     uint32_t barX = 0, barY = 0;         // bar width at the left and right / height above and below, in use
     uint32_t candX = 0, candY = 0;       // what the last probes saw
     int countX = 0, countY = 0;          // how many probes in a row saw it
-    void Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t* rows);
+    // down, across: the lines and the width the filter is set to, 0 when it isn't (see Bar).
+    void Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t* rows, int down = 0, int across = 0);
     // The picture in the frame, uv: x, y, w, h (the whole frame until bars are found, or for another size).
     void Rect(uint32_t w, uint32_t h, double out[4]) const;
     // Bar size along one axis from kProbeLines lines of n levels each, or -1 when every line is dark (no answer).
     // both: the smallest wider side of a line (how far picture reaches into both bars), -1 if none.
-    static int Bar(const uint8_t* lines, uint32_t n, int* both = nullptr);
+    // count: how many of the game's lines (or dots) there are in this direction, 0 when that isn't known.
+    static int Bar(const uint8_t* lines, uint32_t n, int* both = nullptr, int count = 0);
 };
 
 // Parameters of both passes for a frame of width x height. encodeSrgb / decodeSrgb: the shader encodes on write /
 // decodes on read (UNORM formats holding sRGB values).
 // outBits: bits per color of the back buffer (8 or 10), for the dither step.
 PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8);
+struct LineGrid;
 // The same for given settings (tests). field: 480i's field for this frame, 1 or 2; 0 = every line.
-PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8,
-                         int field = 0);
+PassParams MakeParamsFor(const Settings& set, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8,
+                         int field = 0, const LineGrid* grid = nullptr);   // grid: the game's lines as Auto found them
 
 // 480i (0.45, Experimental): a TV drew every other line of the picture, then the lines between them, 60 fields a second.
 // Which field the next frame shows, called once per frame with the seconds since the last one: 1, 2, 1, 2... at 60 frames
@@ -192,6 +200,26 @@ struct FieldClock {
     uint32_t fields = 0;           // fields begun so far
     int32_t  held = 0;             // frames this field has been shown
     int Next(double sinceLast);
+};
+// A shortcut that repeats while it is held (0.56: more or fewer lines): 1 when it goes down, then, after 0.4 s, 1 twenty
+// times a second, and 5 at a time once it has been held for 2 s. now: seconds.
+struct KeyRepeat {
+    bool down = false;
+    double since = 0.0, next = 0.0;
+    int Next(bool held, double now) {
+        const bool first = held && !down;
+        down = held;
+        if (!held) return 0;
+        if (first) {
+            since = now;
+            next = now + 0.4;
+            return 1;
+        }
+        int steps = 0;
+        for (int i = 0; i < 4 && now >= next; ++i, next += 0.05) steps += next - since >= 2.0 ? 5 : 1;   // a slow game's frame is worth several
+        if (next < now) next = now;   // but not a long pause
+        return steps;
+    }
 };
 // How far a field's lines sit from the grid's own place, in line heights (SignalParams / CrtParams transpose).
 inline float FieldShift(int32_t transpose) {

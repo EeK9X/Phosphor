@@ -69,6 +69,12 @@ x11() {
     check "the preset shortcuts reach the window" "wait_link '^vkcube running .* presets=0/1'"
     key F5
     check "Open settings reaches the window" "wait_link '^vkcube running .* settings=1'"
+    key equal                                  # the filter is off since the first Ctrl+F10
+    check "the shortcuts for lines do nothing while the filter is off" "wait_link '^vkcube running .* steps=0 '"
+    key F10; key equal
+    check "the shortcut for more lines reaches the window" "wait_link '^vkcube running .* steps=1 '"
+    key minus; key minus
+    check "and the one for fewer lines" "wait_link '^vkcube running .* steps=-1 '"
     link set vkcube 240 0
     check "the window's changes reach the running game" "wait_link '^vkcube running lines=240 filter=0'"
     kill %3 %2 2>/dev/null; wait %2 2>/dev/null
@@ -102,7 +108,7 @@ wine_game() {  # $1 name, $2 display, $3 exe
     (cd "$P" && timeout 60 "$P/phosphor" "$WINE" game.exe --frames 100000 --dither 217 >/dev/null 2>&1) &
     check "$1: a Windows game in Wine is filtered, by its own name" "wait_log '\[game.exe\] Swapchain 1280x720 ready'"
     check "$1: its own profile applies (scanlines)" "wait_scanlines"
-    check "$1: Find reads the lines it draws (Vulkan)" "[ \"\$(link find game.exe)\" = 'lines=217 finer=0 bars=0' ]"
+    check "$1: Find reads the lines it draws (Vulkan)" "[ \"\$(link find game.exe)\" = 'lines=217 width=256 finer=0 bars=0' ]"
     link set game.exe 240 1
     check "$1: the window's changes reach it" "wait_link '^game.exe running lines=240 filter=1'"
     wineserver -k 2>/dev/null; wineserver -w   # of this part's prefix
@@ -138,5 +144,5 @@ run wine_game d3d11 73 "$REPO/build/win/dx11game.exe" & run wine_game d3d12 74 "
 run wine_game d3d11-32bit 75 "$REPO/build/win/x86/dx11game.exe" &
 wait
 cat "$OUT"/*.result
-# 11 + 3 + 1 + 3 + 3 games x 4: a part that stopped early must not pass
-[ "$(grep -h -c '^PASS' "$OUT"/*.result | paste -sd+ | bc)" -eq 30 ] && ! grep -q '^FAIL' "$OUT"/*.result
+# 14 + 3 + 1 + 3 + 3 games x 4: a part that stopped early must not pass
+[ "$(grep -h -c '^PASS' "$OUT"/*.result | paste -sd+ | bc)" -eq 33 ] && ! grep -q '^FAIL' "$OUT"/*.result

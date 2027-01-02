@@ -3,6 +3,8 @@
 #  Ctrl+F5 in a filtered game opens Phosphor over it, on the CRT filter tab with that game selected; again goes back to
 #  the game, and a window that was in the tray returns there.
 #  Find reads the game's 217 lines, and "Use 217 lines" saves them for that game.
+#  Ctrl+= and Ctrl+- raise and lower that game's lines (0.56): one by one, many while held, saved for the game, and the
+#  game shows the number for two seconds, but not without Phosphor open.
 #  Options: Backspace or Delete clears a shortcut, Esc keeps it, a changed one works in the running game at once, and
 #  Reset shortcuts brings all of them back.
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
@@ -15,7 +17,7 @@ rm -rf "$OUT"
 mkdir -p "$APP/Data" "$APP/Profiles" "$OUT/game" /run/user/0 2>/dev/null
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0} WINEDEBUG=-all PHOSPHOR_TEST_NO_AUTO_CHECK=1 DISPLAY=:93
 cp dist/Phosphor-$VERSION/* "$APP/"
-cp build/win/dx11game.exe "$OUT/game/"
+cp build/win/{dx11game,dither_check}.exe "$OUT/game/"
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32 || exit 1
 Xvfb :93 -screen 0 3840x2160x24 >/dev/null 2>&1 &
 XPID=$!
@@ -43,6 +45,8 @@ soon "logged 'swap chain .* ready'" || { cat "$APP/Data/phosphor.log"; shot no-g
 sleep 3
 click 250 22                                   # Options: another tab, so the shortcut has to change it
 
+lines() { sed -n "s/^${1:-source_lines}=\([0-9]*\).*/\1/p" "$APP/Profiles/dx11game.exe.ini"; }
+
 # ---- the shortcut
 game() { drive - focus dx11game >/dev/null; soon "front dx11game"; }
 game
@@ -51,11 +55,11 @@ drive - ctrl $F5
 check "Ctrl+F5 in the game brings Phosphor to the front" "soon 'front PhosphorMainWindow'"
 sleep 2; shot 1-opened
 click 642 193 0.2                              # Find, beside Resolution
-drive Phosphor expect "This game draws 217 lines" 0 > "$OUT/find.txt"   # waits 15 s
+drive Phosphor expect "This game draws 256" 0 > "$OUT/find.txt"   # waits 15 s
 shot 2-find
-check "Find names the game's lines" "grep -q 'text: This game draws 217 lines' '$OUT/find.txt'"
+check "Find names the width and height the game draws" "LC_ALL=C grep -q 'text: This game draws 256 .* 217' '$OUT/find.txt'"   # × comes as one byte of Windows' own
 drive Phosphor button 445 >/dev/null
-check "Use 217 lines saves them for this game" "soon \"grep -q 'source_lines=217' '$APP/Profiles/dx11game.exe.ini'\""
+check "Use 256 × 217 saves both for this game" "soon '[ \"\$(lines) \$(lines source_width)\" = \"217 256\" ]'"   # Windows writes the file once per value
 sleep 1; shot 3-used
 drive - ctrl $F5
 check "Ctrl+F5 again goes back to the game" "soon 'front dx11game'"
@@ -65,6 +69,35 @@ drive - ctrl $F5
 check "Ctrl+F5 opens it from the tray too" "soon 'front PhosphorMainWindow' && drive - visible | grep -q 'main visible'"
 drive - ctrl $F5
 check "and it goes back there" "soon 'front dx11game' && drive - visible | grep -q hidden"
+drive - ctrl $F5; soon "front PhosphorMainWindow"; sleep 1
+click 486 78; soon "front PhosphorPicker"       # Pick over the game
+drive "Pick over the game" expect "Showing:" 490 >/dev/null
+check "also after Keep in Pick over the game" "soon 'front dx11game' && drive - visible | grep -q hidden"
+
+# ---- more and fewer lines, from the 217 saved above, while Phosphor shows the default settings
+number() {   # the one in the game's picture
+    import -window root "$OUT/$1.png" 2>/dev/null
+    { head -c 54 /dev/zero; convert "$OUT/$1.png" -crop 1280x720+0+0 +repage -depth 8 bgra:-; } > "$OUT/game/$1.bmp"
+    (cd "$OUT/game" && wine dither_check.exe number "$1.bmp" 2>/dev/null | tr -d '\r')
+}
+MORE=187 FEWER=189
+drive - ctrl $F5; soon "front PhosphorMainWindow"
+click 240 90; drive - pick 0 >/dev/null; sleep 1   # Settings for: Default settings
+drive - close >/dev/null; soon "drive - visible | grep -q hidden"
+game
+sleep 3                                         # Wine is busy for a second when another window comes to the front
+drive - ctrl 122 300; sleep 1                   # Ctrl+F11: the next mask
+drive - ctrl $MORE 200                           # a busy machine shows it a little later
+check "Ctrl+= shows one line more in the game" "soon '[ \"\$(number 6-more)\" = 218 ]'"
+check "and saves it for this game" "soon '[ \"\$(lines)\" = 218 ]'"
+drive - ctrl $FEWER 200; drive - ctrl $FEWER 200   # held for 0.4 s it would repeat
+check "with the mask just picked with Ctrl+F11" "soon '[ \"\$(lines mask_type)\" = 2 ]'"
+check "Ctrl+- takes one off, each time it is pressed" "soon '[ \"\$(lines)\" = 216 ]'"
+sleep 2
+check "the number goes away again" "[ \"\$(number 7-gone)\" = none ]"
+drive - ctrl $FEWER 4000
+check "held, it goes on down to 120 lines and no further" "soon '[ \"\$(lines)\" = 120 ]'"
+check "Phosphor stays where it was" "front dx11game && drive - visible | grep -q hidden"
 
 # ---- Options
 drive - ctrl $F5; soon "front PhosphorMainWindow"
@@ -76,7 +109,7 @@ box 0; press 27
 check "Esc keeps the shortcut" "[ -z '$(key settings)' ]"
 box 1; press 8                                  # Filter on/off: Backspace
 check "Backspace clears a shortcut" "soon '[ \"\$(key toggle)\" = none ]'"
-box 3; press 46                                 # Next mask: Delete
+box 5; press 46                                 # Next mask: Delete
 check "Delete clears one too" "soon '[ \"\$(key mask)\" = none ]'"
 box 0; press $F7
 check "another key opens settings from now on" "soon '[ \"\$(key settings)\" = F7 ]'"
@@ -90,4 +123,16 @@ drive - ctrl $F7; soon "front PhosphorMainWindow"   # F7 alone is the shortcut n
 check "keys with Ctrl are another shortcut" "front dx11game"
 click 638 82
 check "Reset shortcuts brings all of them back" "soon '[ \"\$(key settings) \$(key toggle)\" = \"Ctrl+F5 Ctrl+F10\" ]'"
+
+# ---- without Phosphor nothing changes, so the game shows no number
+wine taskkill /f /im Phosphor.exe /im dx11game.exe >/dev/null 2>&1; sleep 3
+sed -i 's/^\[app\]/[app]\r\ntest.filter_without_app=1/' "$APP/Data/phosphor.ini"
+rm -f "$APP/Data/phosphor.log"
+(cd "$OUT/game" && wine dx11game.exe --frames 1000000 --dither 217 --load "Z:$(tr / '\\' <<< "$APP/phosphor_dx.dll")" --load-at 2 >/dev/null 2>&1 &)
+soon "logged 'swap chain .* ready'"; sleep 3
+game; sleep 3
+drive - ctrl $MORE 200; sleep 0.5
+check "without Phosphor open Ctrl+= shows no number" "[ \"\$(number 8-closed)\" = none ]"
+drive - ctrl 121 300; sleep 1
+check "while the filter runs" "logged 'Filter off (shortcut'"
 exit $fail

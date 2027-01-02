@@ -111,7 +111,15 @@ bool Editor::Poll() {
         Select(runningGame_.exe);
         StepPreset(steps);
     }
-    return listChanged || steps || openSettings_ || is.findId != was.findId || is.filterOn != was.filterOn || is.mask != was.mask || is.output != was.output ||
+    const int lines = block_.lineSteps - before.lineSteps;
+    if (lines) {
+        Select(runningGame_.exe);
+        Settings s = look_;
+        if (is.mask >= 0 && is.mask <= 3) s.mask = is.mask;   // the one picked with Ctrl+F11 stays
+        StepLines(s, lines);
+        Change(s, false);
+    }
+    return listChanged || steps || lines || openSettings_ || is.findId != was.findId || is.filterOn != was.filterOn || is.mask != was.mask || is.output != was.output ||
            is.gpuMs != was.gpuMs || is.pid != was.pid;
 }
 
@@ -272,7 +280,7 @@ uint32_t Editor::AskLines() {
 bool Editor::Found(uint32_t id, FoundLines& answer) const {
     const StatusBlock& s = block_.status;
     if (!running_ || s.findId != id) return false;
-    answer = {(int)s.findLines, (int)s.findFiner, s.findBars != 0};
+    answer = {(int)s.findLines, (int)s.findFiner, s.findBars != 0, (int)s.findWidth};
     return true;
 }
 

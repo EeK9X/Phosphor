@@ -17,6 +17,7 @@ What Phosphor protects, from whom, and what it doesn't try to. Update this page 
 | Settings, game profiles, a restored copy | Values are clamped. A profiles folder on another computer is left out of restored settings |
 | Files in Phosphor's own folder | Windows' DLLs are loaded from the system folder, never from here |
 | Pictures from games and other windows | Drawn, never saved |
+| The log and your settings, for Save report | Copied into one text file in the Data folder, without folder, account and PC names. Sent only by you |
 
 ## What it trusts
 

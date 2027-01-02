@@ -2,12 +2,14 @@
 // The settings window: Games, CRT filter, Options and About. It draws what Editor holds and rebuilds the open tab after
 // a change, so there is one place per screen that says how it looks.
 
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
 #include <optional>
 
+#include "../../common/report.h"
 #include "../editor.h"
 #include "github.h"
 #include "widgets.h"
@@ -83,6 +85,10 @@ private:
 
     QString Line() const;         // the launch line for Steam
     bool Wide() const;            // room for two columns
+    struct CardLine { QString text; const char* role; };
+    CardLine CardStatus() const;  // what the Games tab says about the running game
+    void NoteSeen();
+    void SaveReport();
 
     struct PointDecimals { PointDecimals(); } decimals_;   // before edit_, which reads the settings
     QString folder_;
@@ -93,6 +99,10 @@ private:
     QWidget *header_ = nullptr, *footer_ = nullptr;
     Tab tab_ = kGames;
     int page_ = 0, theme_ = 0, textSize_ = 100;
+    std::vector<std::pair<std::string, ReportGame>> seen_;   // the games since the window opened, by exe, the newest last
+    QElapsedTimer undrawn_;       // the running game has the filter on and hasn't shown it once since then
+    uint32_t undrawnPid_ = 0;
+    bool late_ = false;           // the card says so
     std::string picked_;          // the game picked in the list, "" for the default settings
     bool steam_ = true;           // "Add a game": Steam or other games
     bool wide_ = true, stack_ = false, pending_ = false, told_ = false;
