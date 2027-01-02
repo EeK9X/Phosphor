@@ -21,7 +21,7 @@ TMP=$(mktemp -d)
 XPID=
 clean() { env -i PATH=/usr/bin:/bin:/usr/local/bin HOME="$HOME" DISPLAY="${DISPLAY:-}" XDG_RUNTIME_DIR="$TMP/xdg" \
           WINEPREFIX="${WINEPREFIX:-}" WINEDEBUG=-all "$@"; }   # Wine aborts with a full environment
-cleanup() { clean wineserver -k 2>/dev/null; [ -z "$XPID" ] || kill "$XPID" 2>/dev/null; sleep 1; rm -rf "$TMP" || true; }
+cleanup() { clean wineserver -k 2>/dev/null || true; [ -z "$XPID" ] || kill "$XPID" 2>/dev/null || true; sleep 1; rm -rf "$TMP" || true; }
 trap cleanup EXIT
 
 ./build.sh windows
