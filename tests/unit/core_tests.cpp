@@ -2836,8 +2836,9 @@ TEST("profiles: a file reads back as it was written, and one from before 0.58 is
     // Only the switch is the game's own: it follows the default settings.
     p = ParseProfiles("", d);
     p.live.enabledAtStart = false;
-    std::ofstream(ProfilePath("a.exe"), std::ios::binary | std::ios::trunc) << ProfilesText(p, "a.exe", "\r\n");
     UseIni("[default]\nblur=0.33\n");
+    fs::create_directories(ProfilesDir());
+    std::ofstream(ProfilePath("a.exe"), std::ios::binary) << ProfilesText(p, "a.exe", "\r\n");
     CHECK(LoadSettings("a.exe").blur == 0.33f && !LoadSettings("a.exe").enabledAtStart);
     fs::remove_all(ProfilesDir());
 }

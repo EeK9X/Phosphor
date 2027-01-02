@@ -11,6 +11,7 @@
 #include "../common/sample.h"
 #include "dialog.h"
 #include "draw.h"
+#include "tip.h"
 
 namespace phosphor {
 
@@ -135,24 +136,22 @@ void DrawSample(HDC dc, const Ui& ui, const RECT& r, const Sample& smp, HFONT ch
 struct Btn {
     RECT rc{};
     std::wstring label;
-    bool primary = false;
+    int style = kDlgNormal;
     int id = 0;
 };
 void DrawButton(HDC dc, const Ui& ui, const Btn& b, bool hot, bool down, bool focus, bool enabled = true) {
     const auto& pal = Pal();
-    COLORREF fill = hot && enabled ? pal.hover : pal.surface, border = pal.border;
-    if (b.primary && enabled) {
+    const bool primary = b.style == kDlgPrimary && enabled, danger = b.style == kDlgDanger && enabled;
+    COLORREF fill = hot && enabled ? pal.hover : pal.surface, border = enabled ? danger ? pal.bad : pal.border : pal.divider;
+    if (primary) {
         fill = down ? Mix(pal.accentFill, RGB(0, 0, 0), 0.15f) : hot ? Mix(pal.accentFill, RGB(255, 255, 255), 0.12f) : pal.accentFill;
         border = fill;
     }
-    if (down && !b.primary) fill = pal.page;
+    if (down && !primary && enabled) fill = pal.page;
     Round(dc, ui, b.rc, 6, fill, border);
     if (focus) FocusRing(dc, ui, b.rc, 6);
-    const COLORREF tc = !enabled ? pal.muted : b.primary ? pal.onAccent : pal.text;
-    Text(dc, b.label, b.rc, ui.body, tc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-}
-int ButtonWidth(const Ui& ui, const std::wstring& label) {
-    return std::max(P(ui, 96), TextWidth(ui.body, label) + P(ui, 36));
+    const COLORREF tc = !enabled ? Mix(pal.surface, pal.muted, 0.7f) : primary ? pal.onAccent : danger ? pal.bad : pal.text;
+    Text(dc, b.label, b.rc, primary ? ui.strong : ui.body, tc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 std::wstring Lower(std::wstring s) {
@@ -191,9 +190,12 @@ void RegisterClassOnce(const wchar_t* name, WNDPROC proc, UINT style) {
 // ---------------------------------------------------------------- Browse presets
 
 const wchar_t* kBrowseClass = L"PhosphorBrowse";
-enum Focus { kFSearch, kFGroups, kFList, kFUse, kFMore, kFClose, kFocusCount };
-// Hit codes.
-enum { kHitNone = 0, kHitUse, kHitMore, kHitClose, kHitFolder, kHitThumb, kHitGroup = 100, kHitRow = 1000 };
+constexpr float kBrowseW = 688, kBrowseH = 508, kPad = 16, kBodyY = 60, kBodyH = 372, kSideW = 208;
+// What a place in the window does: a button's id, or one of these.
+enum { kHitNone = 0, kHitThumb = 1, kHitGroup = 100, kHitRow = 1000 };
+// The focus: one of these, or a button's id.
+enum { kFSearch = 10, kFGroups, kFList };
+bool IsButton(int focus) { return focus == IDCANCEL || focus >= kBrowseUse; }
 
 struct Browse {
     BrowseHost* host = nullptr;
@@ -204,26 +206,25 @@ struct Browse {
     std::vector<int> shown;      // entries in the list, after the group and the search
     int sel = -1;                // index into shown
     int scroll = 0;              // pixels
-    // layout
-    RECT search{}, groupsRc{}, list{}, preview{}, pic{}, footer{}, folder{}, note{};
+    RECT search{}, list{}, pic{}, footer{};
     std::vector<RECT> groupRc;   // [0] All, [1 + n] group n
-    Btn buttons[3];              // Use, More..., Close
+    std::vector<Btn> buttons;
     int rowH = 0;
-    // pictures
     std::map<int, Picture> thumbs;
-    Sample big;
-    // interaction
+    Picture big;
+    int bigEntry = -2;
     int focus = kFList;
     bool keyboard = true;
     int hot = kHitNone, pressed = kHitNone;
     bool tracking = false, dragging = false;
     int dragY = 0, dragScroll = 0;
+    HoverTip tip;
     bool done = false;
     int result = -1;
 };
 
 int Entry(const Browse& b) { return b.sel >= 0 && b.sel < (int)b.shown.size() ? b.shown[b.sel] : -1; }
-int ContentH(const Browse& b) { return (int)b.shown.size() * b.rowH; }
+int ContentH(const Browse& b) { return (int)b.shown.size() * b.rowH + 2 * P(b.ui, 4); }
 int MaxScroll(const Browse& b) { return std::max(0, ContentH(b) - (int)(b.list.bottom - b.list.top)); }
 
 void Filter(Browse& b) {
@@ -238,7 +239,8 @@ void Filter(Browse& b) {
     if (b.group >= 0 && b.group < (int)b.host->groups.size()) {
         for (int e : b.host->groups[b.group].entries) add(e);
     } else {
-        for (int e = 0; e < (int)b.host->entries.size(); ++e) add(e);
+        for (const auto& g : b.host->groups)
+            for (int e : g.entries) add(e);
     }
     auto it = std::find(b.shown.begin(), b.shown.end(), keep);
     b.sel = it != b.shown.end() ? (int)(it - b.shown.begin()) : b.shown.empty() ? -1 : 0;
@@ -247,81 +249,96 @@ void Filter(Browse& b) {
 
 void EnsureVisible(Browse& b) {
     if (b.sel < 0) return;
-    const int h = b.list.bottom - b.list.top, top = b.sel * b.rowH;
-    if (top < b.scroll) b.scroll = top;
-    else if (top + b.rowH > b.scroll + h) b.scroll = top + b.rowH - h;
+    const int pad = P(b.ui, 4), h = b.list.bottom - b.list.top, top = pad + b.sel * b.rowH;
+    if (top - pad < b.scroll) b.scroll = top - pad;
+    else if (top + b.rowH + pad > b.scroll + h) b.scroll = top + b.rowH + pad - h;
     b.scroll = std::clamp(b.scroll, 0, MaxScroll(b));
 }
 
 void Layout(Browse& b) {
-    RECT c;
-    GetClientRect(b.hwnd, &c);
     const Ui& ui = b.ui;
-    const int pad = P(ui, 16), gap = P(ui, 12), W = c.right, H = c.bottom;
-    b.rowH = P(ui, 60);
-    b.footer = {0, H - P(ui, 64), W, H};
-    const int bottom = b.footer.top - pad;
-    const int groupsW = P(ui, 156);
-    const int previewW = std::clamp((int)(W * 0.34f), P(ui, 240), P(ui, 360));
-    const int listL = pad + groupsW + gap, listR = W - pad - previewW - P(ui, 16);
-    b.search = {listL, pad, listR, pad + P(ui, 32)};
-    const int listTop = b.search.bottom + P(ui, 8);
-    b.list = {listL, listTop, listR, listTop + std::max(1, (bottom - listTop) / b.rowH) * b.rowH};   // whole rows
-    b.groupsRc = {pad, pad, pad + groupsW, bottom};
+    const auto box = [&](float x, float y, float w, float h) { return RECT{P(ui, x), P(ui, y), P(ui, x + w), P(ui, y + h)}; };
+    b.rowH = P(ui, 48);
+    b.search = box(kPad, kPad, kBrowseW - 2 * kPad - 136 - 2 * 96 - 3 * 8, 32);
+    b.list = box(kPad + 116 + 12, kBodyY, kBrowseW - 2 * kPad - 116 - kSideW - 24, kBodyH);
     b.groupRc.clear();
-    const int n = 1 + (int)b.host->groups.size();
-    const int gh = std::max(P(ui, 26), std::min(P(ui, 32), (bottom - pad) / std::max(1, n)));
-    for (int i = 0; i < n; ++i) b.groupRc.push_back({pad, pad + i * gh, pad + groupsW, pad + (i + 1) * gh});
-    b.preview = {W - pad - previewW, pad, W - pad, bottom};
-    b.pic = {b.preview.left, pad, b.preview.right, pad + (int)(previewW * 0.38f)};
-    // Footer: which game Use applies to and the folder link on the left, the buttons on the right.
-    const int bh = P(ui, 32), by = b.footer.top + (b.footer.bottom - b.footer.top - bh) / 2;
-    int x = W - pad;
-    for (int i = 2; i >= 0; --i) {
-        const int w = ButtonWidth(ui, b.buttons[i].label);
-        b.buttons[i].rc = {x - w, by, x, by + bh};
-        x -= w + P(ui, 8);
+    const float gh = std::min(32.f, kBodyH / (1 + b.host->groups.size()));
+    for (size_t i = 0; i <= b.host->groups.size(); ++i) b.groupRc.push_back(box(kPad, kBodyY + i * gh, 116, gh));
+    b.pic = box(kBrowseW - kPad - kSideW, kBodyY, kSideW, 115);
+    b.footer = box(0, kBrowseH - 60, kBrowseW, 60);
+
+    const int e = Entry(b);
+    const bool inUse = e >= 0 && b.host->entries[e].inUse;
+    b.buttons = {{box(kBrowseW - kPad - 2 * 96 - 8 - 136 - 8, kPad, 136, 32), L"Add current look", kDlgNormal, kBrowseAdd},
+                 {box(kBrowseW - kPad - 2 * 96 - 8, kPad, 96, 32), L"Import file", kDlgNormal, kBrowseImport},
+                 {box(kBrowseW - kPad - 96, kPad, 96, 32), L"Paste text", kDlgNormal, kBrowsePaste}};
+    if (e >= 0) {
+        const float x = kBrowseW - kPad - kSideW, y = kBodyY + 284;
+        b.buttons.push_back({box(x, y, 100, 32), L"Export file", kDlgNormal, kBrowseExport});
+        b.buttons.push_back({box(x + 108, y, 100, 32), L"Copy as text", kDlgNormal, kBrowseCopy});
+        if (b.host->entries[e].own) {
+            b.buttons.push_back({box(x, y + 40, 100, 32), L"Rename", kDlgNormal, kBrowseRename});
+            b.buttons.push_back({box(x + 108, y + 40, 100, 32), L"Delete preset", kDlgDanger, kBrowseDelete});
+        }
     }
-    const int lh = ui.smallH;
-    const int top = b.footer.top + (b.footer.bottom - b.footer.top - 2 * lh - P(ui, 4)) / 2;
-    b.note = {pad, top, x - P(ui, 8), top + lh};
-    b.folder = {pad, top + lh + P(ui, 4), pad + TextWidth(ui.small, L"Open presets folder"), top + 2 * lh + P(ui, 4)};
-    if (b.edit) {
-        const int ix = P(ui, 10);
-        const int eh = ui.bodyH;
-        MoveWindow(b.edit, b.search.left + ix, b.search.top + (P(ui, 32) - eh) / 2, b.search.right - b.search.left - 2 * ix, eh,
-                   TRUE);
-    }
+    b.buttons.push_back({box(kBrowseW - kPad - 2 * 104 - 8, kBrowseH - 46, 104, 32), L"Use", inUse ? kDlgNormal : kDlgPrimary, kBrowseUse});
+    b.buttons.push_back({box(kBrowseW - kPad - 104, kBrowseH - 46, 104, 32), L"Close", kDlgNormal, IDCANCEL});
+    if (b.edit)
+        MoveWindow(b.edit, b.search.left + P(ui, 10), b.search.top + (P(ui, 32) - ui.bodyH) / 2, b.search.right - b.search.left - 2 * P(ui, 10),
+                   ui.bodyH, TRUE);
     b.scroll = std::clamp(b.scroll, 0, MaxScroll(b));
 }
 
+bool Enabled(const Browse& b, int id) {
+    return id != kBrowseUse || (Entry(b) >= 0 && !b.host->entries[Entry(b)].inUse);
+}
+
+const wchar_t* ButtonTip(int id) {
+    switch (id) {
+    case kBrowseAdd: return L"Keeps the look in use under Custom, for any game.";
+    case kBrowseImport: return L"Adds a .phosphor file. Or drop one on this window.";
+    case kBrowsePaste: return L"Adds a preset that someone sent you as text.";
+    case kBrowseExport: return L"Saves a small file you can share.";
+    case kBrowseCopy: return L"For pasting in a chat or forum.";
+    default: return L"";
+    }
+}
+
 RECT RowRect(const Browse& b, int i) {
-    const int y = b.list.top + i * b.rowH - b.scroll;
-    return {b.list.left, y, b.list.right - P(b.ui, 12), y + b.rowH};
+    const int y = b.list.top + P(b.ui, 4) + i * b.rowH - b.scroll;
+    return {b.list.left + P(b.ui, 4), y, b.list.right - P(b.ui, 8), y + b.rowH};
 }
 RECT ThumbRect(const Browse& b) {   // the scroll bar's thumb, or empty
     const int h = b.list.bottom - b.list.top, content = ContentH(b);
     if (content <= h) return {};
     const int th = std::max(P(b.ui, 28), h * h / content);
     const int y = b.list.top + (h - th) * b.scroll / std::max(1, MaxScroll(b));
-    return {b.list.right - P(b.ui, 6), y, b.list.right, y + th};
+    return {b.list.right - P(b.ui, 6), y, b.list.right - P(b.ui, 2), y + th};
 }
 
 int HitTest(const Browse& b, int x, int y) {
     POINT p{x, y};
-    for (int i = 0; i < 3; ++i)
-        if (PtInRect(&b.buttons[i].rc, p)) return kHitUse + i;
-    if (PtInRect(&b.folder, p)) return kHitFolder;
+    for (const Btn& k : b.buttons)
+        if (PtInRect(&k.rc, p)) return k.id;
     for (size_t i = 0; i < b.groupRc.size(); ++i)
         if (PtInRect(&b.groupRc[i], p)) return kHitGroup + (int)i;
     RECT t = ThumbRect(b);
     InflateRect(&t, P(b.ui, 4), 0);
     if (!IsRectEmpty(&t) && PtInRect(&t, p)) return kHitThumb;
-    if (PtInRect(&b.list, p)) {
-        const int i = (y - b.list.top + b.scroll) / std::max(1, b.rowH);
-        if (i >= 0 && i < (int)b.shown.size() && x < b.list.right - P(b.ui, 12)) return kHitRow + i;
-    }
+    if (PtInRect(&b.list, p))
+        for (int i = 0; i < (int)b.shown.size(); ++i) {
+            const RECT r = RowRect(b, i);
+            if (PtInRect(&r, p)) return kHitRow + i;
+        }
     return kHitNone;
+}
+
+void Changed(Browse& b) {
+    Layout(b);
+    const bool there = !IsButton(b.focus) || std::any_of(b.buttons.begin(), b.buttons.end(), [&](const Btn& k) { return k.id == b.focus; });
+    if (!there) b.focus = kFList;
+    EnsureVisible(b);
+    InvalidateRect(b.hwnd, nullptr, FALSE);
 }
 
 void SetGroup(Browse& b, int g) {
@@ -329,18 +346,28 @@ void SetGroup(Browse& b, int g) {
     if (g == b.group) return;
     b.group = g;
     b.scroll = 0;
-    const int keep = Entry(b);
     Filter(b);
-    if (Entry(b) != keep) b.sel = b.shown.empty() ? -1 : 0;
-    EnsureVisible(b);
-    InvalidateRect(b.hwnd, nullptr, FALSE);
+    Changed(b);
 }
 
 void Select(Browse& b, int i) {
     if (b.shown.empty()) return;
     b.sel = std::clamp(i, 0, (int)b.shown.size() - 1);
-    EnsureVisible(b);
-    InvalidateRect(b.hwnd, nullptr, FALSE);
+    Changed(b);
+}
+
+// Selects an entry, leaving the group or the search when it isn't shown there.
+void ShowEntry(Browse& b, int e) {
+    auto it = std::find(b.shown.begin(), b.shown.end(), e);
+    if (it == b.shown.end()) {
+        b.query.clear();
+        SetWindowTextW(b.edit, L"");
+        b.group = -1;
+        Filter(b);
+        it = std::find(b.shown.begin(), b.shown.end(), e);
+    }
+    if (it != b.shown.end()) b.sel = (int)(it - b.shown.begin());
+    Changed(b);
 }
 
 void Finish(Browse& b, int result) {
@@ -348,39 +375,33 @@ void Finish(Browse& b, int result) {
     b.done = true;
 }
 
-void More(Browse& b) {
+void Press(Browse& b, int id, const std::wstring& file = {}) {
+    if (!Enabled(b, id)) return;
     const int e = Entry(b);
-    if (e < 0 || !b.host->more) return;
-    const std::wstring key = b.host->entries[e].key;
-    const bool used = b.host->more(b.hwnd, e);
-    SetForegroundWindow(b.hwnd);
-    if (used) {
-        Finish(b, -1);
-        return;
-    }
-    // The list may have changed (renamed, removed): keep the selection on the same file when it is still there.
-    b.thumbs.clear();
-    b.big.entry = -2;
-    if (b.group >= (int)b.host->groups.size()) b.group = -1;
-    b.sel = -1;
-    Filter(b);
-    for (size_t i = 0; i < b.shown.size(); ++i)
-        if (b.host->entries[b.shown[i]].key == key) b.sel = (int)i;
-    if (b.sel < 0 && !b.shown.empty()) b.sel = 0;
-    Layout(b);
-    EnsureVisible(b);
-    InvalidateRect(b.hwnd, nullptr, FALSE);
-}
-
-void Press(Browse& b, int hit) {
-    if (hit == kHitUse) {
-        if (Entry(b) >= 0) Finish(b, Entry(b));
-    } else if (hit == kHitMore) {
-        More(b);
-    } else if (hit == kHitClose) {
-        Finish(b, -1);
-    } else if (hit == kHitFolder) {
-        if (b.host->openFolder) b.host->openFolder();
+    if (id == IDCANCEL) Finish(b, -1);
+    else if (id == kBrowseUse) Finish(b, e);
+    else if (b.host->act && (e >= 0 || id <= kBrowsePaste || id == kBrowseDrop)) {
+        const std::wstring key = e >= 0 ? b.host->entries[e].key : L"", group = b.group >= 0 ? b.host->groups[b.group].name : L"";
+        b.tip.Hide(b.hwnd);
+        const int now = b.host->act(b.hwnd, id, e, file);
+        SetForegroundWindow(b.hwnd);
+        if (now == kBrowseUsed) return Finish(b, -1);
+        b.thumbs.clear();
+        b.bigEntry = -2;
+        b.group = -1;
+        for (size_t i = 0; i < b.host->groups.size(); ++i)
+            if (b.host->groups[i].name == group) b.group = (int)i;
+        b.sel = -1;
+        Filter(b);
+        int keep = now;
+        for (size_t i = 0; keep < 0 && i < b.host->entries.size(); ++i)
+            if (b.host->entries[i].key == key) keep = (int)i;
+        if (now >= 0) ShowEntry(b, now);
+        else {
+            for (size_t i = 0; i < b.shown.size(); ++i)
+                if (b.shown[i] == keep) b.sel = (int)i;
+            Changed(b);
+        }
     }
 }
 
@@ -391,14 +412,15 @@ std::wstring AllText(const Browse& b) {
     for (const auto& g : b.host->groups) t += L", " + g.name + L" " + std::to_wstring(g.entries.size());
     t += L"\r\n";
     if (!b.query.empty()) t += L"Search: " + b.query + L"\r\n";
-    if (b.shown.empty()) t += L"No presets match.\r\n";
+    if (b.shown.empty()) t += L"No presets match\r\n";
     for (size_t i = 0; i < b.shown.size(); ++i) {
         const PickEntry& p = b.host->entries[b.shown[i]];
         t += std::wstring((int)i == b.sel ? L"* " : L"> ") + p.name + L": " + (p.inUse ? L"In use · " : L"") + p.byline +
              L" · " + p.description + L"\r\n";
     }
     if (const int e = Entry(b); e >= 0) t += L"Selected: " + b.host->entries[e].name + L"\r\n";
-    t += b.host->footnote + L"\r\n[Use] [More] [Close]";
+    t += b.host->footnote + L"\r\n";
+    for (const Btn& k : b.buttons) t += L"[" + k.label + (Enabled(b, k.id) ? L"] " : L" (off)] ");
     return t;
 }
 
@@ -416,101 +438,70 @@ void PaintBrowse(Browse& b, HDC target) {
     Fill(dc, b.footer, pal.page);
     Fill(dc, {0, b.footer.top, c.right, b.footer.top + std::max(1, P(ui, 1))}, pal.divider);
 
-    // Groups.
     for (size_t i = 0; i < b.groupRc.size(); ++i) {
         const int g = (int)i - 1;
         const RECT& r = b.groupRc[i];
-        RECT in{r.left, r.top + P(ui, 2), r.right, r.bottom - P(ui, 2)};
-        const bool on = g == b.group, hot = b.hot == kHitGroup + (int)i;
-        if (on) Round(dc, ui, in, 6, Mix(pal.surface, pal.accent, pal.dark ? 0.20f : 0.14f));
-        else if (hot) Round(dc, ui, in, 6, pal.hover);
-        if (on && b.focus == kFGroups && b.keyboard) FocusRing(dc, ui, in, 6);
-        const std::wstring name = g < 0 ? L"All" : b.host->groups[g].name;
-        const size_t count = g < 0 ? b.host->entries.size() : b.host->groups[g].entries.size();
-        RECT t{in.left + P(ui, 10), in.top, in.right - P(ui, 10), in.bottom};
-        Text(dc, std::to_wstring(count), t, ui.small, pal.muted, kLine | DT_RIGHT);
-        t.right -= P(ui, 28);
-        Text(dc, name, t, on ? ui.strong : ui.body, pal.text, kLine);
+        const bool on = g == b.group;
+        if (on) Round(dc, ui, r, 6, pal.selected);
+        else if (b.hot == kHitGroup + (int)i) Round(dc, ui, r, 6, pal.hover);
+        if (on && b.focus == kFGroups && b.keyboard) FocusRing(dc, ui, r, 6);
+        RECT t{r.left + P(ui, 10), r.top, r.right - P(ui, 10), r.bottom};
+        Text(dc, std::to_wstring(g < 0 ? b.host->entries.size() : b.host->groups[g].entries.size()), t, ui.body, pal.muted, kLine | DT_RIGHT);
+        t.right -= P(ui, 24);
+        Text(dc, g < 0 ? std::wstring(L"All") : b.host->groups[g].name, t, on ? ui.strong : ui.body, pal.text, kLine);
     }
 
     // Search box (the text box itself is a child window).
     Round(dc, ui, b.search, 6, pal.page, b.focus == kFSearch ? pal.accent : pal.border);
 
-    // List.
+    Round(dc, ui, b.list, 6, pal.page, pal.divider);
     const int saved = SaveDC(dc);
-    IntersectClipRect(dc, b.list.left, b.list.top, b.list.right, b.list.bottom);
-    if (b.shown.empty()) {
-        const std::wstring empty = b.query.empty() ? L"No presets here yet." : L"No presets match “" + b.query + L"”.";
-        RECT r{b.list.left, b.list.top + P(ui, 24), b.list.right, b.list.top + P(ui, 80)};
-        Text(dc, empty, r, ui.body, pal.muted, DT_CENTER | kWrap);
-    }
-    const int first = std::max(0, b.scroll / std::max(1, b.rowH));
-    for (int i = first; i < (int)b.shown.size(); ++i) {
+    IntersectClipRect(dc, b.list.left + 1, b.list.top + 1, b.list.right - 1, b.list.bottom - 1);
+    if (b.shown.empty())
+        Text(dc, L"No presets match", {b.list.left + P(ui, 14), b.list.top + P(ui, 14), b.list.right, b.list.top + P(ui, 34)}, ui.body, pal.muted, kLine);
+    for (int i = 0; i < (int)b.shown.size(); ++i) {
         const RECT r = RowRect(b, i);
+        if (r.bottom <= b.list.top) continue;
         if (r.top >= b.list.bottom) break;
         const int e = b.shown[i];
-        const PickEntry& p = b.host->entries[e];
-        const bool on = i == b.sel, hot = b.hot == kHitRow + i;
-        RECT in{r.left, r.top + P(ui, 2), r.right, r.bottom - P(ui, 2)};
-        if (on) Round(dc, ui, in, 6, Mix(pal.surface, pal.accent, pal.dark ? 0.20f : 0.14f));
-        else if (hot) Round(dc, ui, in, 6, pal.hover);
-        if (on && b.focus == kFList && b.keyboard) FocusRing(dc, ui, in, 6);
-        const int th = P(ui, 44), tw = P(ui, 88);
-        RECT tr{in.left + P(ui, 8), in.top + (in.bottom - in.top - th) / 2, in.left + P(ui, 8) + tw, 0};
-        tr.bottom = tr.top + th;
+        const bool on = i == b.sel;
+        if (on) Round(dc, ui, r, 6, pal.selected);
+        else if (b.hot == kHitRow + i) Round(dc, ui, r, 6, pal.hover);
+        if (on && b.focus == kFList && b.keyboard) {
+            RECT in = r;
+            InflateRect(&in, -P(ui, 4), -P(ui, 4));
+            FocusRing(dc, ui, in, 3);
+        }
+        const int th = P(ui, 32), tw = P(ui, 56), y = (r.top + r.bottom - th) / 2;
+        const RECT tr{r.left + P(ui, 8), y, r.left + P(ui, 8) + tw, y + th};
         Picture& pic = b.thumbs[e];
         if (pic.w != tw || pic.h != th || pic.px.empty()) RenderInto(b.host->render, e, tr, pic);
         Blit(dc, tr, pic.px);
-        const int tx = tr.right + P(ui, 12);
-        RECT t1{tx, in.top + P(ui, 8), in.right - P(ui, 8), in.top + P(ui, 8) + ui.strongH};
-        RECT t2{tx, t1.bottom + P(ui, 2), in.right - P(ui, 8), t1.bottom + P(ui, 2) + ui.smallH};
-        if (p.inUse) {
-            const int w = TextWidth(ui.small, L"In use");
-            Text(dc, L"In use", {t1.right - w, t1.top, t1.right, t1.bottom}, ui.small, pal.accent, kLine);
-            t1.right -= w + P(ui, 8);
-        }
-        // The group's own name is left out; in All and in search results the full name says where it belongs.
-        Text(dc, b.group >= 0 && b.query.empty() ? p.title : p.name, t1, ui.strong, pal.text, kLine);
-        Text(dc, p.description, t2, ui.small, pal.muted, kLine);
+        Text(dc, b.host->entries[e].title, {tr.right + P(ui, 10), r.top, r.right - P(ui, 8), r.bottom}, on ? ui.strong : ui.body, pal.text, kLine);
     }
     RestoreDC(dc, saved);
     const RECT thumb = ThumbRect(b);
-    if (!IsRectEmpty(&thumb)) Round(dc, ui, thumb, 3, b.hot == kHitThumb || b.dragging ? pal.muted : pal.border);
+    if (!IsRectEmpty(&thumb)) Round(dc, ui, thumb, 2, b.hot == kHitThumb || b.dragging ? pal.muted : pal.border);
 
-    // Preview of the selected preset.
-    const int e = Entry(b);
-    if (e >= 0) {
-        if (b.big.entry != e || b.big.main.h != b.pic.bottom - b.pic.top || b.big.main.px.empty() ||
-            b.big.main.w + b.big.inset.width + P(ui, 6) != b.pic.right - b.pic.left)
-            RenderSampleInto(b.host->render, e, b.pic, P(ui, 6), b.big);
-        DrawSample(dc, ui, b.pic, b.big, ui.small);
+    if (const int e = Entry(b); e >= 0) {
+        if (b.bigEntry != e || b.big.px.empty() || b.big.w != b.pic.right - b.pic.left) RenderInto(b.host->render, e, b.pic, b.big), b.bigEntry = e;
+        Blit(dc, b.pic, b.big.px);
         const PickEntry& p = b.host->entries[e];
-        const int w = b.preview.right - b.preview.left;
-        int y = b.pic.bottom + P(ui, 12);
-        const int hh = TextHeight(ui.heading, p.name, w);
-        Text(dc, p.name, {b.preview.left, y, b.preview.right, y + hh}, ui.heading, pal.text, kWrap);
-        y += hh + P(ui, 2);
-        const std::wstring by = (p.inUse ? L"In use · " : L"") + p.byline;
-        if (!by.empty()) {
-            const int bh = TextHeight(ui.small, by, w);
-            Text(dc, by, {b.preview.left, y, b.preview.right, y + bh}, ui.small, pal.muted, kWrap);
-            y += bh;
-        }
-        y += P(ui, 8);
-        Text(dc, p.description, {b.preview.left, y, b.preview.right, b.preview.bottom}, ui.body, pal.text, kWrap | DT_END_ELLIPSIS);
-    } else {
-        Round(dc, ui, b.pic, 0, pal.page, pal.border);
+        const int x = b.pic.left, right = b.pic.right;
+        int y = b.pic.bottom + P(ui, 10);
+        Text(dc, p.title, {x, y, right, y + P(ui, 20)}, ui.strong, pal.text, kLine);
+        y += P(ui, 20);
+        Text(dc, (p.inUse ? L"In use · " : L"") + p.byline, {x, y, right, y + P(ui, 20)}, ui.body, pal.muted, kLine);
+        y += P(ui, 26);
+        Text(dc, p.description, {x, y, right, P(ui, kBodyY + 276)}, ui.body, pal.text, kWrap | DT_END_ELLIPSIS);
     }
 
-    // Footer.
-    Text(dc, b.host->footnote, b.note, ui.small, pal.muted, kLine);
-    Text(dc, L"Open presets folder", b.folder, ui.small, pal.accent, kLine);
-    if (b.hot == kHitFolder) Fill(dc, {b.folder.left, b.folder.bottom - std::max(1, P(ui, 1)), b.folder.right, b.folder.bottom}, pal.accent);
-    for (int i = 0; i < 3; ++i) {
-        const bool enabled = i == 2 || e >= 0;
-        DrawButton(dc, ui, b.buttons[i], b.hot == kHitUse + i, b.pressed == kHitUse + i && b.hot == kHitUse + i,
-                   b.keyboard && b.focus == kFUse + i, enabled);
-    }
+    int right = c.right;
+    for (const Btn& k : b.buttons)
+        if (k.id == kBrowseUse) right = k.rc.left;
+    Text(dc, b.host->footnote, {P(ui, kPad), b.footer.top, right - P(ui, 12), b.footer.bottom}, ui.body, pal.muted, kLine);
+    for (const Btn& k : b.buttons)
+        DrawButton(dc, ui, k, b.hot == k.id, b.pressed == k.id && b.hot == k.id, b.keyboard && b.focus == k.id, Enabled(b, k.id));
 
     DimBehindDialog(b.hwnd, dc, c);
     BitBlt(target, 0, 0, c.right, c.bottom, dc, 0, 0, SRCCOPY);
@@ -521,55 +512,57 @@ void PaintBrowse(Browse& b, HDC target) {
 }
 
 void SetFocusTo(Browse& b, int f) {
-    b.focus = (f + kFocusCount) % kFocusCount;
-    if (b.focus == kFSearch) SetFocus(b.edit);
+    b.focus = f;
+    if (f == kFSearch) SetFocus(b.edit);
     else if (GetFocus() != b.hwnd) SetFocus(b.hwnd);
     InvalidateRect(b.hwnd, nullptr, FALSE);
 }
 
+// Tab: the search box, the three buttons beside it, the groups, the list, the preset's buttons, the footer.
+void StepFocus(Browse& b, int dir) {
+    std::vector<int> order{kFSearch};
+    for (const Btn& k : b.buttons) {
+        if (Enabled(b, k.id)) order.push_back(k.id);
+        if (k.id == kBrowsePaste) order.insert(order.end(), {kFGroups, kFList});
+    }
+    const int n = (int)order.size(), at = (int)(std::find(order.begin(), order.end(), b.focus) - order.begin()) % n;
+    SetFocusTo(b, order[(at + dir + n) % n]);
+}
+
 // Keys from the window or from the search box. True: handled.
 bool Key(Browse& b, WPARAM key) {
-    const bool shift = GetKeyState(VK_SHIFT) < 0;
     const int page = std::max(1, (int)(b.list.bottom - b.list.top) / std::max(1, b.rowH) - 1);
+    const bool button = IsButton(b.focus);
     b.keyboard = true;
+    b.tip.Hide(b.hwnd);
     switch (key) {
-    case VK_TAB: SetFocusTo(b, b.focus + (shift ? -1 : 1)); return true;
+    case VK_TAB: StepFocus(b, GetKeyState(VK_SHIFT) < 0 ? -1 : 1); return true;
     case VK_ESCAPE: Finish(b, -1); return true;
-    case VK_RETURN:
-        if (b.focus >= kFUse) Press(b, kHitUse + (b.focus - kFUse));
-        else if (b.focus == kFGroups) SetFocusTo(b, kFList);
-        else Press(b, kHitUse);   // the list and the search box: use the selected preset
-        return true;
+    case VK_RETURN: Press(b, button ? b.focus : kBrowseUse); return true;
+    case VK_SPACE:
+        if (button) Press(b, b.focus);
+        return button;
     case VK_UP:
     case VK_DOWN:
         if (b.focus == kFGroups) SetGroup(b, b.group + (key == VK_DOWN ? 1 : -1));
         else {
-            if (b.focus != kFList && b.focus != kFSearch) SetFocusTo(b, kFList);
+            if (button) SetFocusTo(b, kFList);
             Select(b, b.sel + (key == VK_DOWN ? 1 : -1));
         }
         return true;
     case VK_PRIOR: Select(b, b.sel - page); return true;
     case VK_NEXT: Select(b, b.sel + page); return true;
     case VK_HOME:
-        if (b.focus == kFSearch) return false;
-        Select(b, 0);
-        return true;
     case VK_END:
         if (b.focus == kFSearch) return false;
-        Select(b, (int)b.shown.size() - 1);
+        Select(b, key == VK_HOME ? 0 : (int)b.shown.size() - 1);
         return true;
     case VK_LEFT:
     case VK_RIGHT:
-        if (b.focus == kFList || b.focus == kFGroups) SetGroup(b, b.group + (key == VK_RIGHT ? 1 : -1));
-        else if (b.focus >= kFUse) SetFocusTo(b, std::clamp(b.focus + (key == VK_RIGHT ? 1 : -1), (int)kFUse, (int)kFClose));
-        else return false;
+        if (b.focus == kFSearch) return false;
+        if (button) StepFocus(b, key == VK_RIGHT ? 1 : -1);
+        else SetGroup(b, b.group + (key == VK_RIGHT ? 1 : -1));
         return true;
-    case VK_SPACE:
-        if (b.focus >= kFUse) {
-            Press(b, kHitUse + (b.focus - kFUse));
-            return true;
-        }
-        return false;
     }
     return false;
 }
@@ -591,6 +584,19 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return CallWindowProcW(g_searchProc, hwnd, msg, wp, lp);
 }
 
+// The tooltip under the pointer: a button's, or the whole name of a preset that doesn't fit its row.
+void TrackTip(Browse& b, int hit) {
+    for (const Btn& k : b.buttons)
+        if (k.id == hit) return b.tip.Move(b.hwnd, hit, k.rc, ButtonTip(hit));
+    if (hit >= kHitRow) {
+        const RECT r = RowRect(b, hit - kHitRow);
+        const std::wstring& title = b.host->entries[b.shown[hit - kHitRow]].title;
+        const bool fits = TextWidth(hit - kHitRow == b.sel ? b.ui.strong : b.ui.body, title) <= r.right - r.left - P(b.ui, 82);
+        return b.tip.Move(b.hwnd, hit, r, fits ? L"" : title);
+    }
+    b.tip.Move(b.hwnd, -1, {}, L"");
+}
+
 LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* b = reinterpret_cast<Browse*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (msg == WM_NCCREATE) {
@@ -608,19 +614,9 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         EndPaint(hwnd, &ps);
         return 0;
     }
-    case WM_SIZE:
-        Layout(*b);
-        EnsureVisible(*b);
-        InvalidateRect(hwnd, nullptr, FALSE);
+    case WM_TIMER:
+        if (wp == kHoverTipTimer) b->tip.Show(hwnd, b->ui.s);
         return 0;
-    case WM_GETMINMAXINFO: {
-        auto* mm = reinterpret_cast<MINMAXINFO*>(lp);
-        RECT r{0, 0, P(b->ui, 640), P(b->ui, 420)};
-        AdjustWindowRectExForDpi(&r, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), FALSE, (DWORD)GetWindowLongW(hwnd, GWL_EXSTYLE),
-                                 b->ui.dpi);
-        mm->ptMinTrackSize = {r.right - r.left, r.bottom - r.top};
-        return 0;
-    }
     case WM_MOUSEMOVE: {
         if (!b->tracking) {
             TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, hwnd, 0};
@@ -636,6 +632,7 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         const int h = HitTest(*b, GET_X_LPARAM(lp), y);
+        if (b->pressed == kHitNone) TrackTip(*b, h);
         if (h != b->hot) {
             b->hot = h;
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -643,19 +640,15 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSELEAVE:
+        b->tip.Hide(hwnd);
         b->tracking = false;
         b->hot = kHitNone;
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
-    case WM_SETCURSOR:
-        if (LOWORD(lp) == HTCLIENT && b->hot == kHitFolder) {
-            SetCursor(LoadCursorW(nullptr, IDC_HAND));
-            return TRUE;
-        }
-        break;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {
         const int h = HitTest(*b, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        b->tip.Hide(hwnd);
         b->keyboard = false;
         b->pressed = h;
         if (h == kHitThumb) {
@@ -665,8 +658,8 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         } else if (h >= kHitRow) {
             if (b->focus != kFList) SetFocusTo(*b, kFList);
             Select(*b, h - kHitRow);
-            if (msg == WM_LBUTTONDBLCLK) Press(*b, kHitUse);   // double-click uses it
-        } else if (h >= kHitGroup) {
+            if (msg == WM_LBUTTONDBLCLK) Press(*b, kBrowseUse);   // double-click uses it
+        } else if (h >= kHitGroup && h < kBrowseUse) {
             SetFocusTo(*b, kFGroups);
             SetGroup(*b, h - kHitGroup - 1);
         } else if (b->focus == kFSearch) {
@@ -682,29 +675,35 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         b->pressed = kHitNone;
         b->dragging = false;
         if (GetCapture() == hwnd) ReleaseCapture();
-        if (was == h && h >= kHitUse && h <= kHitFolder) Press(*b, h);
+        if (was == h && (h == IDCANCEL || (h >= kBrowseUse && h < kHitRow))) Press(*b, h);
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
-    case WM_MOUSEWHEEL: {
-        const int lines = -GET_WHEEL_DELTA_WPARAM(wp) * 3 / WHEEL_DELTA;
-        b->scroll = std::clamp(b->scroll + lines * b->rowH / 2, 0, MaxScroll(*b));
+    case WM_MOUSEWHEEL:
+        b->tip.Hide(hwnd);
+        b->scroll = std::clamp(b->scroll - GET_WHEEL_DELTA_WPARAM(wp) * 3 * b->rowH / 2 / WHEEL_DELTA, 0, MaxScroll(*b));
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
-    }
     case WM_KEYDOWN:
-        if (Key(*b, wp)) return 0;
         if (wp == 'F' && GetKeyState(VK_CONTROL) < 0) {
             SetFocusTo(*b, kFSearch);
             return 0;
         }
+        if (Key(*b, wp)) return 0;
         break;
     case WM_CHAR:   // typing anywhere searches
-        if (wp >= 32 && wp != 127 && b->focus != kFSearch && !(b->focus >= kFUse && wp == L' ')) {
+        if (wp >= 32 && wp != 127 && b->focus != kFSearch && !(IsButton(b->focus) && wp == L' ')) {
             SetFocusTo(*b, kFSearch);
             SendMessageW(b->edit, WM_CHAR, wp, lp);
         }
         return 0;
+    case WM_DROPFILES: {
+        wchar_t path[2048] = {};
+        DragQueryFileW((HDROP)wp, 0, path, 2048);
+        DragFinish((HDROP)wp);
+        Press(*b, kBrowseDrop, path);
+        return 0;
+    }
     case WM_COPY: CopyToClipboard(hwnd, AllText(*b)); return 0;
     case WM_CTLCOLOREDIT: {
         HDC edc = (HDC)wp;
@@ -726,26 +725,14 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 b->query = q;
                 b->scroll = 0;
                 Filter(*b);
-                EnsureVisible(*b);
-                InvalidateRect(hwnd, nullptr, FALSE);
+                Changed(*b);
             }
             return 0;
         }
         const int id = LOWORD(wp);
-        if (id == kBrowseUse) Press(*b, kHitUse);
-        else if (id == kBrowseMore) Press(*b, kHitMore);
-        else if (id == kBrowseFolder) Press(*b, kHitFolder);
-        else if (id == IDCANCEL) Finish(*b, -1);
+        if (id == IDCANCEL || (id >= kBrowseUse && id < kBrowseDrop)) Press(*b, id);
         else if (id >= kBrowseAll && id <= kBrowseAll + (int)b->host->groups.size()) SetGroup(*b, id - kBrowseAll - 1);
-        else if (id >= kBrowseFirst && id < kBrowseFirst + (int)b->host->entries.size()) {
-            auto it = std::find(b->shown.begin(), b->shown.end(), id - kBrowseFirst);
-            if (it == b->shown.end()) {   // not in this group or search: show all
-                SetWindowTextW(b->edit, L"");
-                SetGroup(*b, -1);
-                it = std::find(b->shown.begin(), b->shown.end(), id - kBrowseFirst);
-            }
-            if (it != b->shown.end()) Select(*b, (int)(it - b->shown.begin()));
-        }
+        else if (id >= kBrowseFirst && id < kBrowseFirst + (int)b->host->entries.size()) ShowEntry(*b, id - kBrowseFirst);
         return 0;
     }
     case WM_CLOSE: Finish(*b, -1); return 0;
@@ -753,10 +740,11 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         MakeUi(b->ui, HIWORD(wp));
         SendMessageW(b->edit, WM_SETFONT, (WPARAM)b->ui.body, TRUE);
         b->thumbs.clear();
-        b->big.entry = -2;
+        b->bigEntry = -2;
         const RECT* sug = reinterpret_cast<const RECT*>(lp);
         SetWindowPos(hwnd, nullptr, sug->left, sug->top, sug->right - sug->left, sug->bottom - sug->top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
+        Changed(*b);
         return 0;
     }
     case WM_SETTINGCHANGE: InvalidateRect(hwnd, nullptr, FALSE); break;
@@ -764,12 +752,12 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-// ---------------------------------------------------------------- Pick over the game
+// ---------------------------------------------------------------- Filter Overlay
 
 const wchar_t* kPickerClass = L"PhosphorPicker";
 constexpr UINT_PTR kSettleTimer = 1;
 constexpr UINT kSettleMs = 180;   // arrow keys apply once the selection rests this long (holding a key never flashes looks)
-enum { kPHitNone = 0, kPHitKeep, kPHitUndo, kPHitPresets, kPHitModels, kPHitPrev, kPHitNext, kPHitRow = 1000 };
+enum { kPHitNone = 0, kPHitSave, kPHitUndo, kPHitPresets, kPHitModels, kPHitPrev, kPHitNext, kPHitRow = 1000 };
 
 struct Picker {
     PickerHost* host = nullptr;
@@ -784,12 +772,13 @@ struct Picker {
     // layout
     int width = 0, height = 0;
     RECT title{}, target{}, seg[2]{}, prev{}, next{}, groupText{}, pic{}, list{}, hint{};
-    Btn buttons[2];                         // Undo, Keep
+    Btn buttons[2];                         // Undo, Save
     int rowH = 0;
     Sample big;
     int hot = kPHitNone, pressed = kPHitNone;
     bool tracking = false;
-    bool done = false, kept = false;
+    bool done = false;
+    PickResult result = PickResult::Undone;
 };
 
 const std::vector<int>& Items(const Picker& k) {
@@ -816,8 +805,8 @@ void SelectApplied(Picker& k) {
 }
 
 std::wstring Hint(bool presets) {
-    return presets ? L"Up and Down try a preset in the game, Left and Right change the group. Enter keeps it, Esc undoes."
-                   : L"Up and Down try a CRT model in the game. Enter keeps it, Esc undoes.";
+    return presets ? L"Up and Down try a preset in the game, Left and Right change the group. Enter saves it, Esc undoes."
+                   : L"Up and Down try a CRT model in the game. Enter saves it, Esc undoes.";
 }
 
 void LayoutPicker(Picker& k, int maxH) {
@@ -859,7 +848,7 @@ void LayoutPicker(Picker& k, int maxH) {
 int HitTest(const Picker& k, int x, int y) {
     POINT p{x, y};
     if (PtInRect(&k.buttons[0].rc, p)) return kPHitUndo;
-    if (PtInRect(&k.buttons[1].rc, p)) return kPHitKeep;
+    if (PtInRect(&k.buttons[1].rc, p)) return kPHitSave;
     if (PtInRect(&k.seg[0], p)) return kPHitPresets;
     if (PtInRect(&k.seg[1], p)) return kPHitModels;
     if (!k.models && PtInRect(&k.prev, p)) return kPHitPrev;
@@ -911,19 +900,19 @@ void StepGroup(Picker& k, int dir) {
     InvalidateRect(k.hwnd, nullptr, FALSE);
 }
 
-void Close(Picker& k, bool keep) {
-    if (keep) ApplySelection(k);
+void Close(Picker& k, PickResult how) {
+    if (how != PickResult::Undone) ApplySelection(k);
     else {
         KillTimer(k.hwnd, kSettleTimer);
         if (k.changed && k.host->undo) k.host->undo();
     }
-    k.kept = keep;
+    k.result = how;
     k.done = true;
 }
 
 void PressPicker(Picker& k, int hit) {
-    if (hit == kPHitKeep) Close(k, true);
-    else if (hit == kPHitUndo) Close(k, false);
+    if (hit == kPHitSave) Close(k, PickResult::Saved);
+    else if (hit == kPHitUndo) Close(k, PickResult::Undone);
     else if (hit == kPHitPresets) SetMode(k, false);
     else if (hit == kPHitModels) SetMode(k, true);
     else if (hit == kPHitPrev) StepGroup(k, -1);
@@ -931,7 +920,7 @@ void PressPicker(Picker& k, int hit) {
 }
 
 std::wstring AllText(const Picker& k) {
-    std::wstring t = L"Pick over the game\r\nOn: " + k.host->target + L"\r\n";
+    std::wstring t = L"Filter Overlay\r\n" + k.host->target + L"\r\n";
     t += std::wstring(L"Showing: ") + (k.models ? L"CRT models" : L"Presets") + L"\r\n";
     if (!k.models && !k.host->groups.empty())
         t += L"Group: " + k.host->groups[k.group].name + L" (" + std::to_wstring(k.group + 1) + L" of " +
@@ -942,7 +931,7 @@ std::wstring AllText(const Picker& k) {
         t += std::wstring((int)i == k.sel ? L"* " : L"> ") + EntryOf(k, k.models, items[i]).title + (shown ? L" [in the game]" : L"") +
              L"\r\n";
     }
-    t += L"[Undo] [Keep]";
+    t += L"[Undo] [Save]";
     return t;
 }
 
@@ -959,8 +948,8 @@ void PaintPicker(Picker& k, HDC target) {
     Fill(dc, c, pal.surface);
     Frame(dc, c, 1, pal.divider);
 
-    Text(dc, L"Pick over the game", k.title, ui.strong, pal.text, kLine);
-    Text(dc, L"On: " + k.host->target, k.target, ui.small, pal.muted, kLine);
+    Text(dc, L"Filter Overlay", k.title, ui.strong, pal.text, kLine);
+    Text(dc, k.host->target, k.target, ui.small, pal.muted, kLine);
 
     // Presets | CRT models.
     RECT segAll{k.seg[0].left, k.seg[0].top, k.seg[1].right, k.seg[1].bottom};
@@ -969,9 +958,14 @@ void PaintPicker(Picker& k, HDC target) {
         const bool on = (i == 1) == k.models, hot = k.hot == kPHitPresets + i;
         RECT r = k.seg[i];
         InflateRect(&r, -P(ui, 3), -P(ui, 3));
-        if (on) Round(dc, ui, r, 4, pal.accentFill);
+        if (on) {
+            gp::Graphics g(dc);
+            g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
+            g.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
+            FillPageTab(g, r, pal.selected, pal.accent, ui.s);
+        }
         else if (hot) Round(dc, ui, r, 4, pal.hover);
-        Text(dc, i ? L"CRT models" : L"Presets", r, on ? ui.strong : ui.body, on ? pal.onAccent : pal.text,
+        Text(dc, i ? L"CRT models" : L"Presets", r, on ? ui.strong : ui.body, pal.text,
              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 
@@ -1013,7 +1007,7 @@ void PaintPicker(Picker& k, HDC target) {
         RECT rc{k.list.left, k.list.top + r * k.rowH, k.list.right, k.list.top + (r + 1) * k.rowH};
         RECT in{rc.left, rc.top + P(ui, 1), rc.right - P(ui, 10), rc.bottom - P(ui, 1)};
         const bool on = i == k.sel, hot = k.hot == kPHitRow + i;
-        if (on) Round(dc, ui, in, 6, Mix(pal.surface, pal.accent, pal.dark ? 0.22f : 0.15f));
+        if (on) Round(dc, ui, in, 6, pal.selected);
         else if (hot) Round(dc, ui, in, 6, pal.hover);
         RECT t{in.left + P(ui, 10), in.top, in.right - P(ui, 10), in.bottom};
         if (k.applied.model == k.models && k.applied.entry == items[i]) {
@@ -1033,7 +1027,7 @@ void PaintPicker(Picker& k, HDC target) {
     Text(dc, Hint(!k.models), k.hint,
          ui.small, pal.muted, kWrap);
     for (int i = 0; i < 2; ++i) {
-        const int hit = i ? kPHitKeep : kPHitUndo;
+        const int hit = i ? kPHitSave : kPHitUndo;
         DrawButton(dc, ui, k.buttons[i], k.hot == hit, k.hot == hit && k.pressed == hit, false);
     }
     BitBlt(target, 0, 0, c.right, c.bottom, dc, 0, 0, SRCCOPY);
@@ -1055,8 +1049,8 @@ bool PickerKey(Picker& k, WPARAM key) {
     case VK_LEFT: StepGroup(k, -1); return true;
     case VK_RIGHT: StepGroup(k, 1); return true;
     case VK_TAB: SetMode(k, !k.models); return true;
-    case VK_RETURN: Close(k, true); return true;
-    case VK_ESCAPE: Close(k, false); return true;
+    case VK_RETURN: Close(k, PickResult::Saved); return true;
+    case VK_ESCAPE: Close(k, PickResult::Undone); return true;
     }
     return false;
 }
@@ -1129,7 +1123,8 @@ LRESULT CALLBACK PickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COPY: CopyToClipboard(hwnd, AllText(*k)); return 0;
     case WM_COMMAND: {
         const int id = LOWORD(wp);
-        if (id == kPickKeep) PressPicker(*k, kPHitKeep);
+        if (id == kPickSave) PressPicker(*k, kPHitSave);
+        else if (id == kPickLeave) Close(*k, PickResult::Kept);
         else if (id == kPickUndo || id == IDCANCEL) PressPicker(*k, kPHitUndo);
         else if (id == kPickPresets) PressPicker(*k, kPHitPresets);
         else if (id == kPickModels) PressPicker(*k, kPHitModels);
@@ -1138,7 +1133,7 @@ LRESULT CALLBACK PickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         else if (id >= kPickFirst && id < kPickFirst + (int)Items(*k).size()) SelectItem(*k, id - kPickFirst, true);
         return 0;
     }
-    case WM_CLOSE: Close(*k, false); return 0;
+    case WM_CLOSE: Close(*k, PickResult::Undone); return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -1155,9 +1150,6 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
 
     Browse b;
     b.host = &host;
-    b.buttons[0] = {{}, L"Use", true, kBrowseUse};
-    b.buttons[1] = {{}, L"More", false, kBrowseMore};
-    b.buttons[2] = {{}, L"Close", false, IDCANCEL};
     b.group = startGroup >= 0 && startGroup < (int)host.groups.size() ? startGroup : -1;
     Filter(b);
     for (size_t i = 0; i < b.shown.size(); ++i)
@@ -1167,7 +1159,7 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoW(mon, &mi);
     const RECT work = mi.rcWork;
-    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
+    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
     const DWORD ex = ownerShown ? 0 : WS_EX_APPWINDOW;
     HWND hwnd = CreateWindowExW(ex, kBrowseClass, L"Browse presets", style, (work.left + work.right) / 2,
                                 (work.top + work.bottom) / 2, 100, 100, ownerShown ? owner : nullptr, nullptr,
@@ -1176,21 +1168,19 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
         gp::GdiplusShutdown(gdiplus);
         return -1;
     }
-    host.window = hwnd;
     MakeUi(b.ui, GetDpiForWindow(hwnd));
     ApplyFrame(hwnd);
     b.edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd,
                              (HMENU)(INT_PTR)5000, GetModuleHandleW(nullptr), nullptr);
     SendMessageW(b.edit, WM_SETFONT, (WPARAM)b.ui.body, FALSE);
     SendMessageW(b.edit, EM_LIMITTEXT, 40, 0);
-    SendMessageW(b.edit, 0x1501 /* EM_SETCUEBANNER */, TRUE, (LPARAM)L"Search presets");
+    SendMessageW(b.edit, 0x1501 /* EM_SETCUEBANNER */, TRUE, (LPARAM)L"Search");
     g_searchProc = (WNDPROC)SetWindowLongPtrW(b.edit, GWLP_WNDPROC, (LONG_PTR)SearchProc);
 
-    // Opens at its default size, smaller when the screen is (4K at 300% leaves 1280 x 690 DIPs).
-    RECT frame{0, 0, P(b.ui, 920), P(b.ui, 600)};
+    DragAcceptFiles(hwnd, TRUE);
+    RECT frame{0, 0, P(b.ui, kBrowseW), P(b.ui, kBrowseH)};
     AdjustWindowRectExForDpi(&frame, style, FALSE, ex, b.ui.dpi);
-    const int w = std::min<int>(frame.right - frame.left, work.right - work.left);
-    const int h = std::min<int>(frame.bottom - frame.top, work.bottom - work.top);
+    const int w = frame.right - frame.left, h = frame.bottom - frame.top;
     RECT around = work;
     if (ownerShown) GetWindowRect(owner, &around);
     CenterOver(hwnd, around, work, w, h);
@@ -1205,6 +1195,7 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
     const bool ok = ModalLoop(b.done);
     if (ownerWasEnabled) EnableWindow(owner, TRUE);
     if (ownerShown) SetActiveWindow(owner);
+    b.tip.Hide(hwnd);
     DestroyWindow(hwnd);
     FreeUi(b.ui);
     gp::GdiplusShutdown(gdiplus);
@@ -1212,19 +1203,19 @@ int BrowsePresets(HWND owner, BrowseHost& host, int startGroup, int startEntry) 
 }
 
 namespace {
-HWND g_panel = nullptr;      // of Pick over the game, while it is open
+HWND g_panel = nullptr;      // the Filter Overlay, while it is open
 bool g_panelLeft = false;    // ClosePicker closed it
 }  // namespace
 
 void ClosePicker() {
     if (!g_panel) return;
     g_panelLeft = true;
-    PostMessageW(g_panel, WM_COMMAND, kPickKeep, 0);
+    PostMessageW(g_panel, WM_COMMAND, kPickLeave, 0);
 }
 
 bool PickerOpen() { return g_panel != nullptr; }
 
-bool PickOverGame(HWND owner, PickerHost& host) {
+PickResult FilterOverlay(HWND owner, PickerHost& host) {
     RegisterClassOnce(kPickerClass, PickerProc, 0);
     ULONG_PTR gdiplus = 0;
     gp::GdiplusStartupInput gsi;
@@ -1233,8 +1224,8 @@ bool PickOverGame(HWND owner, PickerHost& host) {
 
     Picker k;
     k.host = &host;
-    k.buttons[0] = {{}, L"Undo", false, kPickUndo};
-    k.buttons[1] = {{}, L"Keep", true, kPickKeep};
+    k.buttons[0] = {{}, L"Undo", kDlgNormal, kPickUndo};
+    k.buttons[1] = {{}, L"Save", kDlgPrimary, kPickSave};
     k.models = host.startModels || host.groups.empty();
     k.group = std::clamp(host.startGroup, 0, std::max(0, (int)host.groups.size() - 1));
     k.applied = {k.models, host.startEntry};
@@ -1244,11 +1235,11 @@ bool PickOverGame(HWND owner, PickerHost& host) {
     GetMonitorInfoW(MonitorFromWindow(screenOf, MONITOR_DEFAULTTONEAREST), &mi);
     const RECT work = mi.rcWork;
     // WS_EX_TOOLWINDOW: no taskbar button of its own; topmost: stays over the game.
-    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kPickerClass, L"Pick over the game", WS_POPUP,
+    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kPickerClass, L"Filter Overlay", WS_POPUP,
                                 work.left + 50, work.bottom - 150, 100, 100, nullptr, nullptr, GetModuleHandleW(nullptr), &k);
     if (!hwnd) {
         gp::GdiplusShutdown(gdiplus);
-        return false;
+        return PickResult::Undone;
     }
     MakeUi(k.ui, GetDpiForWindow(hwnd));
     ApplyFrame(hwnd);
@@ -1275,7 +1266,7 @@ bool PickOverGame(HWND owner, PickerHost& host) {
     g_panel = nullptr;
     if (ownerShown) EnableWindow(owner, TRUE);
     // While the panel is still there: Windows lets only the program in front choose the next one.
-    const bool inGame = ok && !g_panelLeft && host.backToGame && host.backToGame(k.kept);
+    const bool inGame = ok && !g_panelLeft && host.backToGame && host.backToGame();
     DestroyWindow(hwnd);
     if (ownerShown && !inGame) {
         ShowWindow(owner, SW_SHOW);
@@ -1283,7 +1274,7 @@ bool PickOverGame(HWND owner, PickerHost& host) {
     }
     FreeUi(k.ui);
     gp::GdiplusShutdown(gdiplus);
-    return ok && k.kept;
+    return ok ? k.result : PickResult::Kept;
 }
 
 }  // namespace phosphor

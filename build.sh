@@ -72,7 +72,7 @@ embed presets/suggest.txt "$GEN/suggest_builtin.h" kSuggestBuiltin
 LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
 LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
-APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
+APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/tip.cpp src/app/picker.cpp
     src/app/pc_info.cpp src/app/update.cpp src/common/settings.cpp src/common/edit.cpp src/common/profiles.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp src/common/report.cpp"
 # Windows looks for a program's DLLs in the program's own folder first, except for the KnownDLLs, and does so before any
 # of its code runs. The others (delay_*) load on first use instead, after UseSystemDllsOnly() (src/common/system_dll.h).

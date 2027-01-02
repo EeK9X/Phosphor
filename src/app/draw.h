@@ -73,6 +73,14 @@ inline void Fill(HDC dc, const RECT& r, COLORREF c) {
     DeleteObject(b);
 }
 
+// The selected one of a row of pages or lists: gray with a blue line under it (solid blue is for settings). in: the
+// button's box inside the row's border.
+inline void FillPageTab(gp::Graphics& g, const RECT& in, COLORREF selected, COLORREF accent, float scale) {
+    FillRound(g, in, 4 * scale, selected, CLR_INVALID, scale);
+    const int side = (int)std::lround(8 * scale), h = std::max(2, (int)std::lround(3 * scale));
+    FillRound(g, RECT{in.left + side, in.bottom - h, in.right - side, in.bottom}, h / 2.f, accent, CLR_INVALID, scale);
+}
+
 // A frame t pixels thick, inside r.
 inline void Frame(HDC dc, const RECT& r, int t, COLORREF c) {
     HBRUSH b = CreateSolidBrush(c);

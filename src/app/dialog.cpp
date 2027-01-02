@@ -1,4 +1,5 @@
 #include "dialog.h"
+#include "tip.h"
 
 #include <dwmapi.h>
 #include <windowsx.h>
@@ -20,7 +21,7 @@ const wchar_t* kCaption = L"Phosphor";
 DialogPalette g_pal = {true,
                        RGB(30, 33, 39),    RGB(40, 44, 52),    RGB(50, 55, 65),   RGB(238, 241, 245), RGB(166, 174, 187),
                        RGB(118, 127, 141), RGB(56, 61, 72),    RGB(74, 166, 255), RGB(36, 113, 204),  RGB(255, 255, 255),
-                       RGB(71, 201, 120),  RGB(245, 194, 66),  RGB(245, 120, 120)};
+                       RGB(71, 201, 120),  RGB(245, 194, 66),  RGB(245, 120, 120), RGB(58, 66, 82)};
 
 // Layout, in DIPs.
 constexpr float kW = 440;          // client width
@@ -57,6 +58,7 @@ struct State {
     // layout
     int width = 0, height = 0;
     RECT icon{}, headingRc{};
+    int headingW = 0;              // of its text, for the tooltip
     std::vector<Block> paras;
     RECT listTitle{};
     std::vector<RECT> itemRc;   // text; the marker sits left of it
@@ -70,7 +72,7 @@ struct State {
     std::vector<RECT> rowRc;
     int listH = 0, scroll = 0;
     bool dragThumb = false;
-    HWND tip = nullptr;            // the heading's tooltip
+    HoverTip tip;                  // the heading's
     std::vector<RECT> choiceRc, choiceTitle, choiceDetail;
     std::vector<int> choiceTitleW;
     int bodyLineH = 0, strongLineH = 0, pillW = 0;
@@ -153,6 +155,7 @@ void Layout(State& st) {
     const int left = hx;
     const int hh = Measure(dc, st.heading, d.heading, x0 + cw - hx);
     st.headingRc = {hx, y, x0 + cw, y + hh};
+    st.headingW = TextSize(dc, st.heading, d.heading).cx;
     y += hh;
 
     st.imageRc = {};
@@ -803,6 +806,12 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, hwnd, 0};
             st->tracking = TrackMouseEvent(&t);
         }
+        if (!st->spec->headingTip.empty()) {
+            const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            RECT a = st->headingRc;
+            a.right = a.left + st->headingW;
+            st->tip.Move(hwnd, PtInRect(&a, p) ? 0 : -1, a, st->spec->headingTip);
+        }
         Hit h = HitTest(*st, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         if (!(h == st->hot)) {
             st->hot = h;
@@ -810,7 +819,11 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_TIMER:
+        if (wp == kHoverTipTimer) st->tip.Show(hwnd, st->s);
+        return 0;
     case WM_MOUSELEAVE:
+        st->tip.Hide(hwnd);
         st->tracking = false;
         st->hot = kNoHit;
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -1052,17 +1065,6 @@ int ShowDialog(HWND owner, DlgSpec& spec) {
         st.edits.push_back(e);
     }
     PlaceEdits(st);
-    if (!spec.headingTip.empty()) {
-        st.tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT,
-                                 CW_USEDEFAULT, CW_USEDEFAULT, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
-        TTTOOLINFOW ti{TTTOOLINFOW_V1_SIZE, TTF_SUBCLASS, hwnd, 1, st.headingRc};
-        HDC dc = GetDC(hwnd);
-        ti.rect.right = ti.rect.left + TextSize(dc, st.heading, spec.heading).cx;
-        ReleaseDC(hwnd, dc);
-        ti.lpszText = spec.headingTip.data();
-        SendMessageW(st.tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
-    }
-
     // Focus: the first text box, else the default id, else the first button.
     st.focus = !spec.fields.empty() ? Hit{kField, 0} : spec.defaultId ? FindId(st, spec.defaultId) : Hit{kButton, 0};
     if (st.focus.index < 0) st.focus = Hit{kButton, 0};
