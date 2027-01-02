@@ -5,6 +5,13 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.58.0
+- New tabs. Games lists the running game first, with one Filter switch per game. Shortcuts has its own tab, and About is part of Options.
+- New: three profiles per game. Save and Undo changes sit at the bottom of the CRT filter tab, and changes you haven't saved are kept when you close Phosphor.
+- All 44 presets now come with Phosphor and sit beside the CRT models. Your own are under Custom.
+- "Pick over the game" is now Filter Overlay. Ctrl+F12 opens it while you play, and Ctrl+F3 switches to the next profile.
+- "Not a game" is now Ignore. Ignored apps lists them all, the built-in ones too, and you choose which ones Phosphor skips.
+
 ## 0.57.0
 - New: Ctrl+= and Ctrl+- raise and lower the resolution line by line while you play. Hold them to go faster. The game shows the number, and you can change the keys in Options.
 - New: "Save report" on the Games tab. If a game isn't filtered, it saves a text file and opens its folder. Phosphor sends nothing; you send it. The tab also stops saying "Filter on" when nothing has been drawn for 5 seconds.

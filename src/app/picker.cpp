@@ -1207,10 +1207,23 @@ HWND g_panel = nullptr;      // the Filter Overlay, while it is open
 bool g_panelLeft = false;    // ClosePicker closed it
 }  // namespace
 
-void ClosePicker() {
+void ClosePicker(bool toOwner) {
     if (!g_panel) return;
-    g_panelLeft = true;
+    g_panelLeft = toOwner;
     PostMessageW(g_panel, WM_COMMAND, kPickLeave, 0);
+}
+
+void BringToFront(HWND window) {
+    BringWindowToTop(window);
+    if (SetForegroundWindow(window) && GetForegroundWindow() == window) return;
+    // Windows keeps a game in front when its shortcut came through the screen copy, which isn't the program in front: as
+    // part of the game's input, Phosphor may.
+    HWND front = GetForegroundWindow();
+    const DWORD thread = front ? GetWindowThreadProcessId(front, nullptr) : 0;
+    if (!thread || !AttachThreadInput(GetCurrentThreadId(), thread, TRUE)) return;
+    BringWindowToTop(window);
+    SetForegroundWindow(window);
+    AttachThreadInput(GetCurrentThreadId(), thread, FALSE);
 }
 
 bool PickerOpen() { return g_panel != nullptr; }
@@ -1254,7 +1267,7 @@ PickResult FilterOverlay(HWND owner, PickerHost& host) {
 
     const bool ownerShown = owner && IsWindowVisible(owner);
     ShowWindow(hwnd, SW_SHOW);
-    SetForegroundWindow(hwnd);
+    BringToFront(hwnd);
     SetFocus(hwnd);
     if (ownerShown) {   // after the panel is in front, or Windows would bring another program there
         ShowWindow(owner, SW_HIDE);

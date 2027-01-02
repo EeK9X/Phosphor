@@ -74,8 +74,10 @@ struct PickerHost {
 enum class PickResult { Undone, Saved, Kept };   // Kept: closed for the main window, the look stays as it is
 // Hides owner, shows the panel, and shows owner again when it closes.
 PickResult FilterOverlay(HWND owner, PickerHost& host);
-// For when owner is shown again with the panel still open: closes it, keeps the picks and lets owner come to the front.
-void ClosePicker();
+// Closes the panel and keeps the picks. toOwner: for when owner is shown again with the panel still open.
+void ClosePicker(bool toOwner = true);
 bool PickerOpen();
+// In front of every other program, also of a game whose shortcut asked for it.
+void BringToFront(HWND window);
 
 }  // namespace phosphor
