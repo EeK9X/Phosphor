@@ -11,7 +11,7 @@ $root = "$dir\flatline-test"
 Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory "$root\x86" -Force | Out-Null
 Copy-Item "$dir\games\*.exe", "$dir\games\FlatlinePacer.dll", "$dir\app\phosphor_dx.dll" $root
-Copy-Item "$dir\games\x86\*.exe", "$dir\games\x86\FlatlinePacer.dll", "$dir\app\phosphor_dx32.dll" "$root\x86"
+Copy-Item "$dir\games\x86\*.exe", "$dir\games\x86\FlatlinePacer32.dll", "$dir\app\phosphor_dx32.dll" "$root\x86"
 [IO.File]::WriteAllText("$root\phosphor.ini", "[default]`r`nsource_lines=60`r`nbrightness=0.7`r`n[app]`r`ntest.filter_without_app=1`r`n")
 $env:PHOSPHOR_CONFIG = "$root\phosphor.ini"
 Add-Type -AssemblyName System.Drawing
@@ -46,10 +46,11 @@ function Show($name, $exe, $dll, $order, $extra) {
 foreach ($g in @('nine', 'dx9game.exe', ''), @('ten', 'dx11game.exe', '--api d3d10'), @('eleven', 'dx11game.exe', '--flip'), @('twelve', 'dx12game.exe', ''),
         @('nine32', 'x86\dx9game.exe', ''), @('eleven32', 'x86\dx11game.exe', '')) {
     $phosphor = if ($g[1] -like 'x86*') { 'phosphor_dx32.dll' } else { 'phosphor_dx.dll' }
+    $flatline = $phosphor -replace 'phosphor_dx', 'FlatlinePacer'
     $one = Show "$($g[0])-one" $g[1] $phosphor '' $g[2]
     Check "the filter draws: $($g[0]) (white is $one)" ($one -gt 20 -and $one -lt 230)
     foreach ($order in 'first', 'last') {
-        $white = Show "$($g[0])-$order" $g[1] 'FlatlinePacer.dll' $order $g[2]
+        $white = Show "$($g[0])-$order" $g[1] $flatline $order $g[2]
         Check "the stand-in's window is up: $($g[0]), Flatline $order" $script:shown
         Check "the filter is drawn once: $($g[0]), Flatline $order (white is $white)" ([math]::Abs($white - $one) -lt 8)
     }

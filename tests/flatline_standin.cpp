@@ -1,4 +1,4 @@
-// Built as FlatlinePacer.dll: stands in for Flatline in the stand-in games. As Flatline's motion clarity does, it copies
+// Built as FlatlinePacer.dll (FlatlinePacer32.dll in 32-bit games): stands in for Flatline in the stand-in games. As Flatline's motion clarity does, it copies
 // each picture the game shows and shows the copy in its own window on top of the game, from its own thread and swap chain.
 //   FLATLINE_TEST_ORDER=first   hooks the game, then loads Phosphor (Phosphor opened with the game already running)
 //   FLATLINE_TEST_ORDER=last    loads Phosphor, then hooks the game

@@ -798,15 +798,20 @@ void Select(const std::wstring& section, const std::wstring& path) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-// The save button: the selected game gets its own profile from what is shown now.
-void SaveForGame() {
+// The selected game gets its own profile from what is shown now. False: it couldn't be written, and stays "Not saved yet".
+bool SaveProfileOfGame() {
     ForgetSummaries();
-    if (IsShared()) return;
     SaveProfile(g_section, g_edit);
-    DropPending(g_section);
     g_hasProfile = HasProfile(g_section);
+    if (g_hasProfile) DropPending(g_section);
     g_dirty = false;
-    if (!g_hasProfile)
+    return g_hasProfile;
+}
+
+// The save button.
+void SaveForGame() {
+    if (IsShared()) return;
+    if (!SaveProfileOfGame())
         ShowMessage(g_hwnd, DlgIcon::Warning, L"Couldn't save this game's settings",
                     L"Phosphor can't write to its profiles folder. Choose another one in Options.", ProfilesDirW());
     InvalidateRect(g_hwnd, nullptr, FALSE);
@@ -4650,9 +4655,14 @@ void PickOverGameWindow() {
         h.startEntry = (int)(std::find(models.begin(), models.end(), g_edit.model) - models.begin());
     }
     HideTip();
-    bool inGame = false;
-    h.backToGame = [&inGame] { return inGame = SelectedIsRunning() && BackToGame(); };
-    if (PickOverGame(g_hwnd, h) && inGame && Pending(g_section)) SaveForGame();   // "Not saved yet" is out of sight then
+    bool unsaved = false;
+    h.backToGame = [&unsaved](bool kept) {
+        if (!SelectedIsRunning()) return false;
+        if (kept && Pending(g_section)) unsaved = !SaveProfileOfGame();   // "Not saved yet" would be out of sight
+        return !unsaved && BackToGame();
+    };
+    PickOverGame(g_hwnd, h);
+    if (unsaved) SaveForGame();   // tries again, and says why it can't
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -5584,8 +5594,10 @@ void LeaveGameScreen() {
 void OpenOverGame(DWORD pid) {
     HWND front = GetForegroundWindow();
     if (front == g_hwnd) return;
+    const bool over = g_over.game != nullptr;
     g_over.game = front ? GetAncestor(front, GA_ROOT) : nullptr;
-    g_over.before = PickerOpen() ? SW_SHOW : !IsWindowVisible(g_hwnd) ? SW_HIDE : IsIconic(g_hwnd) ? SW_MINIMIZE : SW_SHOW;
+    if (PickerOpen()) g_over.before = over ? g_over.before : SW_SHOW;   // as it was before the panel hid it
+    else g_over.before = !IsWindowVisible(g_hwnd) ? SW_HIDE : IsIconic(g_hwnd) ? SW_MINIMIZE : SW_SHOW;
     if (IsWindowEnabled(g_hwnd)) {   // else a dialog is open: it comes up as it is
         if (g_hasCurrent && pid == g_current.pid && g_games.Contains(g_current.path)) {
             Select(SectionForProc(g_current), g_current.path);
@@ -5623,8 +5635,8 @@ bool BackToGame() {
     if (IsIconic(game)) ShowWindowAsync(game, SW_RESTORE);
     SetForegroundWindow(game);
     if (before != SW_SHOW) ShowWindow(g_hwnd, before == SW_MINIMIZE ? SW_SHOWMINNOACTIVE : before);
-    else if (!IsWindowVisible(g_hwnd))   // Pick over the game hid it
-        SetWindowPos(g_hwnd, game, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    else if (!IsWindowVisible(g_hwnd))   // Pick over the game hid it. Right behind a topmost game it would become topmost too
+        SetWindowPos(g_hwnd, GetWindowLongPtrW(game, GWL_EXSTYLE) & WS_EX_TOPMOST ? HWND_NOTOPMOST : game, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     return true;
 }
 

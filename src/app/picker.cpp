@@ -1275,7 +1275,7 @@ bool PickOverGame(HWND owner, PickerHost& host) {
     g_panel = nullptr;
     if (ownerShown) EnableWindow(owner, TRUE);
     // While the panel is still there: Windows lets only the program in front choose the next one.
-    const bool inGame = ok && !g_panelLeft && host.backToGame && host.backToGame();
+    const bool inGame = ok && !g_panelLeft && host.backToGame && host.backToGame(k.kept);
     DestroyWindow(hwnd);
     if (ownerShown && !inGame) {
         ShowWindow(owner, SW_SHOW);

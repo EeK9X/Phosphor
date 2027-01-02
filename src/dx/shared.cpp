@@ -76,7 +76,7 @@ std::atomic<bool> gFlatlineFiltered{false};
 HMODULE Flatline() {
     static std::atomic<HMODULE> known{nullptr};   // it stays in the game until the game closes
     HMODULE m = known.load(std::memory_order_relaxed);
-    if (!m && (m = GetModuleHandleW(L"FlatlinePacer.dll"))) known = m;
+    if (!m && (m = GetModuleHandleW(sizeof(void*) == 8 ? L"FlatlinePacer.dll" : L"FlatlinePacer32.dll"))) known = m;
     return m;
 }
 
@@ -101,11 +101,9 @@ void NoteForFlatline(bool filtered, void* from) {
     const HMODULE flatline = Flatline();
     if (!flatline) return;
     if (filtered && In(flatline, from)) filtered = false;
-#ifdef _WIN64
     // Another tool's hook may be in between.
     void* calls[16];
     for (int i = filtered ? RtlCaptureStackBackTrace(0, 16, calls, nullptr) : 0; i-- > 0 && filtered;) filtered = !In(flatline, calls[i]);
-#endif
     gFlatlineFiltered.store(filtered, std::memory_order_relaxed);
 }
 

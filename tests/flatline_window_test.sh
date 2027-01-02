@@ -13,7 +13,7 @@ mkdir -p "$OUT/x86"
 export WINEDEBUG=-all
 renderer() { wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d "$1" /f >/dev/null 2>&1; }
 cp "$BIN"/{dx12game,dx11game,dx9game,glgame}.exe "$BIN/phosphor_dx.dll" "$BIN/test/FlatlinePacer.dll" "$OUT/"
-cp "$BIN"/x86/{dx11game,dx9game,glgame}.exe "$BIN/x86/phosphor_dx32.dll" "$BIN/x86/test/FlatlinePacer.dll" "$OUT/x86/"
+cp "$BIN"/x86/{dx11game,dx9game,glgame}.exe "$BIN/x86/phosphor_dx32.dll" "$BIN/x86/test/FlatlinePacer32.dll" "$OUT/x86/"
 cat > "$OUT/phosphor.ini" <<INI
 [default]
 source_lines = 120
@@ -35,7 +35,7 @@ shot() {  # $1 name, $2 folder, $3 exe, $4 DLL to load, $5 order, $6.. game argu
         --hold-at 5 --status-out "$1.txt" ${4:+--load "$4" --load-at 2} "${@:6}" >/dev/null 2>&1 &)
     for _ in $(seq 60); do   # until the game shows something; the first start after a change is slow
         import -display :91 -window root "$OUT/$1.png" 2>/dev/null
-        [ "$(identify -format '%k' "$OUT/$1.png")" -gt 1 ] && break
+        [ "$(identify -format "%[fx:mean>0.05]" "$OUT/$1.png")" = 1 ] && break
         sleep 0.5
     done
     sleep "${WAIT:-8}"
@@ -51,10 +51,11 @@ check() {  # $1 description, $2 condition (shell)
 }
 
 api() {  # $1 name, $2 folder, $3 exe, $4 Phosphor's DLL, $5.. game arguments
+    local flatline=FlatlinePacer.dll; [ "$2" = x86 ] && flatline=FlatlinePacer32.dll
     shot "$1-plain" "$2" "$3" "" "" "${@:5}"
     shot "$1-one" "$2" "$3" "$4" "" "${@:5}"
-    shot "$1-first" "$2" "$3" FlatlinePacer.dll first "${@:5}"
-    WAIT=$((${WAIT:-8} + 4)) shot "$1-last" "$2" "$3" FlatlinePacer.dll last "${@:5}"
+    shot "$1-first" "$2" "$3" "$flatline" first "${@:5}"
+    WAIT=$((${WAIT:-8} + 4)) shot "$1-last" "$2" "$3" "$flatline" last "${@:5}"
     check "$1: the filter draws" "! same $1-plain $1-one"
     check "$1: once with Flatline in the game first" "once $1 $1-first"
     check "$1: once with Flatline in the game after Phosphor" "once $1 $1-last"
