@@ -85,7 +85,7 @@ check "the running game follows at once" "soon '[ \"\$(went \"$APP/Data\")\" = 2
 sleep 2; shot 2-auto
 check "the lines it found are not saved" "[ \"\$(saved source_lines)\" = 240 ]"
 drive - focus dx11game >/dev/null; sleep 3
-drive - ctrl 187 300 >/dev/null                 # Ctrl+=
+drive - ctrl 187 200 >/dev/null                 # Ctrl+=
 check "Ctrl+= goes on from the lines it found, and ends Auto" "soon '[ \"\$(saved source_lines) \$(saved auto_lines)\" = \"218 0\" ]'"
 sleep 1; shot 3-own
 wine taskkill /f /im Phosphor.exe /im dx11game.exe >/dev/null 2>&1; sleep 1

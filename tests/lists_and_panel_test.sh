@@ -65,7 +65,7 @@ drive - focus PhosphorMainWindow; sleep 1
 over
 picker 702; sleep 1
 picker 491                                     # Undo
-check "after Undo too" "soon 'front FakeGame' && windows 'FakeGame PhosphorMainWindow' && [ \"\$(model)\" = 2 ]"
+check "after Undo too" "soon 'front FakeGame' && windows 'FakeGame PhosphorMainWindow' && soon '[ \"\$(model)\" = 2 ]'"
 drive - focus PhosphorMainWindow; sleep 1
 over
 drive - key PhosphorPicker 27
