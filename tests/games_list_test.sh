@@ -128,10 +128,10 @@ for g in gl/glgame.exe dx11/dx11game.exe; do
     wine taskkill /f /im "${g#*/}" >/dev/null 2>&1
     quit
 done
-pixels() { convert "$OUT/card-$1.png" -fuzz 12% -fill white -opaque "$2" -fill black +opaque white -format '%[fx:int(mean*w*h)]' info:; }   # of a color
-warns() {   # $1 state, $2 color: a picture of the card, again until a slow machine shows the warning
-    import -window root "$OUT/card-$1.png" 2>/dev/null
-    [ "$(pixels "$1" "$2")" -gt $(($(pixels drawing "$2") + 200)) ]
+red() { convert "$OUT/card-$1.png" -fuzz 12% -fill white -opaque "#F57878" -fill black +opaque white -format '%[fx:int(mean*w*h)]' info:; }
+turns_red() {   # a picture of the card, again until a slow machine shows the warning
+    import -window root "$OUT/card-cant-draw.png" 2>/dev/null
+    [ "$(red cant-draw)" -gt $(($(red drawing) + 200)) ]
 }
 
 # ---- part 6: a game the filter can't draw in; until 0.52.0 the card said "Filter on."
@@ -139,8 +139,10 @@ list conker/conker.exe
 for state in drawing cant-draw; do
     (cd "$OUT/conker" && wine "$(win "$OUT/conker/conker.exe")" --layer --$state >/dev/null 2>&1 &); sleep 4
     start
-    if [ $state = drawing ]; then import -window root "$OUT/card-drawing.png" 2>/dev/null
-    else check "the game card turns red when the filter can't draw" "warns cant-draw '#F57878'"; fi
+    if [ $state = drawing ]; then
+        import -window root "$OUT/card-drawing.png" 2>/dev/null
+        check "the game card offers no report while the filter draws" "drive - state REPORT | grep -q '^not shown'"
+    else check "the game card turns red when the filter can't draw" turns_red; fi
     wine taskkill /f /im conker.exe >/dev/null 2>&1
     quit
 done
@@ -166,7 +168,8 @@ rm -f "$APP/Data/Phosphor report.txt"
 printf '[conker.exe] made up: C:\\\\Users\\\\Somebody Private\\\\x.dll\r\n' >> "$APP/Data/phosphor.log"
 (cd "$OUT/conker" && wine "$(win "$OUT/conker/conker.exe")" --layer --one-picture >/dev/null 2>&1 &); sleep 4
 start
-check "the game card warns when the filter hasn't shown" "warns not-shown '#F5C242'"
+check "the game card warns when the filter hasn't shown" "drive - state REPORT | grep -q '^off'"   # the button beside its words, which the report below repeats
+import -window root "$OUT/card-not-shown.png" 2>/dev/null
 wine taskkill /f /im conker.exe >/dev/null 2>&1; sleep 2
 drive - press TAB_OPTIONS >/dev/null
 drive - press REPORT >/dev/null
