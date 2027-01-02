@@ -39,8 +39,6 @@ void Take(const void* rows, UINT pitch, UINT width, UINT height, bool bgr, bool 
         if (bgr)
             for (UINT x = 0; x < width; ++x) out[x] = (out[x] & 0xFF00FF00u) | (out[x] & 0xFF) << 16 | (out[x] >> 16 & 0xFF);
     }
-    for (UINT y = 0; y < 40; ++y)   // TEMP: this window's mark
-        for (UINT x = 340; x < 400; ++x) g_picture[(size_t)y * width + x] = 0xFFFF00FFu;
     g_width = width;
     g_height = height;
     ++g_number;
@@ -83,7 +81,9 @@ DWORD WINAPI Screen(void*) {
     sd.BufferCount = 4;
     sd.OutputWindow = w;
     sd.Windowed = TRUE;
-    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    // Without a graphics card Windows can show a flipped picture before it's finished, here without the filter, when the
+    // game keeps the processor as busy as a Direct3D 12 one does. A copied one it can't.
+    sd.SwapEffect = GetModuleHandleW(L"dx12game.exe") ? DXGI_SWAP_EFFECT_DISCARD : DXGI_SWAP_EFFECT_FLIP_DISCARD;
     const HRESULT made = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION,
                                                        &sd, &swap, &d, nullptr, &ctx);
     if (FAILED(made)) {
@@ -109,11 +109,7 @@ DWORD WINAPI Screen(void*) {
                 ctx->UpdateSubresource(back, 0, nullptr, g_picture.data(), g_width * 4, 0);
             back->Release();
         }
-        const HRESULT ph = swap->Present(1, 0);
-        if (FILE* f = std::fopen("present.txt", "a")) {   // TEMP
-            std::fprintf(f, "%llu present 0x%08lX picture %u first %08X\n", (unsigned long long)GetTickCount64(), (unsigned long)ph, g_number, g_picture.empty() ? 0 : g_picture[20 * g_width + 20]);
-            std::fclose(f);
-        }
+        swap->Present(1, 0);
         Sleep(10);
     }
 }

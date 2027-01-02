@@ -36,7 +36,7 @@ function Show($name, $exe, $dll, $order, $extra) {
     $s.UseShellExecute = $false
     $s.WorkingDirectory = $folder
     $p = [Diagnostics.Process]::Start($s)
-    for ($t = 2; $t -lt $wait; $t += 2) { Start-Sleep 2; "TEMP $name $([Environment]::TickCount) white $(White "$dir\t-$name-$t.png")" | Out-Host }
+    Start-Sleep $wait
     White "$dir\flatline-$name.png"
     if (!$p.WaitForExit(60000)) { $p.Kill() }
     if ($order) {
@@ -44,16 +44,17 @@ function Show($name, $exe, $dll, $order, $extra) {
         if (!$script:shown) { Get-Content "$folder\flatline.txt", "$folder\$name.txt" -ErrorAction SilentlyContinue | Out-Host }
     }
 }
-foreach ($g in @('twelve', 'dx12game.exe', ''), @('eleven', 'dx11game.exe', '--flip')) {
+foreach ($g in @('nine', 'dx9game.exe', ''), @('ten', 'dx11game.exe', '--api d3d10'), @('eleven', 'dx11game.exe', '--flip'), @('twelve', 'dx12game.exe', ''),
+        @('nine32', 'x86\dx9game.exe', ''), @('eleven32', 'x86\dx11game.exe', '')) {
     $phosphor = if ($g[1] -like 'x86*') { 'phosphor_dx32.dll' } else { 'phosphor_dx.dll' }
     $flatline = $phosphor -replace 'phosphor_dx', 'FlatlinePacer'
     $one = Show "$($g[0])-one" $g[1] $phosphor '' $g[2]
     Check "the filter draws: $($g[0]) (white is $one)" ($one -gt 20 -and $one -lt 230)
-    foreach ($order in @('last')) {
+    foreach ($order in 'first', 'last') {
         $white = Show "$($g[0])-$order" $g[1] $flatline $order $g[2]
         Check "the stand-in's window is up: $($g[0]), Flatline $order" $script:shown
         Check "the filter is drawn once: $($g[0]), Flatline $order (white is $white)" ([math]::Abs($white - $one) -lt 8)
     }
 }
-Get-Content "$root\phosphor.log", "$root\present.txt"
+Get-Content "$root\phosphor.log"
 exit $script:fail

@@ -1004,35 +1004,7 @@ void OnPresent(IDXGISwapChain* swap, UINT flags, void* from) {
     Chain* c = GetChain(swap);
     if (!c || c->api == Api::None || (gl && !c->flatline)) return;
     const bool filtered = FilterPicture(swap, c);
-    if (!c->flatline && FlatlineLoaded()) Log("TEMP game drawn %d", filtered);
     if (!c->flatline) NoteForFlatline(filtered, from);
-    else {
-        unsigned px[3] = {};
-        ID3D11Device* td = nullptr;
-        if (SUCCEEDED(swap->GetDevice(__uuidof(ID3D11Device), (void**)&td)) && td) {
-            ID3D11DeviceContext* tc = nullptr;
-            td->GetImmediateContext(&tc);
-            ID3D11Texture2D *tb = nullptr, *ts = nullptr;
-            if (SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&tb))) {
-                D3D11_TEXTURE2D_DESC t{};
-                tb->GetDesc(&t);
-                t.Usage = D3D11_USAGE_STAGING; t.BindFlags = t.MiscFlags = 0; t.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-                D3D11_MAPPED_SUBRESOURCE m{};
-                if (SUCCEEDED(td->CreateTexture2D(&t, nullptr, &ts))) {
-                    tc->CopyResource(ts, tb);
-                    if (SUCCEEDED(tc->Map(ts, 0, D3D11_MAP_READ, 0, &m))) {
-                        for (int i = 0; i < 3; ++i) px[i] = *(unsigned*)((char*)m.pData + (20 + i * 3) * m.RowPitch + 80);
-                        tc->Unmap(ts, 0);
-                    }
-                    ts->Release();
-                }
-                tb->Release();
-            }
-            tc->Release();
-            td->Release();
-        }
-        Log("TEMP Flatline's window: drawn %d, pixels %08X %08X %08X at %llu", filtered, px[0], px[1], px[2], (unsigned long long)GetTickCount64());
-    }
 }
 
 void OnSetColorSpace(IDXGISwapChain* swap, DXGI_COLOR_SPACE_TYPE space) {
