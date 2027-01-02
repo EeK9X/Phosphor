@@ -56,7 +56,7 @@ ini() { printf "[app]\r\ntext_size=$SIZE\r\nvideos=1\r\n$1" > "$OUT/app/Data/pho
 for SIZE in ${SIZES:-100 70 150}; do
     ini "not_games=tool1.exe, tool2.exe\r\n"
     start "size-$SIZE"
-    press TAB_GAMES;     drawn "Your games"
+    press TAB_GAMES;     drawn "Other games"
     press TAB_KEYS;      drawn "Next profile"
     press TAB_OPTIONS;   drawn "Check at startup"
     [ $SIZE = 100 ] && shot 1-options
@@ -67,7 +67,7 @@ for SIZE in ${SIZES:-100 70 150}; do
     press OPT_STARTUP
     press TAB_GAMES
     press IGNORED
-    drive Phosphor expect "Ignored apps" 2000 >/dev/null   # opens the first built-in group
+    drive Phosphor expect "Ignored apps" 2001 >/dev/null   # opens Game launchers
     drawn "tool1.exe"
     drawn "steam.exe"
     drive Phosphor button 1 >/dev/null
@@ -77,7 +77,7 @@ for SIZE in ${SIZES:-100 70 150}; do
         press PAGE "${page%% *}"
         drawn "${page#* }"
     done
-    press LOOKS 1; press PRESET_GROUP+1; drawn "Bold lines"
+    press LOOKS 1; drawn "Bold lines"   # its first group is open
     fits "text size $SIZE%, all tabs, settings pages, presets and the ignored apps"
     if [ $SIZE = 100 ]; then
         : > "$LOG"

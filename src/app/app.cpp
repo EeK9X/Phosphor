@@ -680,6 +680,11 @@ bool CommitEdit() {
     return SaveLook(g_section, g_look);
 }
 
+// Changes left unsaved from before Autosave was on: saved now, and Undo still goes back.
+void SaveWaiting() {
+    if (SavesItself(g_look, g_autosave) && g_look.Changed()) CommitEdit();
+}
+
 // Applies a change: running games see it at once; the file is written now, or when a slider drag ends.
 void ApplyEdit(bool writeNow) {
     g_dirty = !writeNow;
@@ -731,6 +736,7 @@ void Select(const std::wstring& section, const std::wstring& path) {
     g_section = section;
     g_sectionPath = path;
     g_look = LoadLook(section);
+    SaveWaiting();
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
@@ -1260,7 +1266,7 @@ void SyncConsoleLook() {
     // A console's own look (saved or unsaved) differs from the emulator's: send it, or send the emulator's look back
     // when the console shown until now had its own. The game starts with the emulator's look, so a console without
     // one needs nothing.
-    auto own = [&](const std::wstring& s) { return !s.empty() && s != program && !(s == g_section ? g_look : LoadLook(s)).Nothing(); };
+    auto own = [&](const std::wstring& s) { return !s.empty() && s != program && (HasProfile(s) || (s == g_section && !g_look.Nothing())); };
     if (g_games.Contains(g_current.path) && (own(sec) || own(g_consoleSent))) PushTo(WideToUtf8(program), SettingsOf(sec));
     g_consoleSent = sec;
     // The CRT filter tab follows when it shows this emulator.
@@ -2168,7 +2174,9 @@ void ReadPresets() {
             if (dir == LibraryDir() && FindBuiltInPreset(WideToUtf8(Lower(fd.cFileName)))) continue;
             const std::wstring path = dir + L"\\" + fd.cFileName;
             const PresetRead r = ReadPreset(ReadBytes(path), PHOSPHOR_VERSION_STRING, WideToUtf8(Stem(path)));
-            if (r.ok()) g_presets.push_back({path, r.preset, true});
+            if (!r.ok() || (dir == LibraryDir() && r.needsNewer)) continue;
+            g_presets.push_back({path, r.preset, true});
+            g_presets.back().p.fitMask = dir == LibraryDir();
         } while (FindNextFileW(h, &fd) && g_presets.size() < 500);
         FindClose(h);
     }
@@ -2632,10 +2640,10 @@ void LayoutSaveBar() {
         }
     }
     const SaveBar bar = SaveBarFor(g_look, g_autosave);
-    Say(bar.status, At(328, y, 100, kButtonH), nullptr, bar.waiting ? col::text : col::muted, DT_RIGHT);
-    Add(W_UNDO, kButton, At(440, y, bar.showSave ? 116 : 240, kButtonH), L"Undo changes").enabled = bar.canUndo;
+    Say(bar.status, At(320, y, 100, kButtonH), nullptr, bar.waiting ? col::text : col::muted, DT_RIGHT);
+    Add(W_UNDO, kButton, At(432, y, bar.showSave ? 120 : 248, kButtonH), L"Undo changes").enabled = bar.canUndo;
     if (bar.showSave) {
-        Widget& save = Add(W_SAVE, kButton, At(564, y, 116, kButtonH), bar.save);
+        Widget& save = Add(W_SAVE, kButton, At(560, y, 120, kButtonH), bar.save);
         save.enabled = bar.canSave;
         save.style = bar.waiting ? kPrimary : kPlain;
     }
@@ -3744,27 +3752,33 @@ void RemoveGame() {
     if (IsShared() || g_sectionPath.empty()) return;
     const std::wstring path = g_sectionPath, program = SectionFor(path), name = GameName(path, L"");
     const bool shared = g_games.SharesFileName(path);   // the other game with this file name uses the same profiles
-    const int saved = std::max(InfoOf(program).count, InfoOf(g_section).count);
+    if (g_dirty) CommitEdit();
+    int saved = 0;
+    bool unsaved = false;
+    std::vector<std::wstring> sections = ConsoleSections(program);
+    sections.push_back(program);
+    for (const std::wstring& s : sections) {
+        const Profiles p = LoadLook(s);
+        saved += p.Count();
+        unsaved |= !p.Nothing();
+    }
     if (!Confirm(L"Remove " + name + L"?",
                  L"Phosphor stops filtering it" +
                      (shared ? std::wstring(L". Its profiles stay: another game with the same file name uses them.")
-                      : !saved ? std::wstring(L".")
+                      : !saved ? std::wstring(unsaved ? L" and deletes its unsaved changes." : L".")
                       : saved == 1 ? std::wstring(L" and deletes its saved profile.")
                                    : L" and deletes its " + std::to_wstring(saved) + L" saved profiles."),
                  L"Remove"))
         return;
+    Select(L"default", L"");
     if (IsCurrent(path)) {   // the filter in it stays loaded until it closes, so it is turned off
         Settings off = SettingsOf(SectionForProc(g_current));
         off.enabledAtStart = false;
         PushTo(WideToUtf8(program), off);
     }
-    g_dirty = false;
-    Select(L"default", L"");
     g_games.Remove(path);
-    if (!shared) {
-        DeleteProfile(program);
-        DeleteConsoleProfiles(program);   // 0.38: RetroArch's console looks go with it
-    }
+    if (!shared)
+        for (const std::wstring& s : sections) DeleteProfile(s);   // RetroArch's console looks go with it (0.38)
     ApplyGames();
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
@@ -4114,16 +4128,21 @@ bool ResolvePresetName(Preset& p, std::wstring& replace, const std::wstring& exc
     return false;
 }
 
-// Saves a preset as a new file (or over `replace`), then reads the list again.
-bool StorePreset(const Preset& p, const std::wstring& replace) {
-    const std::wstring path = replace.empty() ? PresetPathFor(p.name) : replace;
+// Saves a preset as a new file (or over `replace`), then reads the list again. Returns its path, empty if it failed.
+std::wstring StorePreset(const Preset& p, const std::wstring& replace) {
+    const bool downloaded = !replace.empty() && replace.find(L'\\', PresetsDirW().size() + 1) != std::wstring::npos;   // in Presets\\Downloaded
+    const std::wstring path = replace.empty() || downloaded ? PresetPathFor(p.name) : replace;
     const bool ok = WritePresetFile(path, p);
+    if (ok && downloaded) {
+        DeleteFileW(replace.c_str());
+        ForgetInBackup(replace);
+    }
     // Replacing a preset whose file had another name (made by an older name rule): the new file wins.
     ReadPresets();
     if (!ok)
         ShowMessage(DialogOwner(), DlgIcon::Error, L"Couldn't save the preset",
                     L"Phosphor can't write to its presets folder. Check that it isn't read-only.", PresetsDirW());
-    return ok;
+    return ok ? path : std::wstring();
 }
 
 bool HasPresetName(HWND, int, DlgSpec& d) {
@@ -4153,9 +4172,10 @@ std::wstring AddLookDialog() {
     g_presetAuthor = Utf8ToWide(p.author);
     WriteAppValue(L"app", L"preset_author", g_presetAuthor);
     std::wstring replace;
-    if (!ResolvePresetName(p, replace) || !StorePreset(p, replace)) return {};
-    UsePreset(p);
-    return replace.empty() ? PresetPathFor(p.name) : replace;
+    if (!ResolvePresetName(p, replace)) return {};
+    const std::wstring path = StorePreset(p, replace);
+    if (!path.empty()) UsePreset(p);
+    return path;
 }
 
 enum { kImportUse = 430, kImportAdd };
@@ -4206,8 +4226,9 @@ Imported ImportPresetBytes(const std::string& bytes, const std::wstring& fallbac
         done.path = Presets()[same].path;
     } else {
         std::wstring replace;
-        if (!ResolvePresetName(p, replace) || !StorePreset(p, replace)) return {};
-        done.path = replace.empty() ? PresetPathFor(p.name) : replace;
+        if (!ResolvePresetName(p, replace)) return {};
+        done.path = StorePreset(p, replace);
+        if (done.path.empty()) return {};
     }
     if (done.used) UsePreset(p);
     return done;
@@ -4282,8 +4303,8 @@ std::wstring RenamePreset(const PresetEntry& e) {
     if (p.name == e.p.name) return {};
     std::wstring replace;
     if (!ResolvePresetName(p, replace, e.path)) return {};
-    const std::wstring path = replace.empty() ? PresetPathFor(p.name) : replace;
-    if (!StorePreset(p, replace)) return {};
+    const std::wstring path = StorePreset(p, replace);
+    if (path.empty()) return {};
     if (_wcsicmp(path.c_str(), e.path.c_str()) != 0) {
         DeleteFileW(e.path.c_str());
         ForgetInBackup(e.path);
@@ -4423,7 +4444,7 @@ void OpenFilterOverlay() {
     }
     HideTip();
     // Not while all three profiles are in use and one has to make room: that question is in Phosphor's window.
-    h.backToGame = [] { return SelectedIsRunning() && (g_look.SaveSlot() || !g_look.NeedsSave()) && BackToGame(); };
+    h.backToGame = [](bool save) { return SelectedIsRunning() && (!save || g_look.SaveSlot() || !g_look.NeedsSave()) && BackToGame(); };
     const PickResult result = FilterOverlay(g_hwnd, h);
     if (result == PickResult::Saved && g_look.NeedsSave()) {
         if (!g_look.SaveSlot()) ShowFromTray();
@@ -4814,7 +4835,9 @@ void Activate(int id, int x) {
         FlipApp(g_videosOn, L"videos");
         if (!g_videosOn && IsVideoSection()) Select(L"default", L"");
         return ApplyPlayers();
-    case W_OPT_AUTOSAVE: return FlipApp(g_autosave, L"autosave");
+    case W_OPT_AUTOSAVE:
+        FlipApp(g_autosave, L"autosave");
+        return SaveWaiting();
     case W_OPT_OLDGAMES:
         FlipApp(g_oldGames, L"exp.old_games");
         return SyncScreenFilter();
@@ -5879,7 +5902,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case VK_SPACE:
         case VK_RETURN:
             if (const Widget* w = Find(g_focus)) {
-                if (w->kind == kSegmented) SetSegment(w->id, (std::max(0, w->selected) + 1) % (int)w->labels.size());
+                if (w->kind == kSegmented) SetSegment(w->id, (w->selected + 1) % (int)w->labels.size());
                 else Activate(g_focus, 0);
                 g_keyboardFocus = true;
                 InvalidateRect(hwnd, nullptr, FALSE);

@@ -67,7 +67,7 @@ struct PickerHost {
     std::function<void(bool model, int entry)> apply;   // live: the game shows it
     std::function<void()> undo;           // back to the look from before the panel opened
     std::function<bool(UINT vk)> closes;  // the shortcut that opened the panel was pressed in it
-    std::function<bool()> backToGame;     // when the panel closes: the game comes to the front, owner behind it; false: no game
+    std::function<bool(bool save)> backToGame;   // when the panel closes: the game comes to the front, owner behind it; false: no game
     HWND screenOf = nullptr;              // the panel opens on this window's screen (the game's), else the owner's
     bool startModels = false;
     int startGroup = 0, startEntry = -1;

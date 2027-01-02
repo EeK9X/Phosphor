@@ -82,11 +82,15 @@ check "a change waits while another profile is in use" "state MODEL+1 | grep -q 
 press UNDO
 
 # ---- Autosave, off at first
+press MODEL+4                                   # not saved yet
 press TAB_OPTIONS
 check "Autosave is off at first" "state OPT_AUTOSAVE | grep -q '^off'"
 press OPT_AUTOSAVE
 check "its switch is saved" "[ \"\$(app autosave)\" = 1 ]"
-press TAB_FILTER; press MODEL+3; shot 8-autosave
+check "turning it on saves what was waiting" "[ \"\$(value 'saved 1' crt_model)\" = 4 ]"
+press TAB_FILTER; press UNDO
+check "and Undo changes still goes back to the profile from before" "[ \"\$(value 'saved 1' crt_model)\" = 2 ]"
+press MODEL+3; shot 8-autosave
 check "with Autosave a change is saved at once, and there is no Save button" "[ \"\$(value 'saved 1' crt_model)\" = 3 ] && state SAVE | grep -q 'not shown'"
 press UNDO
 check "Undo changes still goes back" "[ \"\$(value 'saved 1' crt_model)\" = 2 ]"

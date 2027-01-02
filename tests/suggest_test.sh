@@ -100,6 +100,13 @@ for setting in 'theme=1\r\ntext_size=150' 'theme=0\r\ntext_size=100'; do
     drive - press TAB_GAMES >/dev/null
     DISPLAY=:95 import -window root "$OUT/5-$(tr -dc 0-9 <<< "${setting#*size}").png" 2>/dev/null
     check "the suggestion shows with ${setting/'\r\n'/, }" "drive - state TRY | grep -q '^off\|^on'"
+    if [[ $setting = *100 ]]; then   # the SNES look is selected, and only Genesis has a saved one
+        drive - press REMOVE >/dev/null
+        drive Phosphor button 100 > "$OUT/remove.txt"
+        sleep 1
+        check "Remove says it deletes the profile of the other console, and does" "grep -q 'deletes its saved profile' '$OUT/remove.txt' && ! saved retroarch.exe@mega_drive"
+        check "and the filter goes off in the running game" "last | grep -q 'enabled=0'"
+    fi
     DISPLAY=:95 wine taskkill /f /im retroarch.exe >/dev/null 2>&1
     quit
 done

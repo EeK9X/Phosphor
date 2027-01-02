@@ -452,17 +452,15 @@ void DeleteProfile(const std::wstring& exe) {
     MirrorBackup();
 }
 
-void DeleteConsoleProfiles(const std::wstring& program) {
-    const std::wstring dir = ProfilesDirW();
+std::vector<std::wstring> ConsoleSections(const std::wstring& program) {
+    std::vector<std::wstring> out;
     WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((dir + L"\\" + Lower(program) + L"@*.ini").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        DeleteFileW((dir + L"\\" + fd.cFileName).c_str());
-        ForgetInBackup(dir + L"\\" + fd.cFileName);
-    } while (FindNextFileW(h, &fd));
+    HANDLE h = FindFirstFileW((ProfilesDirW() + L"\\" + Lower(program) + L"@*.ini").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return out;
+    do out.push_back(std::wstring(fd.cFileName, std::wcslen(fd.cFileName) - 4));
+    while (FindNextFileW(h, &fd));
     FindClose(h);
-    MirrorBackup();
+    return out;
 }
 
 bool HasProfile(const std::wstring& exe) {

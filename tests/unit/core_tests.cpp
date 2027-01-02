@@ -2704,6 +2704,23 @@ TEST("linux window: a model pick can be undone, Manual values come back, and def
     fs::remove_all(ProfilesDir());
 }
 
+TEST("linux window: removing a game while a profile was just added leaves the default settings alone (0.58 review)") {
+    using linux_app::Editor;
+    UseIni("");
+    fs::remove_all(ProfilesDir());
+    const int defaults = LoadSettings("").model;
+    Editor e;
+    e.Select("a.exe");
+    e.PickModel(kModelArcade);
+    e.SaveProfile(1);
+    e.UseProfile(2);   // "Add"
+    e.Remove("a.exe");
+    CHECK_EQ(LoadSettings("").model, defaults);
+    CHECK_EQ(e.Look().model, defaults);
+    CHECK(!linux_store::HasProfile("a.exe"));
+    fs::remove_all(ProfilesDir());
+}
+
 TEST("linux window: picking the CRT model again, and the first start, size the mask for the screen") {
     using linux_app::Editor;
     UseIni("");

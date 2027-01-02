@@ -160,7 +160,8 @@ void Editor::Remove(const std::string& exe) {
     games_.erase(std::remove_if(games_.begin(), games_.end(), [&](const ListedGame& g) { return Same(g.exe, exe); }), games_.end());
     saveFailed_ = !linux_store::SaveGames(games_);
     if (Same(exe, exe_)) {
-        exe_.clear();   // so Select reads again
+        exe_.clear();   // so Select reads again, and keeps nothing of the removed game
+        book_ = Profiles();
         Select("");
     }
 }

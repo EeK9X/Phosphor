@@ -87,8 +87,8 @@ bool SaveProfiles(const std::wstring& exe, const Profiles& p);
 Profiles LoadSharedProfiles(const std::wstring& section);
 void SaveSharedProfiles(const std::wstring& section, const Profiles& p);
 void DeleteProfile(const std::wstring& exe);
-// 0.38: every console look of a multi-system emulator ("retroarch.exe@nes.ini" and so on).
-void DeleteConsoleProfiles(const std::wstring& program);
+// 0.38: the consoles of a multi-system emulator that have a file ("retroarch.exe@nes" and so on).
+std::vector<std::wstring> ConsoleSections(const std::wstring& program);
 bool HasProfile(const std::wstring& exe);
 std::wstring ProfilesDirW();
 // Moves 0.6's per-game sections of phosphor.ini into profile files.

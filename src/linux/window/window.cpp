@@ -1140,8 +1140,9 @@ void Window::AddGameDialog() {
 
 void Window::RemoveGameDialog() {
     const int saved = edit_.Book().Count();
+    const bool unsaved = !edit_.Book().Nothing();
     if (!Ask("Remove " + Q(edit_.SelectedName()) + "?",
-             (!saved ? QString() : saved == 1 ? QString("This deletes its saved profile. ") : QString("This deletes its %1 saved profiles. ").arg(saved)) +
+             (!saved ? QString(unsaved ? "This deletes its unsaved changes. " : "") : saved == 1 ? QString("This deletes its saved profile. ") : QString("This deletes its %1 saved profiles. ").arg(saved)) +
                  "To stop filtering it, also take Phosphor's line out of its Launch Options.", "Remove"))
         return;
     edit_.Remove(std::string(edit_.Selected()));
