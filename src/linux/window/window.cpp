@@ -766,7 +766,7 @@ void Window::GamesTab(QVBoxLayout* page) {
     auto* heading = new QHBoxLayout;
     heading->addWidget(Text("Your games", "heading"), 1);
     auto* report = Button("Save report", "link", [this] { SaveReport(); });
-    report->setToolTip("Game not filtered? This saves a text file to send for help. Phosphor sends nothing.");
+    report->setToolTip("Game not filtered? Saves a text file to send for help. Phosphor sends nothing.");
     heading->addWidget(report);
     page->addLayout(heading);
     auto* list = Card(page);
