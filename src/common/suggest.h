@@ -33,7 +33,6 @@ constexpr int kSuggestFormat = 1;
 constexpr size_t kSuggestMaxBytes = 64 * 1024;
 constexpr size_t kSuggestMaxRules = 600;   // per section
 constexpr size_t kSuggestNameMax = 40;     // characters of a console name
-constexpr const char* kSuggestFile = "suggest.txt";
 constexpr const char* kSuggestCores = "cores";
 
 struct SuggestConsole {

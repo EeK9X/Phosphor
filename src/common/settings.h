@@ -190,7 +190,7 @@ struct Hotkeys {
     unsigned toggle = 0x79 | (kModCtrl << 16);   // Ctrl+F10
     unsigned mask = 0x7A | (kModCtrl << 16);     // Ctrl+F11
     unsigned reload = 0x78 | (kModCtrl << 16);   // Ctrl+F9
-    // 0.37: the previous or next preset, in the Presets menu's order (the app applies it; it must be open)
+    // 0.37: the previous or next preset, in the Presets list's order (the app applies it; it must be open)
     unsigned presetPrev = 0x76 | (kModCtrl << 16);   // Ctrl+F7
     unsigned presetNext = 0x77 | (kModCtrl << 16);   // Ctrl+F8
     unsigned compare = 0x75 | (kModCtrl << 16);      // Ctrl+F6 (0.43): shows the game without the filter while held

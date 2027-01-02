@@ -59,6 +59,7 @@
 #include "picker.h"
 #include "tip.h"
 #include "update.h"
+#include "widgets.h"
 #include "suggest_builtin.h"
 
 #include <memory>
@@ -177,137 +178,6 @@ constexpr float kSetLabelX = kSetX + kPad, kSetCtrlX = kSetLabelX + 111, kSetCtr
 constexpr float kSliderValueW = 52;
 constexpr float kSliderW = kSetCtrlW - kSliderValueW;
 constexpr float kFindW = 76;             // "Find" beside Resolution
-
-enum WidgetId : int {
-    W_NONE = -1,
-    W_TAB_GAMES = 1,   // the tabs: W_TAB_GAMES + g_tab
-    W_TAB_FILTER,
-    W_TAB_OPTIONS,
-    W_TAB_KEYS,
-    W_TAB_VIDEOS,
-
-    W_NOW,             // Games: the running game's row, its switch and profiles
-    W_NOW_ON,
-    W_NOW_PROFILE,
-    W_NOW_STATUS,      // tooltip only
-    W_IGNORE,
-    W_REPORT,
-    W_LEARN_START,
-    W_TRY,             // the suggested preset
-    W_NOT_NOW,
-    W_SORT,
-    W_ADD,
-    W_REMOVE,
-    W_OPEN_CRT,
-    W_IGNORED,
-    W_UPDATE,
-
-    W_VID_PLAYERS,     // Videos
-    W_VID_SCREEN,
-    W_VID_ADD,
-    W_VID_REMOVE,
-    W_VID_LOOK,
-    W_VID_MPV,
-
-    W_GAME_PICK,       // CRT filter
-    W_FILTER,
-    W_OVERLAY,
-    W_LOOKS,           // CRT models | Presets
-    W_BROWSE,
-    W_SAMPLE,          // tooltip only
-    W_HDR,
-    W_MODEL_SHAPE,
-    W_PAGE,
-    W_LINES,
-    W_FIND,
-    W_CONTENT,
-    W_SHAPE,
-    W_EVEN,
-    W_SCAN,
-    W_HDR_MODE,
-    W_LEARN_HDR,
-    W_MASK,
-    W_MASKSIZE,
-    W_MASKSTR,
-    W_HIGHLIGHT,
-    W_MASK_SOFT,
-    W_TATE,
-    W_CABLE,
-    W_RING,
-    W_BLUR,
-    W_GLOW,
-    W_DITHER,
-    W_LEARN_DITHER,
-    W_COMPOSITE,
-    W_GAMMA,
-    W_TEMP,
-    W_SAT,
-    W_PHOS,
-    W_BRIGHT,
-    W_HDR_WHITE,
-    W_CURVE,
-    W_CURVETYPE,
-    W_CONVERGE,
-    W_FOCUS,
-    W_BLACK,
-    W_LEVELS,
-    W_BEZEL,
-    W_BEZEL_COLOR,
-    W_BEZEL_EXT,
-    W_BEZEL_SIZE,
-    W_BEZEL_REFL,
-    W_BEZEL_GLOW,
-    W_PAGE_RESET,
-    W_PROFILE,
-    W_RESET,
-    W_UNDO,
-    W_SAVE,
-
-    W_KEY_SETTINGS,    // Shortcuts
-    W_KEY_OVERLAY,
-    W_KEY_TOGGLE,
-    W_KEY_COMPARE,
-    W_KEY_RELOAD,
-    W_KEY_PROFILE,
-    W_KEY_PRESET_PREV,
-    W_KEY_PRESET_NEXT,
-    W_KEY_MASK,
-    W_KEY_MORE_LINES,
-    W_KEY_FEWER_LINES,
-    W_KEY_RESET,
-
-    W_OPT_CLOSE,       // Options
-    W_OPT_OLED,
-    W_OPT_VIDEOS,
-    W_OPT_AUTOSAVE,
-    W_OPT_OLDGAMES,
-    W_OPT_STARTUP,
-    W_OPT_TRAYSTART,
-    W_OPT_THEME,
-    W_OPT_TEXTSIZE,
-    W_WIN_RESET,
-    W_UPD_CHANNEL,
-    W_UPD_AUTO,
-    W_PROF_OPEN,
-    W_PROF_CHANGE,
-    W_ABOUT,           // tooltip only
-    W_GUIDE,
-    W_SOURCE,
-    W_LICENSE,
-    W_SUPPORT,
-    W_CREDITS,
-    W_UNINSTALL,
-
-    W_ROW = 1000,          // + index in Rows() (0 = the default settings)
-    W_ROW_ON = 2000,
-    W_ROW_PROFILE = 3000,
-    W_VID_ROW = 4000,      // + listed player or app
-    W_VID_SUGGEST = 4200,  // + suggested one
-    W_MODEL = 4400,        // + CRT model
-    W_PRESET_GROUP = 4500, // + index in PresetGroups()
-    W_SUGGESTED = 4599,    // the suggested preset, above the groups
-    W_PRESET = 5000,       // + index in Presets()
-};
 
 // kRow: a line of a list. kItem: a CRT model or preset. kGroup: opens and closes presets. kFold: a line with an arrow.
 enum Kind { kSwitch, kSegmented, kSlider, kButton, kRow, kTab, kKeyBox, kDropdown, kItem, kGroup, kFold, kLink, kCheck };
@@ -1766,7 +1636,7 @@ CardView BuildCard() {
         if (kExperimentalBuild && OldGame(p) && g_oldGames && p.dxModule) say(col::warn, L"Restart the game to start the filter", exe + L".");
         else
             say(col::warn, L"This game needs DXVK or dgVoodoo2",
-                kExperimentalBuild && OldGame(p) && !g_oldGames ? L"It uses DirectX 8 or older. Or turn on DirectX 8 and older in Options."
+                kExperimentalBuild && OldGame(p) && !g_oldGames ? L"It uses DirectX 8 or older. You can also turn that on in Options."
                                                                 : L"It uses DirectX 8 or older, which the filter can't draw in.", true);
     } else if (ModuleApi(p) && dx && dx->state == DxState::Loaded && NoPictureComes(false, GetTickCount64() - dx->loaded)) {
         say(col::warn, L"No picture from this game yet", L"If you can see the game, restart it with Phosphor open.", true);
@@ -3774,7 +3644,7 @@ void IgnoredAppsDialog() {
     };
     DlgSpec d;
     d.heading = L"Ignored apps";
-    d.headingTip = L"Phosphor never shows or filters these apps.";
+    d.headingTip = L"Phosphor never shows or filters the checked apps.";
     d.buttons = {{kIgnoredAdd, L"Add app", kDlgNormal, true}, {IDOK, L"Done", kDlgPrimary}};
     d.defaultId = d.cancelId = IDOK;
     d.onRow = [&](int id, DlgSpec& s) {
@@ -4500,6 +4370,15 @@ void BrowsePresetsWindow() {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
+// Whether a key that just went down is this shortcut, with what is held beside it.
+bool IsShortcut(UINT vk, unsigned shortcut) {
+    unsigned mods = 0;
+    if (GetKeyState(VK_CONTROL) < 0) mods |= kModCtrl;
+    if (GetKeyState(VK_MENU) < 0) mods |= kModAlt;
+    if (GetKeyState(VK_SHIFT) < 0) mods |= kModShift;
+    return shortcut && (vk | mods << 16) == shortcut;
+}
+
 // Filter Overlay (0.37): the window steps aside for a small panel at the bottom left of the game's screen. Picks apply
 // live. Undo puts back everything from before the panel opened; Save saves the profile.
 bool BackToGame();
@@ -4519,6 +4398,7 @@ void OpenFilterOverlay() {
         e.description = ModelDescription(m);
         h.models.push_back(e);
     }
+    h.closes = [](UINT vk) { return IsShortcut(vk, g_hotkeys.overlay); };
     h.renderPreset = RenderPreset;
     h.renderModel = [models](int e, int w, int hh, std::vector<unsigned>& out) { SampleRendererFor(ModelSettings(models[e]))(w, hh, out); };
     h.apply = [models](bool model, int e) {
@@ -5018,7 +4898,7 @@ std::vector<std::wstring> NoteItems(const std::wstring& notes) {
     }
     if (out.size() > 6) {
         out.resize(5);
-        out.push_back(L"More in the README.");
+        out.push_back(L"More on the Releases page.");
     }
     if (out.empty()) out.push_back(L"Fixes and improvements.");
     return out;
@@ -5228,11 +5108,7 @@ bool BackToGame() {
 // Back when the key comes up: a game that sees it still down would open Phosphor again. Repeats don't count: they are
 // the press that opened this window.
 bool SettingsKeyDown(UINT vk, LPARAM lp) {
-    unsigned mods = 0;
-    if (GetKeyState(VK_CONTROL) < 0) mods |= kModCtrl;
-    if (GetKeyState(VK_MENU) < 0) mods |= kModAlt;
-    if (GetKeyState(VK_SHIFT) < 0) mods |= kModShift;
-    if (!g_hotkeys.settings || (vk | mods << 16) != g_hotkeys.settings) return false;
+    if (!IsShortcut(vk, g_hotkeys.settings)) return false;
     if (!(lp & (1 << 30))) g_over.keyDown = true;
     return true;
 }
@@ -5331,10 +5207,10 @@ std::wstring TipText(int id, int segment) {
     case W_MODEL_SHAPE: return L"Uses the model's curve and bezel.";
     case W_PAGE_RESET: return L"Only this page's settings.";
     case W_UNDO: return L"Back to what you last saved.";
-    case W_LINES: return IsVideoSection() ? L"480p for most videos, 288p or 576p for European TV." : L"The console's line count. 3D: upscale in the emulator.";
+    case W_LINES: return IsVideoSection() ? L"480p for most videos, 288p or 576p for European TV." : L"The console's line count. For 3D, upscale in the emulator.";
     case W_FIND: return L"Detects the game's resolution.";
     case W_CONTENT: return L"3D smooths edges; Pixel art stays crisp.";
-    case W_SHAPE: return L"Auto skips black bars. 4:3 fixes stretched games.";
+    case W_SHAPE: return L"Auto skips black bars. Stretch to 4:3 fixes stretched games.";
     case W_EVEN: return L"Equal scanlines; the picture may shrink slightly.";
     case W_SCAN: return L"Darkness between lines.";
     case W_HDR_MODE: return L"Automatic suits most games. The Games tab says when to pick another.";
@@ -5342,7 +5218,7 @@ std::wstring TipText(int id, int segment) {
     case W_MASKSIZE: return L"Pixels per color group. Models and presets pick it for you.";
     case W_MASKSTR: return L"Higher: more CRT, darker.";
     case W_HIGHLIGHT: return L"Higher keeps the pattern visible in whites.";
-    case W_MASK_SOFT: return L"Keeps stripes visible in brights. Grille only.";
+    case W_MASK_SOFT: return L"Keeps stripes visible in bright areas.";
     case W_TATE: return L"Vertical scanlines, for vertical arcade games.";
     case W_CABLE: return L"RGB is sharpest; Composite and RF softest.";
     case W_RING: return L"Halos along sharp edges.";
@@ -5634,6 +5510,17 @@ void KeyAdjust(int dir) {
     }
 }
 
+// kMsgWidget: where a control or a label with a tooltip is, and what it shows.
+LRESULT AnswerWidget(int id, int what) {
+    Layout();
+    const Widget* w = Find(id);
+    const auto label = std::find_if(g_labels.begin(), g_labels.end(), [id](const LabelZone& l) { return l.id == id; });
+    if (!w && label == g_labels.end()) return 0;
+    if (what == 0) return !w ? 1 : 1 | (w->enabled ? 2 : 0) | (w->on ? 4 : 0) | (w->selected + 1) << 8;
+    const RECT r = !w ? label->rc : what >= 3 && what < 3 + (int)w->labels.size() ? SegmentRect(*w, what - 3) : w->rc;
+    return what == 2 ? MAKELONG(r.top, r.bottom) : MAKELONG(r.left, r.right);
+}
+
 // ---------------------------------------------------------------- window
 
 // Client size for the current zoom: the whole page, or as tall as the screen allows (then the page scrolls).
@@ -5892,6 +5779,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         const Widget* w = Find(hit);
         if (!w || !w->enabled) return 0;
         if (hit == g_closedList.id && (LONG)((DWORD)GetMessageTime() - g_closedList.at) <= 0) return 0;   // the press that closed its list
+        if (msg == WM_LBUTTONDBLCLK && hit == W_IGNORE) return 0;   // its second click would undo the first
         if (msg == WM_LBUTTONDBLCLK && w->kind == kRow && g_tab == kTabGames) {
             Activate(hit, x);
             SetTab(kTabFilter);
@@ -6024,6 +5912,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (LOWORD(lp) == WM_LBUTTONUP || LOWORD(lp) == WM_LBUTTONDBLCLK) ShowFromTray();
         else if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) TrayMenu();
         return 0;
+    case kMsgWidget:
+        return AnswerWidget((int)wp, (int)lp);
     case kMsgQuit:
         g_quitting = true;
         PostMessageW(hwnd, WM_CLOSE, 0, 0);

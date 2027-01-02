@@ -170,10 +170,10 @@ jobs:
         timeout-minutes: 5
         run: bash tests/games_list_test.sh
 
-      - name: "UI test: Not a game, Undo and the hidden programs"
+      - name: "UI test: Ignore and the list of ignored apps"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 5
-        run: bash tests/hidden_programs_test.sh
+        run: bash tests/ignored_apps_test.sh
 
       - name: "UI test: text size and window size at 300%"
         if: env.FULL_TESTS == 'true'
@@ -225,10 +225,15 @@ jobs:
         timeout-minutes: 15
         run: bash tests/truer_crt_test.sh
 
-      - name: "UI test: Discard and Reset on each settings page"
+      - name: "UI test: saved profiles, Undo changes and Reset on each settings page"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10
         run: bash tests/page_reset_test.sh
+
+      - name: "UI test: profiles per game, Autosave and sorting the list"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 10
+        run: bash tests/profiles_test.sh
 
       - name: "UI test: dragging a slider"
         if: env.FULL_TESTS == 'true'
@@ -285,7 +290,7 @@ jobs:
         timeout-minutes: 15
         run: bash tests/in_game_test.sh
 
-      - name: "UI test: lists close on a second press, Pick over the game goes back to the game"
+      - name: "UI test: lists close on a second press, Filter Overlay goes back to the game"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 10
         run: bash tests/lists_and_panel_test.sh
@@ -300,7 +305,7 @@ jobs:
         timeout-minutes: 10
         run: bash tests/old_games_test.sh
 
-      - name: "Filter and UI test: HDR output (Direct3D 11 and 12, Picture page switch)"
+      - name: "Filter and UI test: HDR output (Direct3D 11 and 12, the HDR switch)"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15
         run: bash tests/hdr_output_test.sh
@@ -330,15 +335,10 @@ jobs:
         timeout-minutes: 10
         run: bash tests/model_preview_test.sh
 
-      - name: "UI test: presets (save, import, paste, manage)"
+      - name: "UI test: presets (add, import, paste, rename, delete)"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15
         run: bash tests/presets_test.sh
-
-      - name: "UI test: preset library (Get new presets)"
-        if: env.FULL_TESTS == 'true'
-        timeout-minutes: 10
-        run: bash tests/preset_library_test.sh
 
       - name: "UI test: preset suggestions and a look per console in RetroArch"
         if: env.FULL_TESTS == 'true'

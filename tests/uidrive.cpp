@@ -1,10 +1,17 @@
 // Drives Phosphor's dialogs in UI tests (Wine has no input tools here).
 //   uidrive.exe <dialog title> button <id>      waits for a Phosphor dialog and presses a button or choice (1 = OK)
 //   uidrive.exe <dialog title> command <id>     the same (kept for older scripts)
+//   uidrive.exe - press <control> [<choice> | <n>%]   presses a control of the main window by its name in
+//                                               src/app/widgets.h without "W_" (ROW+2: the third row): its middle, a
+//                                               choice of it (from 0), or a part of its width. press2: twice, quickly
+//   uidrive.exe - point <control> [...]         puts the pointer there (tooltips)
+//   uidrive.exe - mouse <control> [...]         as press, with the mouse itself: an open menu sees it first
+//   uidrive.exe - where <control> [...]         prints that place, and its left, top, right and bottom, in client pixels
+//   uidrive.exe - state <control>               prints "[disabled ]on|off <selected choice, or -1>", or "not shown"
+//   uidrive.exe - slide <control> <n>% <n>%     presses a slider there and drags it, without letting go
+//   uidrive.exe - release                       lets go
 //   uidrive.exe - click <x> <y>                 clicks in Phosphor's main window (client pixels)
 //   uidrive.exe - doubleclick <x> <y>           double-clicks there
-//   uidrive.exe - drag <x> <y> <x2>             presses there and drags to x2 without letting go
-//   uidrive.exe - release <x> <y>               lets go
 //   uidrive.exe - repaint                       draws the whole main window again
 //   uidrive.exe - endsession                    tells the main window that Windows is shutting down
 //   uidrive.exe - origin                        prints where the main window's client area starts on the screen
@@ -12,7 +19,6 @@
 //   uidrive.exe <window title> save-as <path>   types a file name into a system file dialog and presses Save / Open
 //   uidrive.exe <dialog title> wait             waits for the dialog to show; prints its text
 //   uidrive.exe <dialog title> field <n> <text> waits for the dialog and types text into its n-th text box (from 0)
-//   uidrive.exe - send <id>                     sends WM_COMMAND <id> to the main window (the Presets menu's commands)
 //   uidrive.exe - clip <file>                   puts a UTF-8 file's text on the clipboard
 //   uidrive.exe - getclip                       prints the clipboard's text
 //   uidrive.exe - menu                          waits for a popup menu to open, prints its items, and closes it
@@ -25,13 +31,15 @@
 //   uidrive.exe - close                         closes the main window, as its X does
 //   uidrive.exe - visible                       prints whether the main window is shown
 //   uidrive.exe - rect <class>                  prints the screen rectangle of the first window of a class
-// Dialogs are Phosphor's message dialogs and, since 0.37, Browse presets and Pick over the game (their own classes).
+// Dialogs are Phosphor's message dialogs and, since 0.37, Browse presets and the Filter Overlay (their own classes).
 // Exit 0 when done, 2 when the dialog never showed (10 seconds).
 #include <windows.h>
 
 #include <cstdio>
 #include <cwchar>
 #include <string>
+
+#include "../src/app/widgets.h"
 
 static const wchar_t* kDialogClasses[] = {L"PhosphorDialog", L"PhosphorBrowse", L"PhosphorPicker"};
 
@@ -85,12 +93,123 @@ static void PrintText(HWND dlg) {
     CloseClipboard();
 }
 
-// Click, move and wheel positions in the tests are written for the layout at 12 px body text (3 px per DIP at 300%).
-// The layout is 14/12 larger now, so the positions are scaled to match.
-int At(const wchar_t* v) { return (int)(_wtoi(v) * 14.0 / 12.0 + 0.5); }
+static HWND MainWindow() {
+    HWND main = nullptr;
+    for (int i = 0; i < 100 && !(main = FindWindowW(L"PhosphorMainWindow", nullptr)); ++i) Sleep(100);
+    return main;
+}
+
+// The main window's controls by name: as in src/app/widgets.h, without "W_", and for the n-th row of a list "ROW+n".
+static int WidgetFrom(std::wstring name) {
+#define N(w) {L ## #w, phosphor::W_ ## w}
+    static const struct { const wchar_t* name; int id; } kNames[] = {
+        N(TAB_GAMES), N(TAB_FILTER), N(TAB_OPTIONS), N(TAB_KEYS), N(TAB_VIDEOS), N(NOW), N(NOW_ON),
+        N(NOW_PROFILE), N(NOW_STATUS), N(IGNORE), N(REPORT), N(LEARN_START), N(TRY), N(NOT_NOW),
+        N(SORT), N(ADD), N(REMOVE), N(OPEN_CRT), N(IGNORED), N(UPDATE), N(VID_PLAYERS),
+        N(VID_SCREEN), N(VID_ADD), N(VID_REMOVE), N(VID_LOOK), N(VID_MPV), N(GAME_PICK), N(FILTER),
+        N(OVERLAY), N(LOOKS), N(BROWSE), N(SAMPLE), N(HDR), N(MODEL_SHAPE), N(PAGE),
+        N(LINES), N(FIND), N(CONTENT), N(SHAPE), N(EVEN), N(SCAN), N(HDR_MODE),
+        N(LEARN_HDR), N(MASK), N(MASKSIZE), N(MASKSTR), N(HIGHLIGHT), N(MASK_SOFT), N(TATE),
+        N(CABLE), N(RING), N(BLUR), N(GLOW), N(DITHER), N(LEARN_DITHER), N(COMPOSITE),
+        N(GAMMA), N(TEMP), N(SAT), N(PHOS), N(BRIGHT), N(HDR_WHITE), N(CURVE),
+        N(CURVETYPE), N(CONVERGE), N(FOCUS), N(BLACK), N(LEVELS), N(BEZEL), N(BEZEL_COLOR),
+        N(BEZEL_EXT), N(BEZEL_SIZE), N(BEZEL_REFL), N(BEZEL_GLOW), N(PAGE_RESET), N(PROFILE), N(RESET),
+        N(UNDO), N(SAVE), N(KEY_SETTINGS), N(KEY_OVERLAY), N(KEY_TOGGLE), N(KEY_COMPARE), N(KEY_RELOAD),
+        N(KEY_PROFILE), N(KEY_PRESET_PREV), N(KEY_PRESET_NEXT), N(KEY_MASK), N(KEY_MORE_LINES), N(KEY_FEWER_LINES), N(KEY_RESET),
+        N(OPT_CLOSE), N(OPT_OLED), N(OPT_VIDEOS), N(OPT_AUTOSAVE), N(OPT_OLDGAMES), N(OPT_STARTUP), N(OPT_TRAYSTART),
+        N(OPT_THEME), N(OPT_TEXTSIZE), N(WIN_RESET), N(UPD_CHANNEL), N(UPD_AUTO), N(PROF_OPEN), N(PROF_CHANGE),
+        N(ABOUT), N(GUIDE), N(SOURCE), N(LICENSE), N(SUPPORT), N(CREDITS), N(UNINSTALL),
+        N(ROW), N(ROW_ON), N(ROW_PROFILE), N(VID_ROW), N(VID_SUGGEST), N(MODEL), N(PRESET_GROUP),
+        N(SUGGESTED), N(PRESET),
+    };
+#undef N
+    int plus = 0;
+    if (const size_t at = name.find(L'+'); at != std::wstring::npos) {
+        plus = _wtoi(name.c_str() + at + 1);
+        name.resize(at);
+    }
+    for (const auto& n : kNames)
+        if (name == n.name) return n.id + plus;
+    return 0;
+}
+
+// Where to press it: its middle, its n-th choice (from 0), or a part of its width ("25%").
+static bool WhereIs(HWND main, const wchar_t* name, const wchar_t* part, POINT* at) {
+    const int id = WidgetFrom(name);
+    if (!main || !id || !(SendMessageW(main, phosphor::kMsgWidget, id, 0) & 1)) {
+        std::wprintf(L"not shown: %ls\n", name);
+        return false;
+    }
+    const bool percent = part && std::wcschr(part, L'%');
+    const LRESULT x = SendMessageW(main, phosphor::kMsgWidget, id, part && !percent ? 3 + _wtoi(part) : 1);
+    const LRESULT y = SendMessageW(main, phosphor::kMsgWidget, id, 2);
+    const int left = (short)LOWORD(x), right = (short)HIWORD(x);
+    at->x = percent ? left + (right - left) * _wtoi(part) / 100 : (left + right) / 2;
+    at->y = ((short)LOWORD(y) + (short)HIWORD(y)) / 2;
+    return true;
+}
+
+static void Press(HWND main, POINT at, bool twice = false) {
+    const LPARAM lp = MAKELPARAM(at.x, at.y);
+    PostMessageW(main, WM_MOUSEMOVE, 0, lp);
+    PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, lp);
+    PostMessageW(main, WM_LBUTTONUP, 0, lp);
+    if (!twice) return;
+    PostMessageW(main, WM_LBUTTONDBLCLK, MK_LBUTTON, lp);
+    PostMessageW(main, WM_LBUTTONUP, 0, lp);
+}
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) return 1;
+    const std::wstring verb = argv[2];
+    if ((verb == L"press" || verb == L"press2" || verb == L"point" || verb == L"mouse" || verb == L"where") && argc > 3) {
+        HWND main = MainWindow();
+        POINT at{};
+        if (!WhereIs(main, argv[3], argc > 4 ? argv[4] : nullptr, &at)) return 2;
+        if (verb == L"press" || verb == L"press2") Press(main, at, verb == L"press2");
+        if (verb == L"where") {
+            const LRESULT x = SendMessageW(main, phosphor::kMsgWidget, WidgetFrom(argv[3]), 1);
+            const LRESULT y = SendMessageW(main, phosphor::kMsgWidget, WidgetFrom(argv[3]), 2);
+            std::wprintf(L"%ld %ld %d %d %d %d\n", at.x, at.y, (short)LOWORD(x), (short)LOWORD(y), (short)HIWORD(x), (short)HIWORD(y));
+        }
+        if (verb == L"point") PostMessageW(main, WM_MOUSEMOVE, 0, MAKELPARAM(at.x, at.y));
+        if (verb == L"point" || verb == L"mouse") {
+            ClientToScreen(main, &at);
+            SetCursorPos(at.x, at.y);
+        }
+        if (verb == L"mouse") {
+            Sleep(100);
+            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+            Sleep(60);
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+        }
+        return 0;
+    }
+    if (verb == L"slide" && argc > 5) {
+        HWND main = MainWindow();
+        POINT from{}, to{};
+        if (!WhereIs(main, argv[3], argv[4], &from) || !WhereIs(main, argv[3], argv[5], &to)) return 2;
+        PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(from.x, from.y));
+        for (int i = 1; i <= 10; ++i) {
+            PostMessageW(main, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(from.x + (to.x - from.x) * i / 10, from.y));
+            Sleep(50);
+        }
+        return 0;
+    }
+    if (verb == L"release") {
+        HWND main = MainWindow();
+        POINT at{};
+        if (GetCursorPos(&at)) ScreenToClient(main, &at);
+        return main && PostMessageW(main, WM_LBUTTONUP, 0, MAKELPARAM(at.x, at.y)) ? 0 : 2;
+    }
+    if (verb == L"state" && argc > 3) {
+        const int id = WidgetFrom(argv[3]);
+        const LRESULT s = id ? SendMessageW(MainWindow(), phosphor::kMsgWidget, id, 0) : 0;
+        if (!id) std::wprintf(L"no such control: %ls\n", argv[3]);
+        else if (!(s & 1)) std::wprintf(L"not shown\n");
+        else std::wprintf(L"%ls%ls%d\n", s & 2 ? L"" : L"disabled ", s & 4 ? L"on " : L"off ", (int)(s >> 8) - 1);
+        return 0;
+    }
     if (std::wstring(argv[2]) == L"cancel-window" || (std::wstring(argv[2]) == L"save-as" && argc > 3)) {
         // Any top-level window with this title (a system file dialog): Cancel, or a file name and OK.
         HWND w = nullptr;
@@ -118,16 +237,16 @@ int wmain(int argc, wchar_t** argv) {
     if (std::wstring(argv[2]) == L"move" && argc > 4) {   // pointer over a point of the main window (tooltips)
         HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
         if (!main) return 2;
-        POINT pt{At(argv[3]), At(argv[4])};
+        POINT pt{_wtoi(argv[3]), _wtoi(argv[4])};
         ClientToScreen(main, &pt);
         SetCursorPos(pt.x, pt.y);
-        PostMessageW(main, WM_MOUSEMOVE, 0, MAKELPARAM(At(argv[3]), At(argv[4])));
+        PostMessageW(main, WM_MOUSEMOVE, 0, MAKELPARAM(_wtoi(argv[3]), _wtoi(argv[4])));
         return 0;
     }
     if (std::wstring(argv[2]) == L"wheel" && argc > 5) {   // mouse wheel over a point of the main window: wheel <x> <y> <clicks, + is up>
         HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
         if (!main) return 2;
-        POINT pt{At(argv[3]), At(argv[4])};
+        POINT pt{_wtoi(argv[3]), _wtoi(argv[4])};
         ClientToScreen(main, &pt);
         PostMessageW(main, WM_MOUSEWHEEL, MAKEWPARAM(0, _wtoi(argv[5]) * WHEEL_DELTA), MAKELPARAM(pt.x, pt.y));
         return 0;
@@ -141,12 +260,6 @@ int wmain(int argc, wchar_t** argv) {
         wchar_t title[128] = {};
         GetWindowTextW(main, title, 128);
         std::wprintf(L"client %ldx%ld title %ls\n", c.right, c.bottom, title);
-        return 0;
-    }
-    if (std::wstring(argv[2]) == L"send" && argc > 3) {
-        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
-        if (!main) return 2;
-        PostMessageW(main, WM_COMMAND, MAKEWPARAM(_wtoi(argv[3]), 0), 0);
         return 0;
     }
     if (std::wstring(argv[2]) == L"clip" && argc > 3) {
@@ -303,20 +416,10 @@ int wmain(int argc, wchar_t** argv) {
         HWND main = nullptr;
         for (int i = 0; i < 100 && !(main = FindWindowW(L"PhosphorMainWindow", nullptr)); ++i) Sleep(100);
         if (!main) return 2;
-        const LPARAM at = MAKELPARAM(At(argv[3]), At(argv[4]));
+        const LPARAM at = MAKELPARAM(_wtoi(argv[3]), _wtoi(argv[4]));
         PostMessageW(main, WM_MOUSEMOVE, 0, at);
         PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, at);
         PostMessageW(main, WM_LBUTTONUP, 0, at);
-        return 0;
-    }
-    if (std::wstring(argv[2]) == L"mouseclick" && argc > 4) {   // as click, with the mouse itself: an open menu sees it first
-        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
-        POINT pt{At(argv[3]), At(argv[4])};
-        if (!main || !ClientToScreen(main, &pt) || !SetCursorPos(pt.x, pt.y)) return 2;
-        Sleep(100);
-        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-        Sleep(60);
-        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
         return 0;
     }
     if (std::wstring(argv[2]) == L"menushown") {   // whether a popup menu is open right now; leaves it alone
@@ -337,24 +440,9 @@ int wmain(int argc, wchar_t** argv) {
     if (std::wstring(argv[2]) == L"doubleclick" && argc > 4) {
         HWND h = FindWindowW(L"PhosphorMainWindow", nullptr);
         if (!h) return 2;
-        const LPARAM at = MAKELPARAM(At(argv[3]), At(argv[4]));
+        const LPARAM at = MAKELPARAM(_wtoi(argv[3]), _wtoi(argv[4]));
         for (const UINT m : {WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP}) SendMessageW(h, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, at);
         return 0;
-    }
-    if (std::wstring(argv[2]) == L"drag" && argc > 5) {
-        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
-        if (!main) return 2;
-        const int from = _wtoi(argv[3]), to = _wtoi(argv[5]);
-        PostMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(from, _wtoi(argv[4])));
-        for (int i = 1; i <= 10; ++i) {
-            PostMessageW(main, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(from + (to - from) * i / 10, _wtoi(argv[4])));
-            Sleep(50);
-        }
-        return 0;
-    }
-    if (std::wstring(argv[2]) == L"release" && argc > 4) {
-        HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
-        return main && PostMessageW(main, WM_LBUTTONUP, 0, MAKELPARAM(_wtoi(argv[3]), _wtoi(argv[4]))) ? 0 : 2;
     }
     if (std::wstring(argv[2]) == L"repaint") {
         HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);

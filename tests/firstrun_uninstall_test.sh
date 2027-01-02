@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # First start, tabs, themes and uninstall under Wine on a 4K screen at 300% (288 DPI), driven like a user would.
 # Checks: a fresh folder asks how to keep the settings (Portable/Standard) and whether to keep a copy, the answer is
-# written to the Data folder and nothing outside it, the window shows the version and opens dark, every tab opens, About shows the Ko-fi link,
+# written to the Data folder and nothing outside it, the window shows the version and opens dark, every tab opens, About shows its links,
 # Light theme is light, uninstall Cancel leaves everything, "keep my settings" leaves a copy in AppData, and
 # "delete everything" removes Phosphor's files and settings and says so. Screenshots go to the output folder
 # (default build/test/firstrun).
@@ -53,24 +53,24 @@ check "portable: settings are in the Data folder" "[ -f '$OUT/app/Data/install.i
 check "no copy outside the folder" "[ ! -e '$ROAMING/Phosphor Settings' ]"
 shot 3-games-dark
 check "opens dark (background $(light 3-games-dark 1800 1500))" "[ $(light 3-games-dark 1800 1500) -lt 80 ]"
-# Every tab (300%: tab centers at 3x their 100% positions).
-for tab in "games 168" "filter 450" "options 744" "about 1002"; do
-    set -- $tab
-    drive - click "$2" 66 >/dev/null; sleep 2
-    shot "4-tab-$1-dark"
-    check "tab $1 opens and draws" "[ \$(convert '$OUT/4-tab-$1-dark.png' -format '%k' info:) -gt 20 ]"
+for tab in GAMES FILTER KEYS OPTIONS; do
+    drive - press "TAB_$tab" >/dev/null; sleep 2
+    shot "4-tab-$tab-dark"
+    check "tab $tab opens and draws" "[ \$(convert '$OUT/4-tab-$tab-dark.png' -format '%k' info:) -gt 20 ]"
 done
-# About: "Source code" and "License" are links (accent blue) side by side under the copyright line.
-links=$(convert "$OUT/4-tab-about-dark.png" -crop 560x78+920+596 +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
+# About, on the Options tab: "Guide", "Source code" and "License" are links (accent blue) in one row.
+read -r GX _ GL GT _ GB <<< "$(drive - where GUIDE)"; read -r _ _ _ _ LR _ <<< "$(drive - where LICENSE)"
+read -r OX OY <<< "$(drive - origin | sed -n 's/origin //p')"
+links=$(convert "$OUT/4-tab-OPTIONS-dark.png" -crop "$((LR - GL))x$((GB - GT))+$((OX + GL))+$((OY + GT))" +repage -fuzz 12% -fill 'rgb(255,0,255)' -opaque 'rgb(74,166,255)' \
     -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null)
-check "About shows the source code and license links ($links link pixels)" "[ \${links:-0} -gt 1000 ]"
+check "About shows the guide, source code and license links ($links link pixels)" "[ \${links:-0} -gt 1000 ]"
 # A click on Credits opens them below.
-drive - click 400 858 >/dev/null; sleep 1
-shot 4-tab-about-credits
-check "Credits open on a click" "! cmp -s '$OUT/4-tab-about-dark.png' '$OUT/4-tab-about-credits.png'"
-drive - click 400 858 >/dev/null; sleep 1
-cmp -s "$OUT/4-tab-games-dark.png" "$OUT/4-tab-options-dark.png" && { echo "FAIL tabs show different pages"; fail=1; } || echo "PASS tabs show different pages"
-drive - click 168 66 >/dev/null; sleep 1
+drive - press CREDITS >/dev/null; sleep 1
+shot 4-tab-OPTIONS-credits
+check "Credits open on a click" "! cmp -s '$OUT/4-tab-OPTIONS-dark.png' '$OUT/4-tab-OPTIONS-credits.png'"
+drive - press CREDITS >/dev/null; sleep 1
+cmp -s "$OUT/4-tab-GAMES-dark.png" "$OUT/4-tab-OPTIONS-dark.png" && { echo "FAIL tabs show different pages"; fail=1; } || echo "PASS tabs show different pages"
+drive - press TAB_GAMES >/dev/null; sleep 1
 quit
 # Light theme (Options > Theme writes theme=1).
 sed -i 's/^theme=.*\r\?$//' "$OUT/app/Data/phosphor.ini"

@@ -100,18 +100,18 @@ drive() { DISPLAY=:95 timeout 30 wine "$OUT/uidrive.exe" "$@" >/dev/null 2>&1; s
 ini() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | awk -F' *= *' -v k="$1" '$0=="[default]"{d=1;next} /^\[/{d=0} d&&$1==k{print $2}'; }
 appshot() { DISPLAY=:95 import -window root -crop 2200x1600+830+200 "$OUT/$1.png" 2>/dev/null; }
 (cd "$OUT/app" && DISPLAY=:95 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
-drive - click 450 66                       # CRT filter tab
+drive - press TAB_FILTER                       # CRT filter tab
 appshot app-1-model
 check "app: Tube and bezel is off on first start" "[ \"$(ini model_shape)\" != 1 ] && [ \"$(ini bezel)\" != 1 ] && [ \"$(ini bezel)\" != 2 ]"
-drive - click 510 1548                     # Tube and bezel: on (Sony PVM is the factory model)
+drive - press MODEL_SHAPE                     # Tube and bezel: on (Sony PVM is the factory model)
 appshot app-2-switch-on
 check "app: switching it on sets the PVM's bezel and flat-top curve" \
     "[ \"$(ini model_shape)\" = 1 ] && [ \"$(ini bezel)\" = 2 ] && [ \"$(ini curve_type)\" = 1 ] && [ \"$(ini screen_curve)\" = 0.20 ]"
-drive - click 1749 408                     # Tube page
+drive - press PAGE 4                     # Tube page
 appshot app-3-tube
-drive - click 1944 408                     # Bezel page
+drive - press PAGE 5                     # Bezel page
 appshot app-4-bezel
-drive - click 510 1548                     # switch off again
+drive - press MODEL_SHAPE                     # switch off again
 check "app: switching it off takes the bezel and curve away" \
     "[ \"$(ini model_shape)\" = 0 ] && [ \"$(ini bezel)\" = 0 ] && [ \"$(ini screen_curve)\" = 0.00 ]"
 appshot app-5-switch-off

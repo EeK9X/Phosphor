@@ -15,7 +15,7 @@ SETUP
 
 TURN IT ON FOR A GAME
 Start the game, then open Phosphor (or open Phosphor first; it finds the game when it starts).
-Switch on "Use Phosphor".
+On the Games tab, turn on the switch beside the game's name.
 - Vulkan games: restart the game once. From then on the game loads the filter by itself, however you
   start it (Steam, a shortcut, a frontend), while Phosphor is open.
 - Quitting Phosphor switches the filter off in games that are running, straight away. Open Phosphor
@@ -27,18 +27,23 @@ Switch on "Use Phosphor".
 You can also add a game that isn't running with "Add a game".
 
 CHANGE THE LOOK
-On the CRT filter tab, pick the game under "Settings for" and a CRT model. Changes show in the running game
-straight away. Press "Save for this game" to keep them; after that, changes save by themselves. Point at a
-setting's name for a hint. The Guide link at the top right of the window explains every tab:
+On the CRT filter tab, pick the game under "Settings for", then a CRT model or preset. Changes show in the
+running game straight away. Press "Save profile 1" to keep them; each game has room for three profiles.
+Unsaved changes are still there next time. "Filter Overlay" tries presets over the running game. Point at a
+setting's name for a hint. The Guide link on the Options tab opens the full guide:
 https://github.com/EeK9X/Phosphor/blob/main/docs/GUIDE.md
 
-IN GAME (change them on the Options tab)
+IN GAME (change them on the Shortcuts tab)
+    Ctrl+F5    open Phosphor over the game
+    Ctrl+F12   Filter Overlay; again closes it
+    Ctrl+F3    next profile
     Ctrl+F10   filter on/off
     Ctrl+= and Ctrl+-   more or fewer lines, one at a time (hold to go faster; Phosphor must be open)
     Ctrl+F11   next mask: off, aperture grille, slot mask, dot (shadow) mask
     Ctrl+F9    reload settings and restart the filter (use it if the filter ever stops showing)
     Ctrl+F6    hold it to see the game without the filter
-    Ctrl+F7    previous preset, Ctrl+F8 next preset (in the Presets menu's order; Phosphor must be open)
+    Ctrl+F7    previous preset, Ctrl+F8 next preset (in the order of the preset list; Phosphor must be open)
+Ctrl+F5, Ctrl+F12 and Ctrl+F3 also need Phosphor open, in its window or the tray.
 
 VIDEO PLAYERS (optional, off by default)
 Switch on Options > General > "Videos tab", then add your player on the Videos tab. Browsers and Store
@@ -46,8 +51,8 @@ apps are filtered in full screen only. Copy-protected videos, such as Netflix, a
 
 FILES
 In the data folder: Data next to Phosphor.exe (portable), or %LOCALAPPDATA%\Phosphor (standard).
-phosphor.ini               default settings, shortcuts and app options
-Profiles\<game>.ini        one profile per saved game: next to Phosphor.exe (portable), or in
+phosphor.ini               default settings, shortcuts, app options and ignored apps
+Profiles\<game>.ini        up to three profiles per game: next to Phosphor.exe (portable), or in
                            AppData\Roaming\Phosphor\Profiles (standard), or the folder you chose
 Presets\<name>.phosphor    your presets: next to Phosphor.exe (portable), or in
                            AppData\Roaming\Phosphor\Presets (standard)
@@ -81,7 +86,7 @@ LIMITS OF THIS VERSION
   The Experimental build can also filter DirectDraw and DirectX 8 games without a wrapper: Options, General,
   "DirectX 8 and older (experimental)".
 - Games in their own HDR stay unfiltered. The Experimental build can filter them in DirectX 11 and 12.
-- "HDR" on the Picture page (off by default) keeps the picture bright under the mask and scanlines, for DirectX 11
+- The "HDR" switch on the CRT filter tab (off by default) keeps the picture bright under the mask and scanlines, for DirectX 11
   and 12 games and for video players. Phosphor turns Windows HDR on for that screen when the game or player starts,
   and off again when it or Phosphor closes, also after a crash. In the Experimental build it also works in
   Vulkan games.
@@ -108,14 +113,14 @@ UPDATES
 "Check for updates" on the Games tab looks for a newer version. It shows what's new, and downloads and installs only
 if you say so. The download is checked, your settings are kept, and if anything goes wrong the old files are put
 back. Restart running games afterward.
+New presets come with new versions.
 Phosphor also looks by itself when it starts, at most once a day. That asks GitHub, so GitHub sees your IP address.
-Once you have added presets from the library, it looks for new ones too, and again when you open the presets list.
-Turn all of this off with "Check at startup" on the About tab.
-The About tab also has the update channel. Experimental gets new features early, and they may not work. Its features
+Turn this off with "Check at startup" on the Options tab.
+The Options tab also has the update channel. Experimental gets new features early, and they may not work. Its features
 now: DirectX 8 and older games, games in their own HDR, 480i, and HDR in Vulkan, DirectX 9, 10 and OpenGL games. All are off until you turn them on.
 
 UNINSTALL
-Click "Uninstall" at the bottom right of Phosphor (standard: or use Windows' Apps list). Close your
+Click "Uninstall" at the bottom right of the Options tab (standard: or use Windows' Apps list). Close your
 games first. Choose "Uninstall and keep my settings" (they go to your settings copy, AppData\Roaming\Phosphor
 Settings, or a folder you choose) or "Uninstall and delete everything". Phosphor then removes its files, its data folder and everything it added to
 Windows. It deletes only its own files: anything else you put in this folder stays.

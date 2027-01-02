@@ -233,7 +233,7 @@ TEST("start-up check: only a newer version on the person's own channel gets a no
 }
 
 TEST("a token left by an earlier build is removed, the channel kept, even while update.ini is open elsewhere") {
-    // The About tab reads update.ini while the update check writes it; a delete-then-write used to fail there.
+    // Options > About reads update.ini while the update check writes it; a delete-then-write used to fail there.
     const std::wstring ini = g_dir + L"\\update.ini";
     {
         FILE* f = _wfopen(ini.c_str(), L"wb");

@@ -9,15 +9,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
-#include <map>
 #include <ctime>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "../common/library.h"
-#include "../common/preset.h"
 #include "../common/settings.h"
 #include "../common/version.h"
 #include "games.h"
@@ -72,7 +69,7 @@ bool SetIniLine(const char* key, const std::string& value) {
         }
     }
     if (!value.empty()) keep.push_back(std::string(key) + "=" + value);
-    // Rewritten in place, never deleted first: the About tab may be reading it at that moment, and a failed delete
+    // Rewritten in place, never deleted first: Options > About may be reading it at that moment, and a failed delete
     // would leave the old lines behind.
     bool ok;
     {

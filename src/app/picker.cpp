@@ -757,7 +757,7 @@ LRESULT CALLBACK BrowseProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 const wchar_t* kPickerClass = L"PhosphorPicker";
 constexpr UINT_PTR kSettleTimer = 1;
 constexpr UINT kSettleMs = 180;   // arrow keys apply once the selection rests this long (holding a key never flashes looks)
-enum { kPHitNone = 0, kPHitSave, kPHitUndo, kPHitPresets, kPHitModels, kPHitPrev, kPHitNext, kPHitRow = 1000 };
+enum { kPHitNone = 0, kPHitSave, kPHitUndo, kPHitModels, kPHitPresets, kPHitPrev, kPHitNext, kPHitRow = 1000 };
 
 struct Picker {
     PickerHost* host = nullptr;
@@ -777,6 +777,7 @@ struct Picker {
     Sample big;
     int hot = kPHitNone, pressed = kPHitNone;
     bool tracking = false;
+    UINT closeKey = 0;                      // the shortcut's key, while it is down
     bool done = false;
     PickResult result = PickResult::Undone;
 };
@@ -849,8 +850,8 @@ int HitTest(const Picker& k, int x, int y) {
     POINT p{x, y};
     if (PtInRect(&k.buttons[0].rc, p)) return kPHitUndo;
     if (PtInRect(&k.buttons[1].rc, p)) return kPHitSave;
-    if (PtInRect(&k.seg[0], p)) return kPHitPresets;
-    if (PtInRect(&k.seg[1], p)) return kPHitModels;
+    if (PtInRect(&k.seg[0], p)) return kPHitModels;
+    if (PtInRect(&k.seg[1], p)) return kPHitPresets;
     if (!k.models && PtInRect(&k.prev, p)) return kPHitPrev;
     if (!k.models && PtInRect(&k.next, p)) return kPHitNext;
     if (PtInRect(&k.list, p)) {
@@ -951,11 +952,11 @@ void PaintPicker(Picker& k, HDC target) {
     Text(dc, L"Filter Overlay", k.title, ui.strong, pal.text, kLine);
     Text(dc, k.host->target, k.target, ui.small, pal.muted, kLine);
 
-    // Presets | CRT models.
+    // CRT models | Presets, as on the CRT filter tab.
     RECT segAll{k.seg[0].left, k.seg[0].top, k.seg[1].right, k.seg[1].bottom};
     Round(dc, ui, segAll, 6, pal.page, pal.border);
     for (int i = 0; i < 2; ++i) {
-        const bool on = (i == 1) == k.models, hot = k.hot == kPHitPresets + i;
+        const bool on = (i == 0) == k.models, hot = k.hot == kPHitModels + i;
         RECT r = k.seg[i];
         InflateRect(&r, -P(ui, 3), -P(ui, 3));
         if (on) {
@@ -965,7 +966,7 @@ void PaintPicker(Picker& k, HDC target) {
             FillPageTab(g, r, pal.selected, pal.accent, ui.s);
         }
         else if (hot) Round(dc, ui, r, 4, pal.hover);
-        Text(dc, i ? L"CRT models" : L"Presets", r, on ? ui.strong : ui.body, pal.text,
+        Text(dc, i ? L"Presets" : L"CRT models", r, on ? ui.strong : ui.body, pal.text,
              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 
@@ -1117,7 +1118,19 @@ LRESULT CALLBACK PickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == kSettleTimer) ApplySelection(*k);
         return 0;
     case WM_KEYDOWN:
-        if (PickerKey(*k, wp)) return 0;
+    case WM_SYSKEYDOWN:
+        if (k->host->closes && k->host->closes((UINT)wp)) {
+            if (!(lp & (1 << 30))) k->closeKey = (UINT)wp;   // a repeat is still the press that opened the panel
+            return 0;
+        }
+        if (msg == WM_KEYDOWN && PickerKey(*k, wp)) return 0;
+        break;
+    case WM_KEYUP:
+    case WM_SYSKEYUP:   // once it is up: the game would see it held down and open the panel again
+        if (k->closeKey && k->closeKey == wp) {
+            ClosePicker(false);
+            return 0;
+        }
         break;
     case WM_GETDLGCODE: return DLGC_WANTALLKEYS;
     case WM_COPY: CopyToClipboard(hwnd, AllText(*k)); return 0;

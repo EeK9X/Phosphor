@@ -2186,7 +2186,7 @@ TEST("Reset page: each page puts back only its own values, and all pages togethe
     CopyPageValues(kPagePicture, base, t);
     CHECK_EQ(t.sourceLines, base.sourceLines);
     CHECK_EQ(t.aspect, base.aspect);
-    CHECK(!t.hdrOutput);
+    CHECK(t.hdrOutput);   // not on a page (0.58)
     CHECK_EQ(t.mask, 3);   // other pages untouched
     CHECK_EQ(t.bezel, 4);
     for (int page = 0; page < kSettingsPages; ++page) CopyPageValues(page, base, t);

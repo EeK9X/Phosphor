@@ -3,8 +3,8 @@
 # Part 1, the filter: a listed video player gets the shared [video] look (Auto shape finds the stand-in's black bars),
 #   only while Options > "Videos tab" is on, and a game that isn't listed keeps the [default] look.
 # Part 2, the app under Wine on a 4K screen at 300%: the Options switch shows the Videos tab, the players switch and
-#   Remove write their settings, "Add a player..." opens a file dialog, and the video look's Edit button changes [video] (not
-#   [default]) on the CRT filter tab. 0.17: "Export for mpv..." opens a save dialog, and a known player already open
+#   Remove write their settings, Add a player opens a file dialog, and CRT settings there changes [video] (not
+#   [default]) on the CRT filter tab. 0.17: Export look for mpv opens a save dialog, and a known player already open
 #   before Phosphor starts is suggested. Screenshots in both themes go to the output folder for the design review.
 # 0.22: "Filter browsers and Store apps" (screen copy): off by default, and on again after a restart with the settings an
 #   Experimental build (0.36 to 0.39) left.
@@ -86,39 +86,38 @@ quit() { wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 4; }
 shot() { import -window root -crop "${2:-2240x2000+800+140}" "$OUT/$1.png" 2>/dev/null; }   # the window, centered
 value() { tr -d '\r' < "$A/Data/phosphor.ini" | awk -v s="[$1]" -v k="$2" '
     /^\[/ { in_s = ($0 == s) } in_s && $0 ~ "^"k" *=" { sub(/^[^=]*= */, ""); print; exit }'; }
-click() { drive - click "$1" "$2" >/dev/null; sleep "${3:-1}"; }
-# Positions: DIP x 3 (300%). Tabs with Videos on: Games, Videos, CRT filter, Options, About.
+press() { drive - press "$@" >/dev/null; sleep 1; }   # a control by its name in src/app/widgets.h
 
 start
 shot 1-games-before 3840x420+0+0
-click 744 66                                    # Options (Videos off: the fourth tab is About)
+press TAB_OPTIONS                                 
 shot 2-options-dark
-click 588 633                                   # Options > General > Videos tab
+press OPT_VIDEOS                                   # Options > General > Videos tab
 check "Videos tab is off by default, on after a click" "[ '$(value app videos)' = 1 ]"
 shot 3-options-videos-on
-click 168 66                                    # Games, to compare the tab strip
+press TAB_GAMES                                    # Games, to compare the tab strip
 shot 3b-tabs-after 3840x420+0+0
 check "a Videos tab appears in the tab strip" \
     "[ \$(compare -metric AE '$OUT/1-games-before.png' '$OUT/3b-tabs-after.png' null: 2>&1 | cut -d' ' -f1) -gt 500 ]"
-click 426 66                                    # Videos tab
+press TAB_VIDEOS                                    # Videos tab
 shot 4-videos-dark
 check "the Videos tab draws" "[ \$(convert '$OUT/4-videos-dark.png' -format '%k' info:) -gt 20 ]"
-click 1674 282                                  # Video players: off
+press VID_PLAYERS                                  # Video players: off
 check "the players switch turns off" "[ '$(value app video_players)' = 0 ]"
-click 1674 282
+press VID_PLAYERS
 check "the players switch turns on again" "[ '$(value app video_players)' = 1 ]"
-click 270 1506 0                                # Add a player...
+press VID_ADD                                
 drive "Add a video player to Phosphor" cancel-window > "$OUT/add.txt"
-check "Add a player... opens a file dialog" "grep -q '^window' '$OUT/add.txt'"
+check "Add a player opens a file dialog" "grep -q '^window' '$OUT/add.txt'"
 sleep 2
-click 1590 1506 0                                # Export for mpv...
+press VID_MPV                                
 drive "Export the video look for mpv" cancel-window > "$OUT/mpv.txt"
-check "Export for mpv... opens a save dialog" "grep -q '^window' '$OUT/mpv.txt'"
+check "Export look for mpv opens a save dialog" "grep -q '^window' '$OUT/mpv.txt'"
 sleep 2
 # Saved into the shaders folder of a portable mpv (portable_config next to mpv.exe): Phosphor offers to add the line.
 M="$OUT/mpv/portable_config"
 mkdir -p "$M/shaders" && printf 'volume=80' > "$M/mpv.conf"
-click 1590 1506 0
+press VID_MPV
 drive "Export the video look for mpv" save-as "Z:$(echo "$M/shaders/phosphor-crt.glsl" | tr '/' '\\')" > /dev/null
 drive Phosphor wait > "$OUT/mpv-saved.txt"
 shot 4b-mpv-saved-dark
@@ -127,11 +126,11 @@ drive Phosphor wait > "$OUT/mpv-added.txt"; drive Phosphor button 1 > /dev/null
 sleep 1
 check "with mpv in the player list, the dialog warns that the look would be drawn twice" "grep -q 'drawn twice' '$OUT/mpv-saved.txt'"
 check "the save dialog offers to add the line to mpv.conf" "grep -q 'Saved the video look for mpv' '$OUT/mpv-saved.txt' && grep -q 'Added to mpv.conf' '$OUT/mpv-added.txt'"
-check "Export for mpv saves the shader" "grep -q '//!HOOK MAIN' '$M/shaders/phosphor-crt.glsl' && grep -q 'Phosphor $VERSION' '$M/shaders/phosphor-crt.glsl'"
+check "Export look for mpv saves the shader" "grep -q '//!HOOK MAIN' '$M/shaders/phosphor-crt.glsl' && grep -q 'Phosphor $VERSION' '$M/shaders/phosphor-crt.glsl'"
 check "the shader has the video look (480 lines)" "grep -q '//!HEIGHT 480' '$M/shaders/phosphor-crt.glsl'"
 check "Add to mpv.conf adds the line after the user's own settings" \
     "tr -d '\r' < '$M/mpv.conf' | grep -qx 'glsl-shaders-append=\"~~/shaders/phosphor-crt.glsl\"' && grep -q '^volume=80' '$M/mpv.conf'"
-click 1920 828                                  # Remove the listed player (mpv)
+press VID_ROW+0; press VID_REMOVE   # Remove the listed player (mpv)
 check "Remove takes the player off the list" "! grep -q 'mpv.exe' '$A/Data/players.txt'"
 shot 5-videos-empty-dark
 # 0.22: Screen copy for browsers and apps (rebuilt in 0.36). Off by default; it runs
@@ -139,45 +138,45 @@ shot 5-videos-empty-dark
 running() { wine tasklist 2>/dev/null | grep -qi phosphor_screen.exe; }
 check "the zip has the filter program" "[ -f '$A/phosphor_screen.exe' ]"
 check "Screen copy is off by default" "[ -z '$(value app exp.screen_filter)' ] || [ '$(value app exp.screen_filter)' = 0 ]"
-click 1674 402 2                                # Browsers and apps: on
+press VID_SCREEN; sleep 2                                # Browsers and apps: on
 check "the screen copy switch turns on" "[ '$(value app exp.screen_filter)' = 1 ]"
 check "with no apps listed, nothing runs" "! running"
-click 1920 828 3                                # Add, on the first suggestion (Photos, which comes with Windows)
+press VID_SUGGEST+0; sleep 3   # Add, on the first suggestion (Photos, which comes with Windows)
 check "Photos is suggested and Add lists it by name" "grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
 check "the screen-copy filter runs while on with an app listed" "running"
 shot 5b-videos-screen-dark
-click 1674 402 4                                # off
+press VID_SCREEN; sleep 4                                # off
 check "the switch turns it off, and the filter program quits" "[ '$(value app exp.screen_filter)' = 0 ] && ! running"
-click 1920 828                                  # Remove Photos
+press VID_ROW+0; press VID_REMOVE   # Remove Photos
 check "Remove takes the app off the list" "! grep -q 'Photos.exe' '$A/Data/screen_apps.txt'"
-click 1265 66                                   # About: the update channel (0.20)
+press TAB_OPTIONS                                   # the update channel (0.20)
 shot 5c-about-dark
-click 426 66                                    # Videos again
-click 1824 522 2                                # Video look, Edit: the CRT filter tab, video section
+press TAB_VIDEOS                                    # Videos again
+press VID_LOOK; sleep 2                                # Video look, Edit: the CRT filter tab, video section
 shot 6-filter-video-dark
-click 1575 579                                  # Resolution: opens its list (the video line counts)
+press LINES                                  # Resolution: opens its list (the video line counts)
 drive - pick 1 >/dev/null; sleep 1             # 288p
-click 1575 729                                  # Shape: its list (Game type is hidden for videos)
+press SHAPE                                  # Shape: its list (Game type is hidden for videos)
 shot 6b-shape-list-dark
 drive - pick 0 >/dev/null; sleep 1             # Fill
 check "Edit video look edits [video]: 288 lines" "[ '$(value video source_lines)' = 288 ]"
 check "Edit video look edits [video]: shape" "[ '$(value video picture_shape)' = 0 ]"
 check "the default settings are untouched" "[ -z '$(value default source_lines)' ] || [ '$(value default source_lines)' != 288 ]"
-click 1575 729
+press SHAPE
 drive - pick 4 >/dev/null; sleep 1
 check "Shape: Stretch to 4:3" "[ '$(value video picture_shape)' = 4 ]"
-click 1575 729
+press SHAPE
 drive - pick 3 >/dev/null; sleep 1
 check "Shape: Auto" "[ '$(value video picture_shape)' = 3 ]"
-click 1008 66                                   # Options
-click 588 633                                   # Videos tab: off again
+press TAB_OPTIONS                                   # Options
+press OPT_VIDEOS                                   # Videos tab: off again
 check "Videos tab turns off" "[ '$(value app videos)' = 0 ]"
-click 168 66                                    # Games
+press TAB_GAMES                                    # Games
 shot 7-tabs-off 3840x420+0+0
 check "the Videos tab is gone again" \
     "[ \$(compare -metric AE '$OUT/1-games-before.png' '$OUT/7-tabs-off.png' null: 2>&1 | cut -d' ' -f1) -lt 50 ]"
-click 744 66                                    # Options (four tabs again)
-click 588 633                                   # on, for the light screenshots
+press TAB_OPTIONS                                    # Options (four tabs again)
+press OPT_VIDEOS                                   # on, for the light screenshots
 quit
 # Light theme, reopened: the Videos tab stays (the switch is saved).
 sed -i 's/^\[app\]\r\?$/[app]\r\ntheme=1\r/' "$A/Data/phosphor.ini"
@@ -187,22 +186,21 @@ mkdir -p "$OUT/vlc" && cp "$BIN/dx11game.exe" "$OUT/vlc/vlc.exe"
 sleep 5
 start
 check "the switch is kept after a restart" "[ '$(value app videos)' = 1 ]"
-click 426 66
+press TAB_VIDEOS
 shot 8-videos-light
-click 1920 828                                  # Add, on the first suggestion
+press VID_SUGGEST+0   # Add, on the first suggestion
 check "a player open before Phosphor started is suggested, and Add lists it" "grep -qi 'vlc.exe' '$A/Data/players.txt'"
-click 1920 828                                  # Remove it again
-click 1008 66                                   # Options
+press VID_ROW+0; press VID_REMOVE   # Remove it again
+press TAB_OPTIONS                                   # Options
 shot 9-options-light
-click 714 66                                    # CRT filter
+press TAB_FILTER                                    # CRT filter
 shot 10-filter-light
-click 1265 66                                   # About
-shot 11-about-light
-click 1902 372 2                                # Update channel: Experimental (asks first)
+press TAB_OPTIONS
+press UPD_CHANNEL 1; sleep 2                                # Update channel: Experimental (asks first)
 shot 12-channel-question-light 3840x2160+0+0
 drive Phosphor button 2 > "$OUT/channel-dialog.txt"   # Cancel
 sleep 1
-check "About: picking the Experimental channel asks first, and Cancel changes nothing" \
+check "picking the Experimental channel asks first, and Cancel changes nothing" \
     "grep -q 'Use Experimental builds' '$OUT/channel-dialog.txt' && [ ! -f '$A/Data/update.ini' ]"
 quit
 # Settings from an Experimental build (0.36 to 0.39): the screen copy was on with an app listed.

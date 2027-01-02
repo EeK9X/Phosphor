@@ -67,15 +67,15 @@ ini() { tr -d '\r' < "$OUT/$1/Data/phosphor.ini" | awk -F' *= *' -v k="$2" '$0==
 choose() {
     printf '[app]\r\n[default]\r\ncrt_model=1\r\nsource_lines=240\r\n' > "$OUT/$1/Data/phosphor.ini"
     (cd "$OUT/$1" && wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
-    drive - click 450 66 >/dev/null; sleep 1.5    # CRT filter tab
-    drive - click 1668 579 >/dev/null; sleep 0.5  # Resolution
+    drive - press TAB_FILTER >/dev/null; sleep 1.5    # CRT filter tab
+    drive - press LINES >/dev/null; sleep 0.5  # Resolution
     import -window root "$OUT/$1-list.png" 2>/dev/null
     drive - pick $2 >/dev/null; sleep 1.5
     import -window root "$OUT/$1-picked.png" 2>/dev/null
 }
 choose app 5
 check "Experimental: 480i is in the list and picking it is saved" "[ '$(ini app source_lines)' = 480 ] && [ '$(ini app interlaced)' = 1 ]"
-drive - click 1668 579 >/dev/null; sleep 0.5
+drive - press LINES >/dev/null; sleep 0.5
 drive - pick 4 >/dev/null; sleep 1.5
 check "480p turns it off again" "[ '$(ini app source_lines)' = 480 ] && [ '$(ini app interlaced)' = 0 ]"
 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2

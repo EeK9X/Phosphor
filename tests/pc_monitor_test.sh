@@ -25,47 +25,46 @@ XPID=$!
 sleep 1
 DISPLAY=:93 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/dev/null 2>&1
 drive() { DISPLAY=:93 timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; }
-click() { drive - click "$1" "$2" >/dev/null; sleep "${3:-1.5}"; }
+press() { drive - press "$@" >/dev/null; sleep 1.5; }   # a control by its name in src/app/widgets.h
 ini() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | awk -F' *= *' -v k="$1" '$0=="[default]"{d=1;next} /^\[/{d=0} d&&$1==k{sub(/ *;.*/, "", $2); print $2}'; }
 shot() { DISPLAY=:93 import -window root "$OUT/$1.png" 2>/dev/null; }
 (cd "$OUT/app" && DISPLAY=:93 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
-click 450 66                                  # CRT filter tab
+press TAB_FILTER                                  # CRT filter tab
 shot 1-models
 # Rows are 24 DIP from y 148 (72 px at 300%); PC monitor is the sixth, Custom the seventh after a 10 DIP gap.
-click 420 840                                 # PC monitor (slot 5: 148 + 5 x 24 + 12 = 280 DIP)
+press MODEL+6                                 # PC monitor
 shot 2-pc-picked
 check "picking PC monitor selects it" "[ '$(ini crt_model)' = 6 ]"
 check "a game on 240p moves to VGA 320 x 200 (400 lines, 320 wide)" "[ '$(ini source_lines)' = 400 ] && [ '$(ini source_width)' = 320 ]"
 check "and Game type becomes Pixel art (most DOS games)" "[ '$(ini decimate_x)' = 1 ]"
 check "the model's 9300 K white is set" "[ '$(ini color_temperature)' = 9300 ]"
 # Undo: the link at the right of the name line (y 343..369 DIP, x 200..248 DIP)
-click 672 1068
+press UNDO
 check "Undo brings Game type back to 3D" "[ '$(ini decimate_x)' = 0 ]"
 check "Undo brings back the model and 240p" "[ '$(ini crt_model)' = 1 ] && [ '$(ini source_lines)' = 240 ] && [ '$(ini source_width)' = 0 ]"
-click 420 840                                 # PC monitor again
-# Resolution: the Picture page's first row (dropdown at 432..680 DIP, row 168..218)
-click 1668 579 0.5
+press MODEL+6                                 # PC monitor again
+press LINES
 shot 3-resolution-open
 drive - pick 9 >/dev/null; sleep 1.5           # EGA 640 x 350 (TV counts 0-4, consoles 5-7, VGA 8, EGA 9)
 check "EGA 640 x 350 writes 350 lines, 640 wide" "[ '$(ini source_lines)' = 350 ] && [ '$(ini source_width)' = 640 ]"
-click 1668 579 0.5
+press LINES
 drive - pick 10 >/dev/null; sleep 1.5          # 640 x 400 (PC-98)
 check "640 x 400 writes 400 lines, 640 wide" "[ '$(ini source_lines)' = 400 ] && [ '$(ini source_width)' = 640 ]"
-click 1668 579 0.5
+press LINES
 drive - pick 11 >/dev/null; sleep 1.5          # 640 x 200 (PC-88)
 check "640 x 200 writes 200 lines, 640 wide" "[ '$(ini source_lines)' = 200 ] && [ '$(ini source_width)' = 640 ]"
 shot 4-pc88
 check "Resolution is not a look setting: the model stays PC monitor" "[ '$(ini crt_model)' = 6 ]"
-click 420 624                                 # Trinitron TV (slot 2: 148 + 2 x 24 + 12 = 208 DIP) while on 640 x 200
+press MODEL+3                                 # Trinitron TV while on 640 x 200
 check "a TV model moves a game on a PC mode back to 240p" "[ '$(ini crt_model)' = 3 ] && [ '$(ini source_lines)' = 240 ] && [ '$(ini source_width)' = 0 ]"
 # 0.30 left the game on Pixel art after the PC monitor (EeK's testing).
 check "and gives Game type back: 3D, as before PC monitor" "[ '$(ini decimate_x)' = 0 ]"
-click 420 840                                 # PC monitor: back to VGA
-click 1668 579 0.5
+press MODEL+6                                 # PC monitor: back to VGA
+press LINES
 drive - pick 3 >/dev/null; sleep 1.5           # 480p
 check "a TV count clears the width" "[ '$(ini source_lines)' = 480 ] && [ '$(ini source_width)' = 0 ]"
 # Custom (0.52), the list's last item: a wrong number is refused, a good one saved for the game picked.
-click 1668 579 0.5
+press LINES
 drive - pick 12 >/dev/null
 drive Phosphor expect "Custom resolution" 0 > "$OUT/custom.txt"
 drive Phosphor field 0 900 >/dev/null
@@ -84,7 +83,7 @@ for _ in $(seq 40); do [ "$(ini source_lines)" = 448 ] && break; sleep 0.25; don
 check "Custom: 512 x 448 is saved" "[ '$(ini source_lines)' = 448 ] && [ '$(ini source_width)' = 512 ]"
 sleep 1
 check "and bright again when it closes" "[ '$(page)' = '#1E2127' ]"
-click 1668 579 0.5
+press LINES
 shot 6-custom-set
 drive - pick last >/dev/null
 drive Phosphor expect "Custom resolution" 442 >/dev/null; sleep 2
@@ -94,8 +93,8 @@ DISPLAY=:93 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 printf '[app]\r\n[default]\r\ncrt_model=6\r\nsource_lines=400\r\nsource_width=320\r\ndecimate_x=1\r\nline_average=0\r\n' > "$OUT/app/Data/phosphor.ini"
 (cd "$OUT/app" && DISPLAY=:93 wine Phosphor.exe >/dev/null 2>&1 &)
 drive - size >/dev/null                       # waits for the window
-click 450 66
-click 420 624                                 # Trinitron TV
+press TAB_FILTER
+press MODEL+3                                 # Trinitron TV
 check "a TV model right after a restart: 240p, and Game type stays as it was" \
     "[ '$(ini crt_model)' = 3 ] && [ '$(ini source_lines)' = 240 ] && [ '$(ini decimate_x)' = 1 ]"
 DISPLAY=:93 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2

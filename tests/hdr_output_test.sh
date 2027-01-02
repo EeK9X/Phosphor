@@ -82,7 +82,7 @@ check "Direct3D 12, Windows HDR off: stays SDR and says so" \
     "grep -q 'Windows HDR is off' '$OUT/d12-sdr-display.log' && ! grep -q 'HDR output on' '$OUT/d12-sdr-display.log'"
 check "switch off: nothing changes" "! grep -q 'HDR output' '$OUT/switch-off.log'"
 
-# ---- app: the switch on the Picture page
+# ---- app: the switch under the CRT models
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32
 Xvfb :94 -screen 0 3840x2160x24 >/dev/null 2>&1 &
@@ -93,15 +93,13 @@ drive() { DISPLAY=:94 timeout 30 wine "$OUT/uidrive.exe" "$@" >/dev/null 2>&1; s
 ini() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" 2>/dev/null | awk -F' *= *' -v k="$1" '$0=="[default]"{d=1;next} /^\[/{d=0} d&&$1==k{sub(/ *;.*/, "", $2); print $2}'; }
 appshot() { DISPLAY=:94 import -window root -crop 2200x1700+840+212 "$OUT/$1.png" 2>/dev/null; }
 (cd "$OUT/app" && DISPLAY=:94 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
-drive - click 450 66                       # CRT filter tab
-drive - click 972 408                      # Picture page (0.31: HDR moved there from the Tube page)
-appshot app-1-picture-off
+drive - press TAB_FILTER                       # CRT filter tab
+appshot app-1-off
 check "app: HDR output starts off" "[ \"$(ini hdr_output)\" != 1 ]"
-drive - click 1275 1330                    # HDR, the Picture page's sixth row: on
-appshot app-2-picture-on
+drive - press HDR                    # on
+appshot app-2-on
 check "app: HDR output switches on and is saved" "[ \"$(ini hdr_output)\" = 1 ]"
-drive - click 972 408                      # Picture page again (closes the tooltip over the row)
-drive - click 1275 1330                    # and off again
+drive - press HDR                    # and off again
 check "app: HDR output switches off" "[ \"$(ini hdr_output)\" != 1 ]"
 DISPLAY=:94 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null

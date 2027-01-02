@@ -11,13 +11,12 @@ cd "$(dirname "$0")/.."
 OUT=$(realpath -m "${1:-build/test/text-fit}")
 VERSION=$(sed -n 's/#define PHOSPHOR_VERSION_STRING "\(.*\)"/\1/p' src/common/version.h)
 rm -rf "$OUT"
-mkdir -p "$OUT/app/Data" "$OUT/app/Presets/Downloaded" /run/user/0 2>/dev/null
+mkdir -p "$OUT/app/Data" "$OUT/app/Presets" /run/user/0 2>/dev/null
 export WINEDEBUG=-all XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0} DISPLAY=:92
 export PHOSPHOR_TEST_NO_AUTO_CHECK=1   # the start-up update check has its own test (update_test.sh)
 ./build.sh textcheck > "$OUT/build.txt" 2>&1 || { tail -20 "$OUT/build.txt"; echo "FAIL the test build"; exit 1; }
 cp dist/Phosphor-$VERSION/* "$OUT/app/"
 cp build/win/textcheck/Phosphor.exe "$OUT/app/"
-cp presets/*.phosphor "$OUT/app/Presets/Downloaded/"
 x86_64-w64-mingw32-g++-posix -O2 -municode tests/uidrive.cpp -o "$OUT/uidrive.exe" -static -luser32
 Xvfb :92 -screen 0 3840x2160x24 >/dev/null 2>&1 &
 XPID=$!
@@ -43,7 +42,7 @@ drawn() {   # waits until a text starting with $1 is on screen
     check "\"$1\" is drawn" false
     return 1
 }
-click() { drive - click $(( $1 * SIZE / 100 )) $(( $2 * SIZE / 100 )) >/dev/null; }
+press() { drive - press "$@" >/dev/null; }   # a control by its name in src/app/widgets.h
 settled() {   # waits until the page is drawn to the end: no new text for a second
     local n=-1 now
     for _ in $(seq 30); do now=$(wc -l < "$LOG"); [ "$now" = "$n" ] && return; n=$now; sleep 1; done
@@ -54,50 +53,50 @@ fits() {   # $1 name, $2 what counts as cut off (default: also a line that ends 
 }
 ini() { printf "[app]\r\ntext_size=$SIZE\r\nvideos=1\r\n$1" > "$OUT/app/Data/phosphor.ini"; }
 
-# Clicks in uidrive's 12 px layout, 3 px per DIP at 100% text size.
 for SIZE in ${SIZES:-100 70 150}; do
-    names=$(for i in $(seq 14); do printf 'tool%s.exe, ' $i; done)
-    ini "not_games=${names%, }\r\n"
+    ini "not_games=tool1.exe, tool2.exe\r\n"
     start "size-$SIZE"
-    click 168 66;   drawn "Your games"
-    click 1265 66;  drawn "Check at startup"
-    click 400 858;  drawn "MinHook"
-    [ $SIZE = 100 ] && shot 1-about
-    click 168 66;   drawn "Hidden programs (14)"
-    # The dialog has room for 12 programs and says there are more (0.31 review).
-    click 1620 561
-    text=$(drive Phosphor expect "Hidden programs" 1)
-    click 1008 66;  drawn "OLED pixel shift"
-    check "text size $SIZE%: the list of hidden programs says when it shows only 12 of them" "echo \"\$text\" | grep -q 'Showing 12 of 14'"
-    # Start in the tray shows only while Start with Windows is on.
-    click 588 753;  drawn "Start in the tray"
-    click 588 753
-    click 714 66;   drawn "Resolution"
-    click 510 1548   # the model's tube and bezel: shows the settings that need a curve or a bezel
-    for page in "1166 Mask strength" "1361 Edge ringing" "1555 White point" "1749 Curve shape" "1944 Picture size"; do
-        click "${page%% *}" 408
+    press TAB_GAMES;     drawn "Your games"
+    press TAB_KEYS;      drawn "Next profile"
+    press TAB_OPTIONS;   drawn "Check at startup"
+    [ $SIZE = 100 ] && shot 1-options
+    press CREDITS;       drawn "MinHook"
+    press CREDITS
+    # Start in the tray can be used only while Start with Windows is on.
+    press OPT_STARTUP;   drawn "Start in the tray"
+    press OPT_STARTUP
+    press TAB_GAMES
+    press IGNORED
+    drive Phosphor expect "Ignored apps" 2000 >/dev/null   # opens the first built-in group
+    drawn "tool1.exe"
+    drawn "steam.exe"
+    drive Phosphor button 1 >/dev/null
+    press TAB_FILTER;    drawn "Resolution"
+    press MODEL_SHAPE    # the model's tube and bezel: shows the settings that need a curve or a bezel
+    for page in "1 Mask strength" "2 Edge ringing" "3 White point" "4 Curve shape" "5 Picture size"; do
+        press PAGE "${page%% *}"
         drawn "${page#* }"
     done
-    fits "text size $SIZE%, all tabs, settings pages and the hidden programs"
+    press LOOKS 1; press PRESET_GROUP+1; drawn "Bold lines"
+    fits "text size $SIZE%, all tabs, settings pages, presets and the ignored apps"
     if [ $SIZE = 100 ]; then
-        # Browse presets, on All: names with their category.
         : > "$LOG"
-        drive - send 9103 >/dev/null
-        drawn "Arcade: "
+        press BROWSE
+        drawn "Bold lines"
         drive "Browse presets" expect "Groups:" 0 >/dev/null
         shot 2-browse
-        fits "Browse presets" CUT 20   # each row shows its description on one line; the preview has all of it
-        check "Browse presets: All shows names with their category" "[ \$(grep -oE ': (Arcade|Console): .*' '$LOG' | sort -u | wc -l) -ge 4 ]"
+        fits "Browse all" CUT 20   # each row shows its description on one line; the preview has all of it
         drive "Browse presets" expect "Groups:" 2 >/dev/null
-        # Pick over the game: CRT models (a model is in use), then presets.
+        # Filter Overlay: presets, then CRT models.
         : > "$LOG"
-        click 1458 234   # its button, on the CRT filter tab
+        press OVERLAY
+        drive "Filter Overlay" expect "Showing:" 493 >/dev/null
         drawn "Up and Down try a CRT model"
-        drive "Pick over the game" expect "Showing:" 492 >/dev/null
+        drive "Filter Overlay" expect "Showing:" 492 >/dev/null
         drawn "Up and Down try a preset"
         shot 3-panel
-        fits "Pick over the game" CUT 10
-        drive "Pick over the game" expect "Showing:" 491 >/dev/null
+        fits "Filter Overlay" CUT 10
+        drive "Filter Overlay" expect "Showing:" 491 >/dev/null
     fi
     quit
 done
@@ -114,16 +113,18 @@ plain
 dialog "first start" "How should Phosphor keep its settings?" 101
 dialog "settings copy" "Keep a copy of your settings?" 300
 drawn "Your games"
-click 714 66
-drive - send 9100 >/dev/null
-dialog "Save preset" "Save preset" 2
-click 1668 579
+press TAB_FILTER
+press BROWSE
+drive "Browse presets" expect "Groups:" 471 >/dev/null
+dialog "Add current look" "Add current look" 2
+drive "Browse presets" expect "Groups:" 2 >/dev/null
+press LINES
 drive - pick 12 >/dev/null
 dialog "Custom resolution" "Custom resolution" 442
 quit
 plain --uninstall
 dialog Uninstall "Uninstall Phosphor?" 2
-fits "the first start, Save preset, Custom resolution and Uninstall dialogs" CUT 30
+fits "the first start, Add current look, Custom resolution and Uninstall dialogs" CUT 30
 quit
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

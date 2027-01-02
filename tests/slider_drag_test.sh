@@ -28,21 +28,21 @@ same() { [ "$(compare -metric AE "$OUT/$1.png" "$OUT/$2.png" null: 2>&1 | cut -d
 printf 'mode=portable\r\nbackup=Z:%s\r\n' "$(tr / '\\' <<< "$OUT/copy")" > "$OUT/app/Data/install.ini"
 printf '; my note\r\n[default]\r\n' > "$APP"
 (cd "$OUT/app" && DISPLAY=:89 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
-drive - click 450 66                       # CRT filter tab
+drive - press TAB_FILTER                       # CRT filter tab
 shot 1-start
-drive - drag 1700 1375 2100                # Scanlines, button still down
+drive - slide SCAN 20% 60%              # Scanlines, button still down
 dragged=$(value "$APP") copied=$(value "$COPY")
 shot 2-dragged
 drive - repaint
 shot 3-drawn-again
-drive - release 2100 1375
+drive - release
 check "the slider moved" "[ -n '$dragged' ] && ! same 1-start 2-dragged"
 check "while dragging, the settings file has the value" "[ -n '$dragged' ]"
 check "while dragging, the settings copy waits" "[ '$copied' != '$dragged' ]"
 check "while dragging, the window shows everything a full drawing does" "same 2-dragged 3-drawn-again"
 check "letting go saves it, in the copy too" "[ \"\$(value '$APP')\" = '$dragged' ] && [ \"\$(value '$COPY')\" = '$dragged' ]"
 check "the rest of the file stays" "grep -q '^; my note' '$APP'"
-drive - drag 2100 1375 1800
+drive - slide SCAN 60% 30%
 stopped=$(value "$APP")
 drive - endsession
 check "Windows shutting down in the middle of a drag saves it" "[ '$stopped' != '$dragged' ] && [ \"\$(value '$COPY')\" = '$stopped' ]"

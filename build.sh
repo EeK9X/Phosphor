@@ -193,7 +193,7 @@ build_windows() {
 
 # The Experimental build's test features and where each is turned on (keep in step with EXPERIMENTAL.md).
 # Empty: no Experimental build is made or published.
-EXP_FEATURES="the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR, and HDR output for Vulkan, DirectX 9, DirectX 10 and OpenGL games (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution); Auto resolution, which follows games that change their number of lines (CRT filter, Picture page, Resolution)."
+EXP_FEATURES="the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR, and HDR output for Vulkan, DirectX 9, DirectX 10 and OpenGL games (CRT filter, HDR switch, then HDR mode on the Picture page); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution); Auto resolution, which follows games that change their number of lines (CRT filter, Picture page, Resolution)."
 
 # The portable zip: the files at its root (Explorer's "Extract All" makes the folder), plus the json file for the
 # builds branch (the update channel). $1: "" (Stable: latest.json) or "experimental" (latest-experimental.json),

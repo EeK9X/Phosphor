@@ -13,7 +13,7 @@ What Phosphor protects, from whom, and what it doesn't try to. Update this page 
 | Input | What Phosphor does with it |
 |---|---|
 | Updates from GitHub | HTTPS only. Installed when you ask, and only if the SHA-256 matches the published one. The unpacker accepts no folders in the zip. A failed update puts the old version back |
-| Presets, from the library, a file or the clipboard | Read as text with a size limit. Values are clamped and nothing in them is run. Downloads have to match their checksum |
+| Presets, from a file or the clipboard | Read as text with a size limit. Values are clamped and nothing in them is run. Phosphor downloads none: its own come inside the program |
 | Settings, game profiles, a restored copy | Values are clamped. A profiles folder on another computer is left out of restored settings |
 | Files in Phosphor's own folder | Windows' DLLs are loaded from the system folder, never from here |
 | Pictures from games and other windows | Drawn, never saved |

@@ -10,15 +10,15 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/filter.png"><img src="docs/screenshots/filter.png" width="400" alt="CRT filter tab: the Sony PVM model picked for a running game, a sample picture of the filter, and the Picture page with resolution, game type, shape and scanlines"></a><br><b>CRT filter</b>: pick a real tube model, see it on a sample picture, then fine-tune picture, screen, signal, color, tube and bezel.</td>
-<td width="50%" valign="top"><a href="docs/screenshots/games.png"><img src="docs/screenshots/games.png" width="400" alt="Games tab: a running game with the filter on in DirectX 11, and a list of five games, each with its CRT model and resolution"></a><br><b>Games</b>: the game in front, whether the filter runs in it, and your games, each with its own look.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/games.png"><img src="docs/screenshots/games.png" width="400" alt="Games tab: a running game with its filter switch on, and a list of four more games, each with its switch and look"></a><br><b>Games</b>: the running game on top, then your games, each with its own switch and look.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/filter.png"><img src="docs/screenshots/filter.png" width="400" alt="CRT filter tab: the Sony PVM model picked for a running game, a sample picture, the Picture page and the Profile bar"></a><br><b>CRT filter</b>: pick a CRT model or preset, fine-tune it, and save it as one of three profiles.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/videos.png"><img src="docs/screenshots/videos.png" width="400" alt="Videos tab: the Video players switch on, the Browsers and apps switch off, with mpv and MPC-HC listed"></a><br><b>Videos</b>: the same CRT look in video players such as mpv and MPC-HC, and in full-screen browser video (Options, Videos tab).</td>
-<td width="50%" valign="top"><a href="docs/screenshots/options.png"><img src="docs/screenshots/options.png" width="400" alt="Options tab: general settings, in-game shortcuts, theme and text size, and the game profiles folder"></a><br><b>Options</b>: in-game shortcuts, OLED pixel shift, theme, text size and where game profiles are kept.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/shortcuts.png"><img src="docs/screenshots/shortcuts.png" width="400" alt="Shortcuts tab: the keys for Phosphor and for the look, each in a box you can click to change"></a><br><b>Shortcuts</b>: every in-game key in one place, all of them changeable.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/options.png"><img src="docs/screenshots/options.png" width="400" alt="Options tab: general switches, appearance, updates, game profiles and About"></a><br><b>Options</b>: general settings, theme and text size, updates and About.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/about.png"><img src="docs/screenshots/about.png" width="400" alt="About tab: version, links to the source code and license, the Ko-fi button, credits and the update channel"></a><br><b>About</b>: version, license, credits and the update channel.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/videos.png"><img src="docs/screenshots/videos.png" width="400" alt="Videos tab: switches for video players and for browsers and apps, with mpv and MPC-HC listed"></a><br><b>Videos</b>: the same CRT look in players such as mpv and MPC-HC, and in full-screen browser video (turn on in Options).</td>
 <td width="50%"></td>
 </tr>
 </table>
@@ -34,16 +34,18 @@ Phosphor at 4K, Dark theme, with made-up games. Click a picture for full size.
 - Optional HDR output for DirectX 11 and 12 SDR games and video players on an HDR screen, so the mask and scanlines don't
   darken the picture. Windows HDR turns on and off by itself.
 - Optional screen curve, color fringing and bezels that reflect the picture.
-- Each game keeps its own settings. You can save presets, share them as small `.phosphor` files, or get more from the
-  library.
-- Pick over the game: a small panel over the running game to try presets and CRT models live, then keep one or undo.
+- Each game keeps its own settings, in up to three profiles. Changes you haven't saved are still there next time.
+- 44 presets come with Phosphor. Save your own and share them as small `.phosphor` files or as text.
+- Filter Overlay: a small panel over the running game to try presets and CRT models live, then save one or undo.
 - Preset suggestions for emulators and retro collections (the console is recognized on your PC; nothing is sent anywhere), and a saved look per console inside RetroArch.
 - Optional filter for video players (VLC, mpv, MPC and others), and an export of the look as an mpv shader.
 - Optional filter for full-screen video in browsers and Store apps (Edge, Chrome, Firefox, Photos, Media Player). Video
   with copy protection, such as Netflix, stays unfiltered.
 - Find: reads the number of lines a running game draws, and the width when needed, and sets the resolution for you.
-- Hotkeys in game: Ctrl+F5 opens the settings over the game. Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it. Ctrl+= and Ctrl+- change the resolution line by line. All of them can be changed.
+- Hotkeys in game: Ctrl+F5 opens Phosphor over the game, Ctrl+F12 the Filter Overlay, and Ctrl+F3 switches profiles. Ctrl+F10 turns the filter on or off. Hold Ctrl+F6 to see the game without it. Ctrl+= and Ctrl+- change the resolution line by line. All of them can be changed.
 - Stretch to 4:3, for emulators that draw DOS and console games with square pixels.
+
+- A list of ignored apps, your own and built-in ones, that Phosphor never shows or filters.
 
 The [guide](docs/GUIDE.md) explains every tab.
 
@@ -84,15 +86,15 @@ From version 0.43.0, [Releases](https://github.com/EeK9X/Phosphor/releases/lates
 
 It works with Vulkan games and, through Proton or Wine, with Direct3D games. OpenGL games need Mesa's Zink driver. It
 needs glibc 2.35 or newer (Ubuntu 22.04, SteamOS 3.5) and doesn't support the Flatpak version of Steam. The Videos
-tab and HDR output are only on Windows for now. Like the Windows app, it asks GitHub for a newer version at most once
-a day, and for new presets if you use the library; turn that off with **Check at startup** on the About tab.
+tab, Filter Overlay and HDR output are only on Windows for now. Like the Windows app, it asks GitHub for a newer version
+at most once a day; turn that off with **Check at startup** on the Options tab.
 
 ## Install on Windows
 
 1. Unzip the folder anywhere you can write to (for example `Documents\Phosphor`, not `Program Files`). Keep the files
    together.
 2. Run `Phosphor.exe`. No admin rights are needed.
-3. Start a game, then switch on "Use Phosphor". DirectX and OpenGL games get the filter straight away;
+3. Start a game, then turn on the switch beside its name on the Games tab. DirectX and OpenGL games get the filter straight away;
    Vulkan games after one restart.
 
 Phosphor is portable by default: its settings stay in the `Data` folder next to `Phosphor.exe`, and nothing is
@@ -108,13 +110,12 @@ offers to restore them.
 ## Updates
 
 **Check for updates** on the Games tab turns blue when a newer version is out. It shows what's new and asks before it
-downloads. Your settings are kept.
+downloads. Your settings are kept. New presets come with app updates.
 
 Phosphor also looks for a newer version when it starts, at most once a day. That contacts GitHub, so GitHub sees your
-IP address. Once you have added presets from the library, it looks for new ones too, and again when you open the presets
-list. Nothing is added or installed by itself. Turn all of this off with **Check at startup** on the About tab.
+IP address. Nothing is installed by itself. Turn this off with **Check at startup** on the Options tab.
 
-The About tab also has the Experimental channel, for features that are still being tested. Right now those are the
+The Options tab also has the Experimental channel, for features that are still being tested. Right now those are the
 filter for DirectX 8 and older games, for games in their own HDR, 480i and Auto resolution. All are off until you turn them on.
 
 ## Uninstall

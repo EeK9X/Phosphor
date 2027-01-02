@@ -12,20 +12,22 @@ real Windows PC can show. Add a row with every new feature.
 | Settings brought back from a copy: a profiles folder on another computer isn't kept | Unit, firstrun_uninstall_test | |
 | Windows' DLLs come from the system folder | build.sh (checks each release program), system_dll_test, tests/windows/system_dll_test.ps1 | |
 | Text size, window size, fits at 4K/300% | textsize_test, text_fit_test | Other DPI and monitor mixes |
-| Games tab: finds the game in front, Your games, Not a game with Undo and the list of hidden programs | hidden_programs_test, Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
+| Games tab: finds the game in front, the top row with its Filter switch, Ignore and Ignored apps (built-in groups and your own) | ignored_apps_test, Unit (game evidence, ignored apps, FollowForeground) | Game Pass and launcher games |
 | Filter in Vulkan games (layer), 64 and 32-bit | vkcube_test, vulkan_test; on Windows dither_test.ps1 | Real games, anti-cheat |
 | Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test; on Windows games_test.ps1 (the whole app with Direct3D 9 to 12 games) and dither_test.ps1 (every API, with a software driver for OpenGL and Vulkan) | Real games and drivers |
 | Linux version: launcher, filter in native, Wine and OpenGL (Zink) games, shortcuts, anti-cheat | linux_test, Unit | Steam, Proton, gamescope, real graphics cards |
+| Games list: each game's switch and look, sort by Last played, A to Z or Date added, show on or off; Remove | profiles_test, games_list_test | |
+| Three profiles per game, Undo changes, Save profile, unsaved changes kept, Autosave | profiles_test, Unit | |
 | Quit turns the filter off; games started before the app; Ctrl+F10 and hold to compare (Ctrl+F6) | quit_test | |
-| Linux settings window: games, CRT settings, presets, shortcuts, themes, text sizes, update check, uninstall | linux_window_test, Unit | GNOME, KDE and Steam Deck desktops, the file pickers |
+| Linux settings window: the same tabs (no Videos, no Filter Overlay): games, CRT settings, presets, shortcuts, themes, text sizes, update check, uninstall | linux_window_test, Unit | GNOME, KDE and Steam Deck desktops, the file pickers |
 | CRT look: models, mask, scanlines, signal, color | Unit (golden model pictures in `tests/golden/`; soft stripes: light kept, never past white, grille only), truer_crt_test, model_preview_test, sm3check, soft_stripes_test | How it looks to the eye |
-| Find beside Resolution, Open settings (Ctrl+F5), more and fewer lines (Ctrl+=, Ctrl+-), clearing shortcuts | find_test, in_game_test, linux_test; on Windows dither_test.ps1 (Find and more lines in every API); Unit | Real games, games in exclusive fullscreen |
+| Find beside Resolution, Shortcuts tab: Open settings (Ctrl+F5), Next profile (Ctrl+F3), more and fewer lines (Ctrl+=, Ctrl+-), clearing shortcuts | find_test, in_game_test, linux_test; on Windows dither_test.ps1 (Find and more lines in every API); Unit | Real games, games in exclusive fullscreen |
 | PC monitor model and Resolution list | pc_monitor_test, Unit | |
 | Tube and bezel: curve, bezel color, picture size | bezel_test (measured pixels), Unit | OLED black level |
-| Presets and the preset library | presets_test, preset_library_test, Unit | GitHub itself (the test uses a local stand-in) |
-| Preset submenus, Browse presets, Pick over the game, preset shortcuts | preset_picker_test (a stand-in game for the shortcuts), Unit (categories, published presets) | Real games in exclusive fullscreen; how the panel feels over a game |
+| 44 built-in presets, your own (Custom): add, import, export, copy, rename, delete | presets_test, Unit | |
+| Preset groups, Browse all, Filter Overlay (Ctrl+F12), preset shortcuts | preset_picker_test (a stand-in game for the shortcuts), in_game_test, Unit (categories, built-in presets) | Real games in exclusive fullscreen; how the panel feels over a game |
 | Dragging a slider | slider_drag_test, Unit | How smooth it feels on a real PC |
-| Discard and Reset on each settings page | page_reset_test, Unit | |
+| Reset on each settings page, Reset to defaults | page_reset_test, Unit | |
 | Video players, Videos tab, Auto shape, Stretch to 4:3 | videos_test, auto_shape_test, Unit (bar finder) | Real players and videos |
 | Export look for mpv | mpv_test | |
 | Update check, channels | update_test | GitHub itself |

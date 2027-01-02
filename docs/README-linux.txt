@@ -9,7 +9,8 @@ this, with your own path:
 
     "/path/to/this/folder/phosphor" %command%
 
-The game shows up in the window once it runs. The filter works with the window closed too.
+The game shows up in the window once it runs. The filter works with the window closed too. The window has the
+tabs Games, CRT filter, Shortcuts and Options. There is no Filter Overlay panel over the game on Linux.
 
 Works with native Vulkan games and with Windows games in Proton that use Direct3D 8 to 12. The Flatpak version of
 Steam can't see this folder and isn't supported yet.
@@ -20,18 +21,19 @@ OTHER GAMES AND EMULATORS
 In an emulator, picking its Vulkan renderer is the better choice.
 
 IN THE GAME
+    Ctrl+F5             open Phosphor's settings (with the window open)
+    Ctrl+F3             next profile (with the window open)
     Ctrl+F10            filter on or off
     Ctrl+F6             hold to see the game without the filter
     Ctrl+= and Ctrl+-   more or fewer lines, hold to go faster (with the window open)
     Ctrl+F11            next mask
     Ctrl+F9             read the settings again
     Ctrl+F7, Ctrl+F8    previous and next preset (with the window open)
-You can change them under Options.
+You can change them on the Shortcuts tab.
 
 INTERNET
-When the window opens, Phosphor asks GitHub at most once a day whether there is a newer version. Once you have
-added presets from the library, it asks for new ones too, and again when you open the presets list. Turn all of this off
-with "Check at startup" under About. It never installs anything by itself.
+When the window opens, Phosphor asks GitHub at most once a day whether there is a newer version. Turn this off
+with "Check at startup" on the Options tab. It never installs anything by itself. New presets come with new versions.
 
 ANTI-CHEAT
 A game with known anti-cheat files starts without the filter. No list is complete, so don't use Phosphor in online
