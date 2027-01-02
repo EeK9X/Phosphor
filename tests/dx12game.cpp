@@ -33,6 +33,7 @@
 #include "dither_picture.h"
 #include "game_status.h"
 #include "old_overlay.h"
+#include "slow_start.h"
 
 namespace {
 
@@ -209,7 +210,7 @@ void UseOwnRuntime(ID3D12Device* device, ID3D12CommandQueue* queue) {
 int main(int argc, char** argv) {
     int seconds = 0;   // --seconds: runs that long instead of --frames
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, askHdrAt = -1, hdr10At = -1;
-    std::string oldOverlay, load, statusOut;
+    std::string oldOverlay, load, statusOut, slowStart;
     bool early = false, ownRuntime = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
@@ -228,6 +229,7 @@ int main(int argc, char** argv) {
         else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--own-runtime") ownRuntime = true;
         else if (k == "--old-overlay") oldOverlay = next();   // old_overlay.h
+        else if (k == "--slow-start") slowStart = next();   // slow_start.h
         else if (k == "--engine") g_engine = true;
         else if (k == "--beam") g_engine = g_beam = true;
         else if (k == "--mixed") g_mixed = true;
@@ -246,8 +248,9 @@ int main(int argc, char** argv) {
     wc.lpszClassName = L"dx12game";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, L"dx12game", L"DX12 Test Game", g_engine ? WS_OVERLAPPEDWINDOW : WS_POPUP | WS_VISIBLE, 0, 0, g_width, g_height,
+    HWND hwnd = CreateWindowExW(0, L"dx12game", L"DX12 Test Game", g_engine ? WS_OVERLAPPEDWINDOW : WS_POPUP | (slowStart.empty() ? WS_VISIBLE : 0), 0, 0, g_width, g_height,
                                 nullptr, nullptr, wc.hInstance, nullptr);
+    if (!slowStart.empty()) SlowStart(hwnd, slowStart.c_str());
 
     if (early && !load.empty()) {
         std::wstring w(load.begin(), load.end());

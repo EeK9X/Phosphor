@@ -2,8 +2,8 @@
 //
 // Open it before or after starting a game. It finds the running game by itself: when the app opens or comes
 // to the front, when another window comes to the front, and when the filter inside a game reports in.
-// There are no timers; a running game with the filter sends a message once a second, which refreshes the
-// status line.
+// A timer looks again at a program in front that is still starting (OnFrontTimer). A running game with the filter
+// sends a message once a second, which refreshes the status line.
 //
 // Vulkan games load the filter through the Vulkan loader (games.h). Direct3D 12 to 9 and OpenGL games on the
 // list get phosphor_dx.dll (phosphor_dx32.dll for 32-bit games) from the app when it sees them (inject.h), so for
@@ -568,6 +568,7 @@ constexpr UINT_PTR kTipTimer = 1;
 constexpr UINT_PTR kTipHideTimer = 2;
 constexpr UINT_PTR kNoPictureTimer = 4;   // the card says so when a game shows no picture through the filter
 constexpr UINT_PTR kAutoCheckTimer = 3;   // 0.39: once, a few seconds after start
+constexpr UINT_PTR kFrontTimer = 6;       // looks again at the program in front (LookAtFront)
 constexpr UINT_PTR kFindTimer = 5;        // "Find" got no answer: the game shows no new pictures
 constexpr UINT kMsgAutoUpdate = WM_APP + 0x6A;   // lParam: UpdateResult* from the start-up check
 constexpr UINT kMsgFound = WM_APP + 0x6D;        // look for the answer to "Find"
@@ -1388,28 +1389,63 @@ void Rescan() {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND w, LONG idObject, LONG, DWORD, DWORD) {
-    if (idObject != OBJID_WINDOW || !w || w == g_hwnd) return;
+// Nothing more to find out about this program: it can't be a game, or Phosphor is on for it and is in it or has to stay out.
+bool Settled(const ProcInfo& p) {
+    if (!g_games.Contains(p.path) && !IsPlayer(p.path)) return IsIgnoredProcess(p.path);
+    const DxEntry* dx = FindDx(p);   // one that failed is tried again
+    return p.dxModule || !p.antiCheat.empty() || HasStatus(p.pid) || (dx && dx->state == DxState::Loaded);
+}
+
+// Takes the program in front as the game, or as a player. False: look again later, it may still be starting.
+bool LookAt(HWND w) {
     DWORD pid = 0;
     GetWindowThreadProcessId(w, &pid);
-    if (!pid || pid == GetCurrentProcessId()) return;
-    if (g_hasCurrent && pid == g_current.pid) {   // its real window after a splash
-        ProcInfo fresh;
-        if (w != g_current.window && !AppSized(g_current.window) && IsAppWindow(w) && InspectProcess(pid, w, fresh)) g_current = fresh;
-        return;
+    if (!pid || pid == GetCurrentProcessId()) return true;
+    const bool shown = g_hasCurrent && pid == g_current.pid;
+    const bool realWindow = shown && w != g_current.window && !(AppSized(g_current.window) && IsAppWindow(g_current.window));   // after a splash
+    if (shown && !realWindow) {
+        if (Settled(g_current)) return true;
+        w = g_current.window;   // not a dialog of it
     }
-    if (!IsAppWindow(w)) return;
+    if (!IsAppWindow(w)) return false;
     ProcInfo p;
-    if (!InspectProcess(pid, w, p)) return;
+    if (!InspectProcess(pid, w, p)) return false;
+    if (shown && !p.readable && g_current.readable) return false;   // for a moment: the card keeps what it knows
     if (IsPlayerApp(p.path)) {   // 0.16: a video player comes up: Phosphor goes in if it's listed, never as the game
         if (IsPlayer(p.path)) MaybeLoadPlayer(p);
         else if (!g_players.Contains(p.path)) NoteSeenPlayer(p.path);
-        return;
+        return Settled(p);
     }
-    const int score = Score(p);
     // A game Phosphor is on for stays shown unless another one comes up; any other program shown gives way to the
     // program in front (Alt+Tab from the Xbox app to its game). Never-games (Notepad, browsers) never come up.
-    if (FollowForeground(g_hasCurrent ? Score(g_current) : 0, score)) SetCurrent(p);
+    if (shown || FollowForeground(g_hasCurrent ? Score(g_current) : 0, Score(p))) SetCurrent(p);
+    return Settled(p);
+}
+
+// The program in front, looked at when it comes up and then 1, 2, 4, 8, 16, 32 and 64 seconds later, then once every 64 seconds,
+// until it is settled.
+// A game that is still starting can be kept off the screen, have no graphics API yet or not let its DLLs be listed; until
+// 0.55.0 Phosphor looked once, and such a game got no filter until the player switched away and back.
+struct {
+    HWND window = nullptr;
+    int seconds = 0;   // since it came up; -1: settled
+} g_front;
+
+void LookAtFront(HWND w) {
+    g_front = {w, LookAt(w) ? -1 : 0};
+}
+
+void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND w, LONG idObject, LONG, DWORD, DWORD) {
+    if (idObject == OBJID_WINDOW && w) LookAtFront(w);
+}
+
+void OnFrontTimer() {   // once a second
+    const HWND w = GetForegroundWindow();
+    if (!w) return;
+    if (w != g_front.window) return LookAtFront(w);   // Windows didn't tell
+    if (g_front.seconds < 0) return;
+    const int s = ++g_front.seconds;
+    if (((s & (s - 1)) == 0 || s % 64 == 0) && LookAt(w)) g_front.seconds = -1;
 }
 
 void StepPresetForGame(int dir);
@@ -5987,6 +6023,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ShowTip();
         } else if (wp == kTipHideTimer) {
             HideTip();
+        } else if (wp == kFrontTimer) {
+            OnFrontTimer();
         } else if (wp == kFindTimer) {
             NothingFoundYet();
         } else if (wp == kNoPictureTimer) {
@@ -6511,6 +6549,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     if (!PlayersActive() && !g_players.Empty()) PushVideoLive(LoadVideoSettings());   // players stay off on reopen
     g_fgHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnForeground, 0, 0,
                                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    SetTimer(hwnd, kFrontTimer, 1000, nullptr);
     Rescan();
     FollowGame();
     ScanPlayers();

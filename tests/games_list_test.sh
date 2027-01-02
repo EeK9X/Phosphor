@@ -9,6 +9,7 @@
 # Part 4: anti-cheat shows up in a game that has the filter already: the filter stops there.
 # Part 5: games that have vulkan-1.dll loaded but draw with OpenGL or Direct3D 11, as Godot games do on a card without Vulkan.
 # Part 6: the game card when the filter can't draw in a game.
+# Part 7: games that start while Phosphor is open and get their graphics API seconds after their window.
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -134,4 +135,17 @@ for state in drawing cant-draw; do
 done
 red() { convert "$OUT/card-$1.png" -fuzz 12% -fill white -opaque "#F57878" -fill black +opaque white -format '%[fx:int(mean*w*h)]' info:; }
 check "the game card turns red when the filter can't draw" "[ $(red cant-draw) -gt $(($(red drawing) + 200)) ]"
+# ---- part 7: until 0.55.0 Phosphor looked at a game once, as its window came up (slow_start.h)
+for g in gl/glgame.exe dx11/dx11game.exe; do cp "build/win/late/${g#*/}" "$OUT/$g"; done
+list gl/glgame.exe dx11/dx11game.exe
+rm -f "$APP/Data/phosphor.log"
+start
+for g in gl/glgame.exe dx11/dx11game.exe; do
+    (cd "$OUT/${g%/*}" && timeout 100 wine "$(win "$OUT/$g")" --frames 1000000 --slow-start vulkan >/dev/null 2>&1 &)
+    settle "grep -q '${g#*/}.* ready' '$APP/Data/phosphor.log'"
+    check "${g#*/} gets the filter although its graphics API came late" "grep -q '${g#*/}.* ready' '$APP/Data/phosphor.log'"
+    wine taskkill /f /im "${g#*/}" >/dev/null 2>&1
+    sleep 2
+done
+quit
 [ $fail = 0 ] && echo "All good" || exit 1

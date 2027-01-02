@@ -18,6 +18,7 @@
 #include "dither_picture.h"
 #include "game_status.h"
 #include "old_overlay.h"
+#include "slow_start.h"
 
 namespace {
 
@@ -84,7 +85,7 @@ void Pump() {
 int main(int argc, char** argv) {
     int seconds = 0;   // --seconds: runs that long instead of --frames
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1;
-    std::string oldOverlay, load, statusOut;
+    std::string oldOverlay, load, statusOut, slowStart;
     bool early = false, core = false, wgl = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
@@ -100,6 +101,7 @@ int main(int argc, char** argv) {
         else if (k == "--load-early") early = true;
         else if (k == "--core") core = true;
         else if (k == "--old-overlay") oldOverlay = next();   // old_overlay.h
+        else if (k == "--slow-start") slowStart = next();   // slow_start.h
         else if (k == "--wgl") wgl = true;
         else if (k == "--letterbox") g_letterbox = true;
         else if (k == "--dither") g_dither = std::atoi(next().c_str());
@@ -125,8 +127,9 @@ int main(int argc, char** argv) {
     wc.lpszClassName = L"glgame";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, L"glgame", L"OpenGL Test Game", WS_POPUP | WS_VISIBLE, 0, 0, g_width, g_height, nullptr,
+    HWND hwnd = CreateWindowExW(0, L"glgame", L"OpenGL Test Game", WS_POPUP | (slowStart.empty() ? WS_VISIBLE : 0), 0, 0, g_width, g_height, nullptr,
                                 nullptr, wc.hInstance, nullptr);
+    if (!slowStart.empty()) SlowStart(hwnd, slowStart.c_str());
     HDC dc = GetDC(hwnd);
     PIXELFORMATDESCRIPTOR pfd{};
     pfd.nSize = sizeof(pfd);

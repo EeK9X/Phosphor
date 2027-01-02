@@ -24,6 +24,7 @@
 #include "../src/layer/status.h"
 #include "dither_picture.h"
 #include "old_overlay.h"
+#include "slow_start.h"
 #include "game_status.h"
 
 namespace {
@@ -239,7 +240,7 @@ struct Game10 {
 int main(int argc, char** argv) {
     int seconds = 0;   // --seconds: runs that long instead of --frames
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, minimizeAt = -1, hdr10At = -1;
-    std::string oldOverlay, load, statusOut;
+    std::string oldOverlay, load, statusOut, slowStart;
     bool early = false, flip = false, slow = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
@@ -258,6 +259,7 @@ int main(int argc, char** argv) {
         else if (k == "--load-early") early = true;
         else if (k == "--flip") flip = true;
         else if (k == "--old-overlay") oldOverlay = next();   // old_overlay.h
+        else if (k == "--slow-start") slowStart = next();   // slow_start.h
         else if (k == "--small") g_width = 400, g_height = 300;   // fast enough for 60 fps on a software driver
         else if (k == "--slow") slow = true;   // under 20 fps on any machine
         else if (k == "--letterbox") g_letterbox = true;
@@ -280,8 +282,9 @@ int main(int argc, char** argv) {
     wc.lpszClassName = L"dx11game";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, L"dx11game", g_d3d10 ? L"DX10 Test Game" : L"DX11 Test Game", WS_POPUP | WS_VISIBLE, 0,
+    HWND hwnd = CreateWindowExW(0, L"dx11game", g_d3d10 ? L"DX10 Test Game" : L"DX11 Test Game", WS_POPUP | (slowStart.empty() ? WS_VISIBLE : 0), 0,
                                 0, g_width, g_height, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!slowStart.empty()) SlowStart(hwnd, slowStart.c_str());
 
     auto loadModule = [&](const char* when) {
         std::wstring w(load.begin(), load.end());

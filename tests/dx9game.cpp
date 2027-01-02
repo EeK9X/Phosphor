@@ -26,6 +26,7 @@
 #include "dither_picture.h"
 #include "game_status.h"
 #include "old_overlay.h"
+#include "slow_start.h"
 
 namespace {
 
@@ -150,7 +151,7 @@ void Pump() {
 
 int main(int argc, char** argv) {
     int frames = 300, loadAt = -1, resizeAt = -1, holdAt = -1, msaa = 0, seconds = 0;
-    std::string oldOverlay, load, statusOut, format = "x8r8g8b8", preload;
+    std::string oldOverlay, load, statusOut, format = "x8r8g8b8", preload, slowStart;
     bool early = false, ex = false, viaSwapChain = false, fullscreen = false;
     for (int a = 1; a < argc; ++a) {
         std::string k = argv[a];
@@ -166,6 +167,7 @@ int main(int argc, char** argv) {
         else if (k == "--size") g_width = std::atoi(next().c_str()), g_height = std::atoi(next().c_str());
         else if (k == "--fullscreen") fullscreen = true;
         else if (k == "--old-overlay") oldOverlay = next();
+        else if (k == "--slow-start") slowStart = next();   // slow_start.h
         else if (k == "--msaa") msaa = std::atoi(next().c_str());
         else if (k == "--seconds") seconds = std::atoi(next().c_str());
         else if (k == "--preload") preload = next();
@@ -201,8 +203,9 @@ int main(int argc, char** argv) {
     wc.lpszClassName = L"dx9game";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, L"dx9game", L"Direct3D 9 Test Game", WS_POPUP | WS_VISIBLE, 0, 0, g_width, g_height,
+    HWND hwnd = CreateWindowExW(0, L"dx9game", L"Direct3D 9 Test Game", WS_POPUP | (slowStart.empty() ? WS_VISIBLE : 0), 0, 0, g_width, g_height,
                                 nullptr, nullptr, wc.hInstance, nullptr);
+    if (!slowStart.empty()) SlowStart(hwnd, slowStart.c_str());
 
     D3DFORMAT fmt = D3DFMT_X8R8G8B8;
     if (format == "a8r8g8b8") fmt = D3DFMT_A8R8G8B8;

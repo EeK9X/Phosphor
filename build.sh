@@ -83,7 +83,7 @@ manifest() {  # $1 library path as it appears in JSON, $2 output, $3 64 or 32: w
 delay_libs() {
     local lib dll
     mkdir -p "$GEN/delay"
-    for dll in dxgi dwmapi version winhttp bcrypt d3d11; do
+    for dll in dxgi dwmapi version winhttp bcrypt d3d11 d3d12 d3d10 d3d9 opengl32; do
         lib=$(x86_64-w64-mingw32-g++-posix -print-file-name="lib$dll.a")
         { echo "LIBRARY $dll.dll"; echo EXPORTS; x86_64-w64-mingw32-nm "$lib" 2>/dev/null | awk '$2 == "T" {print $3}' | sort -u; } > "$GEN/delay/$dll.def"
         x86_64-w64-mingw32-dlltool -d "$GEN/delay/$dll.def" -D "$dll.dll" -y "$GEN/delay/libdelay_$dll.a"
@@ -172,6 +172,12 @@ build_windows() {
         $C $CXXFLAGS tests/vkgame.cpp -o "$o/vkgame.exe" $LDFLAGS
         $C $CXXFLAGS tests/dx9game.cpp -o "$o/dx9game.exe" $LDFLAGS -ld3d9
     done
+    # The same games, loading their graphics API on first use instead of at the start (--slow-start vulkan)
+    mkdir -p "$out/late"
+    $CXX $CXXFLAGS -Ithird_party/minhook/include tests/dx12game.cpp "$out"/{buffer,hook,trampoline,hde64}.o -o "$out/late/dx12game.exe" $LDFLAGS -L"$GEN/delay" -ldelay_d3d12 -ldelay_dxgi -ldxguid
+    $CXX $CXXFLAGS tests/dx11game.cpp -o "$out/late/dx11game.exe" $LDFLAGS -L"$GEN/delay" -ldelay_d3d11 -ldelay_d3d10 -ldelay_dxgi -ldxguid
+    $CXX $CXXFLAGS tests/dx9game.cpp -o "$out/late/dx9game.exe" $LDFLAGS -L"$GEN/delay" -ldelay_d3d9
+    $CXX $CXXFLAGS tests/glgame.cpp -o "$out/late/glgame.exe" $LDFLAGS -L"$GEN/delay" -ldelay_opengl32 -lgdi32
 
     package "" "$out/Phosphor.exe"
 }
