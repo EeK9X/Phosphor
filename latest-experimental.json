@@ -1,7 +1,7 @@
 {
-  "version": "0.54.2",
-  "notes": "- Same as Stable 0.54.2, no new experimental changes.\n- Fixed: with some other overlays or frame counters in a game, the filter showed for one picture and then never again. The game looked the same, Ctrl+F5 and the other shortcuts did nothing, and the Games tab still said \"Filter on\". This happened in DirectX 9 to 12 and OpenGL games.\n- Test features, all off by default: the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
-  "zip": "Phosphor-0.54.2-experimental-portable.zip",
-  "sha256": "b0cef811f98f15e5e957262c97555a10b953b12114304cc397764a23a3f89363",
+  "version": "0.55.0",
+  "notes": "- The filter now works in 32-bit Vulkan games. Restart the game once after you turn it on, as with other Vulkan games.\n- Experimental: HDR on the Picture page also works in Vulkan games, 64-bit and 32-bit, so the mask no longer darkens them on an HDR screen.\n- Experimental: DirectX 9, DirectX 10 and OpenGL games get HDR through a copy of the screen. Pick \"On, screen copy\" under HDR. The game must run borderless, it adds some lag, and G-SYNC or FreeSync may stop.\n- CRT models and downloaded presets now pick the mask size for your screen. They were made for 4K, so the mask was too coarse on 1440p ultrawides. Pick your model or preset again to get the new size. Mask size also goes up to 8 px, for 5K and taller screens.\n- 480p looks sharper across a 32:9 screen, and TV cables no longer blur more on a wider picture.\n- Clicked \"Not a game\" by accident? The button now turns into Undo. The full list moved from Options to the Games tab, under Hidden programs.\n- Test features, all off by default: the CRT filter for DirectDraw and DirectX 8 and older games (Options, General); the CRT filter for DirectX 11 and 12 games in their own HDR, and HDR output for Vulkan, DirectX 9, DirectX 10 and OpenGL games (CRT filter, Picture page, HDR); 480i, every other line each frame like an older TV (CRT filter, Picture page, Resolution).\n",
+  "zip": "Phosphor-0.55.0-experimental-portable.zip",
+  "sha256": "d3396a0c0efaeea4f197bb848b5a01dec8a092724d31a5e9514296f9a3197d37",
   "channel": "experimental"
 }
