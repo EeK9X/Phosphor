@@ -19,7 +19,6 @@
 //   uidrive.exe <window title> save-as <path>   types a file name into a system file dialog and presses Save / Open
 //   uidrive.exe <dialog title> wait             waits for the dialog to show; prints its text
 //   uidrive.exe <dialog title> field <n> <text> waits for the dialog and types text into its n-th text box (from 0)
-//   uidrive.exe - clip <file>                   puts a UTF-8 file's text on the clipboard
 //   uidrive.exe - getclip                       prints the clipboard's text
 //   uidrive.exe - menu                          waits for a popup menu to open, prints its items, and closes it
 //   uidrive.exe - pick <n>                      waits for a popup menu and picks its n-th item (from 0) with the keyboard, or "last"
@@ -71,6 +70,28 @@ static std::wstring DialogText(HWND dlg) {
         }
     CloseClipboard();
     return s;
+}
+
+// Puts a UTF-8 file's text on the clipboard. Returns the exit code.
+static int PutClip(const wchar_t* path) {
+    FILE* f = _wfopen(path, L"rb");
+    if (!f) return 2;
+    std::string bytes;
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) bytes.append(buf, n);
+    fclose(f);
+    const int wn = MultiByteToWideChar(CP_UTF8, 0, bytes.data(), (int)bytes.size(), nullptr, 0);
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (wn + 1) * sizeof(wchar_t));
+    wchar_t* w = (wchar_t*)GlobalLock(h);
+    MultiByteToWideChar(CP_UTF8, 0, bytes.data(), (int)bytes.size(), w, wn);
+    w[wn] = 0;
+    GlobalUnlock(h);
+    if (!OpenClipboard(nullptr)) return 3;
+    EmptyClipboard();
+    SetClipboardData(CF_UNICODETEXT, h);
+    CloseClipboard();
+    return 0;
 }
 
 static void PrintText(HWND dlg) {
@@ -262,26 +283,6 @@ int wmain(int argc, wchar_t** argv) {
         std::wprintf(L"client %ldx%ld title %ls\n", c.right, c.bottom, title);
         return 0;
     }
-    if (std::wstring(argv[2]) == L"clip" && argc > 3) {
-        FILE* f = _wfopen(argv[3], L"rb");
-        if (!f) return 2;
-        std::string bytes;
-        char buf[4096];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof(buf), f)) > 0) bytes.append(buf, n);
-        fclose(f);
-        const int wn = MultiByteToWideChar(CP_UTF8, 0, bytes.data(), (int)bytes.size(), nullptr, 0);
-        HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (wn + 1) * sizeof(wchar_t));
-        wchar_t* w = (wchar_t*)GlobalLock(h);
-        MultiByteToWideChar(CP_UTF8, 0, bytes.data(), (int)bytes.size(), w, wn);
-        w[wn] = 0;
-        GlobalUnlock(h);
-        if (!OpenClipboard(nullptr)) return 3;
-        EmptyClipboard();
-        SetClipboardData(CF_UNICODETEXT, h);
-        CloseClipboard();
-        return 0;
-    }
     if (std::wstring(argv[2]) == L"getclip") {   // prints the clipboard's text
         if (!OpenClipboard(nullptr)) return 3;
         if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
@@ -452,7 +453,7 @@ int wmain(int argc, wchar_t** argv) {
         HWND main = FindWindowW(L"PhosphorMainWindow", nullptr);
         return main && PostMessageW(main, WM_ENDSESSION, TRUE, 0) ? 0 : 2;
     }
-    if (std::wstring(argv[2]) == L"expect" && argc > 4) {   // <title> expect <text> <id>: waits for a dialog showing text, presses id (0: none)
+    if (std::wstring(argv[2]) == L"expect" && argc > 4) {   // <title> expect <text> <id>: waits for a dialog showing text, presses id (0: none), [file]: its text on the clipboard first
         for (int i = 0; i < 150; ++i) {
             for (const wchar_t* c : kDialogClasses)
             for (HWND h = FindWindowW(c, argv[1]); h; h = FindWindowExW(nullptr, h, c, argv[1])) {
@@ -460,6 +461,7 @@ int wmain(int argc, wchar_t** argv) {
                 Sleep(300);
                 PrintText(h);
                 std::fflush(stdout);
+                if (argc > 5) PutClip(argv[5]);   // reading the dialog's text used the clipboard
                 if (_wtoi(argv[4])) PostMessageW(h, WM_COMMAND, MAKEWPARAM(_wtoi(argv[4]), BN_CLICKED), 0);
                 return 0;
             }

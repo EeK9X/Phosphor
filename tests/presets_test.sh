@@ -102,9 +102,8 @@ check "Add and use applies its look, keeps the line count and the tube (switch o
     "[ '$(ini mask_type)' = 3 ] && [ '$(ini mask_size)' = 6 ] && [ '$(ini source_lines)' = 240 ] && [ '$(ini bezel)' != 4 ]"
 
 # Paste from the clipboard: Add only. NaN and out-of-range values are cleaned.
-drive - clip "$(winpath "$OUT/files/pasted.txt")" >/dev/null
 open_browse >/dev/null
-browse 473 >/dev/null
+browse 473 "$(winpath "$OUT/files/pasted.txt")" >/dev/null
 expect "Add and use" 431 >/dev/null
 waitfile "$P/Pasted.phosphor"
 check "Add only adds the pasted preset" "[ -f '$P/Pasted.phosphor' ]"
@@ -112,8 +111,7 @@ check "Add only leaves the settings alone" "[ '$(ini mask_type)' = 3 ]"
 check "NaN is replaced and out-of-range values are clamped" "[ \"\$(key '$P/Pasted.phosphor' blur)\" != nan ] && [ \"\$(key '$P/Pasted.phosphor' brightness)\" = 2.00 ]"
 
 # The same name again: Keep both.
-drive - clip "$(winpath "$OUT/files/pasted2.txt")" >/dev/null
-browse 473 >/dev/null
+browse 473 "$(winpath "$OUT/files/pasted2.txt")" >/dev/null
 expect "Add and use" 431 >/dev/null
 OUTTXT=$(expect "already exists" 411)
 check "a name clash asks Replace or Keep both" "echo \"\$OUTTXT\" | grep -q 'Keep both'"
@@ -121,8 +119,7 @@ waitfile "$P/Pasted (2).phosphor"
 check "Keep both saves Pasted (2)" "[ -f '$P/Pasted (2).phosphor' ] && [ \"\$(key '$P/Pasted (2).phosphor' name)\" = 'Pasted (2)' ]"
 
 # Text that isn't a preset, and a damaged file.
-drive - clip "$(winpath "$OUT/files/garbage.txt")" >/dev/null
-browse 473 >/dev/null
+browse 473 "$(winpath "$OUT/files/garbage.txt")" >/dev/null
 OUTTXT=$(expect "clipboard" 1)
 check "pasting other text says the clipboard has no preset" "echo \"\$OUTTXT\" | grep -q \"clipboard doesn't have a Phosphor preset\""
 browse 472 >/dev/null

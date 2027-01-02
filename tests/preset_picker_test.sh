@@ -146,14 +146,14 @@ check "Esc undoes" "[ '$(look first crt_model)' = 2 ]"
 
 stop first
 
-# The in-game shortcuts: a stand-in game asks for the next preset twice, then the previous one. Presets in the list's
-# order: My look (slot mask 0.55), then Arcade: Bold lines (slot 0.50)...
+# The in-game shortcuts: a stand-in game asks for the next preset twice, then the previous one. It has no profile,
+# so it starts from the default look, Black-and-white set; the one after it in the list is European TV (slot mask 0.40).
 (cd "$OUT/game" && DISPLAY=:97 wine conker.exe --layer >/dev/null 2>&1 &)
 sleep 6
 drive - key FakeGame 119 >/dev/null                     # F8: next preset
 sleep 2
 LOG=$(tr -d '\r' < "$OUT/game/fakegame.log" 2>/dev/null)
-check "the next-preset shortcut sends the first preset to the game" "echo \"\$LOG\" | tail -1 | grep -q 'exe=conker.exe.*mask=2 .*maskStr=0.55'"
+check "the next-preset shortcut sends the next preset to the game, with the filter still on" "echo \"\$LOG\" | tail -1 | grep -q 'exe=conker.exe enabled=1.*mask=2 .*maskStr=0.40'"
 drive - key FakeGame 119 >/dev/null
 sleep 2
 drive - key FakeGame 118 >/dev/null                     # F7: previous preset

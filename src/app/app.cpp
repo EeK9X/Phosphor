@@ -731,7 +731,6 @@ void Select(const std::wstring& section, const std::wstring& path) {
     g_section = section;
     g_sectionPath = path;
     g_look = LoadLook(section);
-    if (SelectedIsLive()) g_edit.enabledAtStart = g_lastStatus.filterOn != 0;   // follows the in-game shortcut
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 

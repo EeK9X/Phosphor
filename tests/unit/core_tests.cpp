@@ -751,6 +751,8 @@ TEST("HDR games and corner focus: settings are kept, sent to the game, reset wit
     CHECK_EQ(s.hdrGame, 0);
     CHECK_NEAR(s.hdrWhite, 203.0, 1e-6);
     CHECK_NEAR(s.cornerFocus, 0.0, 1e-9);
+    CHECK(s.hdrOutput);   // its switch isn't on a page (0.58)
+    s.hdrOutput = false;
     // Written even when unchanged: a game set back to them must not take over the default settings' values.
     int written = 0;
     for (const auto& [key, value] : SettingsValues(s))

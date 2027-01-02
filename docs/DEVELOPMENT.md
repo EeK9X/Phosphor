@@ -302,7 +302,7 @@ Each Stable version has it as a preview: `latest-linux.json` and its `.tar.xz` g
 ./build.sh linux     # dist/Phosphor-<version>-linux.tar.xz (64- and 32-bit filter, launcher), also used by vkcube_test.
                      # The settings window is in it when Qt is in build/qt or $PHOSPHOR_QT (tools/linux/build-qt.sh)
 ./tests/linux_test.sh    # the Linux version as it ships: launcher, Wine, Zink, X11 and Wayland shortcuts, anti-cheat
-./tests/linux_window_test.sh   # the Linux settings window; --pictures <folder> saves a picture of each tab
+./tests/linux_window_test.sh   # the Linux settings window; --pictures <folder> saves pictures of the tabs and dialogs
 ./tests/vkcube_test.sh   # runs vkcube on lavapipe with the layer above Khronos validation, saves screenshots
 ./tests/dx12_test.sh     # runs a Direct3D 12 test game under Wine (vkd3d on lavapipe), loads phosphor_dx.dll into it
 ./tests/dx11_gl_test.sh  # the same for Direct3D 11, Direct3D 10 and OpenGL test games (Wine, lavapipe, llvmpipe)
@@ -325,7 +325,7 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | --- | --- |
 | `tests/unit/run.sh` | Backend (Find also as a 32-bit Windows program): settings defaults, CRT models, `phosphor.ini` and per-game profiles, old keys, clamping, shortcuts, anti-cheat signs, where the filter draws the picture, the CRT model sample picture, preset files (reading untrusted bytes, canonical writing, safe file names) and NaN or hex values refused (Linux); update version compare, game list save and load, ignored programs (Wine); the mpv shader's passes compile with glslangValidator |
 | `tests/firstrun_uninstall_test.sh` | UI at 300%: first-start questions and their answer on disk, version in the title, every tab, dark and Light theme, uninstall Cancel, keep and delete everything |
-| `tests/linux_window_test.sh` | The Linux settings window on Qt's offscreen screen: every tab and settings page at all five text sizes, both themes and four window widths has no cut-off text; first start, a running game, anti-cheat note, models, sliders by mouse and keyboard, shortcuts, theme, Uninstall deletes only its own files, a system with a decimal comma. Then the download opens its window on X11 |
+| `tests/linux_window_test.sh` | The Linux settings window on Qt's offscreen screen: every tab and settings page at all five text sizes, both themes and four window widths has no cut-off text; first start, a running game, anti-cheat note, sorting and removing games, models, profiles (add, save, undo, Autosave, changes kept while closed), presets, sliders by mouse and keyboard, shortcuts, theme, update button, Uninstall deletes only its own files, a system with a decimal comma. Then the download opens its window on X11 |
 | `tests/model_preview_test.sh` | UI at 300%: the CRT model sample picture, pointing at a model changes nothing, the sample shown while pointing is the one you get, Undo, Custom brings its values back, light theme at 150% |
 | `tests/presets_test.sh` | UI at 300%: the Presets list, Save as preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
 | `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset size, scrolling, reopening |
