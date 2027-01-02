@@ -1,11 +1,12 @@
 // A Vulkan stand-in game for the tests on real Windows: draws tests/dither_picture.h into its swapchain, one dot further
 // each frame. Phosphor comes in the way it does in real games, as a Vulkan layer the loader puts in when the game starts.
-//   vkgame.exe [--frames N] [--seconds N] [--hold-at N] [--dither LINES] [--status-out FILE] [--mutable 1] [--stubborn 1] [--layer DLL] [--deferred 1]
+//   vkgame.exe [--frames N] [--seconds N] [--hold-at N] [--dither LINES] [--status-out FILE] [--mutable 1] [--stubborn 1] [--layer DLL] [--deferred 1] [--flatline DLL]
 // --hold-at N keeps presenting frame N's picture (so a screenshot sees a steady one). --mutable 1 makes the swapchain with
 // a list of view formats, as DXVK does. It makes a new swapchain when a present says "suboptimal", as games do, unless
 // --stubborn 1. "sees" in the results: the color spaces the driver's list holds.
 // --layer DLL puts Phosphor's layer in by itself, as the loader would: Wine's own vulkan-1.dll loads no layers.
 // --deferred 1 makes the swapchain with a flag HDR output can't take over (VK_EXT_swapchain_maintenance1).
+// --flatline DLL loads the stand-in for Flatline (flatline_standin.cpp) and hands it each picture before it is presented.
 // It ends after --frames or --seconds, whichever comes first. At the end it writes the Phosphor status block (if any) and the results to --status-out.
 // vulkan-1.dll is loaded when the program starts, so it can sit next to it: GitHub's Windows machines have none.
 
@@ -79,7 +80,7 @@ VkResult MakeDevice(VkPhysicalDevice gpu, VkDeviceCreateInfo ci, VkDevice* devic
 
 int main(int argc, char** argv) {
     int frames = 300, seconds = 0, holdAt = -1, lines = 240, viewFormats = 0, stubborn = 0, deferred = 0;
-    const char* layer = nullptr;
+    const char *layer = nullptr, *flatline = nullptr;
     const int width = 1280, height = 720;
     for (int a = 1; a + 1 < argc; a += 2) {
         const std::string k = argv[a];
@@ -91,6 +92,7 @@ int main(int argc, char** argv) {
         else if (k == "--deferred") deferred = std::atoi(argv[a + 1]);
         else if (k == "--seconds") seconds = std::atoi(argv[a + 1]), frames = 1000000;
         else if (k == "--layer") layer = argv[a + 1];
+        else if (k == "--flatline") flatline = argv[a + 1];
         else if (k == "--status-out") g_out = std::fopen(argv[a + 1], "w");
     }
     if (!g_out) return 1;
@@ -269,6 +271,11 @@ int main(int argc, char** argv) {
     std::vector<VkSemaphore> drawn(8);   // one per image: a present may still hold the last one
     for (auto& s : drawn) Must(vkCreateSemaphore(device, &semi, nullptr, &s), "vkCreateSemaphore");
 
+    using TakeFn = void(*)(const void*, UINT, UINT, HWND);
+    const HMODULE flatlineDll = flatline ? LoadLibraryA(flatline) : nullptr;
+    const auto take = flatlineDll ? (TakeFn)(void*)GetProcAddress(flatlineDll, "FlatlineTake") : nullptr;
+    if (flatline && !take) Fail(flatline, (long)GetLastError());
+
     int presentFails = 0;
     const ULONGLONG start = GetTickCount64();
     for (int f = 0; f < frames && (!seconds || GetTickCount64() - start < seconds * 1000ull); ++f) {
@@ -317,6 +324,7 @@ int main(int argc, char** argv) {
         pi.swapchainCount = 1;
         pi.pSwapchains = &swapchain;
         pi.pImageIndices = &i;
+        if (take) take(pixels, width, height, hwnd);
         const VkResult r = vkQueuePresentKHR(queue, &pi);
         if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) ++presentFails;
         vkQueueWaitIdle(queue);

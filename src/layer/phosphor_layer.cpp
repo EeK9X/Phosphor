@@ -31,6 +31,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -1584,10 +1585,47 @@ VKAPI_ATTR void VKAPI_CALL Phosphor_DestroySwapchainKHR(VkDevice device, VkSwapc
     d->DestroySwapchainKHR(device, swapchain, alloc);
 }
 
+#ifdef _WIN32
+// Flatline's motion clarity shows a Vulkan game in a Direct3D 11 window on top of it, copied before the layer's filter.
+// phosphor_dx.dll filters that window. The app leaves it out of Vulkan games, so it comes from here, out of Phosphor's own folder.
+DWORD WINAPI LoadDxModule(void* path) {
+    if (!LoadLibraryW((const wchar_t*)path)) Log("Could not load the filter for Flatline's window (%lu).", GetLastError());
+    return 0;
+}
+void FilterFlatline() {
+    static bool done = false;
+    static ULONGLONG next = 0;
+    static std::mutex m;
+    std::lock_guard<std::mutex> lock(m);
+    const ULONGLONG now = GetTickCount64();
+    if (done || now < next) return;
+    next = now + 1000;
+    if (!GetModuleHandleW(sizeof(void*) == 8 ? L"FlatlinePacer.dll" : L"FlatlinePacer32.dll")) return;
+    DWORD pid = 0;
+    for (HWND w = nullptr; pid != GetCurrentProcessId();) {
+        if (!(w = FindWindowExW(nullptr, w, L"FlatlineMotionPresenter", nullptr))) return;
+        GetWindowThreadProcessId(w, &pid);
+    }
+    done = true;
+    static wchar_t path[MAX_PATH];
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&LoadDxModule, &self);
+    const DWORD n = GetModuleFileNameW(self, path, MAX_PATH);
+    wchar_t* slash = n && n < MAX_PATH ? std::wcsrchr(path, L'\\') : nullptr;
+    const wchar_t* name = sizeof(void*) == 8 ? L"phosphor_dx.dll" : L"phosphor_dx32.dll";
+    if (!slash || (size_t)(slash + 1 - path) + std::wcslen(name) >= MAX_PATH || GetModuleHandleW(name)) return;
+    std::wcscpy(slash + 1, name);
+    if (HANDLE t = CreateThread(nullptr, 0, LoadDxModule, path, 0, nullptr)) CloseHandle(t);   // not while the game waits
+}
+#endif
+
 VKAPI_ATTR VkResult VKAPI_CALL Phosphor_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* info) {
     DeviceData* d = GetDevice(Key(queue));
     if (!rt::Active()) return d->QueuePresentKHR(queue, info);
     rt::PollHotkeys(phosphor::kApiVulkan);
+#ifdef _WIN32
+    FilterFlatline();
+#endif
     CollectRetired(d);
 
     SwapchainData* s = nullptr;
@@ -1713,6 +1751,22 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL Phosphor_GetInstanceProcAddr(VkInstance
 }  // namespace
 
 PHOSPHOR_EXPORT unsigned PhosphorLayerSwapchains() { return gSwapchainsMade; }
+
+#ifdef _WIN32
+// For phosphor_dx.dll, from the thread that presents the window (runtime.h).
+PHOSPHOR_EXPORT bool PhosphorLayerFilter(rt::LayerFilter* f) {
+    if (f->size != sizeof(*f) || !rt::Enabled()) return false;
+    {
+        // With DXVK in the game, that window is a Vulkan one too, which the layer filters itself.
+        std::lock_guard<std::mutex> lock(gMutex);
+        for (const auto& [key, d] : gDevices)
+            for (const auto& [handle, s] : d->swapchains)
+                if (s->window == f->window) return false;
+    }
+    f->params = rt::MakeParams(f->width, f->height, f->shaderSrgb, f->shaderSrgb, f->outBits);
+    return true;
+}
+#endif
 
 PHOSPHOR_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVersion(VkNegotiateLayerInterface* v) {
     if (!v || v->sType != LAYER_NEGOTIATE_INTERFACE_STRUCT) return VK_ERROR_INITIALIZATION_FAILED;

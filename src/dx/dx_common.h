@@ -104,6 +104,7 @@ struct ColorInfo {
     bool filterHdr = false;         // HDR pictures are filtered too (Experimental, with the HDR switch on)
     float whiteNits = 203.0f;       // for those: the game's normal white and the display's peak
     float peakNits = 1000.0f;
+    const rt::PassParams* fromLayer = nullptr;   // Flatline's window in a Vulkan game: the layer's filter, which counts the frames too
 };
 
 // The parameters for a frame of that swap chain: as rt::MakeParams, or for the game's own HDR. shaderSrgb: PlanFormat's.
@@ -124,6 +125,8 @@ struct Backend {
     virtual void Reset() = 0;
     // HDR output with the filter off: the game's picture into the real back buffer, unfiltered (Direct3D 11).
     virtual void PassThrough(IDXGISwapChain*) {}
+    // After Draw drew: the picture as it was before that, not referenced (Direct3D 11).
+    virtual IUnknown* Unfiltered() { return nullptr; }
 };
 
 // The pass for a swap chain's device, or null if the device is not that API.
@@ -151,6 +154,14 @@ bool FlatlineWindow(HWND window);
 // from: the hook's __builtin_return_address(0). When Flatline itself is calling, it took its copy before.
 void NoteForFlatline(bool filtered, void* from);
 bool FlatlineHasFilter();
+// Flatline 2.26's steady motion moves the game's picture, and scanlines must not move with it. So it copies the picture
+// without the filter, which Phosphor attaches to the game's swap chain during its present, and says so on its own.
+// These two keys and what they hold are agreed with Flatline (its src/pacer/phosphor_link.h).
+// picture: an ID3D11Texture2D, or an ID3D12Resource in the COMMON state with its copy submitted. Null takes it away.
+void OfferUnfiltered(IDXGISwapChain* game, IUnknown* picture);
+bool FlatlineSaysUnfiltered(IDXGISwapChain* flatline);   // false from older ones, which can't tell
+// Vulkan games: the layer's filter for Flatline's window. False when there is none to draw.
+bool AskLayer(rt::LayerFilter& filter);
 
 // Direct3D 9 and 9Ex: hooks the device's Present, Reset and Release. Called once d3d9.dll is in the game.
 bool InstallD3D9Hooks();

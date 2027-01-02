@@ -59,6 +59,16 @@ struct PassParams {
     uint32_t srcW, srcH;               // signal pass viewport (the picture's part of the signal texture)
 };
 
+// Windows: in a Vulkan game with Flatline's motion clarity, phosphor_dx.dll filters Flatline's window and the layer knows how.
+// phosphor_layer.dll's PhosphorLayerFilter fills in the rest; false when that window must not be filtered now.
+struct LayerFilter {
+    uint32_t size;      // sizeof(LayerFilter)
+    void* window;
+    uint32_t width, height;
+    int32_t shaderSrgb, outBits;   // as for MakeParams
+    PassParams params;
+};
+
 void Log(const char* fmt, ...)
 #ifdef __GNUC__
     __attribute__((format(printf, 1, 2)))

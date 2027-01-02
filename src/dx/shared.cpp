@@ -30,6 +30,9 @@ VSOut main(uint id : SV_VertexID) {
 )";
 
 namespace {
+constexpr GUID kUnfilteredPicture{0x390432fa, 0x2e0a, 0x44b6, {0x98, 0x08, 0x76, 0x7f, 0xf3, 0x04, 0x62, 0xdc}};
+constexpr GUID kPictureHasNoFilter{0x5cd8e02f, 0x2ec0, 0x48b5, {0x87, 0x75, 0xd2, 0xee, 0x26, 0xb2, 0x68, 0xbe}};   // a DWORD, 1
+
 using SwapchainsFn = unsigned(*)();
 std::atomic<SwapchainsFn> gLayerSwapchains{nullptr};
 
@@ -109,6 +112,25 @@ void NoteForFlatline(bool filtered, void* from) {
 
 bool FlatlineHasFilter() { return gFlatlineFiltered.load(std::memory_order_relaxed); }
 
+void OfferUnfiltered(IDXGISwapChain* game, IUnknown* picture) { game->SetPrivateDataInterface(kUnfilteredPicture, picture); }
+
+bool FlatlineSaysUnfiltered(IDXGISwapChain* flatline) {
+    DWORD says = 0;
+    UINT size = sizeof(says);
+    return SUCCEEDED(flatline->GetPrivateData(kPictureHasNoFilter, &size, &says)) && says == 1;
+}
+
+bool AskLayer(rt::LayerFilter& filter) {
+    using FilterFn = bool(*)(rt::LayerFilter*);
+    static std::atomic<FilterFn> known{nullptr};   // the layer stays in the game (LayerSwapchains)
+    FilterFn fn = known.load(std::memory_order_relaxed);
+    if (!fn && VulkanLayerDraws())
+        known = fn = (FilterFn)GetProcAddress(GetModuleHandleW(sizeof(void*) == 8 ? L"phosphor_layer.dll" : L"phosphor_layer32.dll"),
+                                              "PhosphorLayerFilter");
+    filter.size = sizeof(filter);
+    return fn && fn(&filter);
+}
+
 bool CompileHlsl(const char* src, size_t len, const char* target, std::vector<char>& out, const char* api,
                  unsigned flags) {
     static pD3DCompile compile = nullptr;
@@ -159,6 +181,7 @@ bool Sm4Shaders(const std::vector<char>** vs, const std::vector<char>** signalPs
 }
 
 rt::PassParams MakeSwapParams(DXGI_FORMAT format, UINT width, UINT height, bool shaderSrgb, const ColorInfo& color) {
+    if (color.fromLayer) return *color.fromLayer;
     rt::PassParams p = rt::MakeParams(width, height, shaderSrgb, shaderSrgb, format == DXGI_FORMAT_R10G10B10A2_UNORM ? 10 : 8);
     if (format == DXGI_FORMAT_R16G16B16A16_FLOAT || (format == DXGI_FORMAT_R10G10B10A2_UNORM && color.kind == HdrKind::kHdr10))
         rt::ApplyGameHdr(p, color.kind == HdrKind::kHdr10, color.whiteNits, color.peakNits);

@@ -123,6 +123,37 @@ foreach ($c in $cases) {
     & $check compare "$root\$($c[0])-plain.bmp" "$root\$($c[0])-blend.bmp" 5 240
     if ($LASTEXITCODE) { Fail "$($c[0]): dither blending" }
 }
+# Flatline's motion clarity (flatline_standin.cpp): its window shows the game's picture from before the layer, and gets the
+# layer's filter once. The brightness at the top left tells: lower than the game's, and lower still when filtered twice.
+Add-Type -AssemblyName System.Drawing
+function Level($bmp) {
+    $b = New-Object Drawing.Bitmap $bmp
+    $sum = 0
+    foreach ($y in 8..70) { foreach ($x in 10..40) { $sum += $b.GetPixel($x, $y).G } }
+    $b.Dispose()
+    [math]::Round($sum / (63 * 31), 1)
+}
+foreach ($c in @('vulkan', 'vk', "$dir\games\FlatlinePacer.dll"), @('vulkan-32bit', 'vk32', "$dir\games\x86\FlatlinePacer32.dll")) {
+    "===== $($c[0])-flatline"
+    Settings 0 0 0 "brightness = 0.5`n"
+    $p = Run "$root\$($c[1])\vkgame.exe" "--seconds 15 --hold-at 5 --dither 240 --status-out $($c[0])-alone.txt"
+    Start-Sleep 10
+    & $check grab "$root\$($c[0])-alone.bmp"
+    if (!$p.WaitForExit(60000)) { $p.Kill() }
+    $levels = @{}
+    foreach ($steady in '', '1') {
+        $env:FLATLINE_TEST_STEADY = $steady   # empty: an older Flatline, whose window stays without the filter
+        $p = Run "$root\$($c[1])\vkgame.exe" "--seconds 20 --hold-at 5 --dither 240 --status-out $($c[0])-flatline$steady.txt --flatline $($c[2])"
+        if (!$p.WaitForExit(90000)) { $p.Kill() }
+        $last = @(@(Get-Content "$root\$($c[1])\flatline.txt" -ErrorAction SilentlyContinue) -match '^white ')
+        $levels[$steady] = if ($last) { [double]($last[-1] -replace 'white ') } else { 0 }
+    }
+    $env:FLATLINE_TEST_STEADY = ''
+    $alone = Level "$root\$($c[0])-alone.bmp"
+    "$($c[0]): alone $alone, in Flatline's window $($levels['1']), in an older one's $($levels[''])"
+    if ($alone -lt 20 -or [math]::Abs($levels['1'] - $alone) -ge 8) { Fail "$($c[0]): Flatline's window is filtered once" }
+    if ($levels[''] - $alone -lt 15) { Fail "$($c[0]): an older Flatline's window stays as it was" }
+}
 # Vulkan's HDR output, in the Experimental layer: from the start, and with the filter off, where the game's picture stays.
 # No screen here shows HDR: PHOSPHOR_TEST_HDR_DISPLAY=1 stands in for one, and shows the linear picture as it is.
 Copy-Item "$dir\hdr\phosphor_layer*.dll" "$root\Phosphor" -Force

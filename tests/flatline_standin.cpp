@@ -2,6 +2,8 @@
 // each picture the game shows and shows the copy in its own window on top of the game, from its own thread and swap chain.
 //   FLATLINE_TEST_ORDER=first   hooks the game, then loads Phosphor (Phosphor opened with the game already running)
 //   FLATLINE_TEST_ORDER=last    loads Phosphor, then hooks the game
+//   FLATLINE_TEST_STEADY=1      as Flatline 2.26's steady motion: takes the picture Phosphor offers without its filter, and
+//                               says so on its own swap chain. Vulkan: vkgame.exe hands each picture over (FlatlineTake)
 // Direct3D 12, 11 and 10: a window like motion clarity's. Direct3D 9 and OpenGL: one like "Make this game HDR" has.
 #include <windows.h>
 #include <d3d10.h>
@@ -29,9 +31,28 @@ unsigned g_number;
 std::atomic<HWND> g_game{nullptr};
 const wchar_t* g_class = L"FlatlineMotionPresenter";
 DWORD g_screenThread;
+bool g_steady, g_unfiltered;   // g_unfiltered: the picture held is one without the filter
+constexpr GUID kUnfilteredPicture{0x390432fa, 0x2e0a, 0x44b6, {0x98, 0x08, 0x76, 0x7f, 0xf3, 0x04, 0x62, 0xdc}};
+constexpr GUID kPictureHasNoFilter{0x5cd8e02f, 0x2ec0, 0x48b5, {0x87, 0x75, 0xd2, 0xee, 0x26, 0xb2, 0x68, 0xbe}};
 
-void Take(const void* rows, UINT pitch, UINT width, UINT height, bool bgr, bool bottomUp, HWND game) {
+// Phosphor's picture in place of the back buffer, where it offers one.
+template <typename T>
+bool TakeOffered(IDXGISwapChain* swap, T*& back) {
+    IUnknown* held = nullptr;
+    UINT size = sizeof(held);
+    T* picture = nullptr;
+    if (!g_steady || FAILED(swap->GetPrivateData(kUnfilteredPicture, &size, &held)) || !held) return false;
+    held->QueryInterface(__uuidof(T), (void**)&picture);
+    held->Release();
+    if (!picture) return false;
+    back->Release();
+    back = picture;
+    return true;
+}
+
+void Take(const void* rows, UINT pitch, UINT width, UINT height, bool bgr, bool bottomUp, HWND game, bool unfiltered = false) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    g_unfiltered = unfiltered;
     g_picture.resize((size_t)width * height);
     for (UINT y = 0; y < height; ++y) {
         uint32_t* out = &g_picture[(size_t)(bottomUp ? height - 1 - y : y) * width];
@@ -132,6 +153,7 @@ DWORD WINAPI Screen(void*) {
         return 1;
     }
     ShowWindow(w, SW_SHOWNOACTIVATE);
+    bool said = false;
     for (int shown = 0;; ++shown) {
         if (shown == 5) {   // for the test: the player sees this window now
             if (FILE* f = std::fopen("flatline.txt", "w")) {
@@ -143,6 +165,13 @@ DWORD WINAPI Screen(void*) {
         ID3D11Texture2D* back = nullptr;
         if (SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) {
             std::lock_guard<std::mutex> lock(g_mutex);
+            const DWORD yes = 1;
+            swap->SetPrivateData(kPictureHasNoFilter, g_unfiltered ? sizeof(yes) : 0, g_unfiltered ? &yes : nullptr);
+            if (g_unfiltered != said || shown == 6)
+                if (FILE* f = std::fopen("flatline.txt", "a")) {
+                    std::fprintf(f, "unfiltered %d\n", said = g_unfiltered);
+                    std::fclose(f);
+                }
             if (g_width == sd.BufferDesc.Width && g_height == sd.BufferDesc.Height)
                 ctx->UpdateSubresource(back, 0, nullptr, g_picture.data(), g_width * 4, 0);
             back->Release();
@@ -198,6 +227,7 @@ bool Copy12(IDXGISwapChain* swap, const DXGI_SWAP_CHAIN_DESC& sd) {
     ID3D12Resource* back = nullptr;
     swap->GetBuffer(s3->GetCurrentBackBufferIndex(), __uuidof(ID3D12Resource), (void**)&back);
     s3->Release();
+    const bool unfiltered = TakeOffered(swap, back);
     alloc->Reset();
     list->Reset(alloc, nullptr);
     D3D12_RESOURCE_BARRIER b{};
@@ -218,7 +248,7 @@ bool Copy12(IDXGISwapChain* swap, const DXGI_SWAP_CHAIN_DESC& sd) {
     while (fence->GetCompletedValue() < value) Sleep(0);
     void* rows = nullptr;
     if (SUCCEEDED(buffer->Map(0, nullptr, &rows))) {
-        Take(rows, pitch, sd.BufferDesc.Width, sd.BufferDesc.Height, Bgr(sd.BufferDesc.Format), false, sd.OutputWindow);
+        Take(rows, pitch, sd.BufferDesc.Width, sd.BufferDesc.Height, Bgr(sd.BufferDesc.Format), false, sd.OutputWindow, unfiltered);
         buffer->Unmap(0, nullptr);
     }
     back->Release();
@@ -233,6 +263,7 @@ bool Copy11(IDXGISwapChain* swap, const DXGI_SWAP_CHAIN_DESC& sd) {
     d->GetImmediateContext(&ctx);
     ID3D11Texture2D *back = nullptr, *copy = nullptr;
     swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back);
+    const bool unfiltered = TakeOffered(swap, back);
     D3D11_TEXTURE2D_DESC td{};
     back->GetDesc(&td);
     td.Usage = D3D11_USAGE_STAGING;
@@ -242,7 +273,7 @@ bool Copy11(IDXGISwapChain* swap, const DXGI_SWAP_CHAIN_DESC& sd) {
     if (SUCCEEDED(d->CreateTexture2D(&td, nullptr, &copy))) {
         ctx->CopyResource(copy, back);
         if (SUCCEEDED(ctx->Map(copy, 0, D3D11_MAP_READ, 0, &m))) {
-            Take(m.pData, m.RowPitch, td.Width, td.Height, Bgr(td.Format), false, sd.OutputWindow);
+            Take(m.pData, m.RowPitch, td.Width, td.Height, Bgr(td.Format), false, sd.OutputWindow, unfiltered);
             ctx->Unmap(copy, 0);
         }
         copy->Release();
@@ -401,6 +432,8 @@ void HookGame() {
 DWORD WINAPI Start(void*) {
     wchar_t order[8] = L"";
     GetEnvironmentVariableW(L"FLATLINE_TEST_ORDER", order, 8);
+    g_steady = GetEnvironmentVariableW(L"FLATLINE_TEST_STEADY", nullptr, 0) > 0;
+    if (GetModuleHandleW(L"vkgame.exe")) return Screen(nullptr);
     const wchar_t* phosphor = sizeof(void*) == 8 ? L"phosphor_dx.dll" : L"phosphor_dx32.dll";
     if (order[0] == L'f') {
         HookGame();
@@ -415,6 +448,11 @@ DWORD WINAPI Start(void*) {
 }
 
 }  // namespace
+
+// Each picture of vkgame.exe, before its present: Flatline comes before every Vulkan layer.
+extern "C" __declspec(dllexport) void FlatlineTake(const void* rows, UINT width, UINT height, HWND game) {
+    Take(rows, width * 4, width, height, true, false, game, g_steady);
+}
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) CreateThread(nullptr, 0, Start, nullptr, 0, nullptr);

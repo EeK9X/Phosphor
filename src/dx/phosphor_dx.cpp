@@ -155,6 +155,7 @@ struct Chain final : IUnknown {
     HANDLE event = nullptr;
     double tickMs = 0.0;              // milliseconds per timestamp tick
     Objects* gpu = nullptr;
+    ID3D12Resource* unfiltered = nullptr;   // a slot's copy: the last picture drawn on, as it was before (not referenced)
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override {
         if (riid == __uuidof(IUnknown)) {
@@ -252,8 +253,12 @@ Chain* GetChain(IDXGISwapChain* swap, ID3D12CommandQueue* queue = nullptr, bool 
     auto* c = new Chain();
     c->swap = swap;
     c->color.known = fresh;
+    DXGI_SWAP_CHAIN_DESC d{};
+    c->flatline = FlatlineLoaded() && SUCCEEDED(swap->GetDesc(&d)) && FlatlineWindow(d.OutputWindow);
+    if (c->flatline) Log("Flatline shows this game's pictures in a window of its own.");
     ID3D12Device* device = nullptr;
-    if (VulkanLayerDraws()) {
+    const bool layerDraws = VulkanLayerDraws() && !c->flatline;
+    if (layerDraws) {
         // A Vulkan game with Phosphor's layer: its driver may present through DXGI underneath. The layer already
         // filters it, so this swap chain is left alone (no double filter).
         static bool logged = false;
@@ -269,7 +274,7 @@ Chain* GetChain(IDXGISwapChain* swap, ID3D12CommandQueue* queue = nullptr, bool 
             c->device = device;
         }
     }
-    if (c->api == Api::None && !VulkanLayerDraws()) {
+    if (c->api == Api::None && !layerDraws) {
         IUnknown* unknown = nullptr;
         if (SUCCEEDED(swap->GetDevice(__uuidof(IUnknown), (void**)&unknown)) && unknown) {
             // Some runtimes hand out the queue rather than the device.
@@ -299,9 +304,6 @@ Chain* GetChain(IDXGISwapChain* swap, ID3D12CommandQueue* queue = nullptr, bool 
         queue->AddRef();
         c->queue = queue;
     }
-    DXGI_SWAP_CHAIN_DESC d{};
-    c->flatline = FlatlineLoaded() && SUCCEEDED(swap->GetDesc(&d)) && FlatlineWindow(d.OutputWindow);
-    if (c->flatline) Log("Flatline shows this game's pictures in a window of its own.");
     if (c->api == Api::D3D12) c->event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     {
         std::lock_guard<std::mutex> lock(gChainMutex);
@@ -839,6 +841,10 @@ bool RunPass(Chain* c, bool passOnly = false) {
     l->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     l->DrawInstanced(3, 1, 0, 0);
     Barrier(l, target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+    if (FlatlineLoaded()) {   // for OfferUnfiltered
+        Barrier(l, s.copy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
+        s.copyState = D3D12_RESOURCE_STATE_COMMON;
+    }
 
     if (g->queries) {
         l->EndQuery(g->queries, D3D12_QUERY_TYPE_TIMESTAMP, 2 * index + 1);
@@ -854,6 +860,7 @@ bool RunPass(Chain* c, bool passOnly = false) {
     s.fenceValue = c->fenceNext;
     s.timed = g->queries != nullptr;
     s.probePending = probe;
+    c->unfiltered = s.copy;
     rt::SetOutput(1);
     rt::NoteFrame(true, gpuMs);
     return true;
@@ -977,7 +984,7 @@ bool FilterPicture(IDXGISwapChain* swap, Chain* c) {
         rt::NoteFrame(false, -1.0);
         return false;
     }
-    if (!rt::Enabled() || c->failed || (c->flatline && FlatlineHasFilter())) {
+    if (!rt::Enabled() || c->failed || (c->flatline && FlatlineHasFilter() && !FlatlineSaysUnfiltered(swap))) {
         // A converted swap chain shows only what Phosphor draws into it: the game's picture, unfiltered.
         if (converted && c->api == Api::D3D11) c->other->PassThrough(swap);
         if (converted && c->api == Api::D3D12 && Ready12(c)) RunPass(c, true);
@@ -996,15 +1003,48 @@ bool FilterPicture(IDXGISwapChain* swap, Chain* c) {
     return false;
 }
 
-// Called from the present hooks, before the game's present goes ahead. from: as for NoteForFlatline.
-void OnPresent(IDXGISwapChain* swap, UINT flags, void* from) {
-    if (flags & (DXGI_PRESENT_TEST | DXGI_PRESENT_DO_NOT_SEQUENCE)) return;
-    const bool gl = GlRecentlyPresented();   // an OpenGL driver presenting through DXGI: already filtered
-    if ((gl && !FlatlineLoaded()) || VulkanLayerActive()) return;
+// A Vulkan game: Flatline copies its pictures before the layer filters them, so Flatline's window gets the layer's filter here.
+void FilterForLayer(IDXGISwapChain* swap) {
+    if (!FlatlineLoaded() || !FlatlineSaysUnfiltered(swap)) return;
     Chain* c = GetChain(swap);
-    if (!c || c->api == Api::None || (gl && !c->flatline)) return;
+    DXGI_SWAP_CHAIN_DESC d{};
+    if (!c || !c->flatline || c->api != Api::D3D11 || FAILED(swap->GetDesc(&d))) return;
+    UpdateHdrKind(c, d, {});   // pictures of a game in its own HDR stay as they are
+    rt::LayerFilter filter{};
+    bool shaderSrgb = false;
+    if (!PlanFormat(d.BufferDesc.Format, c->color, shaderSrgb)) return;
+    filter.window = d.OutputWindow;
+    filter.width = d.BufferDesc.Width;
+    filter.height = d.BufferDesc.Height;
+    filter.shaderSrgb = shaderSrgb;
+    filter.outBits = d.BufferDesc.Format == DXGI_FORMAT_R10G10B10A2_UNORM ? 10 : 8;
+    if (!AskLayer(filter)) return;
+    ColorInfo color = c->color;
+    color.fromLayer = &filter.params;
+    c->other->Draw(swap, color);
+}
+
+// Called from the present hooks, before the game's present goes ahead. from: as for NoteForFlatline. True when the picture
+// without the filter is offered to Flatline: until the present is done.
+bool OnPresent(IDXGISwapChain* swap, UINT flags, void* from) {
+    if (flags & (DXGI_PRESENT_TEST | DXGI_PRESENT_DO_NOT_SEQUENCE)) return false;
+    const bool gl = GlRecentlyPresented();   // an OpenGL driver presenting through DXGI: already filtered
+    if (gl && !FlatlineLoaded()) return false;
+    if (VulkanLayerActive()) {
+        FilterForLayer(swap);
+        return false;
+    }
+    Chain* c = GetChain(swap);
+    if (!c || c->api == Api::None || (gl && !c->flatline)) return false;
+    c->unfiltered = nullptr;
+    const uint64_t drawn = rt::FramesDrawn();
     const bool filtered = FilterPicture(swap, c);
-    if (!c->flatline) NoteForFlatline(filtered, from);
+    if (c->flatline) return false;
+    NoteForFlatline(filtered, from);
+    if (!FlatlineLoaded() || rt::FramesDrawn() == drawn) return false;
+    IUnknown* picture = c->api == Api::D3D12 ? c->unfiltered : c->other->Unfiltered();
+    if (picture) OfferUnfiltered(swap, picture);
+    return picture != nullptr;
 }
 
 void OnSetColorSpace(IDXGISwapChain* swap, DXGI_COLOR_SPACE_TYPE space) {
@@ -1022,7 +1062,7 @@ void NoteNewSwapChain(IUnknown* deviceOrQueue, IUnknown* swap) {
     ID3D12CommandQueue* q = nullptr;
     if (FAILED(deviceOrQueue->QueryInterface(__uuidof(ID3D12CommandQueue), (void**)&q))) q = nullptr;
     Chain* c = GetChain(sc, q, true);
-    if (c && (c->api == Api::D3D11 || c->api == Api::D3D12) && rt::HdrOutputOn() &&
+    if (c && (c->api == Api::D3D11 || c->api == Api::D3D12) && !VulkanLayerDraws() && rt::HdrOutputOn() &&
         hdr::Install(sc, c->api == Api::D3D12))
         hdr::OnNewSwapChain(sc);
     SafeRelease(q);
@@ -1066,8 +1106,9 @@ template <int N>
 struct PresentHook : Shared<PresentFn, PresentHook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain* swap, UINT sync, UINT flags) {
-        if (tDepth == 0) OnPresent(swap, flags, __builtin_return_address(0));
+        const bool offered = tDepth == 0 && OnPresent(swap, flags, __builtin_return_address(0));
         const HRESULT hr = GoOn<PresentHook, kFront>(swap, sync, flags);
+        if (offered) OfferUnfiltered(swap, nullptr);
         if (tDepth == 0) AfterPresent(swap, hr);
         return hr;
     }
@@ -1077,8 +1118,9 @@ template <int N>
 struct Present1Hook : Shared<Present1Fn, Present1Hook<N>> {
     template <bool kFront>
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
-        if (tDepth == 0) OnPresent(swap, flags, __builtin_return_address(0));
+        const bool offered = tDepth == 0 && OnPresent(swap, flags, __builtin_return_address(0));
         const HRESULT hr = GoOn<Present1Hook, kFront>(swap, sync, flags, p);
+        if (offered) OfferUnfiltered(swap, nullptr);
         if (tDepth == 0) AfterPresent(swap, hr);
         return hr;
     }

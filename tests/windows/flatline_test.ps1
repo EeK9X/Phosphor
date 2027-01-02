@@ -49,17 +49,27 @@ function Show($name, $exe, $dll, $order, $extra) {
     }
     $white
 }
+$one = @{}
 foreach ($g in @('nine', 'dx9game.exe', ''), @('ten', 'dx11game.exe', '--api d3d10'), @('eleven', 'dx11game.exe', '--flip'), @('twelve', 'dx12game.exe', ''),
         @('nine32', 'x86\dx9game.exe', ''), @('eleven32', 'x86\dx11game.exe', '')) {
     $phosphor = if ($g[1] -like 'x86*') { 'phosphor_dx32.dll' } else { 'phosphor_dx.dll' }
     $flatline = $phosphor -replace 'phosphor_dx', 'FlatlinePacer'
-    $one = Show "$($g[0])-one" $g[1] $phosphor '' $g[2]
-    Check "the filter draws: $($g[0]) (white is $one)" ($one -gt 20 -and $one -lt 230)
+    $alone = $one[$g[0]] = Show "$($g[0])-one" $g[1] $phosphor '' $g[2]
+    Check "the filter draws: $($g[0]) (white is $alone)" ($alone -gt 20 -and $alone -lt 230)
     foreach ($order in 'first', 'last') {
         $white = Show "$($g[0])-$order" $g[1] $flatline $order $g[2]
         Check "the stand-in's window is up: $($g[0]), Flatline $order" $script:shown
-        Check "the filter is drawn once: $($g[0]), Flatline $order (white is $white)" ([math]::Abs($white - $one) -lt 8)
+        Check "the filter is drawn once: $($g[0]), Flatline $order (white is $white)" ([math]::Abs($white - $alone) -lt 8)
     }
+}
+# Flatline 2.26's steady motion: it takes the picture without the filter, and its window gets the filter.
+$env:FLATLINE_TEST_STEADY = '1'
+foreach ($g in @('eleven', 'dx11game.exe', '--flip', 'FlatlinePacer.dll'), @('twelve', 'dx12game.exe', '', 'FlatlinePacer.dll'),
+        @('eleven32', 'x86\dx11game.exe', '', 'FlatlinePacer32.dll')) {
+    $white = Show "$($g[0])-steady" $g[1] $g[3] 'first' $g[2]
+    $said = @(@(Get-Content "$(Split-Path "$root\$($g[1])")\flatline.txt" -ErrorAction SilentlyContinue) -match '^unfiltered ')
+    Check "Flatline gets the picture without the filter: $($g[0])" ($said -and $said[-1] -eq 'unfiltered 1')
+    Check "its window is filtered once: $($g[0]) (white is $white)" ([math]::Abs($white - $one[$g[0]]) -lt 8)
 }
 Get-Content "$root\phosphor.log"
 exit $script:fail

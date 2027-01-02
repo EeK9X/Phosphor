@@ -175,9 +175,11 @@ public:
     bool Draw(IDXGISwapChain* swap, const ColorInfo& color) override {
         if (Run(swap, color)) return true;
         if (hdr::Converted(swap)) PassThrough(swap);   // never leave an HDR swap chain's picture empty
-        rt::NoteFrame(false, -1.0);
+        if (!color.fromLayer) rt::NoteFrame(false, -1.0);
         return false;
     }
+
+    IUnknown* Unfiltered() override { return copy_; }
 
     void PassThrough(IDXGISwapChain* swap) override {
         ID3D11Texture2D* real = nullptr;
@@ -553,7 +555,7 @@ private:
             ctx_->ResolveSubresource(copy_, 0, back, 0, d.Format);
         else
             ctx_->CopyResource(copy_, back);
-        if (rt::WantProbe()) RunProbe();
+        if (!color.fromLayer && rt::WantProbe()) RunProbe();
 
         const bool timed = timer.disjoint != nullptr;
         if (timed) {
@@ -609,7 +611,7 @@ private:
         delete saved;
         rtv->Release();
         rt::SetOutput(1);
-        rt::NoteFrame(true, gpuMs);
+        if (!color.fromLayer) rt::NoteFrame(true, gpuMs);
         return true;
     }
 };
