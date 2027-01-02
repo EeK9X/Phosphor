@@ -17,7 +17,7 @@ right under its heading.
 - Fixed: with some other overlays or frame counters in a game, the filter showed for one picture and then never again. The game looked the same, Ctrl+F5 and the other shortcuts did nothing, and the Games tab still said "Filter on". This happened in DirectX 9 to 12 and OpenGL games.
 
 ## 0.54.1
-- Fixed: the filter didn't show in some DirectX 12 games on Windows, though the Games tab said "Filter on". They draw on two queues at once, and Phosphor could pick the wrong one. Chrono Trigger's PC port with its CRT beam on is built this way.
+- Fixed: some DirectX 12 games on Windows had no filter even though the Games tab said "Filter on". They draw on two queues at once and Phosphor could pick the wrong one. Chrono Trigger's PC port does this with its CRT beam on.
 
 ## 0.54.0
 - New: Ctrl+F5 opens Phosphor over your game, on that game's settings. Press it again to go back. To switch a shortcut off, click its box in Options and press Backspace.

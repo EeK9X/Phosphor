@@ -331,13 +331,13 @@ const wchar_t* kCableNames[] = {L"RGB", L"Component", L"S-Video", L"Composite", 
 // Japanese TVs as value 3, so older settings keep their meaning).
 // Real composite (0.26): off, then the console timings (settings.h `composite`).
 const wchar_t* kCompositeNames[] = {L"Off", L"PlayStation, Saturn, N64", L"NES and SNES", L"Mega Drive / Genesis"};
-const wchar_t* kCompositeHints[] = {L"Simple soft color (normal)", L"Fine dots that crawl along edges",
+const wchar_t* kCompositeHints[] = {L"Plain soft color, the usual", L"Fine dots that crawl along edges",
                                     L"Rainbow stripes that slant and move", L"Steady rainbows; checkered shading blends"};
 // The HDR row in Experimental builds (0.44). The last two are for 10-bit games Phosphor can't tell apart.
 const wchar_t* kHdrNames[] = {L"Off", L"On", L"On, HDR game", L"On, SDR game", L"On, screen copy"};
 const wchar_t* kHdrHints[] = {L"The filter leaves games in HDR alone", L"SDR games shown in HDR, HDR games filtered",
                               L"Only if the Games tab asks: HDR is on in the game", L"Only if the Games tab asks: HDR is off in the game",
-                              L"DirectX 9, 10, OpenGL. Borderless only, adds lag, may stop G-SYNC"};
+                              L"DirectX 9/10, OpenGL. Borderless only; adds lag, may stop G-SYNC."};
 const wchar_t* kPhosphorNames[] = {L"Modern (sRGB)", L"US TVs", L"Japanese TVs", L"European TVs"};
 constexpr int kPhosphorOrder[] = {0, 1, 3, 2};
 int PhosphorPosition(int value) {
@@ -4921,7 +4921,7 @@ void ResetSettings() {
         return;
     }
     if (IsVideoSection()) {
-        if (!Confirm(L"Reset the video look?", L"Video players go back to how Phosphor came. Games are not affected.", L"Reset"))
+        if (!Confirm(L"Reset the video look?", L"Video players go back to the original look. Games aren't affected.", L"Reset"))
             return;
         g_edit = FitToScreen(VideoFactorySettings());
         ChangedEdit();
@@ -5447,94 +5447,93 @@ void TrayMenu() {
 // Tooltips: plain sentences that wrap by themselves (no line breaks inside). An optional title goes before a "\n".
 // One or two short sentences; what needs more goes in docs/GUIDE.md.
 const wchar_t* TipText(int id) {
-    if (id >= W_VID_REMOVE && id < W_VID_SUGGEST) return L"A player that is open keeps the filter until you close it.";
+    if (id >= W_VID_REMOVE && id < W_VID_SUGGEST) return L"An open player keeps the filter until closed.";
     switch (id) {
-    case W_GAME_PICK: return g_videosOn ? L"The default settings, the video look, or one game's own." : L"The default settings, or one game's own.";
+    case W_GAME_PICK: return L"Which settings you're editing.";
     case W_LINES:
-        if (IsVideoSection()) return L"480p suits most videos. 288p and 576p are for European TVs.";
-        return L"The lines of the game's console. For 3D games keep 240p or 480p and raise the emulator's resolution.";
-    case W_FIND: return L"Reads from the picture how many lines the game draws.";
-    case W_CONTENT: return L"3D smooths edges. Pixel art keeps pixels crisp, for sprite games.";
-    case W_MASK: return L"The tube's color pattern\nGrille: Trinitron, PVM and BVM. Slot: arcade monitors and many TVs. Dot: most home TVs.";
-    case W_MASKSIZE: return L"Screen pixels per color group. Models and downloaded presets pick the size for your screen.";
-    case W_SCAN: return L"How dark the gaps between the lines are.";
-    case W_MASKSTR: return L"Higher looks more like a CRT, but darker.";
-    case W_HIGHLIGHT: return L"Higher keeps the pattern in near-white areas too.";
+        if (IsVideoSection()) return L"480p for most videos; 288p/576p for European TV.";
+        return L"The console's line count. 3D: upscale in the emulator.";
+    case W_FIND: return L"Detects the game's line count.";
+    case W_CONTENT: return L"3D smooths edges; Pixel art stays crisp.";
+    case W_MASK: return L"The tube's color pattern\nGrille: Trinitron, PVM. Slot: arcade. Dot: home TVs.";
+    case W_MASKSIZE: return L"Pixels per color group. Models and presets pick it for you.";
+    case W_SCAN: return L"Darkness between lines.";
+    case W_MASKSTR: return L"Higher: more CRT, darker.";
+    case W_HIGHLIGHT: return L"Higher keeps the pattern visible in whites.";
     case W_HDR:
-        return kExperimentalBuild
-                   ? L"Keeps the picture bright under the mask. DirectX 11, 12 and Vulkan only. Windows HDR switches by itself."
-                   : L"Keeps the picture bright under the mask. DirectX 11 and 12 only. Windows HDR turns on and off by itself.";
-    case W_MASK_SOFT: return L"Keeps the stripes visible in bright areas. Grille only.";
-    case W_TATE: return L"For vertical arcade games. The scanlines run top to bottom.";
-    case W_COMPOSITE: return L"Rainbows and blended dithering, as over a composite cable. Pick the game's console.";
-    case W_DITHER: return L"Turns dotted shadows and waterfalls see-through. Pick the game's exact Resolution first.";
-    case W_LEVELS: return L"Pick Limited only if blacks look gray and whites look dull.";
-    case W_BLACK: return L"Lifts black a little, to see more in very dark games.";
-    case W_GLOW: return L"Light spreading around bright areas.";
-    case W_BLUR: return L"Softens the picture sideways, like an analog signal.";
-    case W_BRIGHT: return L"Raise it if the scanlines and the mask make the picture too dark.";
-    case W_CURVETYPE: return L"Round: most TVs. Flat top: Trinitron, PVM and BVM, curved side to side only.";
-    case W_CONVERGE: return L"Red and blue drift apart a little toward the corners.";
-    case W_FOCUS: return L"Softens the picture toward the corners.";
-    case W_HDR_WHITE: return L"For games in their own HDR. Set it to the game's paper white or UI brightness.";
-    case W_BEZEL: return L"A frame around the picture that reflects it.";
-    case W_BEZEL_COLOR: return L"Black stays fully off on an OLED screen. Dark gray catches a little light.";
-    case W_BEZEL_EXT: return L"Picture size\nFull: the bezel shows where there's room. Fit bezel: shrinks the picture. Fill bars: fills the side bars.";
-    case W_BEZEL_GLOW: return L"Light from the picture on the border inside the bezel.";
-    case W_MODEL_SHAPE: return L"Uses the CRT model's own screen curve and bezel.";
-    case W_SHAPE: return L"Auto finds black bars by itself. Stretch to 4:3 fixes games that look too wide or too narrow.";
-    case W_EVEN: return L"Makes every scanline the same height. The picture may shrink a little.";
-    case W_CABLE: return L"RGB is sharpest. Composite and RF are the softest, like an old home TV.";
-    case W_RING: return L"Light and dark halos beside sharp edges.";
-    case W_GAMMA: return L"Higher gives deeper shadows. 2.20 keeps the game as it is; real CRTs were about 2.40\u20132.50.";
-    case W_TEMP: return L"6500 K is the standard. Japanese TVs were bluer: 9300 K.";
-    case W_PHOS: return L"US, Japanese and European TVs each showed colors a little differently. Japanese also sets White point to 9300 K.";
-    case W_GAME_TOGGLE: return L"Off: Phosphor leaves this game alone.";
+        return kExperimentalBuild ? L"Brighter picture under the mask. DirectX 11/12 and Vulkan only. Switches Windows HDR."
+                                  : L"Brighter picture under the mask. DirectX 11/12 only. Switches Windows HDR.";
+    case W_MASK_SOFT: return L"Keeps stripes visible in brights. Grille only.";
+    case W_TATE: return L"Vertical scanlines, for vertical arcade games.";
+    case W_COMPOSITE: return L"Composite-cable rainbows and blending. Pick the console.";
+    case W_DITHER: return L"Makes dithering look see-through. Set exact Resolution first.";
+    case W_LEVELS: return L"Limited only if blacks look gray.";
+    case W_BLACK: return L"Lifts black for very dark games.";
+    case W_GLOW: return L"Glow around bright areas.";
+    case W_BLUR: return L"Analog-style horizontal blur.";
+    case W_BRIGHT: return L"Offsets darkening from scanlines and mask.";
+    case W_CURVETYPE: return L"Round: most TVs. Flat top: Trinitron, PVM, BVM.";
+    case W_CONVERGE: return L"Color fringing toward the corners.";
+    case W_FOCUS: return L"Softer corners.";
+    case W_HDR_WHITE: return L"HDR games: match the game's paper white.";
+    case W_BEZEL: return L"A reflective frame around the picture.";
+    case W_BEZEL_COLOR: return L"Black: pixels off on OLED. Dark gray: faint light.";
+    case W_BEZEL_EXT: return L"Picture size\nFull: bezel if room. Fit: shrink picture. Fill: side bars.";
+    case W_BEZEL_GLOW: return L"Picture glow on the inner border.";
+    case W_MODEL_SHAPE: return L"Use the model's curve and bezel.";
+    case W_SHAPE: return L"Auto skips black bars. 4:3 fixes stretched games.";
+    case W_EVEN: return L"Equal scanlines; picture may shrink slightly.";
+    case W_CABLE: return L"RGB is sharpest; Composite and RF softest.";
+    case W_RING: return L"Halos along sharp edges.";
+    case W_GAMMA: return L"Higher: deeper shadows. 2.20: unchanged. CRTs: about 2.4.";
+    case W_TEMP: return L"6500 K: standard. 9300 K: bluer, Japanese TVs.";
+    case W_PHOS: return L"Regional TV colors. Japanese also sets 9300 K.";
+    case W_GAME_TOGGLE: return L"Off: game is left alone.";
     case W_SUGGEST_TRY:
-        return CurrentSuggestion(BuildCard()).preset < 0 ? L"Downloads Phosphor's preset library, then tries this preset in the game."
-                                                         : L"Undo on the CRT filter tab takes it back.";
-    case W_SUGGEST_NOT: return L"No suggestion for this game again. The Presets menu turns all of them off.";
-    case W_NOT_GAME: return g_hidden.path.empty() ? L"Hides this program from the Games tab. You can undo it." : nullptr;
-    case W_REMOVE_SEL: return L"Stops Phosphor loading in the selected game and deletes its settings.";
+        return CurrentSuggestion(BuildCard()).preset < 0 ? L"Downloads the preset library, then tries this one."
+                                                         : L"Undo is on the CRT filter tab.";
+    case W_SUGGEST_NOT: return L"No more suggestions for this game.";
+    case W_NOT_GAME: return g_hidden.path.empty() ? L"Hides it from the Games tab. Undoable." : nullptr;
+    case W_REMOVE_SEL: return L"Removes the game and its settings.";
     case W_RESET:
-        if (IsVideoSection()) return L"Puts the video look back to how Phosphor came.";
-        return IsDefaults()   ? L"Puts the default settings back to how Phosphor came. Games with their own settings keep them."
-               : g_hasProfile ? L"Deletes this game's own settings, so it uses the default settings again."
-                              : L"Drops the unsaved changes for this game.";
-    case W_SAVE: return L"For this game only. Later changes save by themselves.";
-    case W_PAGE_RESET: return L"Only this page. Undo brings it back.";
-    case W_OPT_CLOSE: return L"Off: closing the window quits Phosphor, which turns the filter off in running games.";
-    case W_OPT_STARTUP: return L"Portable: turn this off before you delete Phosphor's folder.";
-    case W_OPT_VIDEOS: return L"Adds a Videos tab, where you pick video players to filter.";
-    case W_OPT_OLDGAMES: return L"Turn Phosphor on for the game, then run it in full screen. Games with anti-cheat stay unfiltered.";
-    case W_VID_LOOK: return L"One look for all players, apart from your games.";
-    case W_VID_SCREEN: return L"Phosphor filters a copy of the screen and goes into no app.";
-    case W_VID_MPV: return L"Saves the video look as a shader, so mpv draws it without Phosphor. Export again after changing the look.";
-    case W_VID_ADD: return L"Pick the player's .exe file.";
-    case W_OPT_OLED: return L"Moves the picture by 1 pixel a minute, so an OLED screen wears evenly. Some screens do this themselves.";
-    case W_CURVE: return L"0% is a flat screen.";
-    case W_OPT_THEME: return L"Match Windows follows your Windows app mode.";
-    case W_PICK_OVER: return L"Try presets and CRT models over the running game, then keep one or undo.";
-    case W_PRESETS: return L"Save, use and share looks. You can also drop .phosphor files on this window.";
+        if (IsVideoSection()) return L"Original video look.";
+        return IsDefaults()   ? L"Original defaults. Games with own settings keep them."
+               : g_hasProfile ? L"Deletes this game's settings; uses defaults."
+                              : L"Discards unsaved changes.";
+    case W_SAVE: return L"Saves for this game; later changes auto-save.";
+    case W_PAGE_RESET: return L"Resets this page only. Undoable.";
+    case W_OPT_CLOSE: return L"Off: closing quits, and running games lose the filter.";
+    case W_OPT_STARTUP: return L"Turn off before deleting Phosphor's folder.";
+    case W_OPT_VIDEOS: return L"Filter video players too.";
+    case W_OPT_OLDGAMES: return L"Full screen only. Not with anti-cheat.";
+    case W_VID_LOOK: return L"Shared by all players, separate from games.";
+    case W_VID_SCREEN: return L"Filters a screen copy; loads into nothing.";
+    case W_VID_MPV: return L"Shader for mpv without Phosphor. Re-export after changes.";
+    case W_VID_ADD: return L"Choose the player's .exe.";
+    case W_OPT_OLED: return L"Shifts pixels against OLED burn-in. Some screens already do.";
+    case W_CURVE: return L"0% is flat.";
+    case W_OPT_THEME: return L"Match Windows follows Windows.";
+    case W_PICK_OVER: return L"Try looks live over the game.";
+    case W_PRESETS: return L"Save and share looks. Drop .phosphor files here.";
     case W_MODEL_UNDO: {
         static std::wstring tip;
         tip = L"Back to " + std::wstring(ModelName(g_undo.before.model)) + L" and the values you had.";
         return tip.c_str();
     }
-    case W_MODEL_SAMPLE: return L"This look on a test picture: real size on the left, enlarged 4 times on the right.";
-    case W_WIN_RESET: return L"Back to the default size for your text size.";
-    case W_OPT_TEXTSIZE: return L"Also sets the size Phosphor's window opens at.";
-    case W_KEY_TOGGLE: case W_KEY_MASK: case W_KEY_RELOAD: return L"Click, then press the new keys.";
-    case W_KEY_PRESET_PREV: case W_KEY_PRESET_NEXT: return L"Click, then press the new keys. Phosphor must be open.";
-    case W_KEY_SETTINGS: return L"Opens Phosphor over the game. Press it again to go back.";
-    case W_KEY_COMPARE: return L"Click, then press the new keys. In the game, hold them to see it without the filter.";
-    case W_BROWSE: return g_presetsNew > 0 ? L"Shows what is new and asks before adding it." : L"Presets are ready-made looks. Use puts one on the game selected in the list.";
-    case W_UPD_AUTO: return L"Asks GitHub once a day for a newer version and new presets, so GitHub sees your IP address. Installs nothing.";
-    case W_UPD_CHANNEL: return L"Experimental gets new features early, and they may not work.";
-    case W_SOURCE: return L"Opens Phosphor's page on GitHub.";
+    case W_MODEL_SAMPLE: return L"Sample: actual size left, 4x right.";
+    case W_WIN_RESET: return L"Default window size.";
+    case W_OPT_TEXTSIZE: return L"Also changes the window's opening size.";
+    case W_KEY_TOGGLE: case W_KEY_MASK: case W_KEY_RELOAD: return L"Click, then press keys.";
+    case W_KEY_PRESET_PREV: case W_KEY_PRESET_NEXT: return L"Click, press keys. Needs Phosphor open.";
+    case W_KEY_SETTINGS: return L"Opens over the game; press again to return.";
+    case W_KEY_COMPARE: return L"Click, press keys. Hold in game to compare.";
+    case W_BROWSE: return g_presetsNew > 0 ? L"Preview new presets before adding." : L"Ready-made looks. Use applies to the selected game.";
+    case W_UPD_AUTO: return L"Daily GitHub check for updates, presets (sees your IP). Installs nothing.";
+    case W_UPD_CHANNEL: return L"Experimental: early features that may break.";
+    case W_SOURCE: return L"Opens the GitHub page.";
     case W_SUPPORT: return L"Opens ko-fi.com/eek9x.";
-    case W_PROF_CHANGE: return L"Your profiles are copied to the folder you pick.";
-    case W_GUIDE: return L"Opens the guide on GitHub.";
+    case W_PROF_CHANGE: return L"Copies profiles to a new folder.";
+    case W_GUIDE: return L"Opens the guide.";
     default: return nullptr;
     }
 }
