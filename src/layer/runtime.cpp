@@ -430,8 +430,9 @@ void FollowLines() {
 // The lines the filter draws now.
 int LinesInUse() {
     const Settings s = CurrentSettings();
+    if (!Following(s)) return s.sourceLines;
     std::lock_guard<std::mutex> lock(gBarsMutex);
-    const int found = Following(s) ? gTracker.Grid().lines : 0;
+    const int found = gTracker.Grid().lines;
     return found ? found : s.sourceLines;
 }
 
@@ -798,11 +799,11 @@ void FeedProbe(uint32_t width, uint32_t height, const uint8_t* cols, const uint8
         (s.verticalGame ? gFind.lines : gFind.width).Add(rows, width);
     }
     if (Following(s)) {
-        const int before = gTracker.Grid().lines;
         s.verticalGame ? gTracker.Look(rows, width) : gTracker.Look(cols, height);
         // One the search found shows here at the next look.
         static int logged = 0, last = 0;
-        if (const LineGrid g = gTracker.Grid(); g.lines && (g.lines != last || g.lines != before) && logged++ < 50) Log("Resolution: Auto, %d lines of %.2f rows from row %.0f.", last = g.lines, g.pitch, g.offset);
+        if (const LineGrid g = gTracker.Grid(); g.lines && g.lines != last && logged++ < 50)
+            Log("Resolution: Auto, %d lines of %.2f rows from row %.0f.", last = g.lines, g.pitch, g.offset);
     }
     if (FindsBars(s) && (gBars.barX != bx || gBars.barY != by))
         Log("Picture area: %ux%u inside %ux%u (Auto shape).", width - 2 * gBars.barX, height - 2 * gBars.barY, width, height);
@@ -830,7 +831,7 @@ PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool dec
     // 480i: the composite signal's timing moves on once per pair of fields, or each line would always get the same phase.
     if (p.signal.transpose >> 1) p.signal.frame = (int32_t)gState.fieldPairs;
     if (const int64_t until = gState.numberUntil; until && Milliseconds() < until) {
-        const int lines = CurrentSettings().sourceLines;
+        const int lines = s.sourceLines;
         if (lines < 1000) p.crt.decimateX |= lines << 1;   // three digits; more only from phosphor.ini
     }
     return p;
