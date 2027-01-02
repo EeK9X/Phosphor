@@ -59,7 +59,7 @@ drive Phosphor expect "This game draws 256" 0 > "$OUT/find.txt"   # waits 15 s
 shot 2-find
 check "Find names the width and height the game draws" "LC_ALL=C grep -q 'text: This game draws 256 .* 217' '$OUT/find.txt'"   # × comes as one byte of Windows' own
 drive Phosphor button 445 >/dev/null
-check "Use 256 × 217 saves both for this game" "soon \"grep -q 'source_lines=217' '$APP/Profiles/dx11game.exe.ini'\" && [ \"\$(lines source_width)\" = 256 ]"
+check "Use 256 × 217 saves both for this game" "soon '[ \"\$(lines) \$(lines source_width)\" = \"217 256\" ]'"   # Windows writes the file once per value
 sleep 1; shot 3-used
 drive - ctrl $F5
 check "Ctrl+F5 again goes back to the game" "soon 'front dx11game'"
@@ -87,11 +87,11 @@ drive - close >/dev/null; soon "drive - visible | grep -q hidden"
 game
 sleep 3                                         # Wine is busy for a second when another window comes to the front
 drive - ctrl 122 300; sleep 1                   # Ctrl+F11: the next mask
-drive - ctrl $MORE 300                           # a busy machine shows it a little later
+drive - ctrl $MORE 200                           # a busy machine shows it a little later
 check "Ctrl+= shows one line more in the game" "soon '[ \"\$(number 6-more)\" = 218 ]'"
 check "and saves it for this game" "soon '[ \"\$(lines)\" = 218 ]'"
-drive - ctrl $FEWER 300; drive - ctrl $FEWER 300
-check "with the mask just picked with Ctrl+F11" "[ \"\$(lines mask_type)\" = 2 ]"
+drive - ctrl $FEWER 200; drive - ctrl $FEWER 200   # held for 0.4 s it would repeat
+check "with the mask just picked with Ctrl+F11" "soon '[ \"\$(lines mask_type)\" = 2 ]'"
 check "Ctrl+- takes one off, each time it is pressed" "soon '[ \"\$(lines)\" = 216 ]'"
 sleep 2
 check "the number goes away again" "[ \"\$(number 7-gone)\" = none ]"
@@ -131,7 +131,7 @@ rm -f "$APP/Data/phosphor.log"
 (cd "$OUT/game" && wine dx11game.exe --frames 1000000 --dither 217 --load "Z:$(tr / '\\' <<< "$APP/phosphor_dx.dll")" --load-at 2 >/dev/null 2>&1 &)
 soon "logged 'swap chain .* ready'"; sleep 3
 game; sleep 3
-drive - ctrl $MORE 300; sleep 0.5
+drive - ctrl $MORE 200; sleep 0.5
 check "without Phosphor open Ctrl+= shows no number" "[ \"\$(number 8-closed)\" = none ]"
 drive - ctrl 121 300; sleep 1
 check "while the filter runs" "logged 'Filter off (shortcut'"
