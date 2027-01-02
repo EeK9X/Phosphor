@@ -99,12 +99,23 @@ run d3d9-x64-layer dxvk dx9game.exe --frames 120 --preload phosphor_layer.dll --
 cp "$BIN/phosphor_layer.dll" "$OUT/"
 run d3d9-x64-idle-layer . dx9game.exe --seconds 9 --preload phosphor_layer.dll --load phosphor_dx.dll --load-at 10
 # phosphor_load32.exe: load the module into a running 32-bit game from outside, as Phosphor.exe does
-(cd "$OUT/x86" && DISPLAY=:98 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine dx9game.exe --seconds 12 \
-    --status-out d3d9-helper.txt >/dev/null 2>&1 &)
-sleep 3
-GPID=$(sed -n 's/.*pid \([0-9]*\).*/\1/p' "$OUT/x86/d3d9-helper.txt" | head -1)
-(cd "$OUT/x86" && wine phosphor_load32.exe "$GPID" "Z:$(echo "$OUT/x86/phosphor_dx32.dll" | tr '/' '\\')" >/dev/null 2>&1)
-HELPER=$?
+# Wine can hang here before the module is in the game: it makes the new thread from a signal handler, and when the game is
+# in malloc at that moment (Mesa compiling a shader), both wait for ever. Then, and only then, it gets a new game.
+loads() { grep -c 'loaded\. Filter' "$OUT/phosphor.log"; }
+before=$(loads)
+for try in 1 2 3; do
+    rm -f "$OUT/x86/d3d9-helper.txt"
+    (cd "$OUT/x86" && DISPLAY=:98 PHOSPHOR_CONFIG="$WINCONFIG" timeout -k 5 60 wine dx9game.exe --seconds 12 \
+        --status-out d3d9-helper.txt >/dev/null 2>&1 &)
+    sleep 3
+    GPID=$(sed -n 's/.*pid \([0-9]*\).*/\1/p' "$OUT/x86/d3d9-helper.txt" | head -1)
+    (cd "$OUT/x86" && timeout -k 5 30 wine phosphor_load32.exe "$GPID" "Z:$(echo "$OUT/x86/phosphor_dx32.dll" | tr '/' '\\')" >/dev/null 2>&1)
+    HELPER=$?
+    [ $HELPER = 124 ] || break
+    [ "$(loads)" -gt "$before" ] && break
+    echo "phosphor_load32.exe: Wine hung before the module was in the game (try $try)"
+    pkill -9 -f dx9game.exe; sleep 1
+done
 echo "phosphor_load32.exe $GPID: exit $HELPER"
 for i in $(seq 1 30); do grep -q "^status" "$OUT/x86/d3d9-helper.txt" && break; sleep 1; done
 echo "d3d9-helper: $(tr '\n' ' ' < "$OUT/x86/d3d9-helper.txt")"
