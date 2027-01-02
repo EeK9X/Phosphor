@@ -878,6 +878,7 @@ void TestUpdateButton(Window& w) {
             s->disconnectFromHost();
         });
     });
+    const QString before = Github::testServer;
     Github::testServer = QString("http://127.0.0.1:%1/").arg(server.serverPort());
     w.Show(Window::kGames);
     Settle();
@@ -902,7 +903,7 @@ void TestUpdateButton(Window& w) {
     QTimer::singleShot(0, &w, [&] { Press(&w, "ChannelExperimental"); });
     Settle(500);
     Check(ReadIniValue("app", "update_channel") == "experimental", "the channel is saved");
-    Github::testServer.clear();
+    Github::testServer = before;
 }
 
 void TestUninstall() {
@@ -1006,6 +1007,7 @@ int main(int argc, char** argv) {
     ini.close();
     if (argc == 2 && !std::strcmp(argv[1], "--network")) return Network();
     if (argc == 3 && !std::strcmp(argv[1], "--pictures")) return Pictures(argv[2]);
+    Github::testServer = "http://127.0.0.1:1/";   // no test asks GitHub itself, or its answer could come during another test
     TestUpdates();
     TestUninstall();
     {
