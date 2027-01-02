@@ -270,6 +270,11 @@ jobs:
         timeout-minutes: 15
         run: bash tests/find_test.sh
 
+      - name: "Filter and UI test: Resolution, Auto (Experimental)"
+        if: env.FULL_TESTS == 'true'
+        timeout-minutes: 15
+        run: bash tests/auto_lines_test.sh
+
       - name: "UI test: settings over the running game"
         if: env.FULL_TESTS == 'true'
         timeout-minutes: 15

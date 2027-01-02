@@ -22,6 +22,7 @@ struct Settings {
                                  // Custom): "Tube and bezel" uses its tube. 0 = unknown
     int   sourceLines = 480;     // the game's original line count (240, 480, ...)
     bool  interlaced = false;    // 480i (0.45, Experimental): every other line each frame; needs 400 lines or more
+    bool  autoLines = false;     // Resolution: Auto (0.57, Experimental): the lines follow the game, sourceLines until they are found
     int   sourceWidth = 0;       // 0 = derive from the picture's aspect ratio
     int   aspect = 0;            // picture shape: 0 fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9,
                                  // 3 = auto: finds black bars around the picture (0.16), 4 = auto, shown as 4:3 (0.43)
@@ -115,9 +116,12 @@ struct ResolutionChoice {
     bool interlaced = false;   // 480i (Experimental build)
 };
 const ResolutionChoice* ResolutionChoices(bool video, int* count);
-int ResolutionIndex(const Settings& s, bool video);       // -1 when the values match no choice
+constexpr int kResolutionAuto = -2;
+int ResolutionIndex(const Settings& s, bool video);       // -1 when the values match no choice, or kResolutionAuto
 std::wstring ResolutionText(const Settings& s, bool video);   // the choice's label, else "<lines>p" or "<width> x <lines>"
 void ApplyResolution(Settings& s, bool video, int index);
+// Resolution: Auto. Only the Experimental build's filter follows a game, and only in games (not in videos).
+bool FollowsLines(const Settings& s, bool video);
 // "Custom", under the choices (0.52). The upper limits are the filter's signal texture (runtime.h).
 constexpr int kCustomLinesMin = 120, kCustomLinesMax = 768, kCustomWidthMin = 160, kCustomWidthMax = 1280;
 // What was typed: whole numbers, an empty width follows the picture's shape. Outside the limits: false, s unchanged.

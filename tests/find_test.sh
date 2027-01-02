@@ -41,7 +41,7 @@ more_lines() {  # $1 name, $2 exe, $3.. arguments
     if [ "$got, $now, $later" = "lines=241 steps=1, 241, none" ]; then echo "PASS $1: one line more, with the number in the game"
     else echo "FAIL $1: one line more: \"$got\", shown \"$now\", two seconds later \"$later\""; fail=1; fi
 }
-right='lines=217 finer=0 bars=0'
+right='lines=217 width=256 finer=0 bars=0'
 renderer vulkan
 find_lines "Direct3D 11" "$right" dx11game.exe --dither 217
 PHOSPHOR_TEST_D3D10_FIRST=1 find_lines "Direct3D 10" "$right" dx11game.exe --dither 217 --api d3d10
@@ -52,7 +52,7 @@ PHOSPHOR_TEST_D3D10_FIRST=1 more_lines "Direct3D 10" dx11game.exe --api d3d10
 more_lines "Direct3D 12" dx12game.exe
 more_lines "OpenGL" glgame.exe
 find_lines "Direct3D 12 with 10-bit color" "$right" dx12game.exe --dither 217 --format rgb10
-find_lines "a picture as sharp as the screen has no such lines" "lines=0 finer=0 bars=0" dx11game.exe
+find_lines "a picture as sharp as the screen has no such lines" "lines=0 width=0 finer=0 bars=0" dx11game.exe
 renderer gl
 PHOSPHOR_TEST_NO_GL=1 find_lines "Direct3D 9" "$right" dx9game.exe --dither 217
 PHOSPHOR_TEST_NO_GL=1 more_lines "Direct3D 9" dx9game.exe

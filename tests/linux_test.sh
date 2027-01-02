@@ -108,7 +108,7 @@ wine_game() {  # $1 name, $2 display, $3 exe
     (cd "$P" && timeout 60 "$P/phosphor" "$WINE" game.exe --frames 100000 --dither 217 >/dev/null 2>&1) &
     check "$1: a Windows game in Wine is filtered, by its own name" "wait_log '\[game.exe\] Swapchain 1280x720 ready'"
     check "$1: its own profile applies (scanlines)" "wait_scanlines"
-    check "$1: Find reads the lines it draws (Vulkan)" "[ \"\$(link find game.exe)\" = 'lines=217 finer=0 bars=0' ]"
+    check "$1: Find reads the lines it draws (Vulkan)" "[ \"\$(link find game.exe)\" = 'lines=217 width=256 finer=0 bars=0' ]"
     link set game.exe 240 1
     check "$1: the window's changes reach it" "wait_link '^game.exe running lines=240 filter=1'"
     wineserver -k 2>/dev/null; wineserver -w   # of this part's prefix

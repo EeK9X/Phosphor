@@ -280,7 +280,7 @@ uint32_t Editor::AskLines() {
 bool Editor::Found(uint32_t id, FoundLines& answer) const {
     const StatusBlock& s = block_.status;
     if (!running_ || s.findId != id) return false;
-    answer = {(int)s.findLines, (int)s.findFiner, s.findBars != 0};
+    answer = {(int)s.findLines, (int)s.findFiner, s.findBars != 0, (int)s.findWidth};
     return true;
 }
 

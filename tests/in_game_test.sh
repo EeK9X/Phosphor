@@ -45,6 +45,8 @@ soon "logged 'swap chain .* ready'" || { cat "$APP/Data/phosphor.log"; shot no-g
 sleep 3
 click 250 22                                   # Options: another tab, so the shortcut has to change it
 
+lines() { sed -n "s/^${1:-source_lines}=\([0-9]*\).*/\1/p" "$APP/Profiles/dx11game.exe.ini"; }
+
 # ---- the shortcut
 game() { drive - focus dx11game >/dev/null; soon "front dx11game"; }
 game
@@ -53,11 +55,11 @@ drive - ctrl $F5
 check "Ctrl+F5 in the game brings Phosphor to the front" "soon 'front PhosphorMainWindow'"
 sleep 2; shot 1-opened
 click 642 193 0.2                              # Find, beside Resolution
-drive Phosphor expect "This game draws 217 lines" 0 > "$OUT/find.txt"   # waits 15 s
+drive Phosphor expect "This game draws 256" 0 > "$OUT/find.txt"   # waits 15 s
 shot 2-find
-check "Find names the game's lines" "grep -q 'text: This game draws 217 lines' '$OUT/find.txt'"
+check "Find names the width and height the game draws" "grep -q 'text: This game draws 256 .* 217' '$OUT/find.txt'"
 drive Phosphor button 445 >/dev/null
-check "Use 217 lines saves them for this game" "soon \"grep -q 'source_lines=217' '$APP/Profiles/dx11game.exe.ini'\""
+check "Use 256 × 217 saves both for this game" "soon \"grep -q 'source_lines=217' '$APP/Profiles/dx11game.exe.ini'\" && [ \"\$(lines source_width)\" = 256 ]"
 sleep 1; shot 3-used
 drive - ctrl $F5
 check "Ctrl+F5 again goes back to the game" "soon 'front dx11game'"
@@ -69,7 +71,6 @@ drive - ctrl $F5
 check "and it goes back there" "soon 'front dx11game' && drive - visible | grep -q hidden"
 
 # ---- more and fewer lines, from the 217 saved above, while Phosphor shows the default settings
-lines() { sed -n "s/^${1:-source_lines}=\([0-9]*\).*/\1/p" "$APP/Profiles/dx11game.exe.ini"; }
 number() {   # the one in the game's picture
     import -window root "$OUT/$1.png" 2>/dev/null
     { head -c 54 /dev/zero; convert "$OUT/$1.png" -crop 1280x720+0+0 +repage -depth 8 bgra:-; } > "$OUT/game/$1.bmp"

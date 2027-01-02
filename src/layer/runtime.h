@@ -169,21 +169,24 @@ struct BarFinder {
     uint32_t barX = 0, barY = 0;         // bar width at the left and right / height above and below, in use
     uint32_t candX = 0, candY = 0;       // what the last probes saw
     int countX = 0, countY = 0;          // how many probes in a row saw it
-    void Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t* rows);
+    // down, across: the lines and the width the filter is set to, 0 when it isn't (see Bar).
+    void Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t* rows, int down = 0, int across = 0);
     // The picture in the frame, uv: x, y, w, h (the whole frame until bars are found, or for another size).
     void Rect(uint32_t w, uint32_t h, double out[4]) const;
     // Bar size along one axis from kProbeLines lines of n levels each, or -1 when every line is dark (no answer).
     // both: the smallest wider side of a line (how far picture reaches into both bars), -1 if none.
-    static int Bar(const uint8_t* lines, uint32_t n, int* both = nullptr);
+    // count: how many of the game's lines (or dots) there are in this direction, 0 when that isn't known.
+    static int Bar(const uint8_t* lines, uint32_t n, int* both = nullptr, int count = 0);
 };
 
 // Parameters of both passes for a frame of width x height. encodeSrgb / decodeSrgb: the shader encodes on write /
 // decodes on read (UNORM formats holding sRGB values).
 // outBits: bits per color of the back buffer (8 or 10), for the dither step.
 PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8);
+struct LineGrid;
 // The same for given settings (tests). field: 480i's field for this frame, 1 or 2; 0 = every line.
-PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8,
-                         int field = 0);
+PassParams MakeParamsFor(const Settings& set, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits = 8,
+                         int field = 0, const LineGrid* grid = nullptr);   // grid: the game's lines as Auto found them
 
 // 480i (0.45, Experimental): a TV drew every other line of the picture, then the lines between them, 60 fields a second.
 // Which field the next frame shows, called once per frame with the seconds since the last one: 1, 2, 1, 2... at 60 frames

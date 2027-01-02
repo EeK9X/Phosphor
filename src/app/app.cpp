@@ -1938,8 +1938,16 @@ int StepperIndex(int id) {
          : id == W_BEZEL ? std::clamp(g_edit.bezel, 0, 4) : id == W_COMPOSITE ? std::clamp(g_edit.composite, 0, 3)
          : PhosphorPosition(g_edit.phosphors);
 }
+// The lines the filter draws in the game being edited, as it reports them: Auto follows the game (0.57). 0: not running.
+int LiveLines() {
+    return FollowsLines(g_edit, IsVideoSection()) && g_hasCurrent && g_statusValid && g_section == SectionForProc(g_current) ? (int)g_lastStatus.sourceLines : 0;
+}
 std::wstring StepperText(int id) {
-    if (id == W_LINES) return ResolutionText(g_edit, IsVideoSection());
+    if (id == W_LINES) {
+        Settings shown = g_edit;
+        if (const int lines = LiveLines()) shown.sourceLines = lines;
+        return ResolutionText(shown, IsVideoSection());
+    }
     if (id == W_COMPOSITE) return kCompositeNames[std::clamp(g_edit.composite, 0, 3)];
     if (id == W_HDR) return kHdrNames[HdrChoice()];
     if (id == W_SHAPE) return kShapeNames[StepperIndex(id)];
@@ -3473,7 +3481,7 @@ void HideTip();
 // Cable and Phosphors: a value from a short list (arrow keys step through it, the dropdown picks it).
 void SetChoice(int id, int index) {
     const int n = StepperCount(id);
-    index = std::clamp(index, 0, n - 1);
+    if (id != W_LINES || index != kResolutionAuto) index = std::clamp(index, 0, n - 1);
     if (index == StepperIndex(id)) return;
     if (id == W_LINES) {   // the game's resolution is not part of the model's look either
         ApplyResolution(g_edit, IsVideoSection(), index);
@@ -3507,7 +3515,14 @@ void SetChoice(int id, int index) {
     g_edit.model = kModelCustom;
     ChangedEdit();
 }
-void StepValue(int id, int dir) { SetChoice(id, StepperIndex(id) + dir); }
+void StepValue(int id, int dir) {
+    int now = StepperIndex(id);
+    if (id == W_LINES && kExperimentalBuild && !IsVideoSection()) {   // Auto comes before the first choice
+        if (now == kResolutionAuto) now = -1;
+        if (now + dir < 0) return now ? void() : SetChoice(id, kResolutionAuto);
+    }
+    SetChoice(id, now + dir);
+}
 
 // Picking a CRT model sets every look value from it. "Custom" keeps the values, or brings back the custom values
 // these settings had before a model was picked (this session). The first pick of a row can be undone.
@@ -3576,7 +3591,7 @@ void CustomResolutionDialog() {
     if (ShowDialog(g_hwnd, d) != kResUse || g_section != section) return;   // another game was picked meanwhile
     g_edit.sourceLines = typed.sourceLines;
     g_edit.sourceWidth = typed.sourceWidth;
-    g_edit.interlaced = false;
+    g_edit.interlaced = g_edit.autoLines = false;
     ChangedEdit();
 }
 
@@ -3584,7 +3599,7 @@ void CustomResolutionDialog() {
 enum { kFindUse = 445 };
 void ShowFound() {
     const std::wstring section = g_find.section;
-    const FoundLines found{(int)g_lastStatus.findLines, (int)g_lastStatus.findFiner, g_lastStatus.findBars != 0};
+    const FoundLines found{(int)g_lastStatus.findLines, (int)g_lastStatus.findFiner, g_lastStatus.findBars != 0, (int)g_lastStatus.findWidth};
     g_find.id = 0;
     InvalidateRect(g_hwnd, nullptr, FALSE);
     if (g_section != section || !IsWindowEnabled(g_hwnd)) return;   // other settings, or a dialog, came up meanwhile
@@ -3593,11 +3608,11 @@ void ShowFound() {
                     L"The game may smooth its picture. Try again in a busier scene, or pick the console's resolution from the list.");
         return;
     }
-    const std::wstring n = std::to_wstring(found.lines);
+    const std::wstring size = Utf8ToWide(FoundSize(found));
     DlgSpec d;
-    d.heading = L"This game draws " + n + L" lines";
+    d.heading = L"This game draws " + size;
     d.text = Utf8ToWide(FoundText(g_edit, found));
-    d.buttons = {{kFindUse, L"Use " + n + L" lines", kDlgPrimary}, {IDCANCEL, L"Cancel"}};
+    d.buttons = {{kFindUse, L"Use " + size, kDlgPrimary}, {IDCANCEL, L"Cancel"}};
     d.defaultId = kFindUse;
     if (ShowDialog(g_hwnd, d) != kFindUse || g_section != section) return;
     UseFound(g_edit, found);
@@ -3638,7 +3653,7 @@ void NothingFoundYet() {
 }
 
 constexpr int kPickVideo = 9000;   // the game picker's "Video players" item
-constexpr int kPickCustom = 9001;  // the Resolution list's "Custom"
+constexpr int kPickCustom = 9001, kPickAuto = 9002;  // the Resolution list's "Custom" and "Auto"
 void OpenDropdown(int id) {
     const Widget* w = Find(id);
     if (!w) return;
@@ -3659,14 +3674,18 @@ void OpenDropdown(int id) {
         int n = 0;
         const ResolutionChoice* c = ResolutionChoices(IsVideoSection(), &n);
         const int cur = StepperIndex(id);
+        if (kExperimentalBuild && !IsVideoSection()) {   // 0.57
+            AppendMenuW(menu, MF_STRING | (cur == kResolutionAuto ? MF_CHECKED : 0), kPickAuto, L"Auto\tFollows the game while you play");
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
         for (int i = 0; i < n; ++i) {
             if (i > 0 && (c[i].pc != c[i - 1].pc || (c[i].width != 0) != (c[i - 1].width != 0))) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             const std::wstring t = std::wstring(c[i].label) + L"\t" + c[i].hint;
             AppendMenuW(menu, MF_STRING | (i == cur ? MF_CHECKED : 0), 1 + i, t.c_str());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        const std::wstring own = L"Custom\t" + (cur < 0 ? StepperText(id) : std::wstring(L"Type a height and width"));
-        AppendMenuW(menu, MF_STRING | (cur < 0 ? MF_CHECKED : 0), kPickCustom, own.c_str());
+        const std::wstring own = L"Custom\t" + (cur == -1 ? StepperText(id) : std::wstring(L"Type a height and width"));
+        AppendMenuW(menu, MF_STRING | (cur == -1 ? MF_CHECKED : 0), kPickCustom, own.c_str());
     } else {
         const int n = StepperCount(id), cur = StepperIndex(id);
         for (int i = 0; i < n; ++i) {
@@ -3693,6 +3712,8 @@ void OpenDropdown(int id) {
         else Select(SectionFor(rows[index].path), rows[index].path);
     } else if (pick == kPickCustom) {
         CustomResolutionDialog();
+    } else if (pick == kPickAuto) {
+        SetChoice(id, kResolutionAuto);
     } else {
         SetChoice(id, pick - 1);
     }
@@ -4631,6 +4652,7 @@ bool SelectGameInFront() {
 // The shortcuts for more or fewer lines (0.56). They repeat while held, so the file is written once they rest.
 void StepLinesForGame(int steps) {
     if (!SelectGameInFront()) return;
+    if (const int lines = LiveLines()) g_edit.sourceLines = lines;   // Auto: on from the lines it found
     StepLines(g_edit, steps);
     ApplyEdit(false);
     SetTimer(g_hwnd, kLinesTimer, 500, nullptr);
@@ -5635,7 +5657,7 @@ const wchar_t* TipText(int id) {
     case W_LINES:
         if (IsVideoSection()) return L"480p for most videos; 288p/576p for European TV.";
         return L"The console's line count. 3D: upscale in the emulator.";
-    case W_FIND: return L"Detects the game's line count.";
+    case W_FIND: return L"Detects the game's resolution.";
     case W_CONTENT: return L"3D smooths edges; Pixel art stays crisp.";
     case W_MASK: return L"The tube's color pattern\nGrille: Trinitron, PVM. Slot: arcade. Dot: home TVs.";
     case W_MASKSIZE: return L"Pixels per color group. Models and presets pick it for you.";

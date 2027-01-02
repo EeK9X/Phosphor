@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
                 if (!g.running || std::string(g.block.exe) != argv[2] || !s.pid) continue;
                 if (!asked) AskLines(c, s.pid, asked = s.pid);
                 if (s.findId != asked) continue;
-                std::printf("lines=%u finer=%u bars=%u\n", s.findLines, s.findFiner, s.findBars);
+                std::printf("lines=%u width=%u finer=%u bars=%u\n", s.findLines, s.findWidth, s.findFiner, s.findBars);
                 return 0;
             }
         return 1;

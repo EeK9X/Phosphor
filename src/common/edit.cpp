@@ -17,7 +17,7 @@ bool SameSettings(const Settings& a, const Settings& b, bool shape) {
 }
 
 bool SamePageValues(const Settings& a, const Settings& b) {
-    return SameSettings(a, b, true) && a.sourceLines == b.sourceLines && a.interlaced == b.interlaced && a.sourceWidth == b.sourceWidth &&
+    return SameSettings(a, b, true) && a.sourceLines == b.sourceLines && a.autoLines == b.autoLines && a.interlaced == b.interlaced && a.sourceWidth == b.sourceWidth &&
            a.aspect == b.aspect && a.evenLines == b.evenLines && a.decimateX == b.decimateX && a.hdrOutput == b.hdrOutput &&
            a.hdrGame == b.hdrGame && a.hdrWhite == b.hdrWhite &&
            a.verticalGame == b.verticalGame && a.videoLevels == b.videoLevels && a.blackLevel == b.blackLevel &&
@@ -40,7 +40,7 @@ void ModelResolution(Settings& s, int model, GameTypeBefore& before) {
     const int r = ResolutionIndex(s, false);
     const bool pcNow = r >= 0 && c[r].pc;
     if (model == kModelPc && !pcNow) {
-        before = {true, s.decimateX, s.sourceLines, s.sourceWidth, s.interlaced};
+        before = {true, s.decimateX, s.sourceLines, s.sourceWidth, s.interlaced, s.autoLines};
         for (int i = 0; i < n; ++i)
             if (c[i].pc) { ApplyResolution(s, false, i); break; }
         s.decimateX = true;   // Game type: Pixel art
@@ -51,7 +51,7 @@ void ModelResolution(Settings& s, int model, GameTypeBefore& before) {
         if (before.known) {
             s.decimateX = before.pixelArt;
             s.lineAverage = !s.decimateX;
-            s.sourceLines = before.lines; s.sourceWidth = before.width; s.interlaced = before.interlaced;   // 0.53: was always 240p
+            s.sourceLines = before.lines; s.sourceWidth = before.width; s.interlaced = before.interlaced; s.autoLines = before.autoLines;   // 0.53: was always 240p
         }
     }
 }
@@ -76,6 +76,10 @@ void ResetPageValues(Settings& s, int page, const Settings& base) {
 
 bool FoundNeedsAuto(const Settings& s, const FoundLines& f) { return f.bars && s.aspect != 3 && s.aspect != 4; }
 
+std::string FoundSize(const FoundLines& f) {
+    return f.width ? std::to_string(f.width) + " \u00d7 " + std::to_string(f.lines) : std::to_string(f.lines) + " lines";
+}
+
 std::string FoundText(const Settings& s, const FoundLines& f) {
     std::string t;
     if (f.finer) t = "Some parts of the picture are finer, about " + std::to_string(f.finer) + " lines. They will look a little softer.";
@@ -85,8 +89,8 @@ std::string FoundText(const Settings& s, const FoundLines& f) {
 
 void UseFound(Settings& s, const FoundLines& f) {
     s.sourceLines = f.lines;
-    s.sourceWidth = 0;
-    s.interlaced = false;
+    s.sourceWidth = f.width;
+    s.interlaced = s.autoLines = false;
     if (FoundNeedsAuto(s, f)) s.aspect = 3;
 }
 

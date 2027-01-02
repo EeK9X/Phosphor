@@ -15,7 +15,7 @@
 
 namespace phosphor::linux_link {
 
-constexpr uint32_t kLinkVersion = 3;
+constexpr uint32_t kLinkVersion = 4;
 
 struct GameBlock {
     StatusBlock status;
@@ -28,7 +28,7 @@ struct GameBlock {
     char steamApp[16];                 // Steam's number for the game, or empty
     char antiCheat[64];                // set: the filter stays out of this game because of it
 };
-static_assert(offsetof(GameBlock, linkVersion) == 88 && sizeof(GameBlock) == 1472, "32-bit and 64-bit must agree");
+static_assert(offsetof(GameBlock, linkVersion) == 96 && sizeof(GameBlock) == 1480, "32-bit and 64-bit must agree");
 static_assert(offsetof(ControlBlock, settings) == 152 && offsetof(ControlBlock, hotkeyToggle) == 152 + sizeof(LiveSettings));
 
 // ---- in games and the launcher

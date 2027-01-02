@@ -397,9 +397,9 @@ TEST("lines up and down: from any choice, within the limits, the width stays, 48
     CHECK_EQ(s.sourceLines, 1080);
     StepLines(s, -1);
     CHECK_EQ(s.sourceLines, 1079);
-    s.sourceLines = 480; s.interlaced = true;
+    s.sourceLines = 480; s.interlaced = s.autoLines = true;
     StepLines(s, -1);
-    CHECK(!s.interlaced && s.sourceLines == 479);
+    CHECK(!s.interlaced && !s.autoLines && s.sourceLines == 479);
     for (int n : {1, -1, 5, -5}) CHECK(EventSteps(LinesEvent(n)) == n && (LinesEvent(n) & 0xffff) == kEventLines);
 }
 
@@ -1661,11 +1661,29 @@ TEST("480i: kept, sent to the game, reset with its page, and shown as 480p by th
     CHECK(!s.interlaced);
 }
 
+TEST("Auto resolution: kept, sent to the game, reset with its page, and only the lines in the Stable build") {
+    UseIni("[default]\nsource_lines=224\nauto_lines=1\n[old.exe]\nsource_lines=240\n");
+    Settings s = LoadSettings("game.exe");
+    CHECK(s.autoLines);
+    CHECK(FromLive(ToLive(s)).autoLines);
+    Settings same = s;
+    same.autoLines = false;
+    CHECK(!SamePageValues(s, same));
+    CHECK(linux_store::SaveProfile("saved.exe", s) && LoadSettings("saved.exe").autoLines);
+    CHECK(!LoadSettings("old.exe").autoLines);   // a look saved for a game before 0.57 doesn't take it over
+    CHECK(!FollowsLines(s, false));              // find_tests is an Experimental build too
+    CHECK(ResolutionText(s, false) == L"224p");
+    CopyPageValues(kPagePicture, Settings(), s);
+    CHECK(!s.autoLines);
+}
+
 TEST("Find: using the answer sets the lines, and Shape only for black bars it would miss") {
     Settings s;
     s.sourceWidth = 320;
     s.interlaced = true;
     s.aspect = 0;
+    CHECK_EQ(FoundSize({217, 0, false}), std::string("217 lines"));
+    CHECK_EQ(FoundSize({224, 0, false, 256}), std::string("256 \u00d7 224"));
     CHECK_EQ(FoundText(s, {217, 0, false}), std::string());
     CHECK(FoundText(s, {217, 360, false}).find("360 lines") != std::string::npos);
     CHECK(FoundText(s, {217, 0, true}).find("Shape changes to Auto") != std::string::npos);
@@ -1674,7 +1692,10 @@ TEST("Find: using the answer sets the lines, and Shape only for black bars it wo
     CHECK_EQ(s.sourceWidth, 0);
     CHECK(!s.interlaced);
     CHECK_EQ(s.aspect, 0);
-    UseFound(s, {240, 0, true});
+    s.autoLines = true;
+    UseFound(s, {240, 0, true, 256});
+    CHECK_EQ(s.sourceWidth, 256);
+    CHECK(!s.autoLines);
     CHECK_EQ(s.aspect, 3);
     s.aspect = 4;   // Stretch to 4:3 finds the bars too
     CHECK_EQ(FoundText(s, {240, 0, true}), std::string());

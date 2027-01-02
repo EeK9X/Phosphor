@@ -5,6 +5,11 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.57.0
+- Find now names the width as well as the height, such as 256 × 224, when the picture's shape doesn't already give the right width.
+- Fixed: on a black screen with a few lines of text, Find could name a wrong number. It now says it can't tell.
+- Experimental: Auto, at the top of the Resolution list on the Picture page, follows a game that changes its resolution while you play. Ctrl+= and Ctrl+- turn it off.
+
 ## 0.56.0
 - New: Ctrl+= and Ctrl+- raise and lower the resolution line by line while you play. Hold them to go faster. The game shows the number, and you can change the keys in Options.
 - New: "Save report" on the Games tab, above the game list. If a game isn't filtered, one click saves a text file and opens its folder. Phosphor sends nothing; you send it.

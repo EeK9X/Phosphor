@@ -67,8 +67,9 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "base_model") s.baseModel = ParseInt(value, s.baseModel, 0, kModelCount - 1);
     else if (key == "source_lines") {
         s.sourceLines = ParseInt(value, s.sourceLines, 120, 2160);
-        s.interlaced = false;   // a game's settings from before 0.45 don't take over 480i from the default ones; the key comes after this one
+        s.interlaced = s.autoLines = false;   // a game's settings from before these don't take them over from the default ones; their keys come after this one
     }
+    else if (key == "auto_lines") s.autoLines = ParseBool(value, s.autoLines);
     else if (key == "interlaced") s.interlaced = ParseInt(value, s.interlaced, 0, 1) != 0;
     else if (key == "source_width") s.sourceWidth = ParseInt(value, s.sourceWidth, 0, 3840);
     else if (key == "picture_shape") s.aspect = ParseInt(value, s.aspect, 0, 4);
@@ -141,6 +142,7 @@ std::vector<std::pair<std::string, std::string>> SettingsValues(const Settings& 
     put("crt_model", std::to_string(s.model));
     put("base_model", std::to_string(s.baseModel));
     put("source_lines", std::to_string(s.sourceLines));
+    put("auto_lines", s.autoLines ? "1" : "0");
     put("interlaced", s.interlaced ? "1" : "0");
     put("source_width", std::to_string(s.sourceWidth));
     put("picture_shape", std::to_string(s.aspect));
@@ -578,6 +580,7 @@ const char* DefaultSettingsText() {
         "; The values below are the Sony PVM model (crt_model = 1).\n[default]\n"
         "enabled_at_start = 1      ; filter on when the game starts (Ctrl+F10 toggles)\n"
         "source_lines = 480        ; the game's original line count: 224/240 for 8/16-bit, 480 for Xbox/PS2/Dreamcast\n"
+        "auto_lines = 0            ; 1 = follow the game when its line count changes (Experimental build), from source_lines on\n"
         "interlaced = 0            ; 1 = 480i, every other line each frame (Experimental build, 400 lines or more)\n"
         "source_width = 0          ; original width in pixels, 0 = follow the picture's shape\n"
         "picture_shape = 0         ; 0 = fills the frame, 1 = 4:3 in the middle (side bars), 2 = 16:9, 3 = auto (finds black bars), 4 = auto, stretched to 4:3\n"
@@ -732,7 +735,7 @@ void ApplyModelShape(Settings& s, int model) {
 void CopyPageValues(int page, const Settings& f, Settings& t) {
     switch (page) {
     case kPagePicture:
-        t.sourceLines = f.sourceLines; t.interlaced = f.interlaced; t.sourceWidth = f.sourceWidth; t.decimateX = f.decimateX; t.lineAverage = f.lineAverage;
+        t.sourceLines = f.sourceLines; t.autoLines = f.autoLines; t.interlaced = f.interlaced; t.sourceWidth = f.sourceWidth; t.decimateX = f.decimateX; t.lineAverage = f.lineAverage;
         t.aspect = f.aspect; t.evenLines = f.evenLines; t.scanStrength = f.scanStrength; t.beamMin = f.beamMin; t.beamMax = f.beamMax; t.hdrOutput = f.hdrOutput;
         t.hdrGame = f.hdrGame;
         break;
@@ -795,7 +798,10 @@ const ResolutionChoice* ResolutionChoices(bool video, int* count) {
     return video ? videos : games;
 }
 
+bool FollowsLines(const Settings& s, bool video) { return kExperimentalBuild && !video && s.autoLines; }
+
 int ResolutionIndex(const Settings& s, bool video) {
+    if (FollowsLines(s, video)) return kResolutionAuto;
     int n = 0;
     const ResolutionChoice* c = ResolutionChoices(video, &n);
     for (int i = 0; i < n; ++i)
@@ -804,6 +810,7 @@ int ResolutionIndex(const Settings& s, bool video) {
 }
 
 std::wstring ResolutionText(const Settings& s, bool video) {
+    if (FollowsLines(s, video)) return L"Auto (" + std::to_wstring(s.sourceLines) + L"p)";
     int n = 0;
     const ResolutionChoice* c = ResolutionChoices(video, &n);
     const int i = ResolutionIndex(s, video);
@@ -815,10 +822,15 @@ std::wstring ResolutionText(const Settings& s, bool video) {
 void ApplyResolution(Settings& s, bool video, int index) {
     int n = 0;
     const ResolutionChoice* c = ResolutionChoices(video, &n);
+    if (index == kResolutionAuto) {   // from the lines set now on
+        s.autoLines = true;
+        s.interlaced = false;
+    }
     if (index < 0 || index >= n) return;
     s.sourceLines = c[index].lines;
     s.sourceWidth = c[index].width;
     s.interlaced = c[index].interlaced;
+    s.autoLines = false;
 }
 
 bool ApplyCustomResolution(Settings& s, const std::string& lines, const std::string& width) {
@@ -832,14 +844,14 @@ bool ApplyCustomResolution(Settings& s, const std::string& lines, const std::str
     if (h < kCustomLinesMin || h > kCustomLinesMax || (w != 0 && (w < kCustomWidthMin || w > kCustomWidthMax))) return false;
     s.sourceLines = h;
     s.sourceWidth = w;
-    s.interlaced = false;
+    s.interlaced = s.autoLines = false;
     return true;
 }
 
 void StepLines(Settings& s, int steps) {
     // A height outside the limits (typed into phosphor.ini) stays when the step leads further out.
     s.sourceLines = std::clamp(s.sourceLines + steps, std::min(kCustomLinesMin, s.sourceLines), std::max(kCustomLinesMax, s.sourceLines));
-    s.interlaced = false;
+    s.interlaced = s.autoLines = false;
 }
 
 const wchar_t* BezelName(int bezel) {

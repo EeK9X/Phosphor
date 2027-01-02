@@ -19,7 +19,7 @@
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 17;
+constexpr uint32_t kControlVersion = 18;
 inline std::wstring ControlName() { return L"Local\\PhosphorControl-" + std::to_wstring(kControlVersion); }
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 // App -> phosphor_screen.exe's window: wParam = the old game to filter through the screen copy, 0 for none (0.43).
@@ -81,6 +81,7 @@ struct LiveSettings {             // fixed-size copy of phosphor::Settings
     float    cornerFocus;
     uint32_t interlaced;          // version 14: 480i
     uint32_t ditherBlend;         // version 15: dither blending
+    uint32_t autoLines;           // version 18: the lines follow the game
 };
 
 // Settings <-> LiveSettings (the app writes, the game reads).
@@ -102,6 +103,7 @@ inline LiveSettings ToLive(const Settings& s) {
     l.hdrGame = s.hdrGame; l.hdrWhite = s.hdrWhite; l.cornerFocus = s.cornerFocus;
     l.interlaced = s.interlaced;
     l.ditherBlend = s.ditherBlend;
+    l.autoLines = s.autoLines;
     return l;
 }
 inline Settings FromLive(const LiveSettings& l) {
@@ -122,6 +124,7 @@ inline Settings FromLive(const LiveSettings& l) {
     s.hdrGame = l.hdrGame; s.hdrWhite = l.hdrWhite; s.cornerFocus = l.cornerFocus;
     s.interlaced = l.interlaced != 0;
     s.ditherBlend = l.ditherBlend != 0;
+    s.autoLines = l.autoLines != 0;
     return s;
 }
 

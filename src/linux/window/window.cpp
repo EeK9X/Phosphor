@@ -474,10 +474,10 @@ void Window::FoundLinesDialog() {
     if (!f.lines)
         return Tell("Couldn't tell the resolution",
                     "The game may smooth its picture. Try again in a busier scene, or pick the console's resolution from the list.");
-    Dialog d(this, QString("This game draws %1 lines").arg(f.lines));
+    Dialog d(this, "This game draws " + Q(FoundSize(f)));
     const std::string text = FoundText(edit_.Look(), f);
     if (!text.empty()) d.box->addWidget(Text(Q(text)));
-    d.Buttons({{QString("Use %1 lines").arg(f.lines), 1}, {"Cancel", 0}});
+    d.Buttons({{"Use " + Q(FoundSize(f)), 1}, {"Cancel", 0}});
     if (d.Run() != 1 || edit_.Selected() != findFor_) return;
     Settings n = edit_.Look();
     UseFound(n, f);
@@ -968,7 +968,7 @@ void Window::PageRows(QVBoxLayout* card) {
             l->setSpacing(Px(8));
             auto* find = Button(find_ ? "Looking" : "Find", "", [this] { FindLines(); });
             find->setObjectName("Find");
-            find->setToolTip("<p>Reads from the picture how many lines the game draws.</p>");
+            find->setToolTip("<p>Detects the game's resolution.</p>");
             find->setEnabled(!find_ || findPaused_);
             l->addWidget(d, 1);
             l->addWidget(find);

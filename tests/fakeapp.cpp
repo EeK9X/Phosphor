@@ -116,7 +116,7 @@ int wmain(int argc, wchar_t** argv) {
             if (m.message == phosphor::kMsgGameEvent && m.lParam == phosphor::kEventSettings) std::puts("settings"), std::fflush(stdout);
             phosphor::StatusBlock s;
             if (m.message == phosphor::kMsgGameEvent && m.lParam == phosphor::kEventFound && m.wParam == findPid && ReadGame(findPid, s)) {
-                std::printf("found lines=%u finer=%u bars=%u\n", s.findLines, s.findFiner, s.findBars);
+                std::printf("found lines=%u width=%u finer=%u bars=%u\n", s.findLines, s.findWidth, s.findFiner, s.findBars);
                 found = s.findId == findPid;
             }
             if (m.message == phosphor::kMsgGameEvent && ((int)m.lParam & 0xffff) == phosphor::kEventLines && m.wParam == PidOf(linesExe) && ReadGame((DWORD)m.wParam, s)) {

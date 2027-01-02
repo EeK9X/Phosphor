@@ -20,7 +20,7 @@ void CopyLook(const Settings& from, Settings& to);
 struct GameTypeBefore {
     bool known = false, pixelArt = false;
     int lines = 0, width = 0;
-    bool interlaced = false;
+    bool interlaced = false, autoLines = false;
 };
 void ModelResolution(Settings& s, int model, GameTypeBefore& before);
 
@@ -33,7 +33,9 @@ void SetPhosphors(Settings& s, int phosphors);
 struct FoundLines {
     int lines = 0, finer = 0;   // lines 0: it couldn't tell
     bool bars = false;
+    int width = 0;              // 0: the picture's shape gives it, or it couldn't tell (0.57)
 };
+std::string FoundSize(const FoundLines& f);      // "217 lines", or "256 \u00d7 224" with a width of its own
 bool FoundNeedsAuto(const Settings& s, const FoundLines& f);
 std::string FoundText(const Settings& s, const FoundLines& f);
 void UseFound(Settings& s, const FoundLines& f);

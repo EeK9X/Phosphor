@@ -94,11 +94,13 @@ struct Finding {
     uint32_t id = 0;                    // the app's question, 0: none open
     uint32_t seen = 0;                  // the last question taken up
     uint32_t presents = 0;                  // since it came
-    LineFinder finder;
+    LineFinder lines, width;
 };
 Finding gFind;                          // gBarsMutex
 std::atomic<bool> gLooking{false};      // it needs more probes
 std::atomic<uint32_t> gProbeShift{0};
+
+LineTracker gTracker;                   // gBarsMutex. Resolution: Auto (0.57)
 
 
 bool SameNameNoCase(const std::string& a, const std::string& b) {
@@ -390,27 +392,47 @@ void PollFind() {
         if (c->findPid != gState.status->pid) return;   // for another game
         gFind.id = id;
         gFind.presents = 0;
-        gFind.finder = LineFinder{};
+        gFind.lines = gFind.width = LineFinder{};
         gLooking = true;
         Log("Looking for the game's resolution.");
     }
     if (!gFind.id) return;
     LineAnswer a;
-    if (gFind.finder.Full()) {
+    int width = 0;
+    if (gFind.lines.Full() && gFind.width.Full()) {
         gLooking = false;
-        if (!gFind.finder.Step()) return;
-        a = gFind.finder.Answer();
+        if (!gFind.lines.Step() || (gFind.lines.Answer().lines && !gFind.width.Step())) return;
+        a = gFind.lines.Answer();
+        width = DotsAcross(a, gFind.width.Answer());
+        a.bars = a.bars || (width && gFind.width.Answer().bars);   // a width counts from the picture's edge, so Shape has to find it
     } else if (++gFind.presents < 900 && gState.enabled && !gNoProbeLogged) {
         return;
     }
     gLooking = false;
-    Log("Resolution: %d lines%s, finer parts %d (clearness %.2f).", a.lines, a.bars ? " between black bars" : "", a.finer, a.strength);
-    phosphor::WriteFound(gState.status, gFind.id, a.lines, a.finer, a.bars);
+    Log("Resolution: %d lines%s, width %d, finer parts %d (clearness %.2f).", a.lines, a.bars ? " between black bars" : "", width, a.finer, a.strength);
+    phosphor::WriteFound(gState.status, gFind.id, a.lines, a.finer, a.bars, width);
     gFind.id = 0;
-    gFind.finder = LineFinder{};
+    gFind.lines = gFind.width = LineFinder{};
 #ifdef _WIN32
     NotifyApp(phosphor::kEventFound);
 #endif
+}
+
+// Resolution: Auto, once per present.
+bool Following(const Settings& s) { return phosphor::FollowsLines(s, IsVideo()); }
+void FollowLines() {
+    if (!kExperimentalBuild) return;
+    const Settings s = CurrentSettings();
+    std::lock_guard<std::mutex> lock(gBarsMutex);
+    if (Following(s)) gTracker.Step();
+    else if (gTracker.Height()) gTracker = LineTracker{};   // picked again later, it starts from the lines set then
+}
+// The lines the filter draws now.
+int LinesInUse() {
+    const Settings s = CurrentSettings();
+    std::lock_guard<std::mutex> lock(gBarsMutex);
+    const int found = Following(s) ? gTracker.Grid().lines : 0;
+    return found ? found : s.sourceLines;
 }
 
 // Polled once per present: a few key states, no hooks, no threads.
@@ -418,6 +440,7 @@ void PollHotkeysImpl(uint32_t api) {
     gState.presents++;
     std::lock_guard<std::mutex> frameLock(gState.frameMutex);
     if (kExperimentalBuild) NextField();
+    FollowLines();
 #ifdef _WIN32
     if (!gState.started) {
         // First present: open the status block and tell the app this game is running with the layer.
@@ -523,7 +546,7 @@ void PollHotkeysImpl(uint32_t api) {
 
 // Called once per present. gpuMs < 0 when no measurement is available (or the filter is off).
 void NoteFrameImpl(bool drawing, double gpuMs) {
-    const int lines = CurrentSettings().sourceLines;
+    const int lines = LinesInUse();
     const int mask = MaskInUse();
     std::lock_guard<std::mutex> frameLock(gState.frameMutex);
     if (gpuMs >= 0.0) {
@@ -686,7 +709,7 @@ bool ShouldRetry(RetryGate& gate) {
     return false;
 }
 
-int BarFinder::Bar(const uint8_t* lines, uint32_t n, int* both) {
+int BarFinder::Bar(const uint8_t* lines, uint32_t n, int* both, int count) {
     constexpr uint8_t kDark = 24;   // brighter than this is picture (video black is 0; compression noise stays below)
     if (n < 16) return -1;
     int bar = -1;
@@ -703,19 +726,24 @@ int BarFinder::Bar(const uint8_t* lines, uint32_t n, int* both) {
         if (both) *both = *both < 0 ? wider : std::min(*both, wider);
     }
     if (bar < 0) return -1;
-    if ((uint32_t)bar * 100 < n) return 0;          // under 1 %: no bars
+    if ((uint32_t)bar * 100 < n) {                  // under 1 %: no bars
+        // Unless they are just what a game leaves that gives each of its `count` lines the same whole number of rows
+        // (0.57: 239 lines of 6 rows leave 3 above and below on a 1440-row screen). Without them the lines are half a line off.
+        const int spare = count > 0 && n / count >= 2 ? (int)(n % count) / 2 : 0;
+        return bar >= spare && spare * 100 < (int)n ? spare : 0;
+    }
     if ((n - 2 * (uint32_t)bar) * 4 < n) return -1; // a picture under a quarter of the frame: not believable
     return bar;
 }
 
-void BarFinder::Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t* rows) {
+void BarFinder::Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t* rows, int down, int across) {
     if (w != width || h != height) *this = BarFinder{w, h};
-    auto step = [](const uint8_t* lines, uint32_t n, uint32_t& inUse, uint32_t& cand, int& count) {
+    auto step = [](const uint8_t* lines, uint32_t n, int dots, uint32_t& inUse, uint32_t& cand, int& count) {
         int both = -1;
-        const int seen = Bar(lines, n, &both);
+        const int seen = Bar(lines, n, &both, dots);
         if (seen < 0) return;
         const uint32_t s = (uint32_t)seen;
-        auto alike = [](uint32_t a, uint32_t b) { return (a > b ? a - b : b - a) <= 2; };
+        auto alike = [n](uint32_t a, uint32_t b) { return a == b || ((a > b ? a - b : b - a) <= 2 && std::min(a, b) * 100 >= n); };
         if (alike(s, inUse)) { count = 0; return; }
         // 0.31: a smaller bar counts only when picture shows on both sides: subtitles or a player's controls in one
         // bar don't grow the picture.
@@ -726,8 +754,8 @@ void BarFinder::Feed(uint32_t w, uint32_t h, const uint8_t* cols, const uint8_t*
         // frames per second) once bars are in use, so a dark scene never shrinks a picture that has been found (0.31).
         if (count >= (s < inUse ? 2 : inUse == 0 ? 6 : 45)) { inUse = cand; count = 0; }
     };
-    step(cols, h, barY, candY, countY);
-    step(rows, w, barX, candX, countX);
+    step(cols, h, down, barY, candY, countY);
+    step(rows, w, across, barX, candX, countX);
 }
 
 void BarFinder::Rect(uint32_t w, uint32_t h, double out[4]) const {
@@ -749,7 +777,8 @@ bool WantProbe() {
         gProbeShift++;
         return true;
     }
-    if (!FindsBars(CurrentSettings())) return false;
+    const Settings s = CurrentSettings();
+    if (!FindsBars(s) && !Following(s)) return false;
     return (gState.presents.load() & 3u) == 0;
 }
 
@@ -762,9 +791,19 @@ uint32_t ProbeAt(uint32_t i, uint32_t n) {
 void FeedProbe(uint32_t width, uint32_t height, const uint8_t* cols, const uint8_t* rows) {
     std::lock_guard<std::mutex> lock(gBarsMutex);
     const uint32_t bx = gBars.barX, by = gBars.barY;
-    gBars.Feed(width, height, cols, rows);
     const Settings s = CurrentSettings();
-    if (gLooking) s.verticalGame ? gFind.finder.Add(rows, width) : gFind.finder.Add(cols, height);
+    gBars.Feed(width, height, cols, rows, s.verticalGame ? s.sourceWidth : s.sourceLines, s.verticalGame ? s.sourceLines : s.sourceWidth);
+    if (gLooking) {
+        (s.verticalGame ? gFind.width : gFind.lines).Add(cols, height);
+        (s.verticalGame ? gFind.lines : gFind.width).Add(rows, width);
+    }
+    if (Following(s)) {
+        const int before = gTracker.Grid().lines;
+        s.verticalGame ? gTracker.Look(rows, width) : gTracker.Look(cols, height);
+        // One the search found shows here at the next look.
+        static int logged = 0, last = 0;
+        if (const LineGrid g = gTracker.Grid(); g.lines && (g.lines != last || g.lines != before) && logged++ < 50) Log("Resolution: Auto, %d lines of %.2f rows from row %.0f.", last = g.lines, g.pitch, g.offset);
+    }
     if (FindsBars(s) && (gBars.barX != bx || gBars.barY != by))
         Log("Picture area: %ux%u inside %ux%u (Auto shape).", width - 2 * gBars.barX, height - 2 * gBars.barY, width, height);
 }
@@ -781,7 +820,13 @@ void NoProbe(const char* api) {
 
 
 PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits) {
-    PassParams p = MakeParamsFor(CurrentSettings(), width, height, encodeSrgb, decodeSrgb, outBits, kExperimentalBuild ? gState.field.load() : 0);
+    const Settings s = CurrentSettings();
+    LineGrid grid;
+    if (Following(s)) {
+        std::lock_guard<std::mutex> lock(gBarsMutex);
+        if (gTracker.Height() == (s.verticalGame ? width : height)) grid = gTracker.Grid();
+    }
+    PassParams p = MakeParamsFor(s, width, height, encodeSrgb, decodeSrgb, outBits, kExperimentalBuild ? gState.field.load() : 0, grid.lines ? &grid : nullptr);
     // 480i: the composite signal's timing moves on once per pair of fields, or each line would always get the same phase.
     if (p.signal.transpose >> 1) p.signal.frame = (int32_t)gState.fieldPairs;
     if (const int64_t until = gState.numberUntil; until && Milliseconds() < until) {
@@ -801,8 +846,10 @@ int FieldClock::Next(double sinceLast) {
     return running ? 1 + (int)((fields + fields / 3601) & 1) : 0;
 }
 
-PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits,
-                         int field) {
+PassParams MakeParamsFor(const Settings& set, uint32_t width, uint32_t height, bool encodeSrgb, bool decodeSrgb, int outBits,
+                         int field, const LineGrid* grid) {
+    Settings st = set;
+    if (grid) st.sourceLines = grid->lines;
     PassParams pp{};
     // Vertical game (TATE): everything below is worked out on the transposed frame (x <-> y), where the lines run
     // across as usual; both shaders transpose their positions back, so on screen the lines run up and down.
@@ -825,6 +872,7 @@ PassParams MakeParamsFor(const Settings& st, uint32_t width, uint32_t height, bo
         if (W / H > shape + 1e-3) { iw = H * shape / W; ix = (1.0 - iw) * 0.5; }      // side bars
         else if (W / H < shape - 1e-3) { ih = W / shape / H; iy = (1.0 - ih) * 0.5; } // bars above and below
     }
+    if (grid) { iy = std::max(0.0, grid->offset) / H; ih = grid->lines * grid->pitch / H; }   // exactly on the game's own lines
     const double picW = iw * W, picH = ih * H;
 
     // Original grid.
