@@ -82,8 +82,8 @@ drive - close >/dev/null; soon "drive - visible | grep -q hidden"
 game
 sleep 3                                         # Wine is busy for a second when another window comes to the front
 drive - ctrl 122 300; sleep 1                   # Ctrl+F11: the next mask
-drive - ctrl $MORE 300; sleep 0.5               # a slow frame shows a few frames later
-check "Ctrl+= shows one line more in the game" "[ \"\$(number 6-more)\" = 218 ]"
+drive - ctrl $MORE 300                           # a busy machine shows it a little later
+check "Ctrl+= shows one line more in the game" "soon '[ \"\$(number 6-more)\" = 218 ]'"
 check "and saves it for this game" "soon '[ \"\$(lines)\" = 218 ]'"
 drive - ctrl $FEWER 300; drive - ctrl $FEWER 300
 check "with the mask just picked with Ctrl+F11" "[ \"\$(lines mask_type)\" = 2 ]"
