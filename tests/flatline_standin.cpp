@@ -54,7 +54,7 @@ LRESULT CALLBACK WindowProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
 }
 
 // For flatline_test.ps1: the brightness of the white bar at the top left of the picture just shown, where its White() looks
-// on the screen. Without a graphics card and with the processor busy, Windows may show a picture that isn't finished.
+// on the screen.
 void White(ID3D11Device* d, ID3D11DeviceContext* ctx, IDXGISwapChain* swap) {
     ID3D11Texture2D *back = nullptr, *copy = nullptr;
     if (FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) return;
@@ -79,6 +79,18 @@ void White(ID3D11Device* d, ID3D11DeviceContext* ctx, IDXGISwapChain* swap) {
         copy->Release();
     }
     back->Release();
+}
+
+// Waits until the device has done all it was told. Windows' software renderer, all the test machines have, mixes up the
+// steps of a Direct3D 11 device when the game uses Direct3D 12 (Direct3D 9 runs on it there too): filter passes ran on the
+// picture before, not on the new one. One step at a time, it doesn't.
+void Finish(ID3D11Device* d, ID3D11DeviceContext* ctx) {
+    const D3D11_QUERY_DESC qd{D3D11_QUERY_EVENT, 0};
+    ID3D11Query* done = nullptr;
+    if (FAILED(d->CreateQuery(&qd, &done))) return;
+    ctx->End(done);
+    while (ctx->GetData(done, nullptr, 0, 0) == S_FALSE) Sleep(1);
+    done->Release();
 }
 
 DWORD WINAPI Screen(void*) {
@@ -135,7 +147,9 @@ DWORD WINAPI Screen(void*) {
                 ctx->UpdateSubresource(back, 0, nullptr, g_picture.data(), g_width * 4, 0);
             back->Release();
         }
+        Finish(d, ctx);
         swap->Present(1, 0);
+        Finish(d, ctx);
         if (shown > 5 && shown % 5 == 0) White(d, ctx, swap);
         Sleep(10);
     }
