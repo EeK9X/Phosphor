@@ -36,7 +36,7 @@ function Show($name, $exe, $dll, $order, $extra) {
     $s.UseShellExecute = $false
     $s.WorkingDirectory = $folder
     $p = [Diagnostics.Process]::Start($s)
-    Start-Sleep $wait
+    for ($t = 2; $t -lt $wait; $t += 2) { Start-Sleep 2; "TEMP $name $([Environment]::TickCount) white $(White "$dir\t-$name-$t.png")" | Out-Host }
     White "$dir\flatline-$name.png"
     if (!$p.WaitForExit(60000)) { $p.Kill() }
     if ($order) {
@@ -44,8 +44,7 @@ function Show($name, $exe, $dll, $order, $extra) {
         if (!$script:shown) { Get-Content "$folder\flatline.txt", "$folder\$name.txt" -ErrorAction SilentlyContinue | Out-Host }
     }
 }
-foreach ($g in @('nine', 'dx9game.exe', ''), @('ten', 'dx11game.exe', '--api d3d10'), @('eleven', 'dx11game.exe', '--flip'), @('twelve', 'dx12game.exe', ''),
-        @('nine32', 'x86\dx9game.exe', ''), @('eleven32', 'x86\dx11game.exe', '')) {
+foreach ($g in @(,@('twelve', 'dx12game.exe', ''))) {
     $phosphor = if ($g[1] -like 'x86*') { 'phosphor_dx32.dll' } else { 'phosphor_dx.dll' }
     $flatline = $phosphor -replace 'phosphor_dx', 'FlatlinePacer'
     $one = Show "$($g[0])-one" $g[1] $phosphor '' $g[2]

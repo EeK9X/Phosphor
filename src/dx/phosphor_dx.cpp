@@ -1005,6 +1005,7 @@ void OnPresent(IDXGISwapChain* swap, UINT flags, void* from) {
     if (!c || c->api == Api::None || (gl && !c->flatline)) return;
     const bool filtered = FilterPicture(swap, c);
     if (!c->flatline) NoteForFlatline(filtered, from);
+    else Log("TEMP Flatline's window: drawn %d flag %d enabled %d failed %d at %llu", filtered, FlatlineHasFilter(), rt::Enabled(), c->failed, (unsigned long long)GetTickCount64());
 }
 
 void OnSetColorSpace(IDXGISwapChain* swap, DXGI_COLOR_SPACE_TYPE space) {

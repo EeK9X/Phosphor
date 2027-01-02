@@ -7,6 +7,7 @@
 #include <d3dcompiler.h>
 
 #include <atomic>
+#include <string>
 #include <cstring>
 #include <cwchar>
 #include <mutex>
@@ -104,6 +105,19 @@ void NoteForFlatline(bool filtered, void* from) {
     // Another tool's hook may be in between.
     void* calls[16];
     for (int i = filtered ? RtlCaptureStackBackTrace(0, 16, calls, nullptr) : 0; i-- > 0 && filtered;) filtered = !In(flatline, calls[i]);
+    static std::atomic<int> n{0};
+    if (n++ < 400) {
+        const int k = RtlCaptureStackBackTrace(0, 16, calls, nullptr);
+        std::string t;
+        for (int i = 0; i < k; ++i) {
+            HMODULE m = nullptr; char name[MAX_PATH] = "?";
+            GetModuleHandleExA(6, (const char*)calls[i], &m);
+            if (m) GetModuleFileNameA(m, name, MAX_PATH);
+            const char* b = std::strrchr(name, '\\');
+            t += " "; t += b ? b + 1 : name;
+        }
+        Log("TEMP note %d at %llu:%s", filtered, (unsigned long long)GetTickCount64(), t.c_str());
+    }
     gFlatlineFiltered.store(filtered, std::memory_order_relaxed);
 }
 
