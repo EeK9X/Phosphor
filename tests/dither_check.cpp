@@ -4,6 +4,9 @@
 //   dither_check.exe grab FILE                     saves the screen's first 1280x720 pixels
 //   dither_check.exe compare OFF ON FRAME LINES    PASS or FAIL per part of the picture: the same limits as dither_test.sh
 //   dither_check.exe differs A B                  PASS if the two pictures aren't the same (Real composite on and off)
+//   dither_check.exe mask8 FILE                   PASS if the plain part shows the 8 px grille: red, yellow, cyan and blue stripes of 2 px
+//   dither_check.exe hdr HDR [PLAIN]               PASS if HDR output shows the colors of PLAIN, the same filtered picture in SDR,
+//                                                  or without it, with the filter off, those the game draws in frame 5
 #include <windows.h>
 
 #include <algorithm>
@@ -15,6 +18,7 @@
 #include <vector>
 
 #include "../src/layer/status.h"
+#include "dither_picture.h"
 
 namespace {
 
@@ -123,6 +127,24 @@ int Differs(const char* a, const char* b) {
     return g_fail;
 }
 
+// The plain picture as HDR output shows it on the tests' stand-in for an HDR screen: linear light with white at 203 nits
+// (1.0 = 80), cut off at 1.0 on the way to an SDR screen, which gets it as it is or, from a real scRGB swapchain, encoded.
+int Hdr(const char* hdrFile, const char* plainFile) {
+    const Picture hdr = Read(hdrFile), plain = plainFile ? Read(plainFile) : DitherPixels(W, H, 240, 5, true);
+    double asIs = 0, encoded = 0;
+    for (size_t i = 0; i < plain.size(); ++i)
+        for (int s = 0; s < 24; s += 8) {
+            const double light = std::min(1.0, std::pow((plain[i] >> s & 255) / 255.0, 2.2) * 203 / 80);
+            const double srgb = light <= 0.0031308 ? light * 12.92 : 1.055 * std::pow(light, 1 / 2.4) - 0.055;
+            const double got = hdr[i] >> s & 255;
+            asIs += std::abs(light * 255 - got), encoded += std::abs(srgb * 255 - got);
+        }
+    asIs /= plain.size() * 3.0, encoded /= plain.size() * 3.0;
+    std::printf("average difference %.2f of 255 (%s)\n", std::min(asIs, encoded), asIs < encoded ? "stand-in" : "scRGB swapchain");
+    Check("HDR output shows the game's colors", Part(plain, 0, 0, W, 40).mean > 0.05 && std::min(asIs, encoded) < 1);
+    return g_fail;
+}
+
 int Wait(DWORD pid, uint32_t api, int seconds) {
     wchar_t name[64];
     std::swprintf(name, 64, L"Local\\PhosphorStatus-%lu", (unsigned long)pid);
@@ -139,6 +161,30 @@ int Wait(DWORD pid, uint32_t api, int seconds) {
         std::printf("status: enabled %u output %u api %u frames %llu gpuMs %.1f\n", s->enabled, s->output, s->api,
                     (unsigned long long)s->frames, s->gpuMs);
     Check("the game is filtered", s && from && s->frames >= from + 10 && s->api == api);
+    return g_fail;
+}
+
+int Mask8(const char* file) {
+    const Picture px = Read(file);
+    double at[3][8] = {};   // red, green and blue by place in the group of 8 pixels
+    for (int y = 450; y < 700; ++y)
+        for (int x = 80; x < 1200; ++x)
+            for (int c = 0; c < 3; ++c) at[c][x % 8] += (px[(size_t)y * W + x] >> (16 - 8 * c) & 255) / (250.0 * 140);
+    static const int lit[3][4] = {{1, 1, 0, 0}, {0, 1, 1, 0}, {0, 0, 1, 1}};   // the stripes that let each color through
+    static const char* const names[3] = {"red", "green", "blue"};
+    for (int c = 0; c < 3; ++c) {
+        std::printf("%s:", names[c]);
+        for (double v : at[c]) std::printf(" %.0f", v);
+        std::printf("\n");
+        double on = 255, off = 0;
+        bool even = true;
+        for (int i = 0; i < 8; ++i) {
+            if (lit[c][i / 2]) on = std::min(on, at[c][i]);
+            else off = std::max(off, at[c][i]);
+            even = even && std::fabs(at[c][i] - at[c][i ^ 1]) < 3;
+        }
+        Check((std::string("8 px mask, ") + names[c]).c_str(), even && on > off * 1.5 + 10);
+    }
     return g_fail;
 }
 
@@ -162,6 +208,8 @@ int main(int argc, char** argv) {
     if (what == "grab" && argc == 3) return Grab(argv[2]);
     if (what == "compare" && argc == 6) return Compare(argv[2], argv[3], std::atoi(argv[4]), std::atoi(argv[5]));
     if (what == "differs" && argc == 4) return Differs(argv[2], argv[3]);
+    if (what == "mask8" && argc == 3) return Mask8(argv[2]);
+    if (what == "hdr" && argc >= 3) return Hdr(argv[2], argc > 3 ? argv[3] : nullptr);
     std::printf("FAIL dither_check: unknown arguments\n");
     return 1;
 }

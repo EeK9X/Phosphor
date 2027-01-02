@@ -35,7 +35,7 @@ fail=0
 shot() {  # $1 name, $2.. game arguments; screenshot after 8 s, then stop the game
     (cd "$OUT" && DISPLAY=:96 PHOSPHOR_CONFIG="$WINCONFIG" timeout 60 wine dx12game.exe --frames 100000 --hold-at 5 \
         --status-out "$1.txt" "${@:2}" >/dev/null 2>&1 &)
-    sleep 8
+    sleep "${WAIT:-8}"
     import -display :96 -window root "$OUT/$1.png" 2>/dev/null
     pkill -f dx12game.exe; sleep 1
 }
@@ -50,8 +50,16 @@ check() {  # $1 description, $2 condition (shell)
     if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
 }
 
+keeps() {  # $1 report: the overlay was called for every picture (at least once), and the filter drew to the end
+    grep -q 'output 1 api' "$1" && grep -q 'present failures 0' "$1" &&
+        [ "$(sed -n 's/^old overlay calls \([0-9]*\).*/\1/p' "$1")" -ge "$(sed -n 's/^frames \([0-9]*\).*/\1/p' "$1")" ]
+}
+
 shot plain
 shot filtered --load phosphor_dx.dll --load-at 2
+for m in hold again; do shot $m --old-overlay $m --load phosphor_dx.dll --load-at 2; done
+WAIT=14 shot closes --old-overlay closes --load phosphor_dx.dll --load-at 2
+run beside --seconds 12 --old-overlay again --load phosphor_dx.dll --load-at 10
 run late --frames 240 --load phosphor_dx.dll --load-at 60
 run resize --frames 300 --load phosphor_dx.dll --load-at 20 --resize-at 150
 run bgra --frames 240 --format bgra --load phosphor_dx.dll --load-at 10
@@ -68,6 +76,11 @@ run askhdr --frames 240 --load phosphor_dx.dll --load-early --ask-hdr-at 60   # 
 spread() { convert "$OUT/$1.png" -crop 1x48+1200+120 +repage -colorspace gray -format "%[fx:maxima-minima]" info:; }
 check "plain picture has flat bars" "awk 'BEGIN{exit !($(spread plain) < 0.05)}'"
 check "filtered picture has scanlines" "awk 'BEGIN{exit !($(spread filtered) > 0.15)}'"
+# Until 0.54.2 the filter was gone after one picture in such a game (old_overlay.h), and the shortcuts did nothing.
+for m in hold again closes; do
+    check "the filter stays next to an overlay that keeps writing over Present ($m)" "awk 'BEGIN{exit !($(spread $m) > 0.15)}'"
+done
+check "and the overlay keeps working" "keeps '$OUT/beside.txt'"
 check "status block reports Direct3D 12, filtered" "grep -q 'output 1 api 2' '$OUT/late.txt'"
 check "ResizeBuffers works with the filter loaded" "grep -q 'resize at frame 150: hr=0x00000000' '$OUT/resize.txt' && grep -q 'present failures 0' '$OUT/resize.txt'"
 check "swap chains made after loading are filtered (exact queue)" "grep -q 'output 1 api 2' '$OUT/early.txt'"

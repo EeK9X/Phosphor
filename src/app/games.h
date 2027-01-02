@@ -92,6 +92,6 @@ void WriteAppValue(const wchar_t* section, const wchar_t* key, const std::wstrin
 // Start with Windows: HKCU\...\Run\Phosphor = "<Phosphor.exe>" --startup
 bool StartsWithWindows();
 void SetStartWithWindows(bool on);
-void EnsureSettingsFile();
+bool EnsureSettingsFile();   // true when it was missing (the first start)
 
 }  // namespace phosphor

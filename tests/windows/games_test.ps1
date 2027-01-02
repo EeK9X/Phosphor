@@ -37,7 +37,14 @@ $games = @(
     @('eleven32', 'x86\dx11game.exe', '--seconds 14', 3), @('eleven64', 'dx11game.exe', '--seconds 14 --flip', 3),
     @('ten', 'dx11game.exe', '--seconds 14 --api d3d10', 4), @('twelve', 'dx12game.exe', '--seconds 14', 2),
     @('engine', 'dx12game.exe', '--seconds 14 --engine --format bgra', 2), @('beam', 'dx12game.exe', '--seconds 14 --beam --format bgra', 2),
-    @('mixed', 'dx12game.exe', '--seconds 14 --mixed', 2))
+    @('mixed', 'dx12game.exe', '--seconds 14 --mixed', 2),
+    # next to an overlay that keeps writing over the function that shows the picture (old_overlay.h)
+    @('over9', 'dx9game.exe', '--seconds 14 --old-overlay hold', 6), @('over932', 'x86\dx9game.exe', '--seconds 14 --old-overlay again', 6),
+    @('over10', 'dx11game.exe', '--seconds 14 --api d3d10 --old-overlay hold', 4),
+    @('over11', 'dx11game.exe', '--seconds 14 --flip --old-overlay hold', 3), @('over11again', 'dx11game.exe', '--seconds 14 --flip --old-overlay again', 3),
+    @('over1132', 'x86\dx11game.exe', '--seconds 14 --old-overlay again', 3),
+    @('over12', 'dx12game.exe', '--seconds 14 --old-overlay hold', 2), @('over12again', 'dx12game.exe', '--seconds 14 --old-overlay again', 2),
+    @('over11closes', 'dx11game.exe', '--seconds 24 --flip --old-overlay closes', 3))
 $list = ''
 foreach ($g in $games + , @('first', 'dx9game.exe', '')) {
     New-Item -ItemType Directory "$root\$($g[0])" | Out-Null
@@ -65,13 +72,18 @@ $phosphor = Run "$app\Phosphor.exe" ''
 Start-Sleep 5
 foreach ($g in $games) {
     $p = Run "$root\$($g[0])\$($g[0]).exe" "--status-out out.txt $($g[2])"
-    Start-Sleep 9
+    Start-Sleep $(if ($g[0] -like '*closes') { 19 } else { 9 })
     $white = DarkestWhite "$dir\game-$($g[0]).png"
     if (!$p.WaitForExit(60000)) { $p.Kill() }
     $r = Report $g[0]
     $r
     Check "game filtered: $($g[0])" ($r -match "output 1 api $($g[3])")
     if ($g[3] -eq 2) { Check "the game's own pictures keep going: $($g[0])" ($r -match 'present failures 0\b') }
+    if ($g[0] -like 'over*') {
+        $seen = if ($r -match 'status: .* frames (\d+)') { [int]$Matches[1] } else { 0 }
+        $calls = if ($r -match 'old overlay calls (\d+)') { [int]$Matches[1] } else { 0 }
+        Check "the filter and the overlay both keep going: $($g[0]) ($seen filtered, $calls overlay)" ($seen -gt 20 -and ($calls -ge $seen -or $g[0] -like '*closes'))
+    }
     if ($g[0] -ne 'full') {   # a screenshot can't see exclusive full screen
         Check "the picture on screen is filtered: $($g[0]) (white is $white)" ($white -gt 20 -and $white -lt 245)
     }

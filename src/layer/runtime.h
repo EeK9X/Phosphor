@@ -17,7 +17,8 @@ namespace phosphor::rt {
 //   2. CRT pass (crt.frag): the signal texture -> the back buffer.
 // The signal texture has a fixed size, so changing the line count never reallocates anything; the picture uses
 // its first srcW x srcH texels.
-constexpr uint32_t kSignalTexW = 1280, kSignalTexH = 768;
+constexpr uint32_t kSignalTexW = 1728, kSignalTexH = 768;   // 0.55: 480 lines across a 32:9 screen (1707); was 1280
+constexpr uint32_t kCompositeMaxW = 1280;   // Real composite: the signal shader's reach is too short for more
 
 // Pass 1 parameters, in the order signal.frag declares them.
 struct SignalParams {

@@ -55,6 +55,7 @@ public:
     // look: the value belongs to the CRT model, so changing it makes the model Custom.
     // save false: while a slider moves. The game sees it at once, the file is written on release.
     void Change(const Settings& s, bool look, bool save = true);
+    void FitDefaults();   // the first start: the look new games get, sized for this screen
     void PickModel(int model);
     Settings Sample(int model) const;                  // what picking a model would give, for its sample picture
     void ResetPage(int page);
@@ -70,6 +71,8 @@ public:
     bool TakeOpenSettings() { return std::exchange(openSettings_, false); }
 
     // ---- presets
+    std::vector<int> screens;                          // every screen's height: which preset is in use
+    int screenHeight = kMaskScreenHeight;              // 0.55: models and library presets size their mask for it
     void ReadPresets();
     const std::vector<PresetEntry>& Presets() const { return presets_; }
     std::vector<PresetGroup> Groups() const;
@@ -93,6 +96,7 @@ public:
     bool SaveFailed() const { return saveFailed_; }   // the data folder can't be written
 
 private:
+    Settings Factory() const;                          // FactorySettings with the mask sized for this screen
     void Save();
     void Send(const std::string& exe, const Settings& s);
     void Pick(const Settings& before);                 // after a model, preset or page reset: Undo and save

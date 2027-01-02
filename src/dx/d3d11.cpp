@@ -484,6 +484,7 @@ private:
         ID3D11Texture2D* standIn = nullptr;
         hdr::Output hdrOut;
         const bool toHdr = hdr::Target(swap, 0, __uuidof(ID3D11Texture2D), (void**)&real, (void**)&standIn, &hdrOut);
+        if (toHdr) std::swap(back, standIn);   // the same in a game; phosphor_screen.exe has no GetBuffer hook
         SafeRelease(standIn);
         struct RealRef {
             ID3D11Texture2D*& r;

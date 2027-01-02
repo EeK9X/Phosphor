@@ -8,14 +8,13 @@ Start a game and switch on **Use Phosphor**. DirectX and OpenGL games get the fi
 
 - **Add a game** lists a game that isn't running.
 - **CRT settings**, or a double-click on a game, opens its look.
-- **Not a game** hides a program for good. Options has the list, in case you change your mind.
+- **Not a game** hides a program. The button turns into **Undo** right after. Later, **Hidden programs** above the list brings it back.
 - **Check for updates** turns blue and says "Update to" when there is a new version. It shows what's new and asks before it downloads anything. Your settings are kept.
 - **Browse presets** opens your presets with a picture of each. **Use** puts one on the game selected in the list. The button turns blue when the library has new ones, and asks before it adds them.
 
 ### If the filter doesn't start
 
 - **DirectX 8 and older, DirectDraw, Glide:** these need a wrapper in the game's folder. README.txt in Phosphor's folder says which files to copy.
-- **32-bit Vulkan games** can't be filtered. Try the game's DirectX or OpenGL mode.
 - **Games in their own HDR** stay unfiltered. Turn the game's HDR off, or see [HDR](#hdr).
 - **Games run as administrator** can't be filtered.
 - **Games with anti-cheat** are always left alone. Don't use Phosphor in online games, because anti-cheat can treat a filter as cheating.
@@ -43,6 +42,17 @@ A CRT look makes the picture darker. On an HDR screen, HDR makes up for it. It w
 
 Phosphor turns Windows HDR on when the game or player starts and off again when it closes. If you had HDR on already, it stays on. With "Automatically manage color for apps" on in Windows 11, the screen may flicker once more after HDR goes off: Phosphor refreshes that setting so colors stay right. If the Games tab doesn't say "HDR on", press Alt+Enter twice in the game. It stays off when Flatline, RenoDX, Luma or Special K already make the game HDR.
 
+In the Experimental build, HDR also works in Vulkan games. Restart the game if the picture doesn't follow when you switch it on or off.
+
+DirectX 9, DirectX 10 and OpenGL can't show HDR from inside a game. For those games the Experimental build has **On, screen copy**: Phosphor copies the screen, filters the copy and shows it in HDR over the game. It has limits:
+
+- The game must run borderless, in a window that fills the screen. Exclusive full screen doesn't work.
+- It adds lag, because each picture reaches you after Windows has put it together and Phosphor has filtered it.
+- G-SYNC and FreeSync may stop working while it's on.
+- Games with anti-cheat are left alone, as always.
+
+If the game was already running with the filter on, restart it once.
+
 The Experimental build also filters DirectX 11 and 12 games in their own HDR. If the Games tab asks whether the game is in HDR, answer with **On, HDR game** or **On, SDR game**. Then set **HDR white** on the Color page to the game's own paper white or UI brightness.
 
 ### 480i
@@ -51,7 +61,7 @@ In the Experimental build, 480i draws every other line in each frame, as an olde
 
 ### Mask
 
-The mask is the pattern of colored stripes or dots on the glass. Grille is the Trinitron look, Slot suits arcade monitors and many TVs, Dot most home TVs. On a 4K screen, 2 or 3 px look like a studio monitor, 4 px like a TV. **Soft stripes** keeps the grille visible in bright areas.
+The mask is the pattern of colored stripes or dots on the glass. Grille is the Trinitron look, Slot suits arcade monitors and many TVs, Dot most home TVs. CRT models and downloaded presets pick the **Mask size** for your screen's height when you choose them. If you set it yourself, 2 or 3 px look like a studio monitor on a 4K screen and 4 px like a TV. A 1440p screen, ultrawides included, needs about two thirds of that. Your own presets keep the size you saved. **Soft stripes** keeps the grille visible in bright areas.
 
 ### Signal
 
@@ -86,8 +96,6 @@ This tab shows up when you turn on **Videos tab** in Options.
 ## Options
 
 **Close to tray** keeps Phosphor running when you close its window, so the filter stays on. Off, closing the window quits Phosphor.
-
-**Not a game** is the list of programs you hid from the Games tab.
 
 ### In-game shortcuts
 

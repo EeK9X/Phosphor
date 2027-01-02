@@ -593,24 +593,22 @@ void OnSwap(HDC dc) {
 
 using SwapBuffersFn = BOOL(WINAPI*)(HDC);
 using SwapLayerBuffersFn = BOOL(WINAPI*)(HDC, UINT);
-SwapBuffersFn oSwapBuffers = nullptr;
-SwapLayerBuffersFn oSwapLayerBuffers = nullptr;
 
-BOOL WINAPI HookSwapBuffers(HDC dc) {
-    if (tDepth == 0) OnSwap(dc);
-    ++tDepth;
-    BOOL ok = oSwapBuffers(dc);
-    --tDepth;
-    return ok;
-}
+struct SwapBuffersHook : Shared<SwapBuffersFn, SwapBuffersHook> {
+    template <bool kFront>
+    static BOOL WINAPI Detour(HDC dc) {
+        if (tDepth == 0) OnSwap(dc);
+        return GoOn<SwapBuffersHook, kFront>(dc);
+    }
+};
 
-BOOL WINAPI HookSwapLayerBuffers(HDC dc, UINT planes) {
-    if (tDepth == 0 && (planes & WGL_SWAP_MAIN_PLANE)) OnSwap(dc);
-    ++tDepth;
-    BOOL ok = oSwapLayerBuffers(dc, planes);
-    --tDepth;
-    return ok;
-}
+struct SwapLayerBuffersHook : Shared<SwapLayerBuffersFn, SwapLayerBuffersHook> {
+    template <bool kFront>
+    static BOOL WINAPI Detour(HDC dc, UINT planes) {
+        if (tDepth == 0 && (planes & WGL_SWAP_MAIN_PLANE)) OnSwap(dc);
+        return GoOn<SwapLayerBuffersHook, kFront>(dc, planes);
+    }
+};
 
 }  // namespace
 
@@ -642,8 +640,8 @@ bool InstallGlHooks() {
         Log("OpenGL: opengl32.dll is missing functions; the filter stays off.");
         return false;
     }
-    if (!Hook(swap, (void*)&HookSwapBuffers, (void**)&oSwapBuffers, "wglSwapBuffers")) return false;
-    if (layer) Hook(layer, (void*)&HookSwapLayerBuffers, (void**)&oSwapLayerBuffers, "wglSwapLayerBuffers");
+    if (!HookFor<SwapBuffersHook>(swap, "wglSwapBuffers", 0)) return false;
+    if (layer) HookFor<SwapLayerBuffersHook>(layer, "wglSwapLayerBuffers", 0);
     return true;
 }
 

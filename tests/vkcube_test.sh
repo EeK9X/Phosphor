@@ -57,3 +57,20 @@ if [ "$(grep -c 'Validation' "$OUT/auto_shape.log")" -ne 0 ]; then
     echo "FAIL Vulkan: the Auto picture shape's probes cause validation messages"; grep -m5 'Validation' "$OUT/auto_shape.log"; exit 1
 fi
 echo "PASS Vulkan: Auto picture shape probes without validation messages"
+
+# HDR output in Vulkan (0.55, Experimental), with a stand-in for an HDR screen: its swapchain, the game's stand-in images and
+# the passes with the filter on and off, checked by the validation layer.
+[ -f "$LAYER_DIR/exp/libphosphor_layer.so" ] || { echo "FAIL Vulkan HDR: build it first (./build.sh linux && ./build.sh experimental)"; exit 1; }
+sed -i "s|libphosphor_layer|exp/libphosphor_layer|" "$OUT/explicit/phosphor_layer.json"
+fail=0
+for on in 1 0; do
+    printf '[default]\nenabled_at_start = %s\nsource_lines = 120\nmask_type = 1\nhdr_output = 1\n' $on > "$OUT/hdr.ini"
+    : > "$OUT/phosphor.log"
+    run hdr_$on "PHOSPHOR_CONFIG=$OUT/hdr.ini PHOSPHOR_TEST_HDR_DISPLAY=1"
+    if ! grep -q 'HDR output on' "$OUT/phosphor.log"; then echo "FAIL Vulkan HDR, filter $on: didn't turn on"; fail=1; fi
+    if [ "$(grep -c 'Validation' "$OUT/hdr_$on.log")" -ne 0 ]; then
+        echo "FAIL Vulkan HDR, filter $on: validation messages"; grep -m5 'Validation' "$OUT/hdr_$on.log"; fail=1
+    fi
+done
+[ $fail = 0 ] && echo "PASS Vulkan HDR: no validation messages, filter on and off"
+exit $fail

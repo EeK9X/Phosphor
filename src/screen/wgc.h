@@ -22,6 +22,7 @@ struct EventToken {
 };
 struct IFrameArrivedHandler;
 constexpr int32_t kPixelFormatB8G8R8A8 = 87;   // DirectXPixelFormat::B8G8R8A8UIntNormalized
+constexpr int32_t kPixelFormatFp16 = 10;       // R16G16B16A16Float: scRGB, 1.0 = 80 nits
 
 // {A37624AB-8D5F-4650-9D3E-9EAE3D9BC670}
 constexpr GUID IID_IDirect3DDevice = {0xa37624ab, 0x8d5f, 0x4650, {0x9d, 0x3e, 0x9e, 0xae, 0x3d, 0x9b, 0xc6, 0x70}};

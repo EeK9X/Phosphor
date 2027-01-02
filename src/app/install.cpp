@@ -29,7 +29,8 @@ namespace {
 
 const wchar_t* kAppsKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Phosphor";
 // Everything the zip holds. Uninstall deletes these and nothing else from Phosphor's folder.
-const wchar_t* kAppFiles[] = {L"phosphor_layer.dll", L"phosphor_layer.json", L"phosphor_dx.dll", L"phosphor_dx32.dll",
+const wchar_t* kAppFiles[] = {L"phosphor_layer.dll", L"phosphor_layer.json", L"phosphor_layer32.dll", L"phosphor_layer32.json",
+                              L"phosphor_dx.dll", L"phosphor_dx32.dll",
                               L"phosphor_load32.exe", L"phosphor_screen.exe", L"README.txt", L"LICENSE.txt", L"THIRD-PARTY-NOTICES.txt"};
 // Everything Phosphor writes to its data folder.
 const wchar_t* kDataFiles[] = {L"phosphor.ini",           L"phosphor.ini.tmp",     L"games.txt",
