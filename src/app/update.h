@@ -11,8 +11,6 @@
 #include <string>
 #include <vector>
 
-#include "../common/preset.h"
-
 namespace phosphor {
 
 struct UpdateResult {
@@ -45,8 +43,7 @@ bool AutoNoticeWanted(const UpdateResult& r);
 unsigned AutoCheckDelayMs();
 // Starts the check on a low-priority worker thread when one is due (same message and result as StartUpdateCheck, with
 // shorter timeouts); returns false, doing nothing, when it is off, not due yet, or PHOSPHOR_TEST_NO_AUTO_CHECK is set.
-// 0.52: once it got an answer, it also looks for new presets (QuietLibraryCheckWanted) and posts `libraryMsg`.
-bool StartAutoUpdateCheck(HWND hwnd, UINT msg, UINT libraryMsg);
+bool StartAutoUpdateCheck(HWND hwnd, UINT msg);
 
 // Downloads, verifies and unpacks `newer` (a kNewer result) into Data\update\new, and backs up the settings.
 void StartUpdateDownload(HWND hwnd, UINT msg, const UpdateResult& newer);
@@ -62,7 +59,7 @@ void CleanUpAfterUpdate();
 void ClearUpdateDir();
 
 // Earlier builds kept a GitHub access token in update.ini (Token=, TokenEnc=) for the then-private repository. Each
-// update or preset check removes a leftover one and keeps every other line.
+// update check removes a leftover one and keeps every other line.
 void ForgetOldToken();
 
 // Update channels: Stable (latest.json, the default) or Experimental (latest-experimental.json), kept in update.ini.
@@ -78,43 +75,8 @@ bool ExperimentalChannelEmpty(bool haveExperimental, const std::wstring& experim
 // What a check says when the Experimental channel is empty: it gives Stable.
 const wchar_t* NoExperimentalText();
 
-// ---------------------------------------------------------------- preset library (0.21)
-// "Get new presets": reads presets/library.txt on the builds branch (see src/common/library.h), downloads the
-// presets that are new or changed, checks each against its SHA-256 and reads it with ReadPreset. Nothing is written:
-// the app saves the items the person agrees to with SaveLibraryPresets.
-struct LibraryItem {
-    std::string file;      // "sony-pvm.phosphor" (checked name)
-    std::string bytes;     // exactly as downloaded (its SHA-256 matched)
-    Preset preset;
-    bool update = false;   // replaces a downloaded preset with a changed version
-    bool removed = false;  // the person removed it earlier
-};
-struct LibraryResult {
-    bool ok = false;
-    std::wstring message;              // !ok: one plain sentence
-    long version = 0;                  // index version
-    std::vector<LibraryItem> items;    // new, changed and removed presets this Phosphor can use
-    int needsNewer = 0;                // presets that need a newer Phosphor (not downloaded)
-    bool suggestUpdated = false;       // 0.38: a newer suggestions list was saved (Presets\Downloaded\suggest.txt)
-};
-// Runs on a worker thread and posts `msg` to `hwnd` with a heap LibraryResult* in lParam (the receiver deletes it).
-void StartPresetLibraryCheck(HWND hwnd, UINT msg);
-// 0.52: the same without being asked (the daily check, opening the presets list). It saves nothing but the date and
-// leaves removed presets and the suggestions list alone. When the library didn't change it reads one small file.
-void StartQuietLibraryCheck(HWND hwnd, UINT msg);
-// Only for people who added presets from the library before, and while "Check at startup" is on.
-bool QuietLibraryCheckWanted();
-// Not added yet, and not removed by the person. A check's answer can be older than what they did meanwhile.
-bool LibraryItemWaiting(const LibraryItem& item);
-// Writes the chosen items into Presets\Downloaded (temporary file, then moved into place) and remembers the index
-// version, today's date and which removed presets came back. False when the folder can't be written.
-bool SaveLibraryPresets(const LibraryResult& r, const std::vector<LibraryItem>& chosen);
-// Presets\Downloaded and its library.ini.
+// Presets\\Downloaded (library.h).
 std::wstring LibraryDir();
-// Forget a downloaded preset: deletes the file and remembers it as removed, so a check doesn't add it again.
-bool RemoveLibraryPreset(const std::wstring& path);
-// Date of the last check (as the person's Windows writes long dates), or empty.
-std::wstring LibraryLastChecked();
 
 // -1, 0, 1: numeric comparison of dotted versions ("0.10.0" > "0.9.2").
 int CompareVersions(const std::wstring& a, const std::wstring& b);

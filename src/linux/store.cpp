@@ -72,14 +72,27 @@ bool SetAppValue(const std::string& section, const std::string& key, const std::
     return WriteIni(SettingsPath(), section, {{key, value}});
 }
 
-bool SaveDefaults(const Settings& s) { return WriteIni(SettingsPath(), "default", SettingsValues(s)); }
+Profiles LoadProfiles(const std::string& exe) {
+    if (exe.empty()) return SharedProfiles(LoadSettings(""), LoadSavedShared(false));
+    return ParseProfiles(Read(ProfilePath(exe)), LoadSettings(""));
+}
 
-bool SaveProfile(const std::string& exe, const Settings& s) {
+bool SaveProfiles(const std::string& exe, const Profiles& p) {
+    if (exe.empty()) {
+        if (!WriteIni(SettingsPath(), "default", SettingsValues(p.live))) return false;
+        auto saved = SettingsValues(p.saved[1]);
+        if (!p.Changed()) {
+            if (Read(SettingsPath()).find("[default saved]") == std::string::npos) return true;
+            for (auto& value : saved) value.second.clear();
+        }
+        return WriteIni(SettingsPath(), "default saved", saved);
+    }
+    if (p.Nothing() && p.live.enabledAtStart == LoadSettings("").enabledAtStart) {
+        DeleteProfile(exe);
+        return !HasProfile(exe);
+    }
     mkdir(ProfilesDir().c_str(), 0755);
-    const std::string path = ProfilePath(exe);
-    if (!HasProfile(exe) && !Replace(path, "; Phosphor profile for " + Lower(exe) + ". Missing values come from [default] in phosphor.ini.\n"))
-        return false;
-    return WriteIni(path, "profile", SettingsValues(s));
+    return Replace(ProfilePath(exe), ProfilesText(p, exe, "\n"));
 }
 
 bool HasProfile(const std::string& exe) { return access(ProfilePath(exe).c_str(), F_OK) == 0; }
@@ -91,7 +104,9 @@ std::vector<ListedGame> LoadGames() {
     for (std::string line; std::getline(in, line);) {
         const size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
         if (line.empty() || line[0] == '#' || b == std::string::npos) continue;
-        ListedGame g{linux_game::FileName(line.substr(0, a)), line.substr(a + 1, b - a - 1), line.substr(b + 1) == "windows"};
+        const size_t c = line.find('\t', b + 1);
+        ListedGame g{linux_game::FileName(line.substr(0, a)), line.substr(a + 1, b - a - 1), line.substr(b + 1, c == std::string::npos ? c : c - b - 1) == "windows"};
+        if (c != std::string::npos) std::sscanf(line.c_str() + c + 1, "%lld %lld", &g.added, &g.played);
         const bool known = std::any_of(out.begin(), out.end(), [&](const ListedGame& o) { return Lower(o.exe) == Lower(g.exe); });
         if (!g.exe.empty() && !known) out.push_back(std::move(g));
     }
@@ -99,8 +114,8 @@ std::vector<ListedGame> LoadGames() {
 }
 
 bool SaveGames(const std::vector<ListedGame>& games) {
-    std::string text = "# Games started with Phosphor: file name <tab> name <tab> windows or linux. Edit in the Phosphor window.\n";
-    for (const ListedGame& g : games) text += g.exe + "\t" + g.name + "\t" + (g.windows ? "windows" : "linux") + "\n";
+    std::string text = "# Games started with Phosphor: file name <tab> name <tab> windows or linux <tab> added and last played. Edit in the Phosphor window.\n";
+    for (const ListedGame& g : games) text += g.exe + "\t" + g.name + "\t" + (g.windows ? "windows" : "linux") + "\t" + std::to_string(g.added) + " " + std::to_string(g.played) + "\n";
     return Replace(ListPath(), text);
 }
 

@@ -15,7 +15,7 @@
 
 namespace phosphor::linux_link {
 
-constexpr uint32_t kLinkVersion = 4;
+constexpr uint32_t kLinkVersion = 5;
 
 struct GameBlock {
     StatusBlock status;
@@ -23,6 +23,7 @@ struct GameBlock {
     uint32_t presetPrev, presetNext;   // how often the preset shortcuts were pressed: the window applies the preset
     uint32_t openSettings;             // the same for the shortcut that opens the window (0.54)
     int32_t lineSteps;                 // all steps of the shortcuts for more or fewer lines, added up (0.56)
+    uint32_t nextProfile;              // how often the shortcut for the next profile was pressed (0.58)
     char exe[256];                     // the file name its profile goes by
     char path[1024];
     char steamApp[16];                 // Steam's number for the game, or empty

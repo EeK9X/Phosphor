@@ -452,6 +452,12 @@ Settings LoadVideoSettings() {
     return s;
 }
 
+Settings LoadSavedShared(bool video) {
+    Settings s = video ? LoadVideoSettings() : LoadSettings("");
+    ForSection(ReadText(SettingsPath()), video ? "video saved" : "default saved", [&](const std::string& k, const std::string& v) { Apply(s, k, v); });
+    return s;
+}
+
 Settings LoadSettings(const std::string& exeName) {
     // Video players on the Videos tab share one look, [video], kept apart from the games' [default].
     if (IsVideoPlayer(exeName)) {
@@ -471,9 +477,12 @@ Settings LoadSettings(const std::string& exeName) {
         const size_t at = game.find_last_of('@');
         const bool console = at != std::string::npos && at > 0 && at + 1 < game.size() &&
                              game.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_", at + 1) == std::string::npos;
-        if (!profile.empty()) ForSection(profile, "profile", apply);
-        else if (console) return LoadSettings(game.substr(0, at));
-        else ForSection(text, game, apply);   // Phosphor 0.6 and older kept games in phosphor.ini
+        // 0.58: no [profile] means the default settings; the Filter switch is the game's own either way (profiles.h).
+        bool own = false;
+        ForSection(profile, "profile", [&](const std::string& k, const std::string& v) { own = true; Apply(s, k, v); });
+        if (!own && console) s = LoadSettings(game.substr(0, at));
+        else if (profile.empty()) ForSection(text, game, apply);   // Phosphor 0.6 and older kept games in phosphor.ini
+        ForSection(profile, "game", [&](const std::string& k, const std::string& v) { if (k == "enabled_at_start") Apply(s, k, v); });
     }
     if (s.beamMax < s.beamMin) s.beamMax = s.beamMin;
     return s;
@@ -546,7 +555,8 @@ struct HotkeyKey { const char* key; unsigned Hotkeys::*code; };
 const HotkeyKey kHotkeyKeys[] = {{"toggle", &Hotkeys::toggle}, {"mask", &Hotkeys::mask}, {"reload", &Hotkeys::reload},
                                  {"preset_prev", &Hotkeys::presetPrev}, {"preset_next", &Hotkeys::presetNext},
                                  {"compare", &Hotkeys::compare}, {"settings", &Hotkeys::settings},
-                                 {"more_lines", &Hotkeys::moreLines}, {"fewer_lines", &Hotkeys::fewerLines}};
+                                 {"more_lines", &Hotkeys::moreLines}, {"fewer_lines", &Hotkeys::fewerLines},
+                                 {"overlay", &Hotkeys::overlay}, {"next_profile", &Hotkeys::nextProfile}};
 }  // namespace
 
 std::vector<std::pair<std::string, std::string>> HotkeyValues(const Hotkeys& h) {
@@ -632,6 +642,8 @@ const char* DefaultSettingsText() {
         "preset_next = Ctrl+F8\n"
         "more_lines = Ctrl+=       ; the resolution, line by line; hold to go faster (Phosphor must be open)\n"
         "fewer_lines = Ctrl+-\n"
+        "next_profile = Ctrl+F3    ; the game's next saved profile (Phosphor must be open)\n"
+        "overlay = Ctrl+F12        ; Filter Overlay, a small panel over the game (Phosphor must be open)\n"
         "compare = Ctrl+F6         ; hold to see the game without the filter\n"
         "settings = Ctrl+F5        ; opens Phosphor over the game (Phosphor must be running). none = no shortcut\n";
 }
@@ -645,7 +657,7 @@ const wchar_t* ModelName(int model) {
         case kModelConsumer: return L"Home TV";
         case kModelArcade: return L"Arcade";
         case kModelPc: return L"PC monitor";
-        default: return L"Custom";
+        default: return L"Manual";
     }
 }
 
@@ -657,7 +669,7 @@ const wchar_t* ModelDescription(int model) {
         case kModelConsumer: return L"Ordinary home TV: shadow mask, composite cable, soft lines and glow.";
         case kModelArcade: return L"Arcade cabinet monitor: coarse slot mask, RGB, strong glow and color.";
         case kModelPc: return L"Computer monitor: fine dot mask, faint lines, sharp color, cool white.";
-        default: return L"Your own values.";
+        default: return L"Your own values: change any mask, signal or color setting.";
     }
 }
 

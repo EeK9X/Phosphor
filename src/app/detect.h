@@ -47,11 +47,10 @@ bool InspectProcess(DWORD pid, HWND window, ProcInfo& out);
 // Processes with a visible top-level app window (one per process), except Phosphor itself. Callers rank them (Score).
 std::vector<ProcInfo> ListWindowProcesses();
 
-// True for programs that are never games (game_filter.h): the person's "Not a game" list, the built-in list (Windows
-// apps, browsers, launchers, chat, tools, office apps) and programs in the Windows folder. exePath may be a bare name.
+// True for programs that never come up as the game (game_filter.h): ignored apps, browsers and media apps, and programs
+// in the Windows folder. exePath may be a bare name.
 bool IsIgnoredProcess(const std::wstring& exePath);
-// The person's "Not a game" list, phosphor.ini [app] not_games ("a.exe, b.exe").
-void SetNotGameList(const std::wstring& list);
+void SetIgnoredApps(const IgnoredApps& list);
 
 // OLEDTextFix, an OLED text-fringing fix that redraws a copy of the whole screen over it. Its color shift softens
 // the CRT mask and scanlines when it draws over a windowed game (it pauses for fullscreen ones).

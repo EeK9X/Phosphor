@@ -19,7 +19,7 @@
 namespace phosphor {
 
 constexpr uint32_t kControlMagic = 0x54434850;   // 'PHCT'
-constexpr uint32_t kControlVersion = 18;
+constexpr uint32_t kControlVersion = 19;
 inline std::wstring ControlName() { return L"Local\\PhosphorControl-" + std::to_wstring(kControlVersion); }
 constexpr unsigned kMsgGameEvent = 0x8000 + 0x50;   // WM_APP + 0x50; wParam = game pid, lParam = GameEvent
 // App -> phosphor_screen.exe's window: wParam = the old game to filter through the screen copy, 0 for none (0.43).
@@ -27,7 +27,8 @@ constexpr unsigned kMsgScreenGame = 0x8000 + 0x51;
 
 // kEventPresetPrev / kEventPresetNext (0.37): the in-game preset shortcuts; the app applies the preset.
 // kEventSettings (0.54): the shortcut that opens the app over the game. kEventFound: the answer to findId is in the status block.
-enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventPresetPrev = 5, kEventPresetNext = 6, kEventSettings = 7, kEventFound = 8, kEventLines = 9 };
+enum GameEvent : int { kEventStarted = 1, kEventTick = 2, kEventHotkey = 3, kEventPresetPrev = 5, kEventPresetNext = 6, kEventSettings = 7, kEventFound = 8, kEventLines = 9, kEventOverlay = 10, kEventNextProfile = 11 };
+// kEventOverlay, kEventNextProfile (0.58): the shortcuts for Filter Overlay and the game's next profile.
 // kEventLines (0.56): the shortcuts for more or fewer lines; how many goes with it, above the event's number.
 inline int LinesEvent(int steps) { return kEventLines | (int)((unsigned)steps << 16); }
 inline int EventSteps(int event) { return event >> 16; }
@@ -154,6 +155,7 @@ struct ControlBlock {
     uint32_t findPid;
     uint32_t findId;
     uint32_t hotkeyMoreLines, hotkeyFewerLines;   // version 17: the resolution's lines
+    uint32_t hotkeyOverlay, hotkeyNextProfile;    // version 19
 };
 
 // Asks a running game how many lines it draws. id: any number not used before; the answer carries it (status.h).
@@ -178,6 +180,8 @@ inline void WriteControl(ControlBlock* c, const std::string& exe, const Settings
     c->hotkeySettings = keys.settings;
     c->hotkeyMoreLines = keys.moreLines;
     c->hotkeyFewerLines = keys.fewerLines;
+    c->hotkeyOverlay = keys.overlay;
+    c->hotkeyNextProfile = keys.nextProfile;
     c->oledCare = oledCare ? 1u : 0u;
     __atomic_fetch_add(&c->sequence, 1u, __ATOMIC_ACQ_REL);
     __atomic_fetch_add(&c->generation, 1u, __ATOMIC_ACQ_REL);

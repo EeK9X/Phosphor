@@ -61,14 +61,19 @@ embed "$GEN/crt_frag.glsl" "$GEN/crt_frag_glsl.h" crt_frag_glsl
 embed src/shaders/crt_sm3.hlsl "$GEN/crt_ps30_hlsl.h" crt_ps30_hlsl
 embed src/shaders/grid_sm3.hlsl "$GEN/grid_ps30_hlsl.h" grid_ps30_hlsl
 embed src/shaders/signal_sm3.hlsl "$GEN/signal_ps30_hlsl.h" signal_ps30_hlsl
-# The preset suggestions list built into Phosphor.exe (0.38; the library may bring a newer one)
+# The preset suggestions list (0.38) and the presets (0.58), built into the program
 embed presets/suggest.txt "$GEN/suggest_builtin.h" kSuggestBuiltin
+{
+    echo 'inline constexpr struct { const char* file; const char* text; } kPresetsBuiltin[] = {'
+    for f in presets/*.phosphor; do printf '{"%s", R"preset(' "$(basename "$f")"; cat "$f"; echo ')preset"},'; done
+    echo '};'
+} > "$GEN/presets_builtin.h"
 
 LAYER_SRC="src/layer/phosphor_layer.cpp src/layer/runtime.cpp src/layer/line_finder.cpp src/layer/status.cpp src/common/settings.cpp src/common/look.cpp"
 LINUX_SRC="src/linux/keys.cpp src/linux/game_info.cpp src/linux/link.cpp src/linux/glibc_compat.cpp src/app/anticheat.cpp"
 # Phosphor.exe, the same files for the Stable and the Experimental build.
 APP_SRC="src/app/app.cpp src/app/games.cpp src/app/detect.cpp src/app/game_filter.cpp src/app/windows_hdr.cpp src/app/anticheat.cpp src/app/inject.cpp src/app/install.cpp src/app/dialog.cpp src/app/picker.cpp
-    src/app/pc_info.cpp src/app/update.cpp src/common/settings.cpp src/common/edit.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp src/common/report.cpp"
+    src/app/pc_info.cpp src/app/update.cpp src/common/settings.cpp src/common/edit.cpp src/common/profiles.cpp src/common/look.cpp src/common/mpv_shader.cpp src/common/sample.cpp src/common/preset.cpp src/common/library.cpp src/common/suggest.cpp src/common/report.cpp"
 # Windows looks for a program's DLLs in the program's own folder first, except for the KnownDLLs, and does so before any
 # of its code runs. The others (delay_*) load on first use instead, after UseSystemDllsOnly() (src/common/system_dll.h).
 APP_LIBS="-L$GEN/delay -lgdiplus -lgdi32 -ldelay_dxgi -ldelay_dwmapi -lcomdlg32 -ldelay_version -lpsapi -lole32 -lshell32 -luuid -lcomctl32 -ldelay_winhttp -lcrypt32 -ldelay_bcrypt"

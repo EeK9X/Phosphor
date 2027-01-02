@@ -51,6 +51,7 @@ struct GlobalState {
     bool keyF9 = false, keyF10 = false, keyF11 = false;   // reload, toggle, mask: key held last frame
     bool keyPrev = false, keyNext = false;                // the preset shortcuts (0.37)
     bool keySettings = false;                             // opens the app (0.54)
+    bool keyOverlay = false, keyProfile = false;          // Filter Overlay, next profile (0.58)
     phosphor::rt::KeyRepeat keyMore, keyFewer;            // the resolution's lines (0.56)
     std::atomic<int64_t> linesAsked{0}, numberUntil{0};   // the app was asked for other lines then; the picture shows them as a number until then (Milliseconds)
     phosphor::Hotkeys hotkeys;
@@ -270,7 +271,7 @@ void PollControl() {
     if (gen == gState.controlGeneration) return;
     char exe[sizeof(c->exe)];
     phosphor::LiveSettings live;
-    uint32_t keys[9] = {};
+    uint32_t keys[11] = {};
     uint32_t oled = 1;
     bool consistent = false;
     for (int attempt = 0; attempt < 4 && !consistent; ++attempt) {
@@ -287,13 +288,15 @@ void PollControl() {
         keys[6] = c->hotkeySettings;
         keys[7] = c->hotkeyMoreLines;
         keys[8] = c->hotkeyFewerLines;
+        keys[9] = c->hotkeyOverlay;
+        keys[10] = c->hotkeyNextProfile;
         oled = c->oledCare;
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         consistent = __atomic_load_n(&c->sequence, __ATOMIC_ACQUIRE) == before;
     }
     if (!consistent) return;   // the app is mid-write: pick it up next frame
     gState.controlGeneration = gen;
-    gState.hotkeys = {keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6], keys[7], keys[8]};   // 0: cleared, no shortcut
+    gState.hotkeys = {keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6], keys[7], keys[8], keys[9], keys[10]};   // 0: cleared, no shortcut
     gState.oledCare = oled != 0;
     exe[sizeof(exe) - 1] = '\0';
     const std::string self = CurrentExe();
@@ -485,7 +488,10 @@ void PollHotkeysImpl(uint32_t api) {
     bool prev = Pressed(hk.presetPrev, gState.keyPrev);
     bool next = Pressed(hk.presetNext, gState.keyNext);
     bool settings = Pressed(hk.settings, gState.keySettings);
-    if ((reload || toggle || cycle || prev || next || settings) && !OurWindowHasFocus()) reload = toggle = cycle = prev = next = settings = false;
+    bool overlay = Pressed(hk.overlay, gState.keyOverlay);
+    bool profile = Pressed(hk.nextProfile, gState.keyProfile);
+    if ((reload || toggle || cycle || prev || next || settings || overlay || profile) && !OurWindowHasFocus())
+        reload = toggle = cycle = prev = next = settings = overlay = profile = false;
     gState.comparing = gState.enabled && Held(hk.compare) && OurWindowHasFocus();
     // More or fewer lines: the app counts them, as it does for the presets, so it saves them for this game. Not while the
     // filter is off, when they would change unseen.
@@ -528,19 +534,25 @@ void PollHotkeysImpl(uint32_t api) {
         NotifyApp(next ? phosphor::kEventPresetNext : phosphor::kEventPresetPrev);
     }
     if (lines) NotifyApp(phosphor::LinesEvent(lines));
-    if (settings && gState.control) {
+    if (profile) {
+        Log("Next profile (shortcut).");
+        NotifyApp(phosphor::kEventNextProfile);
+    }
+    if ((settings || overlay) && gState.control) {
         // Only the program in front may put another one there, so the game passes that right on.
         DWORD app = 0;
         GetWindowThreadProcessId((HWND)(uintptr_t)__atomic_load_n(&gState.control->guiWindow, __ATOMIC_ACQUIRE), &app);
         if (app) AllowSetForegroundWindow(app);
-        Log("Open settings (shortcut).");
-        NotifyApp(phosphor::kEventSettings);
+        Log("%s (shortcut).", settings ? "Open settings" : "Filter Overlay");
+        NotifyApp(settings ? phosphor::kEventSettings : phosphor::kEventOverlay);
     }
 #else
     // The window picks the preset, when it is open, and sends its look like any change.
     if (gState.link && next) gState.link->presetNext++;
     if (gState.link && prev) gState.link->presetPrev++;
     if (gState.link && settings) gState.link->openSettings++;
+    if (gState.link && profile) gState.link->nextProfile++;
+    (void)overlay;   // the Linux window has no panel over the game
     if (gState.link) gState.link->lineSteps += lines;
 #endif
 }

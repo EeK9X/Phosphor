@@ -11,13 +11,14 @@
 #include <string>
 #include <vector>
 
-#include "../common/settings.h"
+#include "../common/profiles.h"
 
 namespace phosphor {
 
 struct GameEntry {
     std::wstring path;     // exactly as the game's process reports it (the loader compares case-sensitively)
     uint64_t added = 0;    // FILETIME when it was added
+    uint64_t played = 0;   // FILETIME when it was last seen running (0.58), 0: not since then
     std::wstring name;     // what the app shows: the game's window title, or its file description
     std::wstring antiCheat;   // found next to the game (CheckAntiCheat), not saved
 };
@@ -33,6 +34,7 @@ public:
     std::vector<std::wstring> AllPaths() const;
     bool Contains(const std::wstring& path) const;        // any case
     bool ContainsExact(const std::wstring& path) const;
+    void SetPlayed(const std::wstring& path);              // now
     uint64_t AddedTime(const std::wstring& path) const;   // newest variant, 0 if absent
     bool Add(const std::wstring& path, const std::wstring& name);   // false if this exact path was already listed
     std::wstring NameOf(const std::wstring& path) const;   // any case; empty if unknown
@@ -77,8 +79,13 @@ bool IsBlankFile(const std::wstring& path);
 void WriteSettingsSection(const std::wstring& section, const Settings& s);
 void SaveSettingsSection(const std::wstring& section, const Settings& s);
 void DeleteSettingsSection(const std::wstring& section);
-// A game's profile (exe = lower-case file name): Profiles\<exe>.ini, see settings.h.
-bool SaveProfile(const std::wstring& exe, const Settings& s);
+// A game's profiles (exe = lower-case file name): Profiles\<exe>.ini, see profiles.h. Saving removes the file of a game
+// that has nothing of its own.
+Profiles LoadProfiles(const std::wstring& exe);
+bool SaveProfiles(const std::wstring& exe, const Profiles& p);
+// The default settings ("default") or the video look ("video").
+Profiles LoadSharedProfiles(const std::wstring& section);
+void SaveSharedProfiles(const std::wstring& section, const Profiles& p);
 void DeleteProfile(const std::wstring& exe);
 // 0.38: every console look of a multi-system emulator ("retroarch.exe@nes.ini" and so on).
 void DeleteConsoleProfiles(const std::wstring& program);

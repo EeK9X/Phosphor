@@ -45,6 +45,12 @@ std::string JsonString(const std::wstring& w) {
     return out + "\"";
 }
 
+uint64_t Now() {
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    return ((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+}
+
 }  // namespace
 
 bool ReadFileBytes(const std::wstring& path, std::string& out) {
@@ -118,7 +124,9 @@ void GameList::Load() {
         std::string rest = line.substr(tab + 1);
         size_t tab2 = rest.find('\t');
         if (tab2 != std::string::npos) {
-            e.name = Utf8ToWide(rest.substr(tab2 + 1));
+            const size_t tab3 = rest.find('\t', tab2 + 1);
+            e.name = Utf8ToWide(rest.substr(tab2 + 1, tab3 == std::string::npos ? tab3 : tab3 - tab2 - 1));
+            if (tab3 != std::string::npos) e.played = std::strtoull(rest.c_str() + tab3 + 1, nullptr, 10);
             rest = rest.substr(0, tab2);
         }
         e.path = Utf8ToWide(rest);
@@ -132,9 +140,9 @@ bool GameList::Save() const {
                            ? "# Video players Phosphor is on for: FILETIME <tab> exe path <tab> name. Edit in the Phosphor app.\r\n"
                        : file_ == L"screen_apps.txt"
                            ? "# Apps the screen-copy filter is on for: FILETIME <tab> exe path or name <tab> name. Edit in the Phosphor app.\r\n"
-                           : "# Games Phosphor is on for: FILETIME <tab> exe path as the game reports it <tab> name. Edit in the Phosphor app.\r\n";
+                           : "# Games in Phosphor: FILETIME <tab> exe path as the game reports it <tab> name <tab> FILETIME last played. Edit in the Phosphor app.\r\n";
     for (const auto& e : entries_)
-        text += std::to_string(e.added) + "\t" + WideToUtf8(e.path) + "\t" + WideToUtf8(e.name) + "\r\n";
+        text += std::to_string(e.added) + "\t" + WideToUtf8(e.path) + "\t" + WideToUtf8(e.name) + (e.played ? "\t" + std::to_string(e.played) : "") + "\r\n";
     const bool ok = WriteFileUtf8(File(), text);
     MirrorBackup();
     return ok;
@@ -178,11 +186,14 @@ uint64_t GameList::AddedTime(const std::wstring& path) const {
 
 bool GameList::Add(const std::wstring& path, const std::wstring& name) {
     if (ContainsExact(path)) return false;
-    FILETIME ft;
-    GetSystemTimeAsFileTime(&ft);
     std::wstring n = name.empty() ? NameOf(path) : name;
-    entries_.push_back({path, ((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime, n});
+    entries_.push_back({path, Now(), 0, n});
     return true;
+}
+
+void GameList::SetPlayed(const std::wstring& path) {
+    for (auto& e : entries_)
+        if (_wcsicmp(e.path.c_str(), path.c_str()) == 0) e.played = Now();
 }
 
 std::wstring GameList::NameOf(const std::wstring& path) const {
@@ -394,16 +405,44 @@ std::wstring ProfilesDirW() {
 }
 std::wstring ProfileFile(const std::wstring& exe) { return ProfilesDirW() + L"\\" + Lower(exe) + L".ini"; }
 
-bool SaveProfile(const std::wstring& exe, const Settings& s) {
+namespace {
+// What Default means for a game; for a console in RetroArch ("retroarch.exe@nes") it is the emulator's look.
+Settings DefaultsFor(const std::wstring& exe) {
+    const size_t at = exe.find_last_of(L'@');
+    return LoadSettings(at == std::wstring::npos || at == 0 ? "" : WideToUtf8(Lower(exe.substr(0, at))));
+}
+}  // namespace
+
+Profiles LoadProfiles(const std::wstring& exe) {
+    std::string text;
+    ReadFileBytes(ProfileFile(exe), text);
+    return ParseProfiles(text, DefaultsFor(exe));
+}
+
+bool SaveProfiles(const std::wstring& exe, const Profiles& p) {
+    if (p.Nothing() && p.live.enabledAtStart == DefaultsFor(exe).enabledAtStart) {
+        if (HasProfile(exe)) DeleteProfile(exe);
+        return true;
+    }
     const std::wstring dir = ProfilesDirW();
     SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
-    const std::wstring file = ProfileFile(exe);
-    if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
-        WriteFileUtf8(file, "; Phosphor profile for " + WideToUtf8(Lower(exe)) + ". Missing values come from [default] in phosphor.ini.\r\n");
-    WriteSettings(file, L"profile", s);
-    WritePrivateProfileStringW(Lower(exe).c_str(), nullptr, nullptr, IniPath().c_str());   // 0.6's copy
+    const bool ok = WriteFileUtf8(ProfileFile(exe), ProfilesText(p, WideToUtf8(exe), "\r\n"));
     MirrorBackup();
-    return GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES;
+    return ok;
+}
+
+Profiles LoadSharedProfiles(const std::wstring& section) {
+    const bool video = section == L"video";
+    return SharedProfiles(video ? LoadVideoSettings() : LoadSettings(""), LoadSavedShared(video));
+}
+
+void SaveSharedProfiles(const std::wstring& section, const Profiles& p) {
+    WriteSettingsSection(section, p.live);
+    const std::wstring saved = section + L" saved";
+    wchar_t some[4];
+    if (p.Changed()) WriteSettingsSection(saved, p.saved[1]);
+    else if (GetPrivateProfileSectionW(saved.c_str(), some, 4, IniPath().c_str())) WritePrivateProfileStringW(saved.c_str(), nullptr, nullptr, IniPath().c_str());
+    MirrorBackup();
 }
 
 void DeleteProfile(const std::wstring& exe) {
@@ -439,8 +478,13 @@ void MigrateOldSections() {
     for (const auto& sec : sections) {
         const std::wstring l = Lower(sec);
         if (l.size() < 5 || l.compare(l.size() - 4, 4, L".exe") != 0) continue;
-        if (!HasProfile(l)) SaveProfile(l, LoadSettings(WideToUtf8(l)));
-        else WritePrivateProfileStringW(sec.c_str(), nullptr, nullptr, IniPath().c_str());
+        if (!HasProfile(l)) {
+            Profiles p = LoadProfiles(l);
+            p.live = LoadSettings(WideToUtf8(l));
+            p.Save(1);
+            if (!SaveProfiles(l, p)) continue;
+        }
+        WritePrivateProfileStringW(sec.c_str(), nullptr, nullptr, IniPath().c_str());
     }
 }
 

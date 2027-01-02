@@ -309,6 +309,11 @@ TEST("default shortcuts: Ctrl+F10, Ctrl+F11, Ctrl+F9") {
     CHECK_EQ(HotkeyName(h.mask), std::string("Ctrl+F11"));
     CHECK_EQ(HotkeyName(h.reload), std::string("Ctrl+F9"));
     CHECK_EQ(HotkeyName(h.compare), std::string("Ctrl+F6"));
+    CHECK_EQ(HotkeyName(h.overlay), std::string("Ctrl+F12"));
+    CHECK_EQ(HotkeyName(h.nextProfile), std::string("Ctrl+F3"));
+    UseIni("[hotkeys]\nmask=Ctrl+F12\nreload=Ctrl+F3\n");   // chosen before 0.58: the new ones don't take their keys
+    CHECK_EQ(LoadHotkeys().overlay, 0u);
+    CHECK_EQ(LoadHotkeys().nextProfile, 0u);
 }
 
 TEST("shortcuts from phosphor.ini; bad ones keep the default") {
@@ -1337,81 +1342,48 @@ TEST("sample picture: black level lifts the black step, 0 keeps it black") {
 
 // ---------------------------------------------------------------- preset library (0.21)
 
-static const std::string kSha1(64, 'a'), kSha2(64, 'b');
-
-TEST("library: a valid index lists its presets in order") {
-    const LibraryIndex x = ParseLibraryIndex("\xEF\xBB\xBF; Phosphor preset library\r\n[library]\r\nformat=1\r\nversion=7\r\n"
-                                             "[presets]\r\nsony-pvm.phosphor=" + kSha1 + "\r\nhome_tv-2.phosphor = " + kSha2 + "\r\n");
-    CHECK(x.ok());
-    CHECK_EQ(x.version, 7L);
-    CHECK_EQ(x.presets.size(), (size_t)2);
-    CHECK_EQ(x.presets[0].file, std::string("sony-pvm.phosphor"));
-    CHECK_EQ(x.presets[1].sha256, kSha2);
-}
-
-TEST("library: empty, huge, binary, newer and non-library text is refused") {
-    CHECK(ParseLibraryIndex("").error == LibraryError::Empty);
-    CHECK(ParseLibraryIndex(std::string(kLibraryIndexMaxBytes + 1, ';')).error == LibraryError::TooBig);
-    CHECK(ParseLibraryIndex(std::string("[library]\nformat=1\nversion=1\n\0", 30)).error == LibraryError::NotLibrary);
-    CHECK(ParseLibraryIndex("just text").error == LibraryError::NotLibrary);
-    CHECK(ParseLibraryIndex("[library]\nformat=1\n").error == LibraryError::NotLibrary);
-    CHECK(ParseLibraryIndex("[library]\nformat=x\nversion=1\n").error == LibraryError::NotLibrary);
-    const LibraryIndex newer = ParseLibraryIndex("[library]\nformat=2\nversion=1\n[presets]\na.phosphor=" + kSha1 + "\n");
-    CHECK(newer.error == LibraryError::NewerFormat);
-    CHECK(newer.presets.empty());
-    std::string many = "[library]\nformat=1\nversion=1\n[presets]\n";
-    for (size_t i = 0; i <= kLibraryMaxPresets; ++i) many += "p" + std::to_string(i) + ".phosphor=" + kSha1 + "\n";
-    CHECK(ParseLibraryIndex(many).error == LibraryError::TooBig);
-}
-
-TEST("library: unsafe file names, bad checksums and duplicates are refused") {
-    auto with = [](const std::string& line) {
-        return ParseLibraryIndex("[library]\nformat=1\nversion=1\n[presets]\n" + line + "\n").error;
-    };
+TEST("library: file names that could leave the folder or aren't the same everywhere are refused") {
     for (const char* bad : {"..\\evil.phosphor", "../evil.phosphor", "a/b.phosphor", "c:x.phosphor", "Upper.phosphor",
                             "con.phosphor", "nul.phosphor", "-dash.phosphor", ".phosphor", "a b.phosphor", "x.txt",
                             "evil.phosphor.exe"})
-        CHECK(with(std::string(bad) + "=" + kSha1) == LibraryError::BadEntry);
-    CHECK(with("ok.phosphor=" + kSha1.substr(1)) == LibraryError::BadEntry);
-    CHECK(with("ok.phosphor=" + std::string(64, 'A')) == LibraryError::BadEntry);
-    CHECK(with("ok.phosphor=" + kSha1 + "\nok.phosphor=" + kSha2) == LibraryError::BadEntry);
-    CHECK(with(std::string(kLibraryFileMax + 1, 'x') + ".phosphor=" + kSha1) == LibraryError::BadEntry);
-    CHECK(with(std::string(kLibraryFileMax, 'x') + ".phosphor=" + kSha1) == LibraryError::None);
+        CHECK(!LibraryFileNameOk(bad));
+    CHECK(!LibraryFileNameOk(std::string(kLibraryFileMax + 1, 'x') + ".phosphor"));
+    CHECK(LibraryFileNameOk(std::string(kLibraryFileMax, 'x') + ".phosphor"));
     CHECK(LibraryFileNameOk("console.phosphor"));
 }
 
-// The presets this repository publishes (presets/, copied to the builds branch): each one reads cleanly with the app's
-// own parser, is in the canonical form WritePreset gives (so its SHA-256 never changes on a rewrite), has a unique
-// name, and the index lists every file once. tools/lint.sh checks the SHA-256 values.
-TEST("library: the presets this repository publishes are valid, canonical and all listed") {
-    auto read = [](const std::filesystem::path& p) {
-        std::ifstream f(p, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(f), {});
-    };
-    const LibraryIndex x = ParseLibraryIndex(read("presets/library.txt"));
-    CHECK(x.ok());
-    CHECK(x.presets.size() >= 5);
-    std::vector<std::string> listed, names;
-    for (const auto& e : x.presets) listed.push_back(e.file);
+static std::string ReadRepoFile(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), {});
+}
+
+// presets/: each one reads cleanly with the app's own parser, is in the canonical form WritePreset gives, has a unique
+// name, and is built into Phosphor.
+TEST("library: every preset in this repository is valid, canonical and built in") {
+    std::set<std::string> names;
     size_t files = 0;
     for (const auto& entry : std::filesystem::directory_iterator("presets")) {
         if (entry.path().extension() != ".phosphor") continue;
         ++files;
-        const std::string file = entry.path().filename().string(), bytes = read(entry.path());
+        const std::string file = entry.path().filename().string(), bytes = ReadRepoFile("presets/" + file);
         CHECK(LibraryFileNameOk(file));
-        CHECK(std::find(listed.begin(), listed.end(), file) != listed.end());
         const PresetRead r = ReadPreset(bytes, PHOSPHOR_VERSION_STRING);
-        CHECK(r.ok());
-        CHECK(!r.newerFormat);
-        CHECK(!r.needsNewer);
+        CHECK(r.ok() && !r.newerFormat && !r.needsNewer);
         CHECK_EQ(WritePreset(r.preset), bytes);
         CHECK(!r.preset.description.empty());
-        CHECK(std::find(names.begin(), names.end(), r.preset.name) == names.end());
-        names.push_back(r.preset.name);
-        // Soft stripes came in 0.35.0: an older Phosphor must not show a preset that needs them.
-        if (r.preset.look.maskSoft) CHECK(ComparePresetVersions(r.preset.minVersion, "0.35.0") >= 0);
+        CHECK(names.insert(r.preset.name).second);
+        const BuiltInPreset* in = FindBuiltInPreset(file);
+        CHECK(in != nullptr);
+        if (in) CHECK(in->preset.fitMask && in->preset.name == r.preset.name && PresetLookEquals(in->preset.look, r.preset.look, true));
     }
-    CHECK_EQ(files, x.presets.size());
+    CHECK_EQ(files, (size_t)44);
+    CHECK_EQ(BuiltInPresets().size(), files);
+}
+
+TEST("library: presets removed before 0.58 stay out, and only real file names count") {
+    const auto gone = RemovedPresets("version=7\r\nremoved=sony-pvm.phosphor\r\nremoved = ../x.phosphor\nremoved=tv.phosphor\n");
+    CHECK_EQ(gone.size(), (size_t)2);
+    CHECK_EQ(gone[1], std::string("tv.phosphor"));
 }
 
 TEST("presets: a short category before \": \" groups a preset; other names have none") {
@@ -1438,40 +1410,6 @@ TEST("presets: a short category before \": \" groups a preset; other names have 
             if (SplitPresetName(r.preset.name).category.empty()) std::printf("  no category: %s\n", r.preset.name.c_str());
             CHECK(!SplitPresetName(r.preset.name).category.empty());
         }
-}
-
-TEST("library: plan adds new presets, updates changed ones, leaves removed ones out") {
-    const LibraryIndex x = ParseLibraryIndex("[library]\nformat=1\nversion=3\n[presets]\nsame.phosphor=" + kSha1 +
-                                             "\nchanged.phosphor=" + kSha2 + "\nnew.phosphor=" + kSha1 + "\ngone.phosphor=" + kSha1 + "\n");
-    LibraryState st;
-    st.removed = {"gone.phosphor"};
-    const LibraryPlan p = PlanLibrary(x, {{"same.phosphor", kSha1}, {"changed.phosphor", kSha1}, {"old.phosphor", kSha1}}, st);
-    CHECK_EQ(p.add.size(), (size_t)1);
-    CHECK_EQ(p.add[0].file, std::string("new.phosphor"));
-    CHECK_EQ(p.update.size(), (size_t)1);
-    CHECK_EQ(p.update[0].file, std::string("changed.phosphor"));
-    CHECK_EQ(p.removed.size(), (size_t)1);
-    CHECK_EQ(p.removed[0].file, std::string("gone.phosphor"));
-}
-
-TEST("library: presets that need a newer Phosphor are found again after an update") {
-    CHECK_EQ(LibraryVersionToKeep(5, false), 5L);
-    CHECK_EQ(LibraryVersionToKeep(5, true), 4L);
-    CHECK_EQ(LibraryVersionToKeep(1, true), 1L);   // 0 means the library was never used
-}
-
-TEST("library: state reads back what was written, unsafe names dropped") {
-    LibraryState s;
-    s.version = 12;
-    s.checked = "2026-12-06";
-    s.removed = {"a.phosphor", "b-c.phosphor"};
-    const LibraryState r = ParseLibraryState(WriteLibraryState(s));
-    CHECK_EQ(r.version, 12L);
-    CHECK_EQ(r.checked, std::string("2026-12-06"));
-    CHECK_EQ(r.removed.size(), (size_t)2);
-    const LibraryState bad = ParseLibraryState("version=-4\nremoved=../x.phosphor\nremoved=a.phosphor\nremoved=a.phosphor\n");
-    CHECK_EQ(bad.version, 0L);
-    CHECK_EQ(bad.removed.size(), (size_t)1);
 }
 
 TEST("phosphors: Japanese TVs (NTSC-J) are saved, keep white neutral at 6500 K and never clip a channel") {
@@ -1661,6 +1599,13 @@ TEST("480i: kept, sent to the game, reset with its page, and shown as 480p by th
     CHECK(!s.interlaced);
 }
 
+static bool SaveLinuxProfile(const std::string& exe, const Settings& s) {
+    Profiles p = linux_store::LoadProfiles(exe);
+    p.live = s;
+    p.Save(1);
+    return linux_store::SaveProfiles(exe, p);
+}
+
 TEST("Auto resolution: kept, sent to the game, reset with its page, and only the lines in the Stable build") {
     UseIni("[default]\nsource_lines=224\nauto_lines=1\n[old.exe]\nsource_lines=240\n");
     Settings s = LoadSettings("game.exe");
@@ -1669,7 +1614,7 @@ TEST("Auto resolution: kept, sent to the game, reset with its page, and only the
     Settings same = s;
     same.autoLines = false;
     CHECK(!SamePageValues(s, same));
-    CHECK(linux_store::SaveProfile("saved.exe", s) && LoadSettings("saved.exe").autoLines);
+    CHECK(SaveLinuxProfile("saved.exe", s) && LoadSettings("saved.exe").autoLines);
     CHECK(!LoadSettings("old.exe").autoLines);   // a look saved for a game before 0.57 doesn't take it over
     CHECK(!FollowsLines(s, false));              // find_tests is an Experimental build too
     CHECK(ResolutionText(s, false) == L"224p");
@@ -2006,8 +1951,8 @@ TEST("property: preset version order is a total order that compares numbers part
 TEST("an Xbox PC game (Game Pass) is a game: installed in XboxGames") {
     // EeK 0.30: Marvel Cosmic Invasion (G:\XboxGames\...\Content\Game.exe) wasn't found, the Xbox app was.
     CHECK(FindGameEvidence(L"G:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\Game.exe", {}) == GameEvidence::Strong);
-    CHECK(NotGameCategory(L"XboxPcApp.exe") != nullptr);
-    CHECK(NotGameCategory(L"G:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\Game.exe") == nullptr);
+    CHECK(IgnoredCategory(L"XboxPcApp.exe") != nullptr);
+    CHECK(IgnoredCategory(L"G:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\Game.exe") == nullptr);
     GameFacts game;
     game.otherApi = true;
     game.evidence = GameEvidence::Strong;
@@ -2023,13 +1968,14 @@ TEST("game signs: engines, SDKs and two different weak signs") {
 }
 
 TEST("Notepad, browsers and the person's own list are never games; listed games always are") {
-    const std::vector<std::wstring> none, mine{L"mytool.exe"};
-    CHECK(IsNotGame(L"C:\\Program Files\\WindowsApps\\Notepad\\Notepad.exe", L"", none));
-    CHECK(IsNotGame(L"firefox.exe", L"", none));
-    CHECK(IsNotGame(L"C:\\Windows\\System32\\anything.exe", L"C:\\Windows", none));
-    CHECK(!IsNotGame(L"C:\\WindowsGames\\x.exe", L"C:\\Windows", none));   // only inside the folder itself
-    CHECK(IsNotGame(L"D:\\Tools\\MyTool.exe", L"", mine));
-    CHECK(!IsNotGame(L"D:\\Games\\Game.exe", L"", mine));
+    IgnoredApps none, mine;
+    mine.Set(L"MyTool.exe", true);
+    CHECK(none.NeverTheGame(L"C:\\Program Files\\WindowsApps\\Notepad\\Notepad.exe", L""));
+    CHECK(none.NeverTheGame(L"firefox.exe", L""));
+    CHECK(none.NeverTheGame(L"C:\\Windows\\System32\\anything.exe", L"C:\\Windows"));
+    CHECK(!none.NeverTheGame(L"C:\\WindowsGames\\x.exe", L"C:\\Windows"));   // only inside the folder itself
+    CHECK(mine.NeverTheGame(L"D:\\Tools\\MyTool.exe", L""));
+    CHECK(!mine.NeverTheGame(L"D:\\Games\\Game.exe", L""));
     GameFacts f;
     f.notGame = true;
     f.otherApi = f.fullscreen = true;
@@ -2144,11 +2090,35 @@ TEST("the game card says when a game's picture isn't filtered") {
     CHECK_EQ(OutputAfterFrame(output, false, false, missed), 0u);   // switched off
 }
 
-TEST("Not a game list: names only, any case, no repeats, removable") {
-    CHECK_EQ(WithName(L"", L"C:\\a\\Tool.EXE", true), std::wstring(L"tool.exe"));
-    CHECK_EQ(WithName(L"tool.exe", L"TOOL.exe", true), std::wstring(L"tool.exe"));
-    CHECK_EQ(WithName(L"a.exe, tool.exe; b.exe", L"tool.exe", false), std::wstring(L"a.exe, b.exe"));
+TEST("ignored apps: names only, any case, no repeats; built-in ones can be unchecked and come back") {
+    IgnoredApps a;
+    a.Set(L"C:\\a\\Tool.EXE", true);
+    a.Set(L"TOOL.exe", true);
+    CHECK_EQ(JoinNameList(a.added), std::wstring(L"tool.exe"));
+    CHECK(a.Ignores(L"D:\\x\\tool.exe"));
+    a.Set(L"tool.exe", false);
+    CHECK(a.added.empty() && a.unchecked.empty() && !a.Ignores(L"tool.exe"));
+    CHECK(a.Ignores(L"Discord.exe"));
+    a.Set(L"C:\\Discord\\Discord.exe", false);
+    CHECK_EQ(JoinNameList(a.unchecked), std::wstring(L"discord.exe"));
+    CHECK(!a.Ignores(L"discord.exe") && !a.NeverTheGame(L"C:\\Discord\\Discord.exe", L"C:\\Windows"));
+    a.Set(L"mspaint.exe", false);   // also one in the Windows folder
+    CHECK(!a.NeverTheGame(L"C:\\Windows\\System32\\mspaint.exe", L"C:\\Windows"));
+    a.Set(L"discord.exe", true);
+    CHECK(a.added.empty() && a.Ignores(L"discord.exe"));
     CHECK_EQ(SplitNameList(L" a.exe ,\n,A.EXE").size(), (size_t)1);
+}
+
+TEST("ignored apps: the built-in list leaves out what people filter, and has no app twice") {
+    std::set<std::wstring> all;
+    for (const auto& group : BuiltInIgnored())
+        for (const auto* app : group.apps) CHECK(all.insert(app).second);
+    for (const wchar_t* app : {L"chrome.exe", L"firefox.exe", L"photos.exe", L"microsoft.media.player.exe", L"spotify.exe", L"plex.exe",
+                               L"bigbox.exe", L"playnite.fullscreenapp.exe", L"parsecd.exe"})
+        CHECK(!all.count(app));
+    const IgnoredApps a;
+    CHECK(a.NeverTheGame(L"chrome.exe", L"") && a.NeverTheGame(L"photos.exe", L""));   // but they never come up as the game
+    CHECK(!a.NeverTheGame(L"bigbox.exe", L""));
 }
 
 // ---------------------------------------------------------------- presets and the model's tube and bezel (0.31)
@@ -2226,11 +2196,11 @@ TEST("Reset page: each page puts back only its own values, and all pages togethe
 }
 
 TEST("video players: music and video apps can be added as players, browsers and Notepad can't (0.31 review)") {
-    CHECK(!NeverAPlayer(L"C:\\Program Files\\Plex\\Plex HTPC.exe"));
-    CHECK(!NeverAPlayer(L"C:\\foobar2000\\foobar2000.exe"));
-    CHECK(!NeverAPlayer(L"C:\\mpv\\mpv.exe"));
-    CHECK(NeverAPlayer(L"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"));
-    CHECK(NeverAPlayer(L"C:\\Windows\\notepad.exe"));
+    CHECK(!IgnoredApps().NeverAPlayer(L"C:\\Program Files\\Plex\\Plex HTPC.exe"));
+    CHECK(!IgnoredApps().NeverAPlayer(L"C:\\foobar2000\\foobar2000.exe"));
+    CHECK(!IgnoredApps().NeverAPlayer(L"C:\\mpv\\mpv.exe"));
+    CHECK(IgnoredApps().NeverAPlayer(L"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"));
+    CHECK(IgnoredApps().NeverAPlayer(L"C:\\Windows\\notepad.exe"));
 }
 
 TEST("mpv export: a bezel always gets room around the picture, whatever Picture size says (0.31 review)") {
@@ -2282,10 +2252,6 @@ TEST("golden: every CRT model's sample picture matches its reference") {
 // ---------------------------------------------------------------- preset suggestions (0.38)
 
 namespace {
-std::string ReadRepoFile(const char* path) {
-    std::ifstream f(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(f), {});
-}
 const char* kSmallList =
     "[suggest]\nformat=1\nversion=3\nlegacy_api=pc\n"
     "[consoles]\nmd=Sega Genesis|console-genesis-composite.phosphor\nps=PlayStation|console-playstation-composite.phosphor\n"
@@ -2300,15 +2266,10 @@ TEST("suggest: the list this repository publishes reads cleanly and names only p
     CHECK(list.ok());
     CHECK(list.version >= 1);
     CHECK(list.consoles.size() >= 20);
-    const LibraryIndex lib = ParseLibraryIndex(ReadRepoFile("presets/library.txt"));
-    CHECK(lib.ok());
     for (const auto& c : list.consoles) {
         if (c.preset.empty()) continue;
-        const bool listed = std::any_of(lib.presets.begin(), lib.presets.end(), [&](const LibraryEntry& e) { return e.file == c.preset; });
-        if (!listed) check::Fail(__FILE__, __LINE__, "not in the library: " + c.preset);
+        if (!FindBuiltInPreset(c.preset)) check::Fail(__FILE__, __LINE__, "not in the library: " + c.preset);
     }
-    // The library publishes the list too, so "Get new presets" can bring a newer one.
-    CHECK(std::any_of(lib.data.begin(), lib.data.end(), [](const LibraryEntry& e) { return e.file == "suggest.txt"; }));
     // Every emulator the list names is also one the Games tab treats as a game (game_filter.cpp IsEmulator).
     for (const auto& r : list.programs) {
         if (r.pattern.back() == '*') continue;
@@ -2395,18 +2356,6 @@ TEST("suggest: a list with a broken line is refused whole; unknown sections and 
     CHECK(err("[suggest]\nformat=1\nversion=1\n[programs]\nx.exe=md\n[consoles]\nmd=Sega Genesis|\n") == SuggestError::None);
 }
 
-TEST("suggest: the downloaded list is used only when it reads cleanly and is newer than the built-in one") {
-    const SuggestList builtIn = ParseSuggestList("[suggest]\nformat=1\nversion=4\n");
-    const SuggestList newer = ParseSuggestList("[suggest]\nformat=1\nversion=5\n");
-    const SuggestList older = ParseSuggestList("[suggest]\nformat=1\nversion=3\n");
-    const SuggestList broken = ParseSuggestList("[suggest]\nformat=1\nversion=9\n[programs]\nx.exe=nope\n");
-    CHECK(&PickSuggestList(builtIn, newer) == &newer);
-    CHECK(&PickSuggestList(builtIn, older) == &builtIn);
-    CHECK(&PickSuggestList(builtIn, builtIn) == &builtIn);
-    CHECK(&PickSuggestList(builtIn, broken) == &builtIn);
-    CHECK(&PickSuggestList(broken, older) == &older);
-}
-
 TEST("suggest: console sections, core names and the Not now list") {
     CHECK_EQ(ConsoleSection("RetroArch.exe", "mega_drive"), std::string("retroarch.exe@mega_drive"));
     CHECK_EQ(SectionProgram("retroarch.exe@mega_drive"), std::string("retroarch.exe"));
@@ -2423,20 +2372,6 @@ TEST("suggest: console sections, core names and the Not now list") {
     CHECK_EQ(list.size(), (size_t)2);
     CHECK_EQ(JoinSectionList(list), std::string("dolphin.exe, retroarch.exe@nes"));
     CHECK_EQ(JoinSectionList({"a,b", "c"}), std::string("c"));
-}
-
-TEST("library: [data] lists the suggestions file; other names are skipped, a bad checksum refuses the index") {
-    const std::string head = "[library]\nformat=1\nversion=5\n[presets]\na.phosphor=" + std::string(64, 'a') + "\n";
-    LibraryIndex x = ParseLibraryIndex(head + "[data]\nsuggest.txt=" + std::string(64, 'b') + "\nlater.bin=" + std::string(64, 'c') + "\n");
-    CHECK(x.ok());
-    CHECK_EQ(x.data.size(), (size_t)1);
-    CHECK_EQ(x.presets.size(), (size_t)1);
-    if (!x.data.empty()) CHECK_EQ(x.data[0].file, std::string("suggest.txt"));
-    CHECK(ParseLibraryIndex(head + "[data]\nsuggest.txt=xyz\n").error == LibraryError::BadEntry);
-    CHECK(ParseLibraryIndex(head + "[data]\nsuggest.txt=" + std::string(64, 'b') + "\nsuggest.txt=" + std::string(64, 'b') + "\n").error ==
-          LibraryError::BadEntry);
-    CHECK(LibraryDataNameOk("suggest.txt"));
-    CHECK(!LibraryDataNameOk("../suggest.txt"));
 }
 
 TEST("linux: a Windows game in Wine goes by its .exe, anything else by its own file") {
@@ -2539,9 +2474,10 @@ TEST("linux: saving a game's look keeps the rest of its file, and [default] keep
     Write(ini, "; mine\n[default]\nblur = 0.90\n\n[app]\ntheme=1\n");
     Settings s;
     s.blur = 0.25f;
-    CHECK(SaveDefaults(s));
+    CHECK(SaveProfiles("", SharedProfiles(s, s)));
+    CHECK(ReadRepoFile(ini).find("default saved") == std::string::npos);
     CHECK(SetAppValue("hotkeys", "toggle", "Ctrl+F6"));
-    const std::string text = ReadRepoFile(ini.c_str());
+    const std::string text = ReadRepoFile(ini);
     CHECK_EQ(text.find("; mine\n[default]\nblur=0.25\n"), (size_t)0);
     CHECK(text.find("\n\n[app]\ntheme=1\n") != std::string::npos);
     CHECK_EQ(LoadHotkeys().toggle, 0x75u | (kModCtrl << 16));
@@ -2550,8 +2486,8 @@ TEST("linux: saving a game's look keeps the rest of its file, and [default] keep
 
     CHECK(!HasProfile("Game.exe"));
     s.sourceLines = 200;
-    CHECK(SaveProfile("Game.exe", s));
-    CHECK(SaveProfile("game.EXE", s));   // any case: one profile
+    CHECK(SaveLinuxProfile("Game.exe", s));
+    CHECK(SaveLinuxProfile("game.EXE", s));   // any case: one profile
     CHECK_EQ(LoadSettings("game.exe").sourceLines, 200);
     DeleteProfile("game.exe");
     CHECK(!HasProfile("Game.exe"));
@@ -2603,6 +2539,7 @@ struct FakeGame {
                 if (c == 'm') mask = 2;
                 if (c == 'o') mask = 3;
                 if (c == 'n') b->presetNext++;
+                if (c == 'p') b->nextProfile++;
                 if (c == 'l') b->lineSteps -= 23;
                 WriteStatus(&b->status, on, 0.2f, 240, 7, on, mask, 1);
                 if (write(from[1], &c, 1) != 1) _exit(1);
@@ -2637,17 +2574,18 @@ TEST("linux window: a started game joins the list, its look is saved for it, and
     CHECK(!e.Poll());   // nothing new
 
     e.Select("Game.exe");
-    CHECK(!e.HasOwn());
+    CHECK_EQ(e.Book().active, 0);
     Settings s = e.Look();
     s.glow = 0.31f;
     e.Change(s, true, false);   // a slider moves: the game sees it, no file yet
-    CHECK(!e.HasOwn());
+    CHECK(!linux_store::HasProfile("game.exe"));
     CHECK_EQ(linux_link::OpenControl()->settings.glow, 0.31f);
     CHECK_EQ(std::string(linux_link::OpenControl()->exe), std::string("game.exe"));
     e.Change(s, true);
     CHECK_EQ(LoadSettings("game.exe").glow, 0.31f);
     CHECK_EQ(LoadSettings("game.exe").model, (int)kModelCustom);
     CHECK(LoadSettings("").glow != 0.31f);
+    CHECK(e.Bar().waiting && e.Bar().save == L"Save profile 1");
 
     game.Step('f');   // Ctrl+F10 in the game
     CHECK(e.Poll());
@@ -2665,7 +2603,19 @@ TEST("linux window: a started game joins the list, its look is saved for it, and
     CHECK(e.Poll());
     CHECK_EQ(e.Selected(), std::string("Game.exe"));
     CHECK_EQ(e.ActivePreset(), 0);
-    CHECK(e.CanUndo());
+    CHECK(e.Bar().canUndo);
+
+    // Ctrl+F3: the next saved profile
+    e.SaveProfile(1);
+    s = e.Look();
+    s.glow = 0.77f;
+    e.Change(s, true);
+    e.SaveProfile(2);
+    e.Select("");
+    game.Step('p');
+    CHECK(e.Poll());
+    CHECK_EQ(e.Book().active, 1);
+    CHECK(linux_link::OpenControl()->settings.glow != 0.77f);
 
     // Ctrl+- held: so many lines fewer, saved for the running game, also while another one is shown
     s = e.Look();
@@ -2694,7 +2644,7 @@ TEST("linux window: a started game joins the list, its look is saved for it, and
     fs::remove_all(PresetsDir());
 }
 
-TEST("linux window: a model pick can be undone, Custom values come back, and defaults can be reset") {
+TEST("linux window: a model pick can be undone, Manual values come back, and defaults can be reset") {
     using linux_app::Editor;
     UseIni("");
     fs::remove_all(ProfilesDir());
@@ -2703,8 +2653,9 @@ TEST("linux window: a model pick can be undone, Custom values come back, and def
     Settings s = e.Look();
     s.blur = 0.77f;
     e.Change(s, true);
+    e.SaveProfile(1);
     e.PickModel(kModelPc);
-    CHECK(e.CanUndo() && e.Look().decimateX);   // a PC monitor: pixel art at a PC mode
+    CHECK(e.Bar().canUndo && e.Look().decimateX);   // a PC monitor: pixel art at a PC mode
     e.PickModel(kModelArcade);
     CHECK(!e.Look().decimateX);
     CHECK_EQ(e.Look().sourceLines, 480);   // the resolution from before the PC monitor (always 240 until 0.53)
@@ -2712,16 +2663,42 @@ TEST("linux window: a model pick can be undone, Custom values come back, and def
     e.PickModel(kModelCustom);
     CHECK_EQ(e.Look().blur, 0.77f);
     e.PickModel(kModelBvm);
+    CHECK(Editor().Games().empty() && LoadSettings("a.exe").model == kModelBvm);
+    {
+        Editor later;   // the change is still there, and still not saved, after closing the window
+        later.Select("a.exe");
+        CHECK(later.Bar().waiting && later.Look().model == kModelBvm);
+    }
     e.Undo();
     CHECK_EQ(e.Look().blur, 0.77f);
     CHECK_EQ(e.Look().sourceLines, s.sourceLines);
-    CHECK(!e.CanUndo());
+    CHECK(!e.Bar().canUndo);
     e.ResetPage(kPageSignal);
     CHECK_EQ(e.Look().blur, LoadSettings("").blur);
-    CHECK(e.CanUndo());
-    CHECK(e.HasOwn());
-    e.UseDefaults();
-    CHECK(!e.HasOwn());
+    CHECK(e.Bar().canUndo);
+    e.UseProfile(0);
+    CHECK_EQ(e.Look().blur, LoadSettings("").blur);
+    CHECK(linux_store::LoadProfiles("a.exe").parked[1]);
+
+    // The default settings: a change waits for Save too, and Reset to defaults is saved at once.
+    e.Select("");
+    s = e.Look();
+    s.blur = 0.5f;
+    e.Change(s, true);
+    CHECK_EQ(LoadSettings("").blur, 0.5f);
+    CHECK(e.Bar().waiting && e.Bar().save == L"Save");
+    CHECK(SharedProfiles(LoadSettings(""), LoadSavedShared(false)).Changed());
+    e.ResetDefaults();
+    CHECK(!e.Bar().waiting && !linux_store::LoadProfiles("").Changed());
+    CHECK_EQ(LoadSettings("").model, (int)kModelPvm);
+
+    // Autosave: saved by itself, and Undo still goes back.
+    e.SetAutosave(true);
+    e.PickModel(kModelArcade);
+    CHECK(!e.Bar().waiting && !e.Bar().showSave && e.Bar().canUndo && !linux_store::LoadProfiles("").Changed());
+    e.Undo();
+    CHECK_EQ(e.Look().model, (int)kModelPvm);
+    CHECK(!e.Bar().canUndo);
     fs::remove_all(ProfilesDir());
 }
 
@@ -2746,26 +2723,146 @@ TEST("linux window: picking the CRT model again, and the first start, size the m
     fs::remove_all(ProfilesDir());
 }
 
-TEST("linux window: presets are kept, renamed and grouped; a removed library preset is remembered") {
+TEST("linux window: own presets come first and can be renamed; downloaded ones give way to the built-in ones") {
     using linux_app::Editor;
     UseIni("");
     fs::remove_all(PresetsDir());
     Editor e;
+    CHECK_EQ(e.Presets().size(), (size_t)44);
     const Preset p = MakePreset(FactorySettings(), "Look", "", "", "0.43.0");
     CHECK(e.Store(p));
     CHECK_EQ(e.FreeName("look"), std::string("look (2)"));
     CHECK(e.Rename(0, "Better look"));
-    CHECK_EQ(e.Presets().size(), (size_t)1);
+    CHECK_EQ(e.Presets().size(), (size_t)45);
     CHECK_EQ(e.Presets()[0].preset.name, std::string("Better look"));
-    CHECK(e.AddDownloaded({{"tv-x.phosphor", WritePreset(MakePreset(FactorySettings(), "TV: X", "", "", "0.43.0"))}}, 3, "2026-12-23"));
-    CHECK(!e.AddDownloaded({{"../x.phosphor", "no"}}, 4, "2026-12-23"));
-    CHECK_EQ(linux_app::ReadLibraryState().version, 3L);
+    CHECK(!e.Delete(1));   // a built-in one
+    const std::string folder = PresetsDir() + "/Downloaded/", builtIn = BuiltInPresets()[0].file;
+    fs::create_directories(folder);
+    for (const std::string& file : {builtIn, std::string("no-longer-there.phosphor")}) std::ofstream(folder + file) << WritePreset(p);
+    std::ofstream(folder + "library.ini") << "version=3\nremoved=" << BuiltInPresets()[1].file << "\n";
+    e.ReadPresets();
+    CHECK_EQ(e.Presets().size(), (size_t)45);   // two own ones, 43 built-in ones
     const auto groups = e.Groups();
-    CHECK_EQ(groups.size(), (size_t)2);
-    CHECK_EQ(groups[0].name + groups[1].name, std::string("YoursTV"));
-    CHECK(e.Delete(1));
-    CHECK_EQ(linux_app::ReadLibraryState().removed.size(), (size_t)1);
+    CHECK_EQ(groups[0].name, std::string("Custom"));
+    CHECK_EQ(groups[0].items.size(), (size_t)2);
+    CHECK(fs::exists(folder + builtIn));
+    CHECK(e.Delete(0) && e.Delete(0));
+    CHECK_EQ(e.Groups()[0].items.size() > 0 && e.Groups()[0].name != "Custom", true);
     fs::remove_all(PresetsDir());
+}
+
+// ---------------------------------------------------------------- profiles (0.58)
+
+static Settings Glow(float g) {
+    Settings s = FactorySettings();
+    s.blur = g;
+    return s;
+}
+
+TEST("profiles: a change waits for Save, Undo goes back, and saving from Default takes the first free one") {
+    Profiles p = ParseProfiles("", FactorySettings());
+    CHECK(p.Nothing() && !p.active && !p.NeedsSave());
+    CHECK(SaveBarFor(p, false).canSave && !SaveBarFor(p, false).waiting);
+    p.live.blur = 0.9f;
+    CHECK(p.Changed() && !p.Nothing() && p.SaveSlot() == 1);
+    p.Undo();
+    CHECK(p.Nothing());
+    p.live.blur = 0.9f;
+    p.Save(1);
+    CHECK(p.active == 1 && !p.Changed() && p.Count() == 1);
+    p.live.enabledAtStart = false;   // the Filter switch isn't part of a profile
+    CHECK(!p.Changed());
+    p.Use(0);
+    CHECK(!p.live.enabledAtStart && p.live.blur != 0.9f);
+}
+
+TEST("profiles: unsaved changes stay with their profile, and an unused one without changes goes away") {
+    Profiles p = ParseProfiles("", FactorySettings());
+    p.live.blur = 0.9f;
+    p.Save(1);
+    p.live.blur = 0.8f;
+    p.Use(2);            // "Add": starts from the look you see
+    CHECK(p.Empty() && p.live.blur == 0.8f && p.before == 1 && p.parked[1]);
+    p.Use(1);
+    CHECK(p.live.blur == 0.8f && p.Changed() && !p.parked[2]);
+    p.Undo();
+    CHECK(p.live.blur == 0.9f);
+    p.Use(2);
+    p.live.blur = 0.7f;
+    p.Use(0);
+    CHECK(p.parked[2] && !p.has[2]);
+    p.Use(2);
+    CHECK(p.live.blur == 0.7f && p.NeedsSave());
+    p.Save(2);
+    p.live.blur = 0.6f;
+    p.Save(3);
+    CHECK(p.Count() == 3 && p.saved[2].blur == 0.7f && p.FreeSlot() == 0);
+    p.Use(0);
+    p.live.blur = 0.1f;
+    CHECK_EQ(p.SaveSlot(), 0);   // all in use: the person picks the one to replace
+}
+
+TEST("profiles: Ctrl+F3 goes through the saved ones, with Default when there is only one") {
+    Profiles p = ParseProfiles("", FactorySettings());
+    CHECK_EQ(p.Next(), 0);
+    p.live.blur = 0.9f;
+    p.Save(1);
+    CHECK_EQ(p.Next(), 0);
+    p.Use(0);
+    CHECK_EQ(p.Next(), 1);
+    p.Use(1);
+    p.live.blur = 0.8f;
+    p.Save(3);
+    CHECK_EQ(p.Next(), 1);
+    p.Use(1);
+    CHECK_EQ(p.Next(), 3);
+}
+
+TEST("profiles: a file reads back as it was written, and one from before 0.58 is profile 1, saved") {
+    const Settings d = FactorySettings();
+    Profiles p = ParseProfiles("; Phosphor profile for a.exe\r\n[profile]\r\nenabled_at_start=0\r\nblur=0.9\r\n", d);
+    CHECK(p.active == 1 && p.has[1] && !p.Changed() && p.live.blur == 0.9f && !p.live.enabledAtStart);
+    p.live.blur = 0.8f;
+    p.Use(2);
+    p.live.blur = 0.7f;
+    const Profiles q = ParseProfiles(ProfilesText(p, "A.exe", "\r\n"), d);
+    CHECK(q.active == 2 && q.Empty() && q.before == 1 && q.NeedsSave() && !q.live.enabledAtStart);
+    CHECK(q.live.blur == 0.7f && q.saved[1].blur == 0.9f && q.parked[1] && q.unsaved[1].blur == 0.8f);
+    // The filter reads the same look from the file.
+    UseIni("");
+    fs::create_directories(ProfilesDir());
+    std::ofstream(ProfilePath("a.exe"), std::ios::binary) << ProfilesText(p, "a.exe", "\r\n");
+    CHECK(LoadSettings("a.exe").blur == 0.7f && !LoadSettings("a.exe").enabledAtStart);
+    // Only the switch is the game's own: it follows the default settings.
+    p = ParseProfiles("", d);
+    p.live.enabledAtStart = false;
+    std::ofstream(ProfilePath("a.exe"), std::ios::binary | std::ios::trunc) << ProfilesText(p, "a.exe", "\r\n");
+    UseIni("[default]\nblur=0.33\n");
+    CHECK(LoadSettings("a.exe").blur == 0.33f && !LoadSettings("a.exe").enabledAtStart);
+    fs::remove_all(ProfilesDir());
+}
+
+TEST("profiles: damaged files never lose the look in use") {
+    const Settings d = Glow(0.2f);
+    CHECK_EQ(ParseProfiles("[game]\nprofile=9\n[profile]\nblur=0.9\n", d).live.blur, 0.9f);
+    CHECK_EQ(ParseProfiles("[game]\nprofile=2\nbefore=7\n", d).active, 0);
+    CHECK_EQ(ParseProfiles("[game]\nprofile=2\n[saved 2]\nblur=0.4\n", d).live.blur, 0.4f);
+    CHECK_EQ(ParseProfiles("[saved 9]\nblur=0.4\n[unsaved x]\n=\n", d).live.blur, 0.2f);
+}
+
+TEST("profiles: with Autosave a saved profile saves itself, one not saved yet waits") {
+    Profiles p = ParseProfiles("", FactorySettings());
+    CHECK(!SavesItself(p, true));
+    p.live.blur = 0.9f;
+    p.Save(1);
+    CHECK(SavesItself(p, true) && !SavesItself(p, false));
+    for (float g : {0.8f, 0.7f}) p.live.blur = g, p.AutoSave();
+    CHECK(!p.Changed() && p.CanUndo() && p.saved[1].blur == 0.7f);
+    p.Undo();   // back to before the first of them
+    CHECK(p.live.blur == 0.9f && p.saved[1].blur == 0.9f && !p.CanUndo());
+    p.Use(2);
+    p.live.blur = 0.5f;
+    CHECK(!SavesItself(p, true) && SaveBarFor(p, true).showSave);
 }
 
 TEST("linux: every key a shortcut can name exists on Linux") {

@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "../common/settings.h"
+#include "../common/profiles.h"
 #include "link.h"
 
 namespace phosphor::linux_store {
@@ -16,9 +16,10 @@ namespace phosphor::linux_store {
 bool WriteIni(const std::string& path, const std::string& section, const std::vector<std::pair<std::string, std::string>>& values);
 bool SetAppValue(const std::string& section, const std::string& key, const std::string& value);   // in phosphor.ini
 
-bool SaveDefaults(const Settings& s);
-// exe: the game's file name, in any case.
-bool SaveProfile(const std::string& exe, const Settings& s);
+// A game's profiles (profiles.h); exe: its file name, in any case, "" for the default settings. Saving removes the file
+// of a game that has nothing of its own.
+Profiles LoadProfiles(const std::string& exe);
+bool SaveProfiles(const std::string& exe, const Profiles& p);
 bool HasProfile(const std::string& exe);
 void DeleteProfile(const std::string& exe);
 
@@ -26,6 +27,7 @@ struct ListedGame {
     std::string exe;    // its file name
     std::string name;   // what the window shows
     bool windows = false;
+    long long added = 0, played = 0;   // Unix time (0.58), 0: not known
 };
 std::vector<ListedGame> LoadGames();
 bool SaveGames(const std::vector<ListedGame>& games);
