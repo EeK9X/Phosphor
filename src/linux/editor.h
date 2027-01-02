@@ -43,11 +43,13 @@ public:
     bool FilterOn(const std::string& exe) const;       // as the running game reports it, else its saved setting
     void SetFilter(const std::string& exe, bool on);
     Settings SettingsOf(const std::string& exe) const;
+    Profiles BookOf(const std::string& exe) const;     // its profiles
     void Remove(const std::string& exe);               // off the list, with its look
 
     // ---- the settings being edited; exe "" = the default settings
     void Select(const std::string& exe);
     const std::string& Selected() const { return exe_; }
+    bool IsSelected(const std::string& exe) const;     // in any case
     std::string SelectedName() const;
     const Settings& Look() const { return look_; }
     const Profiles& Book() const { return book_; }     // the selected game's profiles; the default settings' one
@@ -79,7 +81,8 @@ public:
     void ReadPresets();
     const std::vector<PresetEntry>& Presets() const { return presets_; }
     std::vector<PresetGroup> Groups() const;
-    int ActivePreset() const;                          // the preset the look equals, or -1
+    int PresetOf(const Settings& s) const;             // the preset this look equals, or -1
+    int ActivePreset() const { return PresetOf(look_); }
     void UsePreset(const Preset& p);
     // The person's own preset with this name or file, or -1.
     int FindPreset(const std::string& name) const;

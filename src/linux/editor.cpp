@@ -134,12 +134,14 @@ bool Editor::Poll() {
         Change(s, false);
     }
     return listChanged || steps || lines || profiles || openSettings_ || is.findId != was.findId || is.filterOn != was.filterOn || is.mask != was.mask || is.output != was.output ||
-           is.gpuMs != was.gpuMs || is.pid != was.pid;
+           is.pid != was.pid;
 }
 
 bool Editor::IsRunning(const std::string& exe) const { return running_ && !exe.empty() && Same(exe, runningGame_.exe); }
 
 Settings Editor::SettingsOf(const std::string& exe) const { return Same(exe, exe_) ? look_ : LoadSettings(exe); }
+
+Profiles Editor::BookOf(const std::string& exe) const { return Same(exe, exe_) ? book_ : linux_store::LoadProfiles(exe); }
 
 bool Editor::FilterOn(const std::string& exe) const {
     if (Same(exe, exe_)) return look_.enabledAtStart;
@@ -182,6 +184,8 @@ void Editor::Select(const std::string& exe) {
         Write();
     }
 }
+
+bool Editor::IsSelected(const std::string& exe) const { return Same(exe, exe_); }
 
 std::string Editor::SelectedName() const {
     for (const ListedGame& g : games_)
@@ -355,10 +359,10 @@ std::vector<PresetGroup> Editor::Groups() const {
     return out;
 }
 
-int Editor::ActivePreset() const {
-    if (look_.model != kModelCustom) return -1;
+int Editor::PresetOf(const Settings& s) const {
+    if (s.model != kModelCustom) return -1;
     for (int i = 0; i < (int)presets_.size(); ++i)
-        if (PresetInUse(look_, presets_[i].preset, screens)) return i;
+        if (PresetInUse(s, presets_[i].preset, screens)) return i;
     return -1;
 }
 

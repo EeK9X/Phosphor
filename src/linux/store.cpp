@@ -106,7 +106,7 @@ std::vector<ListedGame> LoadGames() {
         if (line.empty() || line[0] == '#' || b == std::string::npos) continue;
         const size_t c = line.find('\t', b + 1);
         ListedGame g{linux_game::FileName(line.substr(0, a)), line.substr(a + 1, b - a - 1), line.substr(b + 1, c == std::string::npos ? c : c - b - 1) == "windows"};
-        if (c != std::string::npos) std::sscanf(line.c_str() + c + 1, "%lld %lld", &g.added, &g.played);
+        if (c != std::string::npos) std::istringstream(line.substr(c + 1)) >> g.added >> g.played;
         const bool known = std::any_of(out.begin(), out.end(), [&](const ListedGame& o) { return Lower(o.exe) == Lower(g.exe); });
         if (!g.exe.empty() && !known) out.push_back(std::move(g));
     }

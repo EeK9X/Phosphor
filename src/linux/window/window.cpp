@@ -28,6 +28,8 @@
 #include <algorithm>
 #include <clocale>
 #include <cmath>
+#include <map>
+#include <memory>
 
 #include "../../app/game_filter.h"
 #include "../../app/textsize.h"
@@ -61,12 +63,19 @@ QPushButton* Button(const QString& text, const char* role, Fn fn) {
     return b;
 }
 
+// What a control does, for the pointer and for screen readers. Rich text, so long ones wrap.
+void SetTip(QWidget* w, const QString& tip) {
+    if (tip.isEmpty()) return;
+    w->setToolTip("<p>" + tip.toHtmlEscaped() + "</p>");
+    w->setAccessibleDescription(tip);
+}
+
 QVBoxLayout* Card(QBoxLayout* into, const char* role = "card") {
     auto* f = new QFrame;
     f->setProperty("role", role);
     auto* l = new QVBoxLayout(f);
-    l->setContentsMargins(Px(16), Px(14), Px(16), Px(14));
-    l->setSpacing(Px(8));
+    l->setContentsMargins(Px(16), Px(12), Px(16), Px(12));
+    l->setSpacing(0);
     into->addWidget(f);
     return l;
 }
@@ -96,21 +105,20 @@ QWidget* Buttons(const std::vector<QWidget*>& buttons) {
     return Flow(buttons, 8, FlowLayout::kEqual);
 }
 
+// tabs: the choices are pages or lists, not a setting.
 template <typename Fn>
-QWidget* Segments(const QString& name, const QStringList& labels, int current, Fn picked) {
+QWidget* Segments(const QString& name, const QStringList& labels, int current, Fn picked, FlowLayout::Fit fit = FlowLayout::kEven, bool tabs = false) {
     auto* f = new QFrame;
     f->setProperty("role", "seg");
     f->setAccessibleName(name);
-    auto* l = new FlowLayout(Px(2), FlowLayout::kFill);
-    l->setContentsMargins(Px(3), Px(3), Px(3), Px(3));
+    auto* l = new FlowLayout(Px(2), fit);
+    l->setContentsMargins(Px(2), Px(2), Px(2), Px(2));
     auto* group = new QButtonGroup(f);
     for (int i = 0; i < labels.size(); ++i) {
-        auto* b = Button(labels[i], "segment", [] {});
+        auto* b = new Segment(labels[i], tabs, false);
         b->setObjectName(name + labels[i]);
         b->setAccessibleName(name + ": " + labels[i]);
-        b->setCheckable(true);
         b->setChecked(i == current);
-        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         group->addButton(b);
         QObject::connect(b, &QPushButton::toggled, b, [=](bool on) { if (on) picked(i); });   // not for a click on the current one
         l->addWidget(b);
@@ -131,12 +139,14 @@ Switch* MakeSwitch(const QString& name, bool on, Fn changed) {
     return s;
 }
 
+// hints: a few words about each choice, at its right in the list.
 template <typename Fn>
-Dropdown* MakeDropdown(const QString& name, const QStringList& items, int current, Fn picked) {
+Dropdown* MakeDropdown(const QString& name, const QStringList& items, int current, Fn picked, const QStringList& hints = {}) {
     auto* d = new Dropdown;
     d->setObjectName(name);
     d->setAccessibleName(name);
     d->addItems(items);
+    for (int i = 0; i < hints.size(); ++i) d->setItemData(i, hints[i], kHintRole);
     d->setCurrentIndex(current);
     QObject::connect(d, &QComboBox::currentIndexChanged, d, picked);
     return d;
@@ -146,27 +156,66 @@ bool g_stack = false;   // the window is too narrow for labels beside their cont
 
 // A setting's name and its control right after it, or below it when the window is narrow. AlignNames puts the controls of
 // a card in one column.
-QWidget* Row(const QString& name, QWidget* control, const QString& tip = "") {
+QWidget* Row(const QString& name, QWidget* control, const QString& tip = "", double pad = 4) {
     auto* w = new QWidget;
     const bool isSwitch = dynamic_cast<Switch*>(control);
     const bool stack = g_stack && !isSwitch && !qobject_cast<QPushButton*>(control);
     auto* l = new QBoxLayout(stack ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight, w);
-    l->setContentsMargins(0, Px(5), 0, Px(5));
+    l->setContentsMargins(0, Px(pad), 0, Px(pad));
     l->setSpacing(Px(stack ? 4 : 14));
     auto* t = Text(name, "", false);
     if (!stack) t->setObjectName("rowName");
-    if (!tip.isEmpty()) {
-        const QString rich = "<p>" + tip.toHtmlEscaped() + "</p>";   // rich text, so long tips wrap
-        t->setToolTip(rich);
-        control->setToolTip(rich);
-        control->setAccessibleDescription(tip);
-    }
+    if (!tip.isEmpty()) SetTip(t, tip), SetTip(control, tip);
     if (auto* b = qobject_cast<QPushButton*>(control)) b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     l->addWidget(t);
     l->addWidget(control, isSwitch ? 0 : 1);
     if (isSwitch) l->addStretch(1);
     return w;
 }
+
+// In a list of only names and switches the switches are at the right edge, unless that is far from the names.
+QWidget* SwitchRow(const QString& name, Switch* control, const QString& tip, int width) {
+    QWidget* w = Row(name, control, tip);
+    if (width > Px(450)) return w;
+    auto* l = static_cast<QBoxLayout*>(w->layout());
+    l->itemAt(0)->widget()->setObjectName("switchName");
+    l->insertItem(1, l->takeAt(2));   // the stretch goes between them
+    return w;
+}
+
+// On the CRT filter tab: higher rows, with a line between them.
+QWidget* SetRow(const QString& name, QWidget* control, const QString& tip = "") { return Row(name, control, tip, 9); }
+
+// In the card of the CRT models, whose rows reach further out than the rest.
+QWidget* Inset(QWidget* inside) {
+    auto* w = new QWidget;
+    auto* l = new QVBoxLayout(w);
+    l->setContentsMargins(Px(8), 0, Px(8), 0);
+    l->addWidget(inside);
+    return w;
+}
+
+// A list that scrolls by itself; Render() keeps its place.
+std::pair<QScrollArea*, QVBoxLayout*> List() {
+    struct Area : QScrollArea {
+        QSize sizeHint() const override { return minimumSize(); }   // takes the room left over, however long the list is
+    };
+    auto* area = new Area;
+    area->setObjectName("list");
+    area->setWidgetResizable(true);
+    area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    area->setFocusPolicy(Qt::NoFocus);
+    auto* inside = new QWidget;
+    inside->setObjectName("listView");
+    auto* l = new QVBoxLayout(inside);
+    l->setContentsMargins(0, 0, 0, 0);
+    l->setSpacing(0);
+    area->setWidget(inside);
+    return {area, l};
+}
+
+// A built-in preset's name without its category, which its group shows.
+QString PresetTitle(const PresetEntry& e) { return Q(e.builtIn ? SplitPresetName(e.preset.name).title : e.preset.name); }
 
 // A slider with its value behind it.
 QWidget* SliderBox(Slider* slider, QLabel* value) {
@@ -201,17 +250,45 @@ QPushButton* Link(const QString& text, const QString& url) {
     return b;
 }
 
-// A dialog in the window's own look, as wide as its text needs. Returns its layout; buttons go in last.
+const QString kSource = "https://github.com/EeK9X/Phosphor", kGuide = kSource + "/blob/main/docs/GUIDE.md";
+
+// topic: what screen readers hear. section: of the guide.
+QPushButton* LearnMore(const QString& topic, const QString& section) {
+    auto* b = Link("Learn more", kGuide + "#" + section);
+    b->setAccessibleName("Learn more about " + topic);
+    return b;
+}
+
+void CopyText(QPushButton* from, const QString& text) {
+    const QString name = from->text();
+    if (name == "Copied") return;
+    QGuiApplication::clipboard()->setText(text);
+    from->setText("Copied");
+    QTimer::singleShot(2000, from, [from, name] { from->setText(name); });
+}
+
+// A preset file dragged onto a window.
+QString DroppedPreset(const QDropEvent* e) {
+    const auto urls = e->mimeData()->urls();
+    return urls.size() == 1 && urls[0].isLocalFile() && urls[0].path().endsWith(kPresetExtension) ? urls[0].toLocalFile() : QString();
+}
+
+// A dialog in the window's own look, as wide as its text needs. Returns its layout; buttons go in last, in a band of their own.
 struct Dialog : QDialog {
     QVBoxLayout* box;
     QWidget* dim;
     Dialog(QWidget* parent, const QString& title) : QDialog(parent) {
         setWindowTitle(title);
         setModal(true);
-        box = new QVBoxLayout(this);
-        box->setContentsMargins(Px(20), Px(18), Px(20), Px(18));
-        box->setSpacing(Px(12));
-        box->addWidget(Text(title, "title"));
+        auto* all = new QVBoxLayout(this);
+        all->setContentsMargins(0, 0, 0, 0);
+        all->setSpacing(0);
+        auto* body = new QWidget;
+        box = new QVBoxLayout(body);
+        box->setContentsMargins(Px(24), Px(20), Px(24), Px(20));
+        box->setSpacing(Px(8));
+        box->addWidget(Text(title, "heading"));
+        all->addWidget(body, 1);
         // The window behind is dimmed as on Windows (30% black), so the dialog stands out.
         dim = new QWidget(parent->window());
         dim->setObjectName("dim");
@@ -221,22 +298,47 @@ struct Dialog : QDialog {
         dim->show();
     }
     ~Dialog() override { delete dim; }
+    // left: a text before the buttons, which are equally wide.
+    void Foot(const std::vector<QPushButton*>& buttons, QLabel* left = nullptr) {
+        auto* foot = new QFrame;
+        foot->setProperty("role", "foot");
+        auto* l = new QHBoxLayout(foot);
+        l->setContentsMargins(Px(24), Px(15), Px(24), Px(16));
+        l->setSpacing(Px(8));
+        if (left) l->addWidget(left, 1);
+        else l->addStretch(1);
+        int widest = Px(104);
+        for (QPushButton* b : buttons) b->ensurePolished(), widest = std::max(widest, b->sizeHint().width());
+        for (QPushButton* b : buttons) b->setFixedWidth(widest), l->addWidget(b);
+        layout()->addWidget(foot);
+    }
     // The first button is the one Enter presses.
     // deletes: the first button is red, and Enter means the last one, Cancel.
     void Buttons(const std::vector<std::pair<QString, int>>& buttons, bool deletes = false) {
-        std::vector<QWidget*> row;
+        std::vector<QPushButton*> row;
         for (const auto& [text, code] : buttons) {
-            auto* b = Button(text, !row.empty() ? "" : deletes ? "danger" : "main", [this, code = code] { done(code); });
+            auto* b = Button(text, !row.empty() ? "" : deletes ? "delete" : "main", [this, code = code] { done(code); });
             b->setDefault(deletes ? row.size() + 1 == buttons.size() : row.empty());
             row.push_back(b);
         }
-        box->addWidget(phosphor::linux_app::Buttons(row));
+        Foot(row);
     }
-    int Run(int width = 460) {
+    // A name and a field to type in.
+    QLineEdit* Field(const QString& name, const QString& text, const QString& placeholder, size_t max) {
+        auto* e = new QLineEdit(text);
+        e->setObjectName(name);
+        e->setAccessibleName(name);
+        e->setPlaceholderText(placeholder);
+        e->setMaxLength((int)max);
+        box->addWidget(Row(name, e, "", 0));
+        return e;
+    }
+    int Run(int width = 440) {
+        AlignNames(this);
         const QRect room = parentWidget()->screen()->availableGeometry();
         const int w = std::min(Px(width), room.width() - 40);
         setMinimumWidth(w);
-        resize(w, std::min(std::max(box->heightForWidth(w), box->sizeHint().height()), room.height() - 60));
+        resize(w, std::min(std::max(layout()->totalHeightForWidth(w), layout()->totalSizeHint().height()), room.height() - 60));
         return exec();
     }
 };
@@ -253,39 +355,39 @@ struct SliderDef {
 using S = Settings;
 
 const SliderDef kScan = {"Scanlines", &S::scanStrength, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "How dark the gaps between the lines are."};
+    "Darkness between lines."};
 const SliderDef kMaskStrength = {"Mask strength", &S::maskStrength, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "Higher looks more like a CRT, but darker."};
+    "Higher: more CRT, darker."};
 const SliderDef kHighlights = {"Mask highlights", &S::maskHighlights, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "Higher keeps the pattern in near-white areas too."};
+    "Higher keeps the pattern visible in whites."};
 const SliderDef kRinging = {"Edge ringing", &S::ringing, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "Light and dark halos beside sharp edges."};
+    "Halos along sharp edges."};
 const SliderDef kBlur = {"Blur", &S::blur, 0, 1, .01f, -1, SliderDef::kPercent, true,
-    "Softens the picture sideways, like an analog signal."};
+    "Analog-style horizontal blur."};
 const SliderDef kGlow = {"Glow", &S::glow, 0, .5f, .01f, -1, SliderDef::kPercent, true,
-    "Light spreading around bright areas."};
+    "Glow around bright areas."};
 const SliderDef kGamma = {"CRT gamma", &S::gamma, 1.8f, 2.8f, .01f, -1, SliderDef::kDecimal, true,
-    "Higher gives deeper shadows. 2.20 keeps the game as it is; real CRTs were about 2.40 to 2.50."};
+    "Higher: deeper shadows. 2.20: unchanged. CRTs: about 2.4."};
 const SliderDef kWhite = {"White point", &S::temperature, 5000, 9300, 100, 6500, SliderDef::kKelvin, true,
-    "6500 K is the standard. Japanese TVs were bluer: 9300 K."};
+    "6500 K: standard. 9300 K: bluer, Japanese TVs."};
 const SliderDef kSaturation = {"Saturation", &S::saturation, 0, 2, .01f, 1, SliderDef::kPercent, true,
     ""};
 const SliderDef kBrightness = {"Brightness", &S::brightness, .5f, 1.5f, .01f, 1, SliderDef::kPercent, true,
-    "Raise it if the scanlines and the mask make the picture too dark."};
+    "Offsets darkening from scanlines and mask."};
 const SliderDef kCurve = {"Screen curve", &S::curve, 0, 1, .01f, -1, SliderDef::kPercent, false,
-    "0% is a flat screen."};
+    "0% is flat."};
 const SliderDef kFringing = {"Color fringing", &S::convergence, 0, 1, .01f, -1, SliderDef::kPercent, false,
-    "Red and blue drift apart a little toward the corners."};
+    "Color fringing toward the corners."};
 const SliderDef kFocus = {"Corner softness", &S::cornerFocus, 0, 1, .01f, -1, SliderDef::kPercent, false,
-    "Softens the picture toward the corners."};
+    "Softer corners."};
 const SliderDef kBlack = {"Black level", &S::blackLevel, 0, .1f, .005f, -1, SliderDef::kPercent, false,
-    "Lifts black a little, to see more in very dark games."};
+    "Lifts black for very dark games."};
 const SliderDef kBezelWidth = {"Bezel width", &S::bezelSize, .5f, 1.5f, .01f, 1, SliderDef::kPercent, false,
     ""};
 const SliderDef kReflection = {"Reflection", &S::bezelReflect, 0, 2, .01f, 1, SliderDef::kPercent, false,
     ""};
 const SliderDef kEdgeGlow = {"Edge glow", &S::bezelGlow, 0, 1, .01f, -1, SliderDef::kPercent, false,
-    "Light from the picture on the border inside the bezel."};
+    "Picture glow on the inner border."};
 
 QString ValueText(const SliderDef& d, float v) {
     if (d.format == SliderDef::kDecimal) return QString::number(v, 'f', 2);
@@ -302,8 +404,14 @@ struct KeyRow {
     unsigned Hotkeys::*key;
 };
 const KeyRow kKeys[] = {{"Open settings", &Hotkeys::settings}, {"Filter on/off", &Hotkeys::toggle}, {"Hold to compare", &Hotkeys::compare},
-                        {"More lines", &Hotkeys::moreLines}, {"Fewer lines", &Hotkeys::fewerLines}, {"Next mask", &Hotkeys::mask},
-                        {"Previous preset", &Hotkeys::presetPrev}, {"Next preset", &Hotkeys::presetNext}, {"Reload settings", &Hotkeys::reload}};
+                        {"Reload settings", &Hotkeys::reload},
+                        {"Next profile", &Hotkeys::nextProfile}, {"Previous preset", &Hotkeys::presetPrev}, {"Next preset", &Hotkeys::presetNext},
+                        {"Next mask", &Hotkeys::mask}, {"More lines", &Hotkeys::moreLines}, {"Fewer lines", &Hotkeys::fewerLines}};
+constexpr int kAppKeys = 4;   // the first ones; the rest change the look
+
+// Games: how the list is sorted, and what it shows. The same numbers in phosphor.ini as on Windows.
+const char* const kSorts[] = {"Last played", "A to Z", "Date added"};
+const char* const kShows[] = {"All games", "On", "Off"};
 
 QString KeyText(unsigned code) { return code ? Q(HotkeyName(code)) : QString("Not set"); }
 
@@ -329,27 +437,28 @@ Window::Window(const QString& folder) : folder_(folder) {
     theme_ = std::clamp(std::atoi(ReadIniValue("app", "theme").c_str()), 0, 2);
     experimental_ = ReadIniValue("app", "update_channel") == "experimental";
     checkAtStart_ = ReadIniValue("app", "update_check") != "0";
+    sort_ = std::clamp(std::atoi(ReadIniValue("app", "games_sort").c_str()), 0, 2);
+    show_ = std::clamp(std::atoi(ReadIniValue("app", "games_show").c_str()), 0, 2);
     auto* all = new QVBoxLayout(this);
     all->setContentsMargins(0, 0, 0, 0);
     all->setSpacing(0);
     view_ = new QScrollArea;
+    view_->setObjectName("pages");
     view_->setWidgetResizable(true);
     view_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     view_->setFocusPolicy(Qt::NoFocus);
     all->addWidget(view_, 1);
     setFocusPolicy(Qt::ClickFocus);   // no control starts out with the keyboard, and shortcuts can be typed here
     setMinimumSize(480, 380);
-    QSize room(1280, 720);
     if (const QScreen* s = QGuiApplication::primaryScreen()) {
-        room = s->availableGeometry().size();
         auto height = [](const QScreen* q) { return (int)std::lround(std::min(q->size().width(), q->size().height()) * q->devicePixelRatio()); };
         edit_.screenHeight = height(s);
         for (const QScreen* q : QGuiApplication::screens()) edit_.screens.push_back(height(q));
         if (qEnvironmentVariableIsSet("PHOSPHOR_FIRST_START")) edit_.FitDefaults();   // the launcher just made the settings
     }
-    resize(std::min(800, room.width() - 20), std::min(680, room.height() - 60));
-    if (edit_.HasRunning() && !edit_.Running().antiCheat[0]) picked_ = edit_.RunningGame().exe;
+    if (edit_.HasRunning() && !edit_.Running().antiCheat[0]) edit_.Select(edit_.RunningGame().exe);
     ApplyTheme();
+    ResetSize();
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
         if (theme_ == 2) ApplyTheme();
     });
@@ -391,6 +500,13 @@ void Window::SetTextSize(int percent) {
     textSize_ = textsize::Normalize(percent);
     Saved(linux_store::SetAppValue("app", "text_size", std::to_string(textSize_)));
     ApplyTheme();
+    if (!isMaximized() && !isFullScreen()) ResetSize();
+}
+
+// As large as the pages need at this text size.
+void Window::ResetSize() {
+    const QSize room = screen()->availableGeometry().size();
+    resize(std::min(Px(720), room.width() - 20), std::min(Px(604), room.height() - 60));
 }
 
 void Window::Saved(bool ok) {
@@ -401,7 +517,7 @@ void Window::Saved(bool ok) {
     });
 }
 
-bool Window::Wide() const { return width() >= Px(640); }
+bool Window::Wide() const { return width() >= Px(700); }
 
 void Window::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
@@ -421,9 +537,12 @@ void Window::Refresh() {
     if (!edit_.HasRunning() || edit_.Running().antiCheat[0] || !s.filterOn || s.output != 0) undrawn_.invalidate();
     else if (!undrawn_.isValid()) undrawn_.start();
     const bool late = undrawn_.isValid() && NothingDrawn(true, 0, (uint64_t)undrawn_.elapsed());
-    if (!changed && late == late_) return;
+    if (!changed && late == late_) {   // only the time it takes, in the tooltip
+        if (auto* line = findChild<QLabel*>("status")) SetTip(line, CardStatus().tip);
+        return;
+    }
     late_ = late;
-    if (edit_.HasRunning() && !wasRunning && !edit_.Running().antiCheat[0]) picked_ = edit_.RunningGame().exe;
+    if (edit_.HasRunning() && !wasRunning && !edit_.Running().antiCheat[0]) edit_.Select(edit_.RunningGame().exe);
     if (find_ && !edit_.HasRunning()) find_ = 0;
     if (edit_.TakeOpenSettings()) OpenOverGame();
     FoundLinesDialog();
@@ -435,7 +554,7 @@ void Window::OpenOverGame() {
     overGame_ = true;
     QWidget* front = QApplication::activeModalWidget();
     if (!front) {
-        picked_ = edit_.RunningGame().exe;
+        edit_.Select(edit_.RunningGame().exe);
         Show(kFilter);
         front = this;
     }
@@ -504,8 +623,9 @@ void Window::Show(Tab tab) {
     tab_ = tab;
     capture_ = -1;
     captureNote_.clear();
-    // The filter tab opens on the game picked in the list, with what its shortcuts did since.
-    if (tab == kFilter && edit_.Selected() != picked_) edit_.Select(picked_);
+    looks_ = -1;
+    openGroup_.reset();
+    reveal_ = true;
     view_->verticalScrollBar()->setValue(0);
     Later();
 }
@@ -514,28 +634,37 @@ void Window::Render() {
     const QWidget* focus = focusWidget();
     const QString name = focus ? focus->objectName() : QString();
     const int scroll = view_->verticalScrollBar()->value();
+    if (auto* list = view_->findChild<QScrollArea*>("list")) listScroll_ = list->verticalScrollBar()->value();
     wide_ = Wide();
     stack_ = g_stack = width() < Px(440);
     setUpdatesEnabled(false);
     Header();
+    shown_ = nullptr;
     auto* page = new QWidget;
     page->setObjectName("view");
     auto* l = new QVBoxLayout(page);
-    l->setContentsMargins(Px(24), Px(16), Px(24), Px(16));
-    l->setSpacing(Px(14));
+    l->setContentsMargins(Px(24), Px(16), Px(24), Px(tab_ == kFilter ? 12 : 16));
+    l->setSpacing(Px(12));
     if (tab_ == kGames) GamesTab(l);
     else if (tab_ == kFilter) FilterTab(l);
-    else if (tab_ == kOptions) OptionsTab(l);
-    else AboutTab(l);
-    l->addStretch(1);
+    else if (tab_ == kShortcuts) ShortcutsTab(l);
+    else OptionsTab(l);
+    Footer();
     if (QWidget* old = view_->takeWidget()) old->deleteLater();
     view_->setWidget(page);
     for (QFrame* card : page->findChildren<QFrame*>())
         if (card->property("role") == "card") AlignNames(card, card->property("names").toStringList());
-    Footer();
     setUpdatesEnabled(true);
+    header_->show();   // Qt does it later; the layout leaves no room for hidden ones
+    if (footer_) footer_->show();
+    layout()->activate();
     page->layout()->activate();
     view_->verticalScrollBar()->setValue(scroll);
+    if (auto* list = page->findChild<QScrollArea*>("list")) {
+        if (!reveal_) list->verticalScrollBar()->setValue(listScroll_);
+        else if (shown_) list->ensureWidgetVisible(shown_, 0, openGroup_ ? list->height() : Px(8));
+    }
+    reveal_ = false;
     if (!name.isEmpty())
         for (QWidget* w : findChildren<QWidget*>(name))
             if (w->isEnabled() && w != focus) { w->setFocus(Qt::OtherFocusReason); break; }
@@ -549,7 +678,7 @@ void Window::Header() {
     auto* l = new QVBoxLayout(header_);
     l->setContentsMargins(0, 0, 0, 0);
     l->setSpacing(0);
-    const char* names[] = {"Games", "CRT filter", "Options", "About"};
+    const char* names[] = {"Games", "CRT filter", "Shortcuts", "Options"};
     std::vector<QWidget*> tabs;
     for (int i = 0; i < 4; ++i) {
         const bool dot = i == kGames && newer_ && tab_ != kGames;
@@ -558,57 +687,99 @@ void Window::Header() {
         if (dot) b->setAccessibleName("Games, a newer version is out");
         b->setCheckable(true);
         b->setChecked(i == tab_);
+        b->setMinimumWidth(std::max(b->sizeHint().width() + BoldRoom(b), wide_ ? Px(84) : 0));
         tabs.push_back(b);
     }
     auto* row = Flow(tabs, 8);
-    row->layout()->setContentsMargins(Px(12), 0, Px(12), 0);
+    row->layout()->setContentsMargins(Px(wide_ ? 28 : 12), 0, Px(12), 0);
     l->addWidget(row);
     l->addWidget(Rule());
     static_cast<QVBoxLayout*>(layout())->insertWidget(0, header_);
 }
 
+// The box that saves, always in view.
 void Window::Footer() {
     delete footer_;
     footer_ = nullptr;
-    if (tab_ == kAbout || tab_ == kGames) return;
+    if (tab_ != kFilter) return;
     footer_ = new QWidget;
-    auto* l = new QVBoxLayout(footer_);
-    l->setContentsMargins(Px(24), 0, Px(24), Px(12));
-    l->setSpacing(Px(12));
-    l->addWidget(Rule());
-    if (tab_ == kOptions) {
-        auto* row = new QHBoxLayout;
-        row->addWidget(Text("Everything stays in Phosphor's folder.", "muted"), 1);
-        row->addWidget(Button("Uninstall", "danger", [this] { UninstallDialog(); }));
-        l->addLayout(row);
+    auto* page = new QVBoxLayout(footer_);
+    page->setContentsMargins(Px(24), 0, Px(24), Px(16));
+    auto* card = Card(page);
+    card->setContentsMargins(Px(16), Px(7), Px(16), Px(7));
+    card->setSpacing(Px(8));
+    const Profiles& book = edit_.Book();
+    const SaveBar bar = edit_.Bar();
+    auto* left = new QHBoxLayout;
+    left->setSpacing(Px(14));
+    if (book.shared) {
+        left->addWidget(Button("Reset to defaults", "", [this] {
+            if (!Ask("Reset the default settings?", "Games set to Default go back to Phosphor's original look. Profiles and presets stay as they are.", "Reset")) return;
+            edit_.ResetDefaults();
+            Later();
+        }));
     } else {
-        std::vector<QWidget*> hints = {Text("In a game", "muted", false)};
-        for (int i = 0; i < 3; ++i) {
-            if (!(edit_.Keys().*kKeys[i].key)) continue;
-            auto* w = new QWidget;
-            auto* h = new QHBoxLayout(w);
-            h->setContentsMargins(0, 0, 0, 0);
-            h->setSpacing(Px(8));
-            h->addWidget(Text(KeyText(edit_.Keys().*kKeys[i].key), "key", false));
-            h->addWidget(Text(kKeys[i].label, "muted", false));
-            hints.push_back(w);
-        }
-        l->addWidget(Flow(hints, 18));
+        if (!stack_) left->addWidget(Text("Profile", "", false));
+        left->addWidget(ProfileButtons(edit_.Selected(), book, true));
+    }
+    left->addStretch(1);
+    auto* undo = Button("Undo changes", "", [this] {
+        edit_.Undo();
+        Later();
+    });
+    SetTip(undo, "Back to what you last saved.");
+    undo->setEnabled(bar.canUndo);
+    std::vector<QWidget*> buttons = {undo};
+    if (bar.showSave) {
+        buttons.push_back(Button(QString::fromStdWString(bar.save), bar.waiting ? "main" : "", [this] { SaveLook(); }));
+        buttons.back()->setObjectName("Save");
+        buttons.back()->setEnabled(bar.canSave);
+    }
+    QWidget* both = Buttons(buttons);
+    auto* status = Text(Q(bar.status), bar.waiting ? "" : "muted", false);
+    if (wide_) {
+        const int room = width() - Px(2 * (24 + 16) + 28 + 16) - left->sizeHint().width() - status->sizeHint().width(), need = both->sizeHint().width();
+        both->setFixedWidth(std::max(Px(240), need > room ? 0 : need));   // or one above the other
+        left->addWidget(status);
+        left->addWidget(both);
+        card->addLayout(left);
+    } else {
+        card->addLayout(left);
+        if (!status->text().isEmpty()) left->addWidget(status);
+        else delete status;
+        card->addWidget(both);
     }
     layout()->addWidget(footer_);
 }
 
 // ---------------------------------------------------------------- Games
 
+namespace {
+const char* ApiName(uint32_t api) {
+    static const char* const names[] = {"", "Vulkan", "DirectX 12", "DirectX 11", "DirectX 10", "OpenGL", "DirectX 9"};
+    return api < std::size(names) ? names[api] : "";
+}
+}  // namespace
+
 Window::CardLine Window::CardStatus() const {
+    if (!edit_.HasRunning()) return {"Start a game and it shows up here", "muted", "The game has to start with Phosphor. Add a game shows how."};
+    const auto& g = edit_.RunningGame();
     const StatusBlock& s = edit_.Running().status;
-    if (s.output == 2) return {"Can't filter this game: it draws in HDR or an unusual format.", "warn"};
-    if (s.filterOn && s.output == kOutputCantDraw) return {"The filter can't draw in this game. Use Save report below to get help.", "warn"};
-    if (!edit_.FilterOn(edit_.RunningGame().exe)) return {"Filter off", "muted"};
-    if (s.output == 0)
-        return late_ ? CardLine{"The filter hasn't shown in this game yet. If it stays that way, use Save report below.", "warn"}
-                     : CardLine{"Starting the filter\u2026", "muted"};
-    return {s.gpuMs >= 0 ? QString("Filter on (%1 ms per frame)").arg(s.gpuMs, 0, 'f', 2) : QString("Filter on"), "good"};
+    if (edit_.Running().antiCheat[0])
+        return {"The filter stays out: this game has anti-cheat", "bad",
+                QString("%1 found. It can treat a filter as cheating. You can clear the game's Launch Options.").arg(edit_.Running().antiCheat)};
+    const bool on = edit_.FilterOn(g.exe);
+    if (s.output == 2)
+        return {"Phosphor can't filter this picture format", "warn", "The game draws in HDR or an unusual format. Turn off HDR in the game.", true};
+    if (on && s.output == kOutputCantDraw) return {"The filter can't draw in this game", "bad", "Save a report to get help.", true};
+    if (on && s.output == 0) {
+        if (late_) return {"The filter hasn't shown yet", "", "If it stays that way, save a report to get help.", true};
+        return {"Starting the filter", "", Q(g.exe) + "."};
+    }
+    QString tip = Q(g.exe) + (g.windows ? ", a Windows game." : ", a Linux game.");
+    if (on && s.gpuMs >= 0) tip += QString(" The filter takes %1 ms per frame.").arg(s.gpuMs, 0, 'f', 2);
+    const QString api = ApiName(s.api);
+    return {api.isEmpty() ? QString("Running") : "Running \u00b7 " + api, "", tip};
 }
 
 // Keeps what the card says about the running game, for a report made after it closed.
@@ -616,13 +787,12 @@ void Window::NoteSeen() {
     if (!edit_.HasRunning()) return;
     const auto& block = edit_.Running();
     const StatusBlock& s = block.status;
-    static const char* const kApis[] = {"No picture yet", "Vulkan", "DirectX 12", "DirectX 11", "DirectX 10", "OpenGL", "DirectX 9"};
     ReportGame g;
     g.name = edit_.RunningGame().name;
     g.exe = block.exe;
     g.running = true;
     g.card = block.antiCheat[0] ? std::string("Left alone: ") + block.antiCheat : CardStatus().text.toStdString();
-    g.facts.push_back(std::string(s.api < std::size(kApis) ? kApis[s.api] : "?") + (edit_.RunningGame().windows ? ", Windows game" : ", Linux game"));
+    g.facts.push_back(std::string(*ApiName(s.api) ? ApiName(s.api) : "No picture yet") + (edit_.RunningGame().windows ? ", Windows game" : ", Linux game"));
     g.facts.push_back("Pictures: " + std::to_string(s.frames) + ", output " + std::to_string(s.output) + ", drawing " +
                       std::to_string(s.enabled) + ", lines " + std::to_string(s.sourceLines));
     std::erase_if(seen_, [&](const auto& o) { return o.first == g.exe; });
@@ -691,7 +861,7 @@ void Window::AddSteps(QVBoxLayout* box) {
         steps[i]->setContentsMargins(0, 0, 0, 0);
         steps[i]->setSpacing(Px(10));
     }
-    box->addWidget(Segments("Add", {"Steam", "Other games and emulators"}, steam_ ? 0 : 1, [=, this](int i) {
+    box->addWidget(Segments("Add", {"Steam", "Other games"}, steam_ ? 0 : 1, [=, this](int i) {
         steam_ = i == 0;
         ways[1 - i]->hide();
         ways[i]->show();
@@ -700,120 +870,259 @@ void Window::AddSteps(QVBoxLayout* box) {
     steps[0]->addWidget(Text("2. Paste this under Launch Options:"));
     steps[0]->addWidget(code(Line()));
     auto* copy = Button("Copy the line", "main", [] {});
-    QObject::connect(copy, &QPushButton::clicked, copy, [this, copy] {
-        QGuiApplication::clipboard()->setText(Line());
-        copy->setText("Copied");
-        QTimer::singleShot(2000, copy, [copy] { copy->setText("Copy the line"); });
-    });
+    QObject::connect(copy, &QPushButton::clicked, copy, [this, copy] { CopyText(copy, Line()); });
     steps[0]->addWidget(copy);
     steps[0]->addWidget(Text("3. Start the game. It shows up here by itself."));
     steps[0]->addWidget(Text("The line is the same for every game.", "caption"));
-    steps[1]->addWidget(Text("1. Start the game or emulator from a terminal or a launcher with Phosphor in front:"));
+    steps[1]->addWidget(Text("1. Start the game or emulator from a terminal or launcher like this:"));
     steps[1]->addWidget(code("\"" + folder_ + "/phosphor\" <game>"));
     steps[1]->addWidget(Text("2. In an emulator, pick its Vulkan renderer."));
     steps[1]->addWidget(Text("For an OpenGL game, add --opengl after phosphor.", "caption"));
+    box->addSpacing(Px(12));
     for (QWidget* w : ways) box->addWidget(w);
     ways[steam_ ? 1 : 0]->hide();
 }
 
-QWidget* Window::FilterSwitch(const std::string& exe) {
-    return MakeSwitch("Filter", edit_.FilterOn(exe), [this, exe](bool on) {
+QWidget* Window::FilterSwitch(const std::string& exe, const QString& name) {
+    auto* s = MakeSwitch("Filter for " + name, edit_.FilterOn(exe), [this, exe](bool on) {
         edit_.SetFilter(exe, on);
         Later();
     });
+    s->setObjectName("Filter" + Q(exe));
+    SetTip(s, "Turns the filter on or off." + (edit_.Keys().toggle ? " In the game: " + KeyText(edit_.Keys().toggle) + "." : QString()));
+    return s;
+}
+
+// The preset or CRT model a look is, and its resolution.
+QString Window::LookName(const Settings& s) const {
+    const int preset = edit_.PresetOf(s);
+    return preset >= 0 ? PresetTitle(edit_.Presets()[preset]) : Q(ModelName(s.model));
+}
+QString Window::LookText(const Settings& s) const { return LookName(s) + " \u00b7 " + QString::fromStdWString(ResolutionText(s, false)); }
+
+// all: also Default and the next unused profile, "Add". Else the saved ones.
+QWidget* Window::ProfileButtons(const std::string& exe, const Profiles& p, bool all) {
+    auto* f = new QFrame;
+    f->setProperty("role", "seg");
+    f->setAccessibleName("Profile");
+    f->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    auto* l = new QHBoxLayout(f);
+    l->setContentsMargins(Px(2), Px(2), Px(2), Px(2));
+    l->setSpacing(Px(all ? 2 : 0));
+    auto* group = new QButtonGroup(f);
+    for (int n = all ? 0 : 1; n <= kProfiles; ++n) {
+        const bool unused = !p.has[n] && n != p.active;
+        if (unused && (!all || n != p.FreeSlot())) continue;
+        const QString name = !n ? QString("Default") : unused ? QString("Add") : QString::number(n);
+        auto* b = new Segment(name, false, all && p.parked[n] && n != p.active);
+        b->setObjectName("profile" + Q(exe) + name);
+        b->setAccessibleName("Profile: " + name + (p.parked[n] && n != p.active ? ", not saved yet" : ""));
+        b->setMinimumWidth(Px(!all ? 32 : n ? 46 : 64));
+        b->setChecked(n == p.active);
+        SetTip(b, !n ? QString("Uses the default settings. Saved profiles are kept.")
+                  : !p.has[n] ? QString("Starts profile %1 from the look you see.").arg(n)
+                              : QString("Profile %1: %2.").arg(n).arg(LookText(n == p.active ? p.live : p.saved[n]).replace(" \u00b7 ", ", ")));
+        group->addButton(b);
+        QObject::connect(b, &QPushButton::toggled, b, [this, exe, n](bool on) {
+            if (!on) return;
+            edit_.Select(exe);
+            edit_.UseProfile(n);
+            looks_ = -1;
+            Later();
+        });
+        l->addWidget(b);
+    }
+    return f;
+}
+
+// The running game, or how one shows up.
+QWidget* Window::NowRow() {
+    const bool running = edit_.HasRunning(), filtered = running && !edit_.Running().antiCheat[0];
+    const std::string exe = running ? edit_.RunningGame().exe : std::string();
+    const CardLine line = CardStatus();
+    QWidget* w = filtered ? GameButton(exe, Q(edit_.RunningGame().name) + ", running", 71) : new QWidget;
+    auto* all = new QBoxLayout(wide_ ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom, w);
+    all->setContentsMargins(Px(16), Px(8), Px(15), Px(10));
+    all->setSpacing(Px(wide_ ? 12 : 4));
+    auto* left = new QVBoxLayout;
+    left->setSpacing(0);
+    auto* top = new QHBoxLayout;
+    top->setSpacing(Px(14));
+    auto* name = new ElidedLabel(running ? Q(edit_.RunningGame().name) : QString("No game running"), "heading");
+    name->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    top->addWidget(name);
+    if (filtered) top->addWidget(FilterSwitch(exe, Q(edit_.RunningGame().name)));
+    top->addStretch(1);
+    left->addLayout(top);
+    auto* status = Text(line.text, line.role);
+    status->setObjectName("status");
+    SetTip(status, line.tip);
+    status->ensurePolished();
+    status->setMaximumWidth(status->fontMetrics().horizontalAdvance(line.text) + 2);
+    auto* under = new QHBoxLayout;
+    under->setSpacing(Px(12));
+    under->addWidget(status, 1);
+    if (line.report) under->addWidget(LearnMore("filter problems", "if-the-filter-doesnt-start"));
+    under->addStretch(0);
+    left->addLayout(under);
+    all->addLayout(left, 1);
+    if (line.report) {
+        auto* report = Button("Save report", "", [this] { SaveReport(); });
+        report->setMinimumWidth(Px(132));
+        SetTip(report, "Saves a text file for help and opens its folder. Sends nothing.");
+        all->addWidget(report);
+    } else if (filtered)
+        if (const Profiles p = edit_.BookOf(exe); p.Count() > 1) all->addWidget(ProfileButtons(exe, p, false));
+    return w;
+}
+
+// A game's row: a click selects it, a double-click opens its look.
+QWidget* Window::GameButton(const std::string& exe, const QString& name, int height) {
+    auto* b = new RowButton(Px(height));
+    b->setObjectName("game" + Q(exe));
+    b->setAccessibleName(name);
+    b->setChecked(edit_.IsSelected(exe));
+    if (b->isChecked()) shown_ = b;
+    b->installEventFilter(this);
+    QObject::connect(b, &QAbstractButton::clicked, b, [this, exe] {
+        edit_.Select(exe);
+        Later();
+    });
+    return b;
+}
+
+QWidget* Window::GameRow(const linux_store::ListedGame& g) {
+    const Profiles p = edit_.BookOf(g.exe);
+    const QString name = Q(g.name), look = p.active || p.Changed() ? LookText(p.live) : QString("Default");
+    QWidget* w = GameButton(g.exe, name + ", " + look, wide_ ? 44 : 76);
+    auto* l = new QGridLayout(w);
+    l->setContentsMargins(Px(16), Px(wide_ ? 0 : 6), Px(15), Px(wide_ ? 0 : 6));
+    l->setHorizontalSpacing(Px(12));
+    l->setVerticalSpacing(0);
+    auto *title = new ElidedLabel(name), *about = new ElidedLabel(look, "muted");
+    for (ElidedLabel* t : {title, about}) t->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    auto* profiles = new QWidget;
+    auto* box = new QHBoxLayout(profiles);
+    box->setContentsMargins(0, 0, 0, 0);
+    if (p.Count() > 1) box->addWidget(ProfileButtons(g.exe, p, false));
+    box->addStretch(1);
+    l->addWidget(title, 0, 0);
+    l->addWidget(FilterSwitch(g.exe, name), 0, 1);
+    l->addWidget(about, wide_ ? 0 : 1, wide_ ? 2 : 0);
+    l->addWidget(profiles, wide_ ? 0 : 1, wide_ ? 3 : 1);
+    l->setColumnStretch(0, 1);
+    if (wide_) l->setColumnStretch(2, 1);
+    profiles->setFixedWidth(Px(102));   // the same columns in every row
+    return w;
+}
+
+QPushButton* Window::SortButton() {
+    QString text = QString(stack_ ? "" : "Sort by: ") + kSorts[sort_];
+    if (show_) text += QString(" \u00b7 Show: ") + kShows[show_];
+    auto* b = new ArrowButton(text, ArrowButton::kList);
+    b->setObjectName("Sort");
+    b->setAccessibleName("Sort by: " + QString(kSorts[sort_]) + ", show: " + kShows[show_]);
+    SetTip(b, "Sorts and filters the list.");
+    QObject::connect(b, &QPushButton::clicked, b, [this, b] {
+        auto* menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        const auto add = [&](const char* const (&names)[3], int& value, const char* key) {
+            for (int i = 0; i < 3; ++i) {
+                QAction* a = menu->addAction(names[i]);
+                a->setCheckable(true);
+                a->setChecked(i == value);
+                QObject::connect(a, &QAction::triggered, this, [this, i, &value, key] {
+                    value = i;
+                    reveal_ = true;
+                    Saved(linux_store::SetAppValue("app", key, std::to_string(i)));
+                    Later();
+                });
+            }
+        };
+        add(kSorts, sort_, "games_sort");
+        menu->addSeparator();
+        menu->addAction("Show")->setEnabled(false);
+        add(kShows, show_, "games_show");
+        menu->setMinimumWidth(b->width());
+        menu->popup(b->mapToGlobal(QPoint(0, b->height() + Px(2))));
+    });
+    return b;
+}
+
+// The list: sorted and filtered as the person chose, without the running game, which is above it.
+std::vector<linux_store::ListedGame> Window::ListedGames() const {
+    auto games = edit_.Games();
+    std::erase_if(games, [&](const auto& g) { return edit_.IsRunning(g.exe) || (show_ && edit_.FilterOn(g.exe) != (show_ == 1)); });
+    std::stable_sort(games.begin(), games.end(), [&](const auto& a, const auto& b) {
+        if (sort_ == 0 && a.played != b.played) return a.played > b.played;
+        if (sort_ != 1 && a.added != b.added) return a.added > b.added;
+        return QString::compare(Q(a.name), Q(b.name), Qt::CaseInsensitive) < 0;
+    });
+    return games;
 }
 
 void Window::GamesTab(QVBoxLayout* page) {
-    const auto& games = edit_.Games();
-    if (games.empty() && !edit_.HasRunning()) {
+    const auto& all = edit_.Games();
+    if (all.empty() && !edit_.HasRunning()) {
         auto* c = Card(page);
-        c->addWidget(Text("Add your first game", "title"));
+        c->setSpacing(Px(10));
+        c->addWidget(Text("Add your first game", "heading"));
         c->addWidget(Text("Phosphor only runs in games you start with it.", "muted"));
         AddSteps(c);
-        page->addWidget(Flow({UpdateButton()}));
-        if (!updateText_.isEmpty()) page->addWidget(Text(updateText_, "muted"));
+        page->addStretch(1);
+        page->addWidget(UpdateButton());
         return;
     }
-    if (!edit_.HasRunning()) {
-        Card(page)->addWidget(Text("No game is running. Start one, or pick one below to change its look.", "muted"));
-    } else if (edit_.Running().antiCheat[0]) {
-        auto* c = Card(page, "note");
-        c->addWidget(Text(Q(edit_.RunningGame().name) + " runs without the filter", "heading"));
-        c->addWidget(Text(QString("It uses %1. A filter inside the game could get you banned, so Phosphor stays out.").arg(edit_.Running().antiCheat)));
-        c->addWidget(Text("You can take Phosphor's line out of its Launch Options.", "caption"));
-    } else {
-        const auto& g = edit_.RunningGame();
-        auto* card = Card(page);
-        auto* row = new QHBoxLayout;
-        row->setSpacing(Px(16));
-        auto* left = new QVBoxLayout;
-        left->addWidget(Text(Q(g.name), "title"));
-        left->addWidget(Text(Q(g.exe) + (g.windows ? " \u00b7 Windows game" : " \u00b7 Linux game"), "muted"));
-        const CardLine line = CardStatus();
-        left->addWidget(Text(line.text, line.role));
-        row->addLayout(left, 1);
-        auto* right = new QVBoxLayout;
-        auto* filter = new QHBoxLayout;
-        filter->setSpacing(Px(10));
-        filter->addWidget(Text("Filter", "strong", false));
-        filter->addWidget(FilterSwitch(g.exe));
-        right->addLayout(filter);
-        right->addWidget(Button("CRT settings", "", [this, exe = g.exe] { picked_ = exe; Show(kFilter); }), 0, Qt::AlignRight);
-        row->addLayout(right);
-        card->addLayout(row);
-    }
+    auto* card = Card(page);
+    card->setContentsMargins(1, 1, 1, Px(11));
+    page->setStretch(0, 1);
+    card->addWidget(NowRow());
+    card->addWidget(Rule());
 
-    auto* heading = new QHBoxLayout;
-    heading->addWidget(Text("Your games", "heading"), 1);
-    auto* report = Button("Save report", "link", [this] { SaveReport(); });
-    report->setToolTip("Game not filtered? Saves a text file to send for help. Phosphor sends nothing.");
-    heading->addWidget(report);
-    page->addLayout(heading);
-    auto* list = Card(page);
-    list->setContentsMargins(Px(6), Px(6), Px(6), Px(6));
-    list->setSpacing(Px(2));
-    auto* group = new QButtonGroup(list->parentWidget());
-    const auto add = [&](const std::string& exe, const QString& name, const QString& about, bool running) {
-        auto* b = Button("", "game", [this, exe] { picked_ = exe; Later(); });
-        b->setObjectName("game" + Q(exe));
-        b->setAccessibleName(name + ", " + about + (running ? ", running" : ""));
-        b->setCheckable(true);
-        b->setChecked(exe == picked_);
-        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        b->installEventFilter(this);   // a double-click opens the settings
-        auto* l = new QHBoxLayout(b);
-        l->setContentsMargins(Px(12), Px(8), Px(12), Px(8));
-        l->setSpacing(Px(12));
-        QLabel* labels[] = {Text(name, exe.empty() ? "strong" : ""), Text(about, "muted"), Text(running ? "Running" : "", "good", false)};
-        for (QLabel* t : labels) t->setAttribute(Qt::WA_TransparentForMouseEvents);
-        l->addWidget(labels[0], 5);
-        l->addWidget(labels[1], 6);
-        l->addWidget(labels[2], 0);
-        labels[2]->setMinimumWidth(Px(56));   // the same columns in every row
-        // A button doesn't ask its layout for its height.
-        const int column = std::max(Px(80), (width() - Px(24 * 2 + 6 * 2 + 12 * 4 + 56)) * 5 / 11 - Px(12));
-        b->setFixedHeight(std::max({Px(40), labels[0]->heightForWidth(column) + Px(16), labels[1]->heightForWidth(column) + Px(16)}));
-        group->addButton(b);
-        list->addWidget(b);
-    };
-    add("", "Default settings", "For games without their own settings", false);
-    for (const auto& g : games) {
-        const Settings s = edit_.SettingsOf(g.exe);
-        add(g.exe, Q(g.name), Q(ModelName(s.model)) + " \u00b7 " + QString::fromStdWString(ResolutionText(s, false)) + " \u00b7 filter " +
-            (edit_.FilterOn(g.exe) ? "on" : "off"), edit_.IsRunning(g.exe));
+    auto* head = new QBoxLayout(stack_ ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    head->setContentsMargins(Px(16), Px(6), Px(11), Px(6));
+    head->setSpacing(Px(4));
+    const size_t others = all.size() - std::count_if(all.begin(), all.end(), [&](const auto& g) { return edit_.IsRunning(g.exe); });
+    head->addWidget(Text(QString(edit_.HasRunning() ? "Other games (%1)" : "Your games (%1)").arg(others), "heading", false), 1);
+    auto* sort = SortButton();
+    if (!stack_) sort->setFixedWidth(Px(272));
+    head->addWidget(sort);
+    card->addLayout(head);
+
+    auto* defaults = GameButton("", "Default settings", 44);
+    SetTip(defaults, "Used by games set to Default.");
+    auto* l = new QHBoxLayout(defaults);
+    l->setContentsMargins(Px(16), 0, Px(16), 0);
+    l->addWidget(Text("Default settings", "", false));
+    card->addWidget(defaults);
+    card->addWidget(Rule());
+
+    auto [area, list] = List();
+    area->setMinimumHeight(Px(132));
+    const auto games = ListedGames();
+    for (const auto& g : games) list->addWidget(GameRow(g));
+    if (games.empty()) {
+        auto* none = Text(others ? "No games match" : "No other games yet", "muted");
+        none->setContentsMargins(Px(16), Px(12), Px(16), 0);
+        list->addWidget(none);
     }
-    std::vector<QWidget*> buttons = {Button("Add a game", "", [this] { AddGameDialog(); })};
-    if (!picked_.empty()) buttons.push_back(Button("Remove", "", [this] { RemoveGameDialog(); }));
-    buttons.push_back(Button("CRT settings", "", [this] { Show(kFilter); }));
-    // Five equal buttons don't fit "Browse presets (44)" in one row: two groups, one under the other in a narrow window.
-    QWidget* groups[] = {Buttons(buttons), Buttons({UpdateButton(), PresetsButton()})};
-    const int need[] = {groups[0]->sizeHint().width(), groups[1]->sizeHint().width()};
-    const bool beside = need[0] + need[1] + Px(16) <= width() - 2 * Px(24);
-    auto* row = new QBoxLayout(beside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    row->setSpacing(Px(beside ? 16 : 8));
-    for (int i = 0; i < 2; ++i) row->addWidget(groups[i], beside ? need[i] : 0);
-    page->addLayout(row);
-    if (!updateText_.isEmpty()) page->addWidget(Text(updateText_, "muted"));
+    list->addStretch(1);
+    card->addWidget(area, 1);
+    card->addWidget(Rule());
+
+    auto* add = Button("Add a game", "", [this] { AddGameDialog(); });
+    SetTip(add, "Shows how to start a game with Phosphor.");
+    const bool running = edit_.IsRunning(edit_.Selected());
+    auto* remove = Button("Remove", "", [this] { RemoveGameDialog(); });
+    remove->setEnabled(!edit_.Selected().empty() && !running);
+    if (running) SetTip(remove, "Close the game first.");
+    auto* look = Button("CRT settings", "", [this] { Show(kFilter); });
+    SetTip(look, "Opens the selected game's look. Or double-click the game.");
+    QWidget* row = Buttons({add, remove, look});
+    row->layout()->setContentsMargins(Px(11), Px(11), Px(11), 0);
+    card->addWidget(row);
+    page->addSpacing(Px(4));
+    page->addWidget(UpdateButton());
 }
 
 bool Window::eventFilter(QObject* o, QEvent* e) {
@@ -826,19 +1135,16 @@ void Window::AddGameDialog() {
     AddSteps(d.box);
     d.box->addStretch(1);
     d.Buttons({{"Close", 0}});
-    d.Run();
+    d.Run(480);
 }
 
 void Window::RemoveGameDialog() {
-    const auto& games = edit_.Games();
-    const auto it = std::find_if(games.begin(), games.end(), [&](const auto& g) { return g.exe == picked_; });
-    if (it == games.end()) return;
-    if (!Ask("Remove " + Q(it->name) + "?",
-             "This deletes its look. To stop starting it with Phosphor, take the line out of its Steam Launch Options.", "Remove"))
+    const int saved = edit_.Book().Count();
+    if (!Ask("Remove " + Q(edit_.SelectedName()) + "?",
+             (!saved ? QString() : saved == 1 ? QString("This deletes its saved profile. ") : QString("This deletes its %1 saved profiles. ").arg(saved)) +
+                 "To stop filtering it, also take Phosphor's line out of its Launch Options.", "Remove"))
         return;
-    const std::string exe = picked_;
-    picked_.clear();
-    edit_.Remove(exe);
+    edit_.Remove(std::string(edit_.Selected()));
     Later();
 }
 
@@ -859,50 +1165,100 @@ QImage Window::Sample(const Settings& s, int width, int height) const {
     return QImage((const uchar*)out.data(), width, height, width * 4, QImage::Format_RGB32).copy();
 }
 
+bool Window::PresetsShown() const { return looks_ >= 0 ? looks_ == 1 : edit_.ActivePreset() >= 0; }
+
+void Window::PresetList(QVBoxLayout* box) {
+    const int active = edit_.ActivePreset();
+    const auto groups = edit_.Groups();
+    QString open = openGroup_.value_or("");
+    if (!openGroup_) {
+        for (const PresetGroup& g : groups)
+            if (std::find(g.items.begin(), g.items.end(), active) != g.items.end()) open = Q(g.name);
+        if (open.isEmpty() && !groups.empty()) open = Q(groups.front().name);
+    }
+    auto [area, list] = List();
+    area->setMinimumHeight(Px(192));
+    for (const PresetGroup& g : groups) {
+        const QString name = Q(g.name);
+        auto* head = new ArrowButton(name, ArrowButton::kGroup, name == open, QString::number(g.items.size()));
+        head->setObjectName("group" + name);
+        head->setAccessibleName(QString("%1, %2 presets, %3").arg(name).arg(g.items.size()).arg(name == open ? "open" : "closed"));
+        QObject::connect(head, &QPushButton::clicked, head, [this, name, open] {
+            openGroup_ = name == open ? QString() : name;
+            reveal_ = true;
+            Later();
+        });
+        list->addWidget(head);
+        if (openGroup_ && name == open) shown_ = head;
+        if (name != open) continue;
+        for (int i : g.items) {
+            const PresetEntry& e = edit_.Presets()[i];
+            auto* r = new ModelRow(PresetTitle(e));
+            r->setObjectName("preset" + Q(e.path));
+            r->setChecked(i == active);
+            SetTip(r, PresetTitle(e).size() > 24 ? PresetTitle(e) + ". " + Q(e.preset.description) : Q(e.preset.description));
+            QObject::connect(r, &QRadioButton::clicked, r, [this, p = e.preset] {
+                edit_.UsePreset(p);
+                looks_ = 1;
+                Later();
+            });
+            list->addWidget(r);
+            if (i == active && !openGroup_) shown_ = r;
+        }
+    }
+    list->addStretch(1);
+    box->addWidget(area, 1);
+    auto* browse = Button("Browse all", "", [this] { BrowsePresets(); });
+    browse->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    SetTip(browse, "All presets with pictures. Add, import or share your own there.");
+    box->addSpacing(Px(8));
+    box->addWidget(Inset(browse));
+}
+
 void Window::ModelCard(QVBoxLayout* card) {
     const Settings& s = edit_.Look();
     const int preset = edit_.ActivePreset();
-    auto* top = new QHBoxLayout;
-    top->addWidget(Text("CRT model", "heading"), 1);
-    auto* presets = Button("Presets \u25be", "link", [] {});
-    QObject::connect(presets, &QPushButton::clicked, presets, [this, presets] { PresetsMenu(presets); });
-    top->addWidget(presets);
-    card->addLayout(top);
-    auto* models = new QVBoxLayout;
-    models->setSpacing(0);
-    for (int i = 1; i <= kModelCount; ++i) {
-        const int m = i % kModelCount;   // Custom comes last
-        auto* r = new ModelRow(m == kModelCustom && preset >= 0 ? Q(edit_.Presets()[preset].preset.name) : Q(ModelName(m)));
-        r->setObjectName(QString("model%1").arg(m));
-        r->setChecked(m == s.model);
-        QObject::connect(r, &QRadioButton::clicked, r, [this, m] {   // the picked one too: it fits the mask to this screen
-            edit_.PickModel(m);
-            Later();
-        });
-        models->addWidget(r);
+    const bool presets = PresetsShown();
+    card->setContentsMargins(Px(7), Px(9), Px(7), Px(3));
+    card->addWidget(Inset(Segments("Show", {"CRT models", "Presets"}, presets, [this](int i) {
+        looks_ = i;
+        openGroup_.reset();
+        reveal_ = true;
+        Later();
+    }, FlowLayout::kEven, true)));
+    card->addSpacing(Px(6));
+    if (presets) PresetList(card);
+    else {
+        for (int i = 1; i <= kModelCount; ++i) {
+            const int m = i % kModelCount;   // Manual comes last
+            auto* r = new ModelRow(Q(ModelName(m)));
+            r->setObjectName(QString("model%1").arg(m));
+            r->setChecked(m == s.model && preset < 0);
+            SetTip(r, Q(ModelDescription(m)));
+            QObject::connect(r, &QRadioButton::clicked, r, [this, m] {   // the picked one too: it fits the mask to this screen
+                edit_.PickModel(m);
+                looks_ = 0;
+                Later();
+            });
+            card->addWidget(r);
+        }
+        card->addStretch(1);
+        card->addSpacing(Px(8));
     }
-    card->addLayout(models);
-    QString about = Q(ModelDescription(s.model));
-    if (s.model == kModelCustom) about = "Your own values: change any mask, signal or color setting.";
-    if (preset >= 0) about = Q(edit_.Presets()[preset].preset.description);
-    if (about.isEmpty()) about = "Saved preset. Changing a setting switches to Custom; the preset stays as saved.";
-    card->addWidget(Text(about));
-    auto* picture = new Picture([this, s](int w, int h) { return Sample(s, w, h); });
+    auto* picture = new Picture([this, s](int w, int h) { return Sample(s, w, h); }, true);
+    if (presets != (preset >= 0)) picture->name = LookName(s);   // the list shown doesn't have it
     picture->setAccessibleName("Sample picture with this look");
-    picture->setToolTip("<p>A made-up test picture with this look, enlarged. The screen curve and bezel aren't shown.</p>");
-    card->addWidget(picture);
-    if (edit_.CanUndo())
-        card->addWidget(Button("Undo", "link", [this] {
-            edit_.Undo();
-            Later();
-        }));
-    card->addWidget(Row("Tube and bezel", MakeSwitch("Tube and bezel", s.modelShape, [this](bool on) {
+    SetTip(picture, "Sample: actual size left, 4x right.");
+    card->addSpacing(Px(8));
+    card->addWidget(Inset(picture));
+    card->addSpacing(Px(4));
+    card->addWidget(Inset(SwitchRow("Tube and bezel", MakeSwitch("Tube and bezel", s.modelShape, [this](bool on) {
         Settings n = edit_.Look();
         n.modelShape = on;
         ApplyModelShape(n, on ? ShapeModel(n) : (int)kModelCustom);
         edit_.Change(n, false);
         Later();
-    }), "On: picking a CRT model also sets its screen curve, color fringing and bezel. Off: models leave them alone."));
+    }), "Uses the model's curve and bezel.", wide_ ? 0 : width() - Px(48))));
 }
 
 void Window::PageRows(QVBoxLayout* card) {
@@ -943,20 +1299,29 @@ void Window::PageRows(QVBoxLayout* card) {
             if (k->property("moved").toBool()) apply(k->value(), true);   // a drag saves once, at its end
             Later();
         });
-        add(Row(d.label, SliderBox(k, value), d.tip));
+        add(SetRow(d.label, SliderBox(k, value), d.tip));
+    };
+
+    const auto hinted = [&](const char* name, const char* label, const std::vector<std::pair<QString, QString>>& choices, int now, auto picked, const char* tip) {
+        QStringList names, hints;
+        for (const auto& [n, hint] : choices) names << n, hints << hint;
+        add(SetRow(label, MakeDropdown(name, names, now, picked, hints), tip));
     };
 
     switch (page_) {
     case kPagePicture: {
         int n = 0;
         const ResolutionChoice* c = ResolutionChoices(false, &n);
-        QStringList items;
-        for (int i = 0; i < n; ++i) items << Q(c[i].label) + (c[i].hint && *c[i].hint ? "  \u00b7  " + Q(c[i].hint) : QString());
+        QStringList items, hints;
+        for (int i = 0; i < n; ++i) items << Q(c[i].label), hints << (c[i].hint ? Q(c[i].hint) : QString());
         const int now = ResolutionIndex(s, false);
-        items << "Custom" + (now < 0 ? "  \u00b7  " + QString::fromStdWString(ResolutionText(s, false)) : QString());
+        const QString own = now < 0 ? QString::fromStdWString(ResolutionText(s, false)) : QString();
+        items << "Custom";
+        hints << (now < 0 ? own : QString("Type a height and width"));
         auto* d = MakeDropdown("Resolution", items, now < 0 ? n : now, [=](int i) {
             if (i < n) change(false, [i](Settings& look) { ApplyResolution(look, false, i); });
-        });
+        }, hints);
+        d->shown = own;
         QObject::connect(d, &QComboBox::activated, d, [this, n](int i) {   // also when Custom is picked already
             if (i == n) QTimer::singleShot(0, this, [this] { CustomResolution(); });
         });
@@ -968,22 +1333,22 @@ void Window::PageRows(QVBoxLayout* card) {
             l->setSpacing(Px(8));
             auto* find = Button(find_ ? "Looking" : "Find", "", [this] { FindLines(); });
             find->setObjectName("Find");
-            find->setToolTip("<p>Detects the game's resolution.</p>");
+            find->setFixedWidth(Px(76));
+            SetTip(find, "Detects the game's resolution.");
             find->setEnabled(!find_ || findPaused_);
             l->addWidget(d, 1);
             l->addWidget(find);
         }
-        add(Row("Resolution", resolution, "The lines of the game's console. For 3D games keep 240p or 480p and raise the "
-                                 "emulator's resolution."));
-        add(Row("Game type", Segments("Game type", {"3D", "Pixel art"}, s.decimateX ? 1 : 0, [=](int i) {
+        add(SetRow("Resolution", resolution, "The console's line count. 3D: upscale in the emulator."));
+        add(SetRow("Game type", Segments("Game type", {"3D", "Pixel art"}, s.decimateX ? 1 : 0, [=](int i) {
             change(false, [i](Settings& n) { n.decimateX = i == 1; n.lineAverage = i == 0; });
-        }), "3D smooths edges. Pixel art keeps pixels crisp, for sprite games."));
-        add(Row("Shape", MakeDropdown("Shape", {"Fill", "4:3", "16:9", "Auto", "Stretch to 4:3"}, std::clamp(s.aspect, 0, 4), [=](int i) {
-            change(false, [i](Settings& n) { n.aspect = i; });
-        }), "Auto finds black bars by itself. Stretch to 4:3 fixes games that look too wide or too narrow."));
-        add(Row("Integer scaling", MakeSwitch("Integer scaling", s.evenLines, [=](bool on) {
+        }), "3D smooths edges; Pixel art stays crisp."));
+        hinted("Shape", "Shape", {{"Fill", "The picture fills the frame"}, {"4:3", "Black bars at the sides (most emulators)"}, {"16:9", "Black bars above and below"},
+                                  {"Auto", "Finds the black bars"}, {"Stretch to 4:3", "For DOS and console games that look too wide or too narrow"}},
+               std::clamp(s.aspect, 0, 4), [=](int i) { change(false, [i](Settings& n) { n.aspect = i; }); }, "Auto skips black bars. 4:3 fixes stretched games.");
+        add(SetRow("Integer scaling", MakeSwitch("Integer scaling", s.evenLines, [=](bool on) {
             change(false, [on](Settings& n) { n.evenLines = on; });
-        }), "Makes every scanline the same height. The picture may shrink a little."));
+        }), "Equal scanlines; the picture may shrink slightly."));
         slider(kScan);
         break;
     }
@@ -991,71 +1356,79 @@ void Window::PageRows(QVBoxLayout* card) {
         int size = 1;
         for (int i = 0; i < (int)std::size(kMaskSizes); ++i)
             if (kMaskSizes[i] == s.maskSize) size = i;
-        add(Row("Mask", Segments("Mask", {"Off", "Grille", "Slot", "Dot"}, s.mask, [=](int i) { change(true, [i](Settings& n) { n.mask = i; }); }),
-                "Grille: Trinitron, PVM and BVM. Slot: arcade monitors and many TVs. Dot: most home TVs."));
+        add(SetRow("Mask", Segments("Mask", {"Off", "Grille", "Slot", "Dot"}, s.mask, [=](int i) { change(true, [i](Settings& n) { n.mask = i; }); }),
+                "The tube's color pattern. Grille: Trinitron, PVM. Slot: arcade. Dot: home TVs."));
         // Settings that do nothing right now are hidden: without a mask, a bezel or a curve.
-        if (s.mask != 0) add(Row("Mask size", Segments("Mask size", {"2 px", "3 px", "4 px", "6 px", "8 px"}, size, [=](int i) {
+        if (s.mask != 0) add(SetRow("Mask size", Segments("Mask size", {"2 px", "3 px", "4 px", "6 px", "8 px"}, size, [=](int i) {
             change(true, [i](Settings& n) { n.maskSize = kMaskSizes[i]; });
-        }), "Screen pixels per color group. Models and downloaded presets pick the size for your screen."));
+        }), "Pixels per color group. Models and presets pick it for you."));
         if (s.mask != 0) slider(kMaskStrength);
         if (s.mask != 0) slider(kHighlights);
-        if (s.mask == 1) add(Row("Soft stripes", MakeSwitch("Soft stripes", s.maskSoft, [=](bool on) { change(true, [on](Settings& n) { n.maskSoft = on; }); }),
-                "Keeps the stripes visible in bright areas. Grille only."));
-        add(Row("Vertical game", MakeSwitch("Vertical game", s.verticalGame, [=](bool on) {
+        if (s.mask == 1) add(SetRow("Soft stripes", MakeSwitch("Soft stripes", s.maskSoft, [=](bool on) { change(true, [on](Settings& n) { n.maskSoft = on; }); }),
+                "Keeps stripes visible in brights. Grille only."));
+        add(SetRow("Vertical game", MakeSwitch("Vertical game", s.verticalGame, [=](bool on) {
             change(false, [on](Settings& n) { n.verticalGame = on; });
-        }), "For vertical arcade games. The scanlines run top to bottom."));
+        }), "Vertical scanlines, for vertical arcade games."));
         break;
     }
     case kPageSignal:
-        add(Row("Cable", MakeDropdown("Cable", {"RGB", "Component", "S-Video", "Composite", "RF (aerial)"}, std::clamp(s.cable, 0, 4), [=](int i) {
-            change(true, [i](Settings& n) { n.cable = i; });
-        }), "RGB is sharpest. Composite and RF are the softest, like an old home TV."));
+        hinted("Cable", "Cable", {{"RGB", "Sharpest. Arcade boards, PVMs, SCART"}, {"Component", "YPbPr. PS2, GameCube, Xbox"}, {"S-Video", "Sharp detail, softer color"},
+                                  {"Composite", "Soft color, dot crawl"}, {"RF (aerial)", "Softest, with echo and snow"}},
+               std::clamp(s.cable, 0, 4), [=](int i) { change(true, [i](Settings& n) { n.cable = i; }); }, "RGB is sharpest; Composite and RF softest.");
         slider(kRinging);
         slider(kBlur);
         slider(kGlow);
-        add(Row("Dither blending", MakeSwitch("Dither blending", s.ditherBlend, [=](bool on) {
-            change(false, [on](Settings& n) { n.ditherBlend = on; });
-        }), "Turns dotted shadows and waterfalls see-through. Pick the game's exact Resolution first."));
+        {
+            QWidget* dither = SetRow("Dither blending", MakeSwitch("Dither blending", s.ditherBlend, [=](bool on) {
+                change(false, [on](Settings& n) { n.ditherBlend = on; });
+            }), "Makes dithering look see-through. Set the exact Resolution first.");
+            auto* more = LearnMore("dither blending", "dither-blending");
+            if (!stack_) static_cast<QBoxLayout*>(dither->layout())->insertWidget(2, more);
+            add(dither);
+            if (stack_) card->addWidget(more);
+        }
         if (s.cable >= 3)
-            add(Row("Real composite", MakeDropdown("Real composite", {"Off", "PlayStation, Saturn, N64", "NES and SNES", "Mega Drive / Genesis"},
-                                                   std::clamp(s.composite, 0, 3), [=](int i) { change(false, [i](Settings& n) { n.composite = i; }); }),
-                    "Rainbows and blended dithering, as over a composite cable. Pick the game's console."));
+            hinted("Real composite", "Real composite", {{"Off", "Plain soft color, the usual"}, {"PlayStation, Saturn, N64", "Fine dots that crawl along edges"},
+                                                        {"NES and SNES", "Rainbow stripes that slant and move"}, {"Mega Drive / Genesis", "Steady rainbows; checkered shading blends"}},
+                   std::clamp(s.composite, 0, 3), [=](int i) { change(false, [i](Settings& n) { n.composite = i; }); },
+                   "Composite-cable rainbows and blending. Pick the console.");
         break;
     case kPageColor: {
         slider(kGamma);
         slider(kWhite);
         slider(kSaturation);
         const int now = (int)(std::find(std::begin(kPhosphorOrder), std::end(kPhosphorOrder), s.phosphors) - kPhosphorOrder);
-        add(Row("Phosphors", MakeDropdown("Phosphors", {"Modern (sRGB)", "US TVs", "Japanese TVs", "European TVs"}, now % 4, [=](int i) {
-            change(true, [i](Settings& n) { SetPhosphors(n, kPhosphorOrder[i]); });
-        }), "US, Japanese and European TVs each showed colors a little differently. Japanese also sets White point to 9300 K."));
+        hinted("Phosphors", "Phosphors", {{"Modern (sRGB)", "Today's screens"}, {"US TVs", "Softer reds and greens (SMPTE-C)"}, {"Japanese TVs", "Bluish 9300 K white (NTSC-J)"},
+                                          {"European TVs", "PAL-region colors (EBU)"}},
+               now % 4, [=](int i) { change(true, [i](Settings& n) { SetPhosphors(n, kPhosphorOrder[i]); }); }, "Regional TV colors. Japanese also sets 9300 K.");
         slider(kBrightness);
         break;
     }
     case kPageTube:
         slider(kCurve);
-        if (s.curve > 0) add(Row("Curve shape", Segments("Curve shape", {"Round", "Flat top"}, s.curveType == 1, [=](int i) {
+        if (s.curve > 0) add(SetRow("Curve shape", Segments("Curve shape", {"Round", "Flat top"}, s.curveType == 1, [=](int i) {
             change(false, [i](Settings& n) { n.curveType = i; });
-        }), "Round: most TVs. Flat top: Trinitron, PVM and BVM, curved side to side only."));
+        }), "Round: most TVs. Flat top: Trinitron, PVM, BVM."));
         slider(kFringing);
         slider(kFocus);
         slider(kBlack);
-        add(Row("Video levels", Segments("Video levels", {"Full", "Limited"}, s.videoLevels == 1, [=](int i) {
+        add(SetRow("Video levels", Segments("Video levels", {"Full", "Limited"}, s.videoLevels == 1, [=](int i) {
             change(false, [i](Settings& n) { n.videoLevels = i; });
-        }), "Pick Limited only if blacks look gray and whites look dull."));
+        }), "Limited only if blacks look gray."));
         break;
     default: {
-        QStringList names;
-        for (int i = 0; i < 5; ++i) names << Q(BezelName(i));
-        add(Row("Bezel", MakeDropdown("Bezel", names, std::clamp(s.bezel, 0, 4), [=](int i) { change(false, [i](Settings& n) { n.bezel = i; }); }),
-                "A frame around the picture that reflects it."));
+        static const char* const hints[] = {"No frame", "Thick frame, soft bevel", "Studio monitor, thin and square", "Narrow frame", "Older TV, round corners"};
+        std::vector<std::pair<QString, QString>> bezels;
+        for (int i = 0; i < 5; ++i) bezels.push_back({Q(BezelName(i)), hints[i]});
+        hinted("Bezel", "Style", bezels, std::clamp(s.bezel, 0, 4), [=](int i) { change(false, [i](Settings& n) { n.bezel = i; }); },
+               "A reflective frame around the picture.");
         if (s.bezel == 0) break;
-        add(Row("Bezel color", Segments("Bezel color", {"Black", "Dark gray"}, s.bezelColor == 1, [=](int i) {
+        add(SetRow("Bezel color", Segments("Bezel color", {"Black", "Dark gray"}, s.bezelColor == 1, [=](int i) {
             change(false, [i](Settings& n) { n.bezelColor = i; });
-        }), "Black stays fully off on an OLED screen. Dark gray catches a little light."));
-        add(Row("Picture size", Segments("Picture size", {"Full", "Fit bezel", "Fill bars"}, s.bezelExtended ? 2 : s.bezelFit ? 1 : 0, [=](int i) {
+        }), "Black: pixels off on OLED. Dark gray: faint light."));
+        add(SetRow("Picture size", Segments("Picture size", {"Full", "Fit bezel", "Fill bars"}, s.bezelExtended ? 2 : s.bezelFit ? 1 : 0, [=](int i) {
             change(false, [i](Settings& n) { n.bezelFit = i == 1; n.bezelExtended = i == 2; });
-        }), "Full: the bezel shows where there's room. Fit bezel: shrinks the picture. Fill bars: fills the side bars."));
+        }), "Full: bezel if there's room. Fit bezel: smaller picture. Fill bars: bezel over the side bars."));
         slider(kBezelWidth);
         slider(kReflection);
         slider(kEdgeGlow);
@@ -1067,19 +1440,10 @@ void Window::CustomResolution() {
     Dialog d(this, "Custom resolution");
     d.box->addWidget(Text("The size the game draws in, before your screen or emulator enlarges it."));
     const Settings s = edit_.Look();
-    const auto field = [&](const char* name, const QString& label, int value) {
-        d.box->addWidget(Text(label));
-        auto* e = new QLineEdit(value ? QString::number(value) : QString());
-        e->setObjectName(name);
-        e->setAccessibleName(name);
-        e->setMaxLength(4);
-        d.box->addWidget(e);
-        return e;
-    };
-    auto* lines = field("Height", QString("Height (%1 to %2 lines)").arg(kCustomLinesMin).arg(kCustomLinesMax),
-                        std::clamp(s.sourceLines, kCustomLinesMin, kCustomLinesMax));
-    auto* width = field("Width", QString("Width (%1 to %2)").arg(kCustomWidthMin).arg(kCustomWidthMax),
-                        s.sourceWidth ? std::clamp(s.sourceWidth, kCustomWidthMin, kCustomWidthMax) : 0);
+    auto* lines = d.Field("Height", QString::number(std::clamp(s.sourceLines, kCustomLinesMin, kCustomLinesMax)),
+                          QString("%1 to %2 lines").arg(kCustomLinesMin).arg(kCustomLinesMax), 4);
+    auto* width = d.Field("Width", s.sourceWidth ? QString::number(std::clamp(s.sourceWidth, kCustomWidthMin, kCustomWidthMax)) : QString(),
+                          QString("%1 to %2").arg(kCustomWidthMin).arg(kCustomWidthMax), 4);
     d.box->addWidget(Text("Without a width, it follows the picture's shape.", "caption"));
     d.Buttons({{"Use", 1}, {"Cancel", 0}});
     auto* use = d.findChild<QPushButton*>("mainUse");
@@ -1099,177 +1463,271 @@ void Window::CustomResolution() {
 }
 
 void Window::FilterTab(QVBoxLayout* page) {
+    auto games = edit_.Games();
+    std::stable_sort(games.begin(), games.end(), [](const auto& a, const auto& b) { return QString::compare(Q(a.name), Q(b.name), Qt::CaseInsensitive) < 0; });
     QStringList names = {"Default settings"};
     std::vector<std::string> exes = {""};
     int now = 0;
-    for (const auto& g : edit_.Games()) {
-        if (g.exe == edit_.Selected()) now = (int)exes.size();
+    for (const auto& g : games) {
+        if (edit_.IsSelected(g.exe)) now = (int)exes.size();
         names << Q(g.name) + (edit_.IsRunning(g.exe) ? " (running)" : "");
         exes.push_back(g.exe);
     }
     auto* top = new QHBoxLayout;
-    top->setSpacing(Px(12));
+    top->setSpacing(Px(14));
     if (!stack_) top->addWidget(Text("Settings for", "muted", false));
-    top->addWidget(MakeDropdown("Settings for", names, now, [this, exes](int i) {
-        picked_ = exes[i];
-        edit_.Select(picked_);
+    auto* pick = MakeDropdown("Settings for", names, now, [this, exes](int i) {
+        edit_.Select(exes[i]);
+        looks_ = -1;
+        reveal_ = true;
         Later();
-    }), 3);
-    top->addStretch(1);
-    top->addWidget(Text("Filter", "", false));
-    top->addWidget(FilterSwitch(edit_.Selected()));
+    });
+    pick->setMaximumWidth(Px(284));
+    top->addWidget(pick, 1);
+    if (now) top->addWidget(FilterSwitch(edit_.Selected(), Q(edit_.SelectedName())));
+    top->addStretch(wide_ ? 1 : 0);
     page->addLayout(top);
 
     auto* both = new QBoxLayout(wide_ ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    both->setSpacing(Px(14));
-    auto* model = Card(both);
-    ModelCard(model);
-    model->addStretch(1);
+    both->setSpacing(Px(12));
+    ModelCard(Card(both));
     auto* card = Card(both);
     if (wide_) {
-        both->setStretch(0, 5);
-        both->setStretch(1, 9);
+        both->setStretch(0, 240);
+        both->setStretch(1, 420);
+        for (int i = 0; i < 2; ++i) both->itemAt(i)->widget()->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     }
-    card->addWidget(Segments("Page", kPages, page_, [this](int i) { page_ = i; Later(); }));
+    card->setContentsMargins(Px(15), Px(9), Px(15), Px(9));
+    card->addWidget(Segments("Page", kPages, page_, [this](int i) { ShowPage(i); }, FlowLayout::kEven, true));
+    card->addSpacing(Px(13));
     PageRows(card);
     card->parentWidget()->setProperty("names", QStringList{"Corner softness", "Mask highlights", "Real composite"});   // the longest on any page
-    card->addWidget(Button("Reset " + kPages[page_], "link", [this] {
+    card->addStretch(1);
+    auto* reset = Button("Reset " + kPages[page_], "", [this] {
         edit_.ResetPage(page_);
         Later();
-    }), 0, Qt::AlignRight);
-    card->addStretch(1);
-    card->addWidget(Rule());
-    const bool defaults = edit_.Selected().empty();
-    auto* bottom = new QHBoxLayout;
-    bottom->setSpacing(Px(12));
-    bottom->addWidget(Text(defaults ? "Used by games without their own settings. Saves automatically."
-                           : edit_.HasOwn() ? "Saves automatically for this game."
-                                            : "Uses the default settings until you change something.", "caption"), 1);
-    if (defaults || edit_.HasOwn())
-        bottom->addWidget(Button(defaults ? "Factory reset" : "Use defaults", "", [this, defaults] {
-            const bool yes = defaults ? Ask("Reset the default settings?", "They go back to how Phosphor came. Games with their own settings keep them.", "Reset")
-                                      : Ask("Use default settings for " + Q(edit_.SelectedName()) + "?", "This game's own settings will be deleted.", "Reset");
-            if (yes) edit_.UseDefaults();
-            Later();
-        }));
-    card->addLayout(bottom);
-    page->addLayout(both);
+    });
+    reset->setMinimumWidth(Px(132));
+    SetTip(reset, "Only this page's settings.");
+    card->addSpacing(Px(8));
+    card->addWidget(reset, 0, Qt::AlignRight);
+    page->addLayout(both, 1);
+}
+
+// All three profiles are in use: which one to write over. 0: none.
+int Window::ProfileToReplace() {
+    Dialog d(this, "Replace which profile?");
+    d.box->addWidget(Text("All three are in use.", "muted"));
+    for (int n = 1; n <= kProfiles; ++n) {
+        auto* b = new RowButton(Px(44));
+        b->setObjectName(QString("Profile %1").arg(n));
+        b->setAccessibleName(QString("Profile %1, ").arg(n) + LookText(edit_.Book().saved[n]));
+        auto* l = new QHBoxLayout(b);
+        l->setContentsMargins(Px(12), 0, Px(12), 0);
+        l->setSpacing(Px(24));
+        l->addWidget(Text(QString("Profile %1").arg(n), "", false));
+        l->addWidget(Text(LookText(edit_.Book().saved[n]), "muted", false), 1);
+        QObject::connect(b, &QAbstractButton::clicked, b, [&d, n] { d.done(n); });
+        d.box->addWidget(b);
+    }
+    d.Buttons({{"Cancel", 0}}, true);
+    return d.Run();
+}
+
+void Window::SaveLook() {
+    const int profile = edit_.Book().shared ? 1 : edit_.Book().SaveSlot();
+    if (const int to = profile ? profile : ProfileToReplace()) edit_.SaveProfile(to);
+    Later();
 }
 
 // ---------------------------------------------------------------- presets
 
-void Window::PresetsMenu(QPushButton* from) {
-    edit_.ReadPresets();
-    auto* menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    const auto item = [&](const char* text, auto fn) { QObject::connect(menu->addAction(text), &QAction::triggered, this, fn); };
-    item("Browse presets", [this] { BrowsePresets(); });
-    item("Save this look", [this] { SavePreset(); });
-    menu->addSeparator();
-    item("Import", [this] {
-        const QString path = QFileDialog::getOpenFileName(this, "Import a Phosphor preset", QDir::homePath(), "Phosphor presets (*.phosphor);;Text files (*.txt)");
-        if (!path.isEmpty()) ImportPreset(path);
-    });
-    item("Export", [this] {
-        const int active = edit_.ActivePreset();
-        const std::string name = active >= 0 ? edit_.Presets()[active].preset.name : "My " + Q(ModelName(edit_.Look().model)).toStdString();
-        ExportPreset(active >= 0 ? edit_.Presets()[active].preset : MakePreset(edit_.Look(), name, "", "", PHOSPHOR_VERSION_STRING));
-    });
-    menu->addSeparator();
-    item("Get new presets", [this] { GetPresets(); });
-    menu->popup(from->mapToGlobal(QPoint(0, from->height())));
-}
-
-bool Window::BrowsePresets() {
-    Dialog d(this, "Presets");
-    auto* list = new QListWidget;
-    list->setAccessibleName("Presets");
-    list->setMinimumHeight(Px(200));
-    d.box->addWidget(list, 1);
-    auto* about = Text("");
-    d.box->addWidget(about);
-    auto* pictureBox = new QVBoxLayout;
-    d.box->addLayout(pictureBox);
-    const auto current = [=] { return list->currentItem() ? list->currentItem()->data(Qt::UserRole).toInt() : -1; };
-    const auto fill = [=, this](int select) {
-        list->clear();
-        for (const PresetGroup& g : edit_.Groups()) {
-            auto* head = new QListWidgetItem(Q(g.name), list);
-            head->setFlags(Qt::NoItemFlags);
-            for (int i : g.items) {
-                const Preset& p = edit_.Presets()[i].preset;
-                auto* row = new QListWidgetItem("    " + Q(edit_.Presets()[i].downloaded ? SplitPresetName(p.name).title : p.name), list);
-                row->setData(Qt::UserRole, i);
-                if (i == select || !list->currentItem()) list->setCurrentItem(row);
-            }
+void Window::BrowsePresets() {
+    struct Browser : Dialog {
+        using Dialog::Dialog;
+        std::function<void(const QString&)> dropped;
+        void dragEnterEvent(QDragEnterEvent* e) override { if (!DroppedPreset(e).isEmpty()) e->acceptProposedAction(); }
+        void dropEvent(QDropEvent* e) override {
+            QTimer::singleShot(0, this, [this, path = DroppedPreset(e)] { dropped(path); });   // the drop has to end first
         }
     };
+    edit_.ReadPresets();
+    Browser d(this, "Browse presets");
+    d.setAcceptDrops(true);
+    d.box->setContentsMargins(Px(16), Px(16), Px(16), Px(16));
+    auto* top = new QHBoxLayout;
+    top->setSpacing(Px(8));
+    auto* search = new QLineEdit;
+    search->setPlaceholderText("Search");
+    search->setAccessibleName("Search presets");
+    top->addWidget(search, 1);
+    d.box->addLayout(top);
+
+    auto* groups = new QListWidget;
+    groups->setProperty("role", "groups");
+    groups->setAccessibleName("Groups");
+    groups->setFixedWidth(Px(116));
+    DrawHints(groups);
+    auto* list = new QListWidget;
+    list->setAccessibleName("Presets");
+    const bool pictures = screen()->availableGeometry().width() > Px(688);   // else the names need the room
+    list->setIconSize({Px(56), Px(32)});
+    for (QListWidget* l : {groups, list}) l->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff), l->setTextElideMode(Qt::ElideRight);
+    auto* none = Text("No presets match", "muted", false);
+    auto* side = new QWidget;
+    side->setFixedWidth(Px(208));
+    auto* about = new QVBoxLayout(side);
+    about->setContentsMargins(0, 0, 0, 0);
+    about->setSpacing(Px(4));
+    auto* middle = new QHBoxLayout;
+    middle->setSpacing(Px(12));
+    middle->addWidget(groups);
+    middle->addWidget(list, 1);
+    middle->addWidget(side);
+    d.box->addLayout(middle, 1);
+    auto* over = new QVBoxLayout(list);
+    over->setContentsMargins(Px(14), Px(14), Px(14), Px(14));
+    over->addWidget(none, 0, Qt::AlignTop);
+
+    const auto current = [=] { return list->currentItem() ? list->currentItem()->data(Qt::UserRole).toInt() : -1; };
+    const auto sample = [this](const Preset& p) {
+        Settings s = edit_.Look();
+        ApplyPresetLook(s, PresetLookOn(p, edit_.screenHeight), false);
+        return s;
+    };
+    const auto byline = [this](int i) {
+        const PresetEntry& e = edit_.Presets()[i];
+        return e.builtIn ? Q(SplitPresetName(e.preset.name).category) : "Custom" + (e.preset.author.empty() ? QString() : " \u00b7 by " + Q(e.preset.author));
+    };
+    auto icons = std::make_shared<std::map<std::string, QIcon>>();   // drawn once, when first shown
+    const auto show = [=, this](const std::string& select) {   // the presets of the group picked that have the text typed
+        const QString group = groups->currentRow() > 0 ? groups->currentItem()->text() : QString(), text = search->text().trimmed();
+        const double dpr = devicePixelRatioF();
+        {
+            const QSignalBlocker quiet(list);
+            list->clear();
+            for (const PresetGroup& g : edit_.Groups()) {
+                if (!group.isEmpty() && Q(g.name) != group) continue;
+                for (int i : g.items) {
+                    const PresetEntry& e = edit_.Presets()[i];
+                    const QString title = PresetTitle(e);
+                    if (!(title + " " + Q(g.name)).contains(text, Qt::CaseInsensitive)) continue;
+                    QIcon& icon = (*icons)[e.path];
+                    if (pictures && icon.isNull()) {
+                        QPixmap p = QPixmap::fromImage(Sample(sample(e.preset), (int)(Px(56) * dpr), (int)(Px(32) * dpr)));
+                        p.setDevicePixelRatio(dpr);
+                        icon.addPixmap(p);
+                        icon.addPixmap(p, QIcon::Selected);
+                    }
+                    auto* row = new QListWidgetItem(icon, title, list);
+                    row->setData(Qt::UserRole, i);
+                    row->setSizeHint({0, Px(48)});
+                    if (title.size() > 28 || !pictures) row->setToolTip("<p>" + title.toHtmlEscaped() + ".</p>");
+                    if (e.path == select) list->setCurrentItem(row);
+                }
+            }
+            if (!list->currentItem()) list->setCurrentRow(0);
+        }
+        none->setVisible(!list->count());
+        if (list->currentItem()) list->scrollToItem(list->currentItem());
+        emit list->currentRowChanged(list->currentRow());
+    };
+    const auto fill = [=, this](const std::string& select) {   // after the presets changed: the groups too
+        const QString was = groups->currentItem() ? groups->currentItem()->text() : QString("All");
+        {
+            const QSignalBlocker quiet(groups);
+            groups->clear();
+            const auto add = [&](const QString& name, size_t n) {
+                auto* row = new QListWidgetItem(name, groups);
+                row->setData(kHintRole, QString::number(n));
+                row->setSizeHint({0, Px(32)});
+                if (name == was || groups->count() == 1) groups->setCurrentItem(row);
+            };
+            add("All", edit_.Presets().size());
+            for (const PresetGroup& g : edit_.Groups()) add(Q(g.name), g.items.size());
+        }
+        show(select);
+    };
+    const auto pathOf = [this](const std::string& name) { const int i = edit_.FindPreset(name); return i < 0 ? std::string() : edit_.Presets()[i].path; };
+    const auto add = [=, &d](const Added& a) {
+        if (a.used) return d.accept();
+        if (!a.name.empty()) fill(pathOf(a.name));
+    };
+    d.dropped = [=, this, &d](const QString& path) { add(ImportFile(&d, path)); };
+    const auto button = [&](const char* text, int width, const char* tip, auto fn) {
+        auto* b = Button(text, "", fn);
+        b->setFixedWidth(Px(width));
+        SetTip(b, tip);
+        top->addWidget(b);
+    };
+    button("Add current look", 136, "Keeps the look in use under Custom, for any game.", [=, this, &d] { add(AddLook(&d)); });
+    button("Import file", 96, "Adds a .phosphor file. Or drop one on this window.", [=, this, &d] {
+        const QString path = QFileDialog::getOpenFileName(&d, "Import a Phosphor preset", QDir::homePath(), "Phosphor presets (*.phosphor);;Text files (*.txt)");
+        if (!path.isEmpty()) add(ImportFile(&d, path));
+    });
+    button("Paste text", 96, "Adds a preset that someone sent you as text.", [=, this, &d] {
+        add(ImportPreset(&d, QGuiApplication::clipboard()->text().left(kPresetMaxBytes + 1).toStdString(), "", true));
+    });
+
     auto* use = Button("Use", "main", [=, this, &d] {
         if (current() < 0) return;
         edit_.UsePreset(Preset(edit_.Presets()[current()].preset));
         d.accept();
     });
-    auto* rename = Button("Rename", "", [=, this, &d] {
-        const int i = current();
-        if (i < 0) return;
-        Dialog r(&d, "Rename preset");
-        auto* name = new QLineEdit(Q(edit_.Presets()[i].preset.name));
-        name->setMaxLength((int)kPresetNameMax);
-        name->setAccessibleName("Name");
-        r.box->addWidget(name);
-        r.Buttons({{"Rename", 1}, {"Cancel", 0}});
-        if (r.Run(360) != 1) return;
-        const std::string clean = CleanPresetText(name->text().toStdString(), kPresetNameMax);
-        if (clean.empty()) return;
-        const int taken = edit_.FindPreset(clean);
-        if (taken >= 0 && taken != i) Tell("This name is taken", "Another preset is called \"" + Q(clean) + "\".");
-        else if (!edit_.Rename(i, clean)) Tell("Couldn't rename the preset", "Phosphor can't write to " + Q(PresetsDir()) + ". Check that it isn't read-only.");
-        fill(edit_.FindPreset(clean));
-    });
-    auto* remove = Button("Delete", "", [=, this] {
-        const int i = current();
-        if (i < 0 || !Ask("Delete \"" + Q(edit_.Presets()[i].preset.name) + "\"?", "Games that use its look keep it.", "Delete")) return;
-        edit_.Delete(i);
-        fill(-1);
-    });
-    auto* send = Button("Export", "", [=, this] {
-        if (current() >= 0) ExportPreset(edit_.Presets()[current()].preset);
-    });
-    d.box->addWidget(Buttons({use, rename, remove, send, Button("Close", "", [&d] { d.reject(); })}));
-    QObject::connect(list, &QListWidget::currentRowChanged, list, [=, this] {
-        const int i = current();
-        for (QWidget* b : {(QWidget*)use, (QWidget*)remove, (QWidget*)send}) b->setEnabled(i >= 0);
-        rename->setEnabled(i >= 0 && !edit_.Presets()[i].downloaded);
-        while (QLayoutItem* old = pictureBox->takeAt(0)) {
-            delete old->widget();
+    use->setDefault(true);
+    QObject::connect(list, &QListWidget::currentRowChanged, side, [=, this, &d] {
+        while (QLayoutItem* old = about->takeAt(0)) {
+            if (QWidget* w = old->widget()) w->hide(), w->deleteLater();
             delete old;
         }
-        if (i < 0) {
-            about->setText(edit_.Presets().empty() ? "No presets yet. Close this and pick Get new presets, or save a look of your own." : "");
-            return;
-        }
-        const Preset& p = edit_.Presets()[i].preset;
-        about->setText(p.description.empty() ? "A preset of CRT settings." : Q(p.description));
-        Settings s = edit_.Look();
-        ApplyPresetLook(s, PresetLookOn(p, edit_.screenHeight), false);
-        pictureBox->addWidget(new Picture([this, s](int w, int h) { return Sample(s, w, h); }));
+        const int i = current();
+        use->setEnabled(i >= 0 && i != edit_.ActivePreset());
+        if (i < 0) return;
+        const PresetEntry& e = edit_.Presets()[i];
+        auto* picture = new Picture([this, s = sample(e.preset)](int w, int h) { return Sample(s, w, h); }, false);
+        picture->setFixedHeight(Px(115));
+        picture->setAccessibleName("Sample of " + PresetTitle(e));
+        about->addWidget(picture);
+        about->addSpacing(Px(6));
+        about->addWidget(Text(PresetTitle(e), "strong"));
+        about->addWidget(Text((i == edit_.ActivePreset() ? "In use \u00b7 " : "") + byline(i), "muted"));
+        about->addWidget(Text(Q(e.preset.description)));
+        about->addStretch(1);
+        auto* send = Button("Export file", "", [=, this, &d] { ExportPreset(&d, edit_.Presets()[i].preset); });
+        SetTip(send, "Saves a small file you can share.");
+        auto* copy = Button("Copy as text", "", [] {});
+        QObject::connect(copy, &QPushButton::clicked, copy, [=, this] { CopyText(copy, Q(WritePreset(edit_.Presets()[i].preset))); });
+        SetTip(copy, "For pasting in a chat or forum.");
+        about->addWidget(Buttons({send, copy}));
+        if (e.builtIn) return;
+        about->addSpacing(Px(4));
+        about->addWidget(Buttons({Button("Rename", "", [=, this, &d] {
+            const std::string name = RenamePreset(&d, i);
+            if (!name.empty()) fill(pathOf(name));
+        }), Button("Delete preset", "delete", [=, this, &d] {
+            if (!Ask("Delete " + Q(edit_.Presets()[i].preset.name) + "?", "This can't be undone. Export it first to keep a copy.", "Delete preset", &d)) return;
+            if (!edit_.Delete(i)) Tell("Couldn't delete the preset", "Phosphor can't write to its presets folder. Check that it isn't read-only.", &d);
+            fill("");
+        })}));
     });
     QObject::connect(list, &QListWidget::itemActivated, use, [use] { use->click(); });
-    fill(edit_.ActivePreset());
-    if (edit_.Presets().empty()) emit list->currentRowChanged(-1);
-    auto* note = Text("\"Use\" puts the preset on: " + Q(edit_.SelectedName()) + ".", "caption");
-    d.box->addWidget(note);
-    FindNewPresets([this, note = QPointer<QLabel>(note)] {
-        if (note) note->setText(note->text() + (newPresets_ ? " " + PresetsText() + " on the Games tab." : QString(" No new presets, checked just now.")));
-    });
-    const bool used = d.Run(520) != 0;
+    const int active = edit_.ActivePreset();
+    QObject::connect(groups, &QListWidget::currentRowChanged, list, [=, this] { show(current() >= 0 ? edit_.Presets()[current()].path : std::string()); });
+    QObject::connect(search, &QLineEdit::textChanged, list, [=, this] { show(current() >= 0 ? edit_.Presets()[current()].path : std::string()); });
+    fill(active >= 0 ? edit_.Presets()[active].path : std::string());
+    d.Foot({use, Button("Close", "", [&d] { d.reject(); })},
+           new ElidedLabel("For " + (edit_.Selected().empty() ? QString("your default settings") : Q(edit_.SelectedName())), "muted"));
+    d.layout()->itemAt(1)->widget()->layout()->setContentsMargins(Px(16), Px(13), Px(16), Px(14));
+    d.setMinimumHeight(std::min(Px(520), d.screen()->availableGeometry().height() - 60));
+    d.Run(688);
+    openGroup_.reset();
+    reveal_ = true;
     Later();
-    return used;
 }
 
-bool Window::StorePreset(Preset p) {
+bool Window::StorePreset(QWidget* over, Preset& p) {
     if (edit_.FindPreset(p.name) >= 0) {
-        Dialog d(this, "A preset named \"" + Q(p.name) + "\" already exists");
+        Dialog d(over, "A preset named \"" + Q(p.name) + "\" already exists");
         d.box->addWidget(Text("Replace it, or keep both and save this one with a number after its name."));
         d.Buttons({{"Keep both", 1}, {"Replace", 2}, {"Cancel", 0}});
         const int pick = d.Run();
@@ -1277,133 +1735,201 @@ bool Window::StorePreset(Preset p) {
         if (pick == 1) p.name = edit_.FreeName(p.name);
     }
     if (edit_.Store(p)) return true;
-    Tell("Couldn't save the preset", "Phosphor can't write to " + Q(PresetsDir()) + ". Check that it isn't read-only.");
+    Tell("Couldn't save the preset", "Phosphor can't write to its presets folder. Check that it isn't read-only.", over);
     return false;
 }
 
-void Window::SavePreset() {
-    const int active = edit_.ActivePreset();
-    Dialog d(this, "Save preset");
-    d.box->addWidget(Text("Use this look on other games, or share it. Resolution and Shape aren't saved."));
-    const auto field = [&](const char* label, const QString& text, size_t max) {
-        d.box->addWidget(Text(label));
-        auto* e = new QLineEdit(text);
-        e->setAccessibleName(label);
-        e->setMaxLength((int)max);
-        d.box->addWidget(e);
-        return e;
-    };
-    const QString first = active >= 0 ? Q(edit_.Presets()[active].preset.name)
-                        : edit_.Look().model != kModelCustom ? "My " + Q(ModelName(edit_.Look().model)) : QString("My preset");
-    auto* name = field("Name", first, kPresetNameMax);
-    auto* about = field("Description (optional)", "", kPresetDescriptionMax);
-    auto* author = field("Author (optional)", Q(ReadIniValue("app", "preset_author")), kPresetAuthorMax);
-    d.Buttons({{"Save", 1}, {"Cancel", 0}});
+// Enter and the button wait for a name.
+void Window::NeedsName(QLineEdit* name, QPushButton* button) {
+    const auto check = [=] { button->setEnabled(!CleanPresetText(name->text().toStdString(), kPresetNameMax).empty()); };
+    QObject::connect(name, &QLineEdit::textChanged, button, check);
+    check();
     name->selectAll();
     name->setFocus();
-    if (d.Run() != 1) return;
-    const Preset p = MakePreset(edit_.Look(), name->text().toStdString(), author->text().toStdString(), about->text().toStdString(), PHOSPHOR_VERSION_STRING);
-    if (p.name.empty()) return Tell("The preset needs a name", "Nothing was saved.");
+}
+
+// "Add current look"
+Window::Added Window::AddLook(QWidget* over) {
+    Dialog d(over, "Add current look");
+    auto* name = d.Field("Name", "My " + LookName(edit_.Look()), "", kPresetNameMax);
+    auto* about = d.Field("Description", "", "Optional", kPresetDescriptionMax);
+    auto* author = d.Field("Author", Q(ReadIniValue("app", "preset_author")), "Optional", kPresetAuthorMax);
+    d.Buttons({{"Add", 1}, {"Cancel", 0}});
+    NeedsName(name, d.findChild<QPushButton*>("mainAdd"));
+    if (d.Run() != 1) return {};
+    Preset p = MakePreset(edit_.Look(), name->text().toStdString(), author->text().toStdString(), about->text().toStdString(), PHOSPHOR_VERSION_STRING);
     linux_store::SetAppValue("app", "preset_author", p.author);
-    StorePreset(p);
-    Later();
+    if (!StorePreset(over, p)) return {};
+    edit_.UsePreset(p);
+    return {p.name, false};
 }
 
-void Window::ImportPreset(const QString& path) {
+// The preset's new name, or nothing.
+std::string Window::RenamePreset(QWidget* over, int index) {
+    const std::string was = edit_.Presets()[index].preset.name;
+    Dialog d(over, "Rename preset");
+    auto* name = d.Field("Name", Q(was), "", kPresetNameMax);
+    d.Buttons({{"Rename", 1}, {"Cancel", 0}});
+    NeedsName(name, d.findChild<QPushButton*>("mainRename"));
+    if (d.Run() != 1) return {};
+    const std::string clean = CleanPresetText(name->text().toStdString(), kPresetNameMax);
+    const int taken = edit_.FindPreset(clean);
+    if (clean == was) return {};
+    if (taken >= 0 && taken != index) Tell("This name is taken", "Another preset is called \"" + Q(clean) + "\".", over);
+    else if (!edit_.Rename(index, clean)) Tell("Couldn't rename the preset", "Phosphor can't write to its presets folder. Check that it isn't read-only.", over);
+    else return clean;
+    return {};
+}
+
+Window::Added Window::ImportFile(QWidget* over, const QString& path) {
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return Tell("Couldn't open the file", "Phosphor can't read " + path + ". Close other programs that use it, then try again.");
-    const PresetRead r = ReadPreset(f.read(kPresetMaxBytes * 2 + 1).toStdString(), PHOSPHOR_VERSION_STRING, QFileInfo(path).completeBaseName().toStdString());
-    if (!r.ok()) return Tell("This isn't a Phosphor preset", "It may be damaged. Get the file again, or choose another one.");
-    if (r.needsNewer) return Tell("This preset needs a newer Phosphor", "It needs Phosphor " + Q(r.preset.minVersion) + " or newer.");
-    Dialog d(this, "Import \"" + Q(r.preset.name) + "\"?");
-    d.box->addWidget(Text(r.preset.description.empty() ? "A preset of CRT settings." : Q(r.preset.description)));
-    Settings s = edit_.Look();
-    ApplyPresetLook(s, r.preset.look, false);
-    d.box->addWidget(new Picture([this, s](int w, int h) { return Sample(s, w, h); }));
-    d.box->addWidget(Text("\"Add and use\" uses it on: " + Q(edit_.SelectedName()) + ".", "caption"));
-    d.Buttons({{"Add and use", 1}, {"Add to presets", 2}, {"Cancel", 0}});
-    const int pick = d.Run();
-    if (pick && StorePreset(r.preset) && pick == 1) edit_.UsePreset(r.preset);
-    Later();
+    if (!f.open(QIODevice::ReadOnly)) {
+        Tell("Couldn't open the file", "Phosphor can't read this file. Close other programs that use it, then try again.", over);
+        return {};
+    }
+    return ImportPreset(over, f.read(kPresetMaxBytes * 2 + 1).toStdString(), QFileInfo(path).completeBaseName(), false);
 }
 
-void Window::ExportPreset(Preset p) {
-    const QString path = QFileDialog::getSaveFileName(this, "Export the preset", QDir::homePath() + "/" + Q(PresetFileStem(p.name)) + kPresetExtension,
+// Shows what a preset file or pasted text holds and adds it.
+Window::Added Window::ImportPreset(QWidget* over, const std::string& bytes, const QString& fallbackName, bool pasted) {
+    const PresetRead r = ReadPreset(bytes, PHOSPHOR_VERSION_STRING, fallbackName.toStdString());
+    const auto refuse = [&](const QString& title, const QString& text) {
+        Tell(title, text, over);
+        return Added{};
+    };
+    if (!r.ok() && pasted) return refuse("The clipboard doesn't have a Phosphor preset", "Copy the whole preset text, from its first line to its last, then try again.");
+    if (!r.ok()) return refuse("This isn't a Phosphor preset", "It may be damaged. Get the file again, or choose another one.");
+    if (r.needsNewer) return refuse("This preset needs a newer Phosphor", "It needs Phosphor " + Q(r.preset.minVersion) + " or newer.");
+    Preset p = r.preset;
+    Dialog d(over, "Add " + Q(p.name) + "?");
+    auto* row = new QHBoxLayout;
+    row->setSpacing(Px(16));
+    Settings s = edit_.Look();
+    ApplyPresetLook(s, p.look, false);
+    auto* picture = new Picture([this, s](int w, int h) { return Sample(s, w, h); }, false);
+    picture->setFixedSize(Px(208), Px(115));
+    row->addWidget(picture, 0, Qt::AlignTop);
+    auto* about = new QVBoxLayout;
+    about->setSpacing(Px(4));
+    about->addWidget(Text(p.description.empty() ? "A preset of CRT settings." : Q(p.description)));
+    if (!p.author.empty()) about->addWidget(Text("By " + Q(p.author), "muted"));
+    if (r.newerFormat) about->addWidget(Text("Made with a newer Phosphor, so some settings are skipped.", "muted"));
+    about->addStretch(1);
+    row->addLayout(about, 1);
+    d.box->addLayout(row);
+    d.Buttons({{"Add and use", 1}, {"Add", 2}, {"Cancel", 0}});
+    const int pick = d.Run();
+    if (!pick) return {};
+    // An identical one is already there: nothing to add.
+    const int same = edit_.FindPreset(p.name);
+    const Preset* old = same >= 0 ? &edit_.Presets()[same].preset : nullptr;
+    const bool there = old && old->name == p.name && old->description == p.description && old->author == p.author && PresetLookEquals(old->look, p.look, true);
+    if (!there && !StorePreset(over, p)) return {};
+    if (pick == 1) edit_.UsePreset(p);
+    return {p.name, pick == 1};
+}
+
+void Window::ExportPreset(QWidget* over, Preset p) {
+    const QString path = QFileDialog::getSaveFileName(over, "Export the preset", QDir::homePath() + "/" + Q(PresetFileStem(p.name)) + kPresetExtension,
                                                       "Phosphor preset (*.phosphor)");
     if (path.isEmpty()) return;
     QFile f(path);
     const QByteArray text = QByteArray::fromStdString(WritePreset(p));
-    if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size()) Tell("Couldn't save the preset", "Phosphor can't write to that folder. Choose another one.");
-}
-
-void Window::GetPresets() {
-    if (checking_) return;
-    checking_ = true;
-    github_.CheckLibrary([this](const Github::Library& found) {
-        checking_ = false;
-        Later();
-        if (!found.ok) return Tell("Couldn't get new presets", found.text);
-        const long version = LibraryVersionToKeep(found.version, found.needsNewer);
-        const std::string today = QDate::currentDate().toString(Qt::ISODate).toStdString();
-        if (found.files.empty()) {
-            edit_.AddDownloaded({}, version, today);
-            newPresets_ = 0;
-            return Tell("No new presets", "You have every preset in Phosphor's library.");
-        }
-        const int n = (int)found.files.size();
-        if (!Ask(QString("Add %1 new preset%2?").arg(n).arg(n == 1 ? "" : "s"), "They come from Phosphor's page on GitHub and only hold CRT settings.", "Add")) return;
-        if (!edit_.AddDownloaded(found.files, version, today)) return Tell("Couldn't save the presets", "Phosphor can't write to " + Q(PresetsDir()) + ". Check that it isn't read-only.");
-        newPresets_ = 0;
-        if (BrowsePresets()) Show(kFilter);   // the look is there
-    });
+    if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size()) Tell("Couldn't save the preset", "Phosphor can't write to that folder. Choose another one.", over);
 }
 
 void Window::dragEnterEvent(QDragEnterEvent* e) {
-    const auto urls = e->mimeData()->urls();
-    if (urls.size() == 1 && urls[0].isLocalFile() && urls[0].path().endsWith(kPresetExtension)) e->acceptProposedAction();
+    if (!DroppedPreset(e).isEmpty()) e->acceptProposedAction();
 }
 void Window::dropEvent(QDropEvent* e) {
-    const QString path = e->mimeData()->urls().value(0).toLocalFile();
-    QTimer::singleShot(0, this, [this, path] { ImportPreset(path); });   // the drop has to end first
+    QTimer::singleShot(0, this, [this, path = DroppedPreset(e)] {   // the drop has to end first
+        if (ImportFile(this, path).used) Show(kFilter);   // the look is there
+        else Later();
+    });
 }
 
-// ---------------------------------------------------------------- Options
+// ---------------------------------------------------------------- Shortcuts and Options
+
+void Window::ShortcutsTab(QVBoxLayout* page) {
+    auto* both = new QBoxLayout(wide_ ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    both->setSpacing(Px(16));
+    for (int part : {0, 1}) {
+        auto* card = Card(both);
+        both->itemAt(part)->widget()->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        both->setStretch(part, 1);
+        card->addWidget(Text(part ? "Look" : "Phosphor", "heading"));
+        card->addSpacing(Px(8));
+        for (int i = part ? kAppKeys : 0; i < (part ? (int)std::size(kKeys) : kAppKeys); ++i) {
+            auto* b = Button(capture_ == i ? "Press keys" : KeyText(edit_.Keys().*kKeys[i].key), "key", [this, i] {
+                capture_ = i;
+                captureNote_.clear();
+                setFocus();
+                Later();
+            });
+            b->setProperty("waiting", capture_ == i);
+            b->setObjectName(kKeys[i].label);
+            b->setAccessibleName(QString(kKeys[i].label) + ", " + b->text());
+            card->addWidget(Row(kKeys[i].label, b, "Click, then press new keys.", 5));
+        }
+        card->parentWidget()->setProperty("names", QStringList{"Hold to compare", "Previous preset"});
+        card->addStretch(1);
+    }
+    page->addLayout(both);
+    page->addStretch(1);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(Px(12));
+    row->addWidget(Text(!captureNote_.isEmpty() ? captureNote_ : capture_ >= 0 ? QString("Press new keys. Backspace clears, Esc cancels.") : QString(),
+                        captureNote_.isEmpty() ? "muted" : "warn"), 1);
+    auto* reset = Button("Reset shortcuts", "", [this] {
+        captureNote_.clear();
+        edit_.SetKeys(Hotkeys{});
+        Later();
+    });
+    reset->setMinimumWidth(Px(144));
+    reset->setEnabled(HotkeyValues(edit_.Keys()) != HotkeyValues(Hotkeys{}));
+    row->addWidget(reset);
+    page->addLayout(row);
+}
 
 void Window::OptionsTab(QVBoxLayout* page) {
     auto* both = new QBoxLayout(wide_ ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    both->setSpacing(Px(14));
+    both->setSpacing(Px(wide_ ? 16 : 12));
     QVBoxLayout* columns[2];
     for (auto*& c : columns) {
-        c = new QVBoxLayout;
-        c->setSpacing(Px(14));
-        both->addLayout(c, 1);
+        auto* w = new QWidget;
+        w->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        c = new QVBoxLayout(w);
+        c->setContentsMargins(0, 0, 0, 0);
+        c->setSpacing(Px(12));
+        both->addWidget(w, 1);
     }
-    auto* keys = Card(columns[0]);
-    keys->addWidget(Text("In-game shortcuts", "heading"));
-    keys->addWidget(Text(captureNote_.isEmpty() ? "Click a box, then press new keys, or Backspace to clear." : captureNote_,
-                         captureNote_.isEmpty() ? "caption" : "warn"));
-    for (int i = 0; i < (int)std::size(kKeys); ++i) {
-        auto* b = Button(capture_ == i ? "Press keys" : KeyText(edit_.Keys().*kKeys[i].key), "", [this, i] {
-            capture_ = i;
-            captureNote_.clear();
-            setFocus();
-            Later();
-        });
-        b->setObjectName(kKeys[i].label);
-        b->setAccessibleName(QString(kKeys[i].label) + ", " + b->text());
-        keys->addWidget(Row(kKeys[i].label, b));
-    }
-    auto* look = Card(columns[1]);
-    look->addWidget(Text("Appearance", "heading"));
+    const auto group = [&](int column, const char* title) {
+        auto* c = Card(columns[column]);
+        c->addWidget(Text(title, "heading"));
+        c->addSpacing(Px(8));
+        return c;
+    };
+    const int width = (wide_ ? (this->width() - Px(48 + 16)) / 2 : this->width() - Px(48));
+    auto* general = group(0, "General");
+    general->addWidget(SwitchRow("OLED pixel shift", MakeSwitch("OLED pixel shift", edit_.OledCare(), [this](bool on) {
+        edit_.SetOledCare(on);
+        Saved(!edit_.SaveFailed());
+    }), "Shifts pixels against OLED burn-in. Some screens already do.", width));
+    general->addWidget(SwitchRow("Autosave", MakeSwitch("Autosave", edit_.Autosave(), [this](bool on) {
+        edit_.SetAutosave(on);
+        Saved(!edit_.SaveFailed());
+    }), "Changes to saved profiles and the default settings save by themselves.", width));
+
+    auto* look = group(0, "Appearance");
     look->addWidget(Row("Theme", Segments("Theme", {"Dark", "Light", "Match system"}, theme_, [this](int i) {
         QTimer::singleShot(0, this, [this, i] { SetTheme(i); });
-    })));
+    }, FlowLayout::kFill)));
     auto* size = new Slider(textsize::kCount - 1, textsize::IndexOf(textSize_));
     size->setObjectName("Text size");
     size->setAccessibleName("Text size");
     size->setPageStep(1);
     auto* percent = Text(QString("%1%").arg(textSize_), "", false);
-    look->addWidget(Row("Text size", SliderBox(size, percent)));
+    look->addWidget(Row("Text size", SliderBox(size, percent), "Also changes the window's opening size."));
     QObject::connect(size, &QSlider::valueChanged, size, [=, this](int i) {
         percent->setText(QString("%1%").arg(textsize::kStops[i]));
         // On release while dragging: the slider would move away under the pointer.
@@ -1413,24 +1939,44 @@ void Window::OptionsTab(QVBoxLayout* page) {
         const int i = size->value();
         QTimer::singleShot(0, this, [this, i] { SetTextSize(textsize::kStops[i]); });
     });
-    auto* general = Card(columns[1]);
-    general->addWidget(Text("General", "heading"));
-    general->addWidget(Row("OLED pixel shift", MakeSwitch("OLED pixel shift", edit_.OledCare(), [this](bool on) {
-        edit_.SetOledCare(on);
-        Saved(!edit_.SaveFailed());
-    }), "Moves the picture by 1 pixel a minute, so an OLED screen wears evenly."));
-    auto* profiles = Card(columns[1]);
-    profiles->addWidget(Text("Game profiles", "heading"));
-    auto* path = Text(Q(ProfilesDir()).replace("/", QString("/") + QChar(0x200B)));   // may break after each folder
-    path->setAccessibleName(Q(ProfilesDir()));
-    profiles->addWidget(path);
-    profiles->addWidget(Text("Each saved game gets a file here.", "caption"));
-    profiles->addWidget(Button("Open folder", "", [] {
+    look->addWidget(Row("Window", Button("Reset size", "", [this] {
+        showNormal();
+        ResetSize();
+    })));
+
+    auto* updates = group(1, "Updates");
+    auto* channel = Segments("Channel", {"Stable", "Experimental"}, experimental_, [this](int i) {
+        experimental_ = i == 1;
+        newer_ = false;
+        updateText_.clear();
+        Saved(linux_store::SetAppValue("app", "update_channel", experimental_ ? "experimental" : ""));
+        if (!checking_) CheckUpdates(false);
+    }, FlowLayout::kFill);
+    updates->addWidget(Row("Channel", channel, "Experimental: early features that may break."));
+    updates->addWidget(Row("Check at startup", MakeSwitch("Check at startup", checkAtStart_, [this](bool on) {
+        checkAtStart_ = on;
+        Saved(linux_store::SetAppValue("app", "update_check", on ? "" : "0"));
+    }), "Checks GitHub daily for updates. GitHub sees your IP address. Installs nothing."));
+    // What a change of channel led to; the button itself is on the Games tab.
+    if (!updateText_.isEmpty()) updates->addWidget(Text(updateText_, "muted"));
+
+    auto* profiles = group(1, "Game profiles");
+    auto* open = Button("Open folder", "", [] {
         QDir().mkpath(Q(ProfilesDir()));
         QDesktopServices::openUrl(QUrl::fromLocalFile(Q(ProfilesDir())));
-    }));
-    for (auto* c : columns) c->addStretch(1);
+    });
+    SetTip(open, "Each game with its own look has a file here.");
+    open->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    profiles->addWidget(open);
+    AboutCard(group(1, "About"));
+    general->addStretch(1);   // both columns end at the same height
+    columns[0]->setStretch(0, 1);
+    columns[1]->addStretch(1);
     page->addLayout(both);
+    page->addStretch(1);
+    auto* uninstall = Button("Uninstall", "danger", [this] { UninstallDialog(); });
+    uninstall->setMinimumWidth(Px(112));
+    page->addWidget(uninstall, 0, Qt::AlignRight);
 }
 
 // Back when the key comes up: a game that sees it still down would open the window again.
@@ -1465,7 +2011,7 @@ void Window::keyPressEvent(QKeyEvent* e) {
     if (key == Qt::Key_Escape) return;
     const unsigned vk = WindowsKey(e->nativeScanCode());
     if (!vk) {
-        captureNote_ = "That key can't be a shortcut.";
+        captureNote_ = "That key can't be a shortcut";
         return;
     }
     unsigned code = Code(e, vk);
@@ -1473,7 +2019,7 @@ void Window::keyPressEvent(QKeyEvent* e) {
     Hotkeys keys = edit_.Keys();
     for (int i = 0; i < (int)std::size(kKeys); ++i)
         if (code && i != slot && keys.*kKeys[i].key == code) {
-            captureNote_ = QString("Already used for ") + kKeys[i].label + ".";
+            captureNote_ = QString("Already used for ") + kKeys[i].label;
             return;
         }
     keys.*kKeys[slot].key = code;
@@ -1511,6 +2057,7 @@ void Window::UninstallDialog() {
     for (const auto& g : edit_.Games()) games << Q(g.name);
     if (!games.isEmpty()) {
         auto* note = Card(d.box, "note");
+        note->setSpacing(Px(4));
         note->addWidget(Text("Clear the Launch Options first", "strong"));
         note->addWidget(Text("Games won't start while Phosphor's line is still there: " + games.join(", ") + "."));
     }
@@ -1532,111 +2079,80 @@ void Window::UninstallDialog() {
     Tell("Couldn't remove everything", "Some files are still in " + folder_ + ". Delete that folder yourself.");
 }
 
-// ---------------------------------------------------------------- About
+// ---------------------------------------------------------------- updates (the button on the Games tab) and About
 
 void Window::CheckUpdates(bool atStart) {
     checking_ = true;
-    if (!atStart) updateText_.clear();
+    if (!atStart) updateText_ = "Checking";
     github_.CheckUpdate(experimental_, [this, atStart](const Github::Update& u) {
         checking_ = false;
         Later();
         if (u.reached) linux_store::SetAppValue("app", "update_last", std::to_string(QDateTime::currentSecsSinceEpoch()));
-        if (atStart && u.reached) FindNewPresets();
         if (atStart && !u.newer) return;   // only a newer version is worth a word
         newer_ = u.newer;
         version_ = u.version;
-        updateText_ = newer_ ? QString() : u.text;
+        updateText_ = u.ok ? u.text : QString();
+        if (!u.ok) Tell("Couldn't check for updates", u.text);
     });
     Later();
 }
 
 QPushButton* Window::UpdateButton() {
-    if (newer_)
-        return Button("Update to " + version_, "main", [] { QDesktopServices::openUrl(QUrl("https://github.com/EeK9X/Phosphor/releases")); });
-    auto* b = Button(checking_ ? "Checking" : "Check for updates", "", [this] { CheckUpdates(false); });
-    b->setEnabled(!checking_);
+    auto* b = Button(newer_ ? "Update to " + version_ : checking_ ? QString("Checking") : updateText_.isEmpty() ? QString("Check for updates") : QString("Up to date"),
+                     newer_ ? "main" : "", [this] {
+        if (newer_) QDesktopServices::openUrl(QUrl(kSource + "/releases"));
+        else CheckUpdates(false);
+    });
+    b->setObjectName("Update");
+    b->setEnabled(newer_ || !checking_);
+    b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    SetTip(b, newer_ ? "Opens the download page. Nothing installs by itself." : "New versions bring new presets too.");
     return b;
 }
 
-// Without being asked: only for people who added presets from the library before, and while the daily check is on.
-void Window::FindNewPresets(std::function<void()> done) {
-    if (!checkAtStart_ || ReadLibraryState().version <= 0) return;
-    if (newPresets_) {   // found earlier and still waiting
-        if (done) done();
-        return;
+void Window::AboutCard(QVBoxLayout* card) {
+    auto* name = new QLabel("Phosphor " PHOSPHOR_VERSION_STRING "  <span style=\"color:" + Colors().muted.name() + "\">\u00a9 2026 EeK9X</span>");
+    name->setTextFormat(Qt::RichText);
+    SetTip(name, "Portable: everything stays in Phosphor's folder.");
+    card->addWidget(name);
+    card->addSpacing(Px(4));
+    card->addWidget(Flow({Link("Guide", kGuide), Link("Source code", kSource), Link("License", kSource + "/blob/main/LICENSE.txt")}, 24));
+    card->addSpacing(Px(4));
+    auto* report = Button("Save report", "", [this] { SaveReport(); });
+    SetTip(report, "Game not filtered? Saves a text file and opens its folder. Sends nothing.");
+    auto* support = Button("Support me on Ko-fi", "", [] { QDesktopServices::openUrl(QUrl("https://ko-fi.com/eek9x")); });
+    for (QPushButton* b : {report, support}) {
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        card->addWidget(b);
+        card->addSpacing(Px(8));
     }
-    github_.CheckLibrary([this, done](const Github::Library& found) {
-        if (!found.ok) return;
-        const LibraryState now = ReadLibraryState();   // the person may have added or removed some meanwhile
-        if (found.version > now.version)
-            newPresets_ = (int)std::count_if(found.files.begin(), found.files.end(), [&](const auto& f) {
-                return std::find(now.removed.begin(), now.removed.end(), f.first) == now.removed.end();
-            });
-        Later();
-        if (done) done();
+    card->addWidget(Rule());
+    auto* credits = new ArrowButton("Credits", ArrowButton::kDialog);
+    credits->setObjectName("Credits");
+    QObject::connect(credits, &QPushButton::clicked, credits, [this] {
+        Dialog d(this, "Credits");
+        d.box->addWidget(Text("Qt 6.12.1 by The Qt Company and others (LGPL-3.0)"));
+        d.box->addWidget(Flow({Button("Third-party licenses", "link", [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(folder_ + "/window/licenses")); })}));
+        d.Buttons({{"Close", 0}});
+        d.Run();
     });
-}
-
-QString Window::PresetsText() const {
-    if (newPresets_) return QString("Get %1 new preset%2").arg(newPresets_).arg(newPresets_ == 1 ? "" : "s");
-    const size_t n = edit_.Presets().size();
-    return n ? QString("Browse presets (%1)").arg(n) : QString("Get presets");
-}
-
-QPushButton* Window::PresetsButton() {
-    return Button(PresetsText(), newPresets_ ? "main" : "", [this] {
-        if (edit_.Selected() != picked_) edit_.Select(picked_);
-        if (newPresets_ || edit_.Presets().empty()) return GetPresets();
-        if (BrowsePresets()) Show(kFilter);   // the look is there
-    });
-}
-
-void Window::AboutTab(QVBoxLayout* page) {
-    auto* both = new QBoxLayout(wide_ ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    both->setSpacing(Px(14));
-    auto* about = Card(both);
-    about->addWidget(Text("Phosphor", "title"));
-    about->addWidget(Text("Version " PHOSPHOR_VERSION_STRING " for Linux"));
-    about->addWidget(Text("\u00a9 2026 EeK9X"));
-    about->addWidget(Flow({Link("Source code", "https://github.com/EeK9X/Phosphor"),
-                           Link("License", "https://github.com/EeK9X/Phosphor/blob/main/LICENSE.txt"),
-                           Link("Guide", "https://github.com/EeK9X/Phosphor/blob/main/docs/GUIDE.md")}));
-    about->addWidget(Flow({Button("Support me on Ko-fi", "", [] { QDesktopServices::openUrl(QUrl("https://ko-fi.com/eek9x")); })}));
-    about->addWidget(Text("Made with Qt 6.12.1 (LGPL-3.0). Its licenses are in the window/licenses folder.", "caption"));
-    about->addStretch(1);
-    auto* updates = Card(both);
-    updates->addWidget(Text("Updates", "heading"));
-    updates->addWidget(Row("Update channel", Segments("Update channel", {"Stable", "Experimental"}, experimental_, [this](int i) {
-        experimental_ = i == 1;
-        newer_ = false;
-        updateText_.clear();
-        Saved(linux_store::SetAppValue("app", "update_channel", experimental_ ? "experimental" : ""));
-        if (!checking_) CheckUpdates(false);
-    })));
-    updates->addWidget(Row("Check at startup", MakeSwitch("Check at startup", checkAtStart_, [this](bool on) {
-        checkAtStart_ = on;
-        Saved(linux_store::SetAppValue("app", "update_check", on ? "" : "0"));
-    }), "Once a day, asks GitHub for a newer version and new presets, so GitHub sees your IP address. Nothing installs by itself."));
-    // What a change of channel led to; the button itself is on the Games tab.
-    const QString note = checking_ ? "Checking" : newer_ ? "Version " + version_ + " is on the Games tab." : updateText_;
-    if (!note.isEmpty()) updates->addWidget(Text(note, "muted"));
-    updates->addStretch(1);
-    both->setStretch(0, 1);
-    both->setStretch(1, 1);
-    page->addLayout(both);
+    card->addSpacing(Px(4));
+    card->addWidget(credits);
+    card->setContentsMargins(Px(16), Px(12), Px(16), Px(4));
 }
 
 // ---------------------------------------------------------------- small dialogs
 
-bool Window::Ask(const QString& title, const QString& text, const QString& yes) {
-    Dialog d(this, title);
+// yes deletes something: the button says what, in red, and Enter cancels.
+bool Window::Ask(const QString& title, const QString& text, const QString& yes, QWidget* over) {
+    Dialog d(over ? over : this, title);
     d.box->addWidget(Text(text));
-    d.Buttons({{yes, 1}, {"Cancel", 0}}, yes != "Add");
+    d.Buttons({{yes, 1}, {"Cancel", 0}}, true);
     return d.Run() == 1;
 }
 
-void Window::Tell(const QString& title, const QString& text) {
-    Dialog d(this, title);
+void Window::Tell(const QString& title, const QString& text, QWidget* over) {
+    Dialog d(over ? over : this, title);
     d.box->addWidget(Text(text));
     d.Buttons({{"Close", 0}});
     d.Run();
