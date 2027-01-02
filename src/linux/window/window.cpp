@@ -414,6 +414,10 @@ void Window::Refresh() {
     const bool changed = edit_.Poll();
     NoteSeen();
     const StatusBlock& s = edit_.Running().status;
+    if (edit_.HasRunning() && edit_.Running().status.pid != undrawnPid_) {   // another game: its own 5 seconds
+        undrawnPid_ = edit_.Running().status.pid;
+        undrawn_.invalidate();
+    }
     if (!edit_.HasRunning() || edit_.Running().antiCheat[0] || !s.filterOn || s.output != 0) undrawn_.invalidate();
     else if (!undrawn_.isValid()) undrawn_.start();
     const bool late = undrawn_.isValid() && NothingDrawn(true, 0, (uint64_t)undrawn_.elapsed());

@@ -133,6 +133,7 @@ struct Chain final : IUnknown {
     bool failed = false;              // set-up failed: frames pass through until the retry gate opens
     rt::RetryGate retry;
     bool loggedUnsupported = false;
+    std::atomic<bool> lost{false};    // its last present failed because its graphics device is gone (AfterPresent)
     // HDR output (0.31): nudges sent to the game (a WM_SIZE) so it resizes its swap chain and HDR starts without
     // Alt+Enter; a few at most, a few seconds apart (Windows HDR may still be switching on).
     int hdrNudges = 0;
@@ -927,7 +928,6 @@ void UpdateHdrKind(Chain* c, const DXGI_SWAP_CHAIN_DESC& d, const rt::HdrSetting
     c->loggedUnsupported = false;
 }
 
-std::atomic<bool> gDeviceLost{false};   // the game's last present failed because its graphics device is gone (AfterPresent)
 
 // Called from the present hooks, before the game's present goes ahead.
 void OnPresent(IDXGISwapChain* swap, UINT flags) {
@@ -973,7 +973,7 @@ void OnPresent(IDXGISwapChain* swap, UINT flags) {
         c->hdrNudges++;
         c->hdrNudgeAt = now + 4000;
     }
-    if (gDeviceLost) {
+    if (c->lost) {
         rt::NoteFrame(false, -1.0);
         return;
     }
@@ -1021,12 +1021,18 @@ void NoteNewSwapChain(IUnknown* deviceOrQueue, IUnknown* swap) {
 }
 
 // After a present: a game whose graphics device is gone shows nothing new, so the Games tab must not say "Filter on".
-void AfterPresent(HRESULT hr) {
-    if (hr != DXGI_ERROR_DEVICE_REMOVED && hr != DXGI_ERROR_DEVICE_RESET && hr != DXGI_ERROR_DEVICE_HUNG) {
-        if (SUCCEEDED(hr)) gDeviceLost = false;
-        return;
+// One swap chain's: a game may have another one that still works.
+void AfterPresent(IDXGISwapChain* swap, HRESULT hr) {
+    static std::atomic<bool> any{false};
+    const bool gone = hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_HUNG;
+    if (!gone && (!any || FAILED(hr))) return;
+    any = true;
+    {
+        std::lock_guard<std::mutex> lock(gChainMutex);
+        const auto it = gChains.find(swap);
+        if (it == gChains.end() || it->second->lost.exchange(gone) == gone) return;
     }
-    if (gDeviceLost.exchange(true)) return;
+    if (!gone) return;
     Log("The game lost its graphics device (0x%08lx).", (unsigned long)hr);
     rt::CantDraw();
 }
@@ -1053,7 +1059,7 @@ struct PresentHook : Shared<PresentFn, PresentHook<N>> {
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain* swap, UINT sync, UINT flags) {
         if (tDepth == 0) OnPresent(swap, flags);
         const HRESULT hr = GoOn<PresentHook, kFront>(swap, sync, flags);
-        if (tDepth == 0) AfterPresent(hr);
+        if (tDepth == 0) AfterPresent(swap, hr);
         return hr;
     }
 };
@@ -1064,7 +1070,7 @@ struct Present1Hook : Shared<Present1Fn, Present1Hook<N>> {
     static HRESULT STDMETHODCALLTYPE Detour(IDXGISwapChain1* swap, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
         if (tDepth == 0) OnPresent(swap, flags);
         const HRESULT hr = GoOn<Present1Hook, kFront>(swap, sync, flags, p);
-        if (tDepth == 0) AfterPresent(hr);
+        if (tDepth == 0) AfterPresent(swap, hr);
         return hr;
     }
 };
@@ -1455,9 +1461,9 @@ void LogPictures() {
                           n && _wcsnicmp(path, windows, n) == 0 ? "" : " (not Windows' own)");
             found += item;
         }
-        // RivaTuner, ReShade, Special K, Steam, Discord, NVIDIA (overlay, Smooth Motion), AMD, OBS, Flatline.
+        // RivaTuner, ReShade, Special K, Steam, Discord, NVIDIA (overlay, Smooth Motion), OBS, Flatline.
         for (const wchar_t* known : {L"RTSSHooks", L"ReShade", L"SpecialK", L"GameOverlayRenderer", L"DiscordHook", L"nvspcap", L"nvpresent",
-                                     L"amdxc", L"graphics-hook", L"FlatlinePacer", L"dgVoodoo"})
+                                     L"graphics-hook", L"FlatlinePacer", L"dgVoodoo"})
             if (_wcsnicmp(name, known, wcslen(known)) == 0) {
                 char item[80];
                 std::snprintf(item, sizeof(item), "%s%ls", tools.empty() ? "" : ", ", name);

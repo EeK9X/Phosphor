@@ -55,7 +55,7 @@ std::string HidePaths(const std::string& t) {
         // Names may hold spaces, so nothing says for sure where a path ends: it is taken as far as it can go, to a
         // character no name has, or to the next path.
         size_t end = i + 2, slash = i + 1;
-        while (end < t.size() && !std::strchr("\"<>|*?\r\n\t=;", t[end]) && !(end > i + 2 && PathStart(t, end) && !Slash(t[end]))) {
+        while (end < t.size() && !std::strchr("\"<>|*?\r\n\t", t[end]) && !(end > i + 2 && PathStart(t, end) && !Slash(t[end]))) {
             if (Slash(t[end])) slash = end;
             ++end;
         }
@@ -99,6 +99,28 @@ std::string HidePersonal(const std::string& text, const std::vector<std::string>
         t = out;
     }
     return t;
+}
+
+// A filtered game writes what the filter costs every 10 seconds, which would push out the lines that explain a problem: only
+// each game's last one stays.
+std::string OneCostLine(const std::string& log) {
+    std::vector<std::string> lines;
+    for (size_t i = 0; i < log.size();) {
+        const size_t end = std::min(log.find('\n', i), log.size() - 1) + 1;
+        lines.push_back(log.substr(i, end - i));
+        i = end;
+    }
+    std::string out;
+    std::vector<std::string> had;
+    for (size_t i = lines.size(); i-- > 0;) {
+        const size_t cost = lines[i].find("] Filter cost: ");
+        if (cost == std::string::npos) continue;
+        const std::string game = lines[i].substr(0, cost);
+        if (std::find(had.begin(), had.end(), game) != had.end()) lines[i].clear();
+        else had.push_back(game);
+    }
+    for (const auto& line : lines) out += line;
+    return out;
 }
 
 std::string LogEnd(const std::string& log, size_t bytes) {
@@ -150,7 +172,7 @@ std::string ReportText(const ReportInfo& r) {
         Lines(out, r.shortcuts, "");
     }
     out += "\n== Log ==\n";
-    const std::string log = LogEnd(r.log, kReportLogBytes);
+    const std::string log = LogEnd(OneCostLine(r.log), kReportLogBytes);
     if (log.empty()) out += "Empty.\n";
     Lines(out, log, "");
     return HidePersonal(out, r.hide);

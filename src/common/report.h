@@ -29,6 +29,8 @@ struct ReportInfo {
 // Takes the folders out of every path ("D:\Dana\Games\a.exe" -> "a.exe", a folder -> "<folder>") and the names
 // in `hide`, in any case, where they stand as a word of their own.
 std::string HidePersonal(const std::string& text, const std::vector<std::string>& hide);
+// The log with only the last "Filter cost" line of each game.
+std::string OneCostLine(const std::string& log);
 // The last whole lines of a log, at most `bytes`.
 std::string LogEnd(const std::string& log, size_t bytes);
 // The lines of one [section] of an .ini file.

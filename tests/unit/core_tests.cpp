@@ -2048,6 +2048,8 @@ TEST("a report leaves out folder names and the owner's name") {
     CHECK_EQ(hide("DANA's save on dana-pc, Danaher stays"), std::string("<name>'s save on <name>, Danaher stays"));
     CHECK_EQ(hide("0.18 ms per frame, 256 x 224, 4:3, and/or"), std::string("0.18 ms per frame, 256 x 224, 4:3, and/or"));
     CHECK_EQ(hide("C:\\"), std::string("<folder>"));
+    CHECK_EQ(hide("Settings: D:\\Games;Old\\a=b\\Private\\phosphor.ini"), std::string("Settings: phosphor.ini"));
+    CHECK_EQ(hide("C:\\Secret\\a.dll;E:\\Private\\b.dll"), std::string("a.dll;b.dll"));
     // Any path, wherever it stands: no folder is left.
     unsigned seed = 7;
     const auto next = [&](unsigned n) { seed = seed * 1103515245u + 12345u; return (seed >> 16) % n; };
@@ -2064,6 +2066,16 @@ TEST("a report leaves out folder names and the owner's name") {
         if (out.find("Private") != std::string::npos) std::printf("left in: %s\n", t.c_str());
         CHECK(out.find("Private") == std::string::npos);
     }
+}
+
+TEST("a long session's filter cost lines don't push out the rest of the log") {
+    std::string log = "[a.exe] No picture from this game yet.\n";
+    for (int i = 0; i < 2000; ++i) log += "[b.exe] Filter cost: 0.296 ms per frame on the GPU (average of 551 frames).\n";
+    log += "[c.exe] Filter cost: 1.000 ms per frame on the GPU (average of 60 frames).";
+    CHECK_EQ(OneCostLine(log), std::string("[a.exe] No picture from this game yet.\n"
+                                           "[b.exe] Filter cost: 0.296 ms per frame on the GPU (average of 551 frames).\n"
+                                           "[c.exe] Filter cost: 1.000 ms per frame on the GPU (average of 60 frames)."));
+    CHECK_EQ(OneCostLine(""), std::string());
 }
 
 TEST("a report has what a fix needs, and the end of the log") {

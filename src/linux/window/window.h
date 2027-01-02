@@ -101,6 +101,7 @@ private:
     int page_ = 0, theme_ = 0, textSize_ = 100;
     std::vector<std::pair<std::string, ReportGame>> seen_;   // the games since the window opened, by exe, the newest last
     QElapsedTimer undrawn_;       // the running game has the filter on and hasn't shown it once since then
+    uint32_t undrawnPid_ = 0;
     bool late_ = false;           // the card says so
     std::string picked_;          // the game picked in the list, "" for the default settings
     bool steam_ = true;           // "Add a game": Steam or other games

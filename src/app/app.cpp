@@ -1810,6 +1810,12 @@ void SaveReport() {
         ReportGame g = it->about;
         g.running = g_hasCurrent && g_current.path == it->path;
         g.settings = IniSection(file(ProfilesDirW() + L"\\" + it->section + L".ini"), "profile");
+        const std::wstring program = Utf8ToWide(SectionProgram(WideToUtf8(it->section)));
+        if (g.settings.empty() && program != it->section) {   // a console with no look of its own has the emulator's
+            g.settings = IniSection(file(ProfilesDirW() + L"\\" + program + L".ini"), "profile");
+            if (!g.settings.empty()) g.facts.push_back("It uses the emulator's settings.");
+        }
+        if (Pending(it->section)) g.facts.push_back("It also has changes that aren't saved.");
         r.games.push_back(g);
     }
     const std::string ini = file(DataDirW() + L"\\phosphor.ini");
@@ -1828,9 +1834,12 @@ void SaveReport() {
         return;
     }
     // The folder opens with the file selected, ready to drag into a message.
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     PIDLIST_ABSOLUTE item = nullptr;
-    if (SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr))) SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+    const bool shown = SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr)) && SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
     CoTaskMemFree(item);
+    if (SUCCEEDED(com)) CoUninitialize();
+    if (!shown) ShellExecuteW(g_hwnd, L"open", DataDirW().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 // ---------------------------------------------------------------- settings shown (live values when the game runs)
