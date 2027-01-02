@@ -6,8 +6,8 @@
 //   LAYOUT <what is wrong>
 // LAYOUT lines come from the main window's tabs and the dialogs, each time one is laid out (EeK's design rules):
 // boxes at least 8 design pixels apart and their left edges the same or 8 apart, what sits under a dialog's heading on the heading's left edge, tooltips of
-// at most 20 words and dialogs of at most 35, buttons side by side equally wide, and a column of controls right after
-// its longest name.
+// at most 20 words and dialogs of at most 35, buttons side by side equally wide, a column of controls right after
+// its longest name, and no "On" or "Off" written beside a switch.
 // Wine has no Segoe UI, and its stand-in font has shorter lines, so wrapped text counts with Segoe UI's line height
 // (1.33 times the font size). 0.39.0's third line of the update note was cut on Windows and fitted under Wine.
 #pragma once
@@ -104,10 +104,21 @@ inline void CheckColumns(const std::vector<NamedControl>& all, HFONT font, float
     ReleaseDC(nullptr, dc);
 }
 
+inline std::vector<RECT> g_switchBoxes;   // the open tab's switches
+
+// A switch shows its state by position and color alone.
+inline void CheckSwitchWord(const std::wstring& s, const RECT& box) {
+    if (s != L"On" && s != L"Off") return;
+    for (const RECT& w : g_switchBoxes)
+        if (box.top < w.bottom && box.bottom > w.top && box.left >= w.right && box.left - w.right < w.right - w.left)
+            LayoutFault(L"\"" + s + L"\" is written beside a switch");
+}
+
 inline int TextCheckDraw(HDC dc, LPCWSTR text, int count, LPRECT box, UINT flags) {
     static const wchar_t* file = _wgetenv(L"PHOSPHOR_TEST_TEXT_LOG");
     const std::wstring s(text, count < 0 ? wcslen(text) : (size_t)count);
     if (file && !(flags & DT_CALCRECT) && !s.empty()) {
+        CheckSwitchWord(s, *box);
         const int roomW = box->right - box->left, roomH = box->bottom - box->top;
         RECT need{0, 0, std::max(1, roomW), 0};
         DrawTextW(dc, s.c_str(), (int)s.size(), &need,

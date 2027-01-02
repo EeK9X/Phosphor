@@ -53,6 +53,34 @@ LRESULT CALLBACK WindowProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(w, m, wp, lp);
 }
 
+// For flatline_test.ps1: the brightness of the white bar at the top left of the picture just shown, where its White() looks
+// on the screen. Without a graphics card and with the processor busy, Windows may show a picture that isn't finished.
+void White(ID3D11Device* d, ID3D11DeviceContext* ctx, IDXGISwapChain* swap) {
+    ID3D11Texture2D *back = nullptr, *copy = nullptr;
+    if (FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) return;
+    D3D11_TEXTURE2D_DESC td{};
+    back->GetDesc(&td);
+    td.Usage = D3D11_USAGE_STAGING;
+    td.BindFlags = td.MiscFlags = 0;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (SUCCEEDED(d->CreateTexture2D(&td, nullptr, &copy))) {
+        ctx->CopyResource(copy, back);
+        if (SUCCEEDED(ctx->Map(copy, 0, D3D11_MAP_READ, 0, &m))) {
+            double sum = 0;
+            for (UINT y = 8; y <= 70; ++y)
+                for (UINT x = 10; x <= 40; ++x) sum += ((const uint8_t*)m.pData)[y * m.RowPitch + x * 4 + 1];
+            ctx->Unmap(copy, 0);
+            if (FILE* f = std::fopen("flatline.txt", "a")) {
+                std::fprintf(f, "white %.1f\n", sum / (63 * 31));
+                std::fclose(f);
+            }
+        }
+        copy->Release();
+    }
+    back->Release();
+}
+
 DWORD WINAPI Screen(void*) {
     g_screenThread = GetCurrentThreadId();
     while (!g_game) Sleep(10);
@@ -78,12 +106,10 @@ DWORD WINAPI Screen(void*) {
     sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     sd.SampleDesc.Count = 1;
     sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    sd.BufferCount = 4;
+    sd.BufferCount = 1;
     sd.OutputWindow = w;
     sd.Windowed = TRUE;
-    // Without a graphics card Windows can show a flipped picture before it's finished, here without the filter, when the
-    // game keeps the processor as busy as a Direct3D 12 one does. A copied one it can't.
-    sd.SwapEffect = GetModuleHandleW(L"dx12game.exe") ? DXGI_SWAP_EFFECT_DISCARD : DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_SEQUENTIAL;   // the picture stays in the buffer: White() reads it
     const HRESULT made = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION,
                                                        &sd, &swap, &d, nullptr, &ctx);
     if (FAILED(made)) {
@@ -110,6 +136,7 @@ DWORD WINAPI Screen(void*) {
             back->Release();
         }
         swap->Present(1, 0);
+        if (shown > 5 && shown % 5 == 0) White(d, ctx, swap);
         Sleep(10);
     }
 }

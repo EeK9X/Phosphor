@@ -1,6 +1,7 @@
 # Flatline's window over a game on real Windows, as tests/flatline_window_test.sh does under Wine: the filter is drawn once
-# in what the player sees, whichever of the two was in the game first. The settings take white down to 70 %, so a second
-# time shows as a darker white. OpenGL is left to Wine: these machines have no driver for it.
+# in what the player sees, whichever of the two was in the game first: on the screen for the game alone, in the stand-in's
+# window for the two together (White in flatline_standin.cpp). The settings take white down to 70 %, so a second time shows
+# as a darker white. OpenGL is left to Wine: these machines have no driver for it.
 # flatline_test.ps1 <folder with app\ (Phosphor) and games\ (stand-in games, FlatlinePacer.dll)>
 param([string]$dir = 'screen')
 $ErrorActionPreference = 'Stop'
@@ -28,7 +29,7 @@ function White($file) {
     [math]::Round($sum / (63 * 31), 1)
 }
 function Show($name, $exe, $dll, $order, $extra) {
-    $wait = if ($exe -like 'dx12*') { 26 } else { 13 }   # these machines draw in software, Direct3D 12 at 3 pictures a second
+    $wait = if ($exe -like 'dx12*') { 20 } else { 13 }   # these machines draw in software, Direct3D 12 at 3 pictures a second
     $env:FLATLINE_TEST_ORDER = $order
     $folder = Split-Path "$root\$exe"
     Remove-Item "$folder\flatline.txt" -ErrorAction SilentlyContinue
@@ -37,12 +38,16 @@ function Show($name, $exe, $dll, $order, $extra) {
     $s.WorkingDirectory = $folder
     $p = [Diagnostics.Process]::Start($s)
     Start-Sleep $wait
-    White "$dir\flatline-$name.png"
+    $white = White "$dir\flatline-$name.png"
     if (!$p.WaitForExit(60000)) { $p.Kill() }
     if ($order) {
-        $script:shown = (Get-Content "$folder\flatline.txt" -Raw -ErrorAction SilentlyContinue) -match 'shown 1'
+        $lines = @(Get-Content "$folder\flatline.txt" -ErrorAction SilentlyContinue)
+        $script:shown = $lines -contains 'shown 1'
+        $last = @($lines -match '^white ')
+        $white = if ($last) { [double]($last[-1] -replace 'white ') } else { 0 }
         if (!$script:shown) { Get-Content "$folder\flatline.txt", "$folder\$name.txt" -ErrorAction SilentlyContinue | Out-Host }
     }
+    $white
 }
 foreach ($g in @('nine', 'dx9game.exe', ''), @('ten', 'dx11game.exe', '--api d3d10'), @('eleven', 'dx11game.exe', '--flip'), @('twelve', 'dx12game.exe', ''),
         @('nine32', 'x86\dx9game.exe', ''), @('eleven32', 'x86\dx11game.exe', '')) {

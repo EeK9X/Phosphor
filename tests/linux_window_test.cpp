@@ -182,6 +182,8 @@ void CheckFit(QWidget* w, const QString& where) {
 
 // Buttons side by side are equally wide, and the controls of a card start in one column right after its longest name.
 void CheckColumns(QWidget* w, const QString& where) {
+    for (auto* s : w->findChildren<Switch*>())   // no On or Off beside it; QCheckBox tells screen readers
+        if (s->isVisible() && s->width() != Px(44)) Check(false, where + ": \"" + s->accessibleName() + "\" is wider than its switch");
     std::map<std::pair<QWidget*, int>, std::vector<QAbstractButton*>> rows;
     for (auto* b : w->findChildren<QPushButton*>()) {
         const QString role = b->property("role").toString();

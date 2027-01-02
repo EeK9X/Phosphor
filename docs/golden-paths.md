@@ -8,7 +8,7 @@ adds a feature or fixes a bug adds or changes its line.
 - Always: a first start asks how to keep the settings and writes nothing outside the app folder unless you say so. `firstrun_uninstall_test`
 - Always: no text is cut off, on any tab or settings page, at 70, 100 and 150% text size on a 4K screen at 300%. `text_fit_test`
 - Boxes keep 8 pixels between them, dialog text and choices share a left edge, tooltips stay within 20 words and dialogs within 35. `text_fit_test`
-- Controls start in one column right after their names, a switch says On or Off beside it, and buttons in a row are equally wide. `text_fit_test`, `linux_window_test`
+- Controls start in one column right after their names, a switch has no On or Off beside it, and buttons in a row are equally wide. `text_fit_test`, `linux_window_test`
 - An open dialog has a clear border and dims the window behind it. `pc_monitor_test`, `linux_window_test`, `tests/windows/dialog_frame_test.ps1`
 - A setting that does nothing right now is hidden: mask, bezel, curve and tray settings show only when they apply. `soft_stripes_test`, `text_fit_test`, `linux_window_test`
 - If a settings copy keeps game profiles on another computer, they come back in Phosphor's own folder and Phosphor says so. `firstrun_uninstall_test`

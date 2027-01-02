@@ -203,7 +203,7 @@ Switch::Switch(bool on) {
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 }
 
-QSize Switch::sizeHint() const { return {Px(44) + Px(8) + fontMetrics().horizontalAdvance("Off"), Px(28)}; }
+QSize Switch::sizeHint() const { return {Px(44), Px(28)}; }
 
 void Switch::paintEvent(QPaintEvent*) {
     const Palette& c = Colors();
@@ -219,8 +219,6 @@ void Switch::paintEvent(QPaintEvent*) {
     p.setBrush(!isEnabled() ? c.disabled : on ? c.onFill : c.muted);
     p.drawEllipse(QPointF(cx, track.center().y()), r, r);
     if (hasFocus()) FocusRing(p, track.adjusted(-1, -1, 1, 1), track.height() / 2);
-    p.setPen(isEnabled() ? c.muted : c.disabled);
-    p.drawText(QRect(Px(52), 0, width() - Px(52), height()), Qt::AlignVCenter | Qt::AlignLeft, on ? "On" : "Off");
 }
 
 // ---------------------------------------------------------------- Slider

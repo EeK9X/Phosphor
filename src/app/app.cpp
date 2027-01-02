@@ -168,7 +168,7 @@ static_assert(kVidListY + kRowH * kVisibleVidRows + 12 <= kVidButtonsY, "Videos 
 
 // CRT filter tab: the model card on the left, the settings card on the right
 constexpr float kCtxY = 60, kCtxH = 36;  // "Settings for" bar
-constexpr float kGamePickW = 284, kPickOverX = kMargin + 92 + kGamePickW + 12, kPickOverW = 148;   // 412 to 560, where the Filter label starts
+constexpr float kGamePickW = 284, kPickOverX = kMargin + 92 + kGamePickW + 12, kPickOverW = 148;   // 412 to 560
 constexpr float kPanelY = 108;
 constexpr float kModelX = kMargin, kModelW = 240;
 constexpr float kModelRowY = 148, kModelRowH = 24;   // 24 since 0.23: seven rows in the space six had
@@ -2209,8 +2209,8 @@ bool FindShown() { return SelectedIsLive() && !IsShared() && g_lastStatus.output
 void LayoutFilter() {
     g_widgets.push_back({W_GAME_PICK, kDropdown, Rc(kMargin + 92, kCtxY, kGamePickW, kCtxH)});
     g_widgets.push_back({W_PICK_OVER, kButton, Rc(kPickOverX, kCtxY, kPickOverW, kCtxH)});
-    g_widgets.push_back({W_FILTER, kSwitch, Rc(kWidth - kMargin - 28 - 8 - 44, kCtxY + 6, 44, 24)});
-    AddLabel(kWidth - kMargin - 28 - 8 - 44 - 14 - 28, kCtxY, 28, kCtxH, W_FILTER, L"Filter");
+    g_widgets.push_back({W_FILTER, kSwitch, Rc(kWidth - kMargin - 44, kCtxY + 6, 44, 24)});
+    AddLabel(kWidth - kMargin - 44 - 14 - 28, kCtxY, 28, kCtxH, W_FILTER, L"Filter");
     for (int slot = 0; slot < kModelSlots; ++slot)
         g_widgets.push_back({W_MODEL_ROW + kModelOrder[slot], kModelRow,
                              Rc(kModelX + 8, ModelRowTop(slot), kModelW - 16, kModelRowH)});
@@ -2469,7 +2469,9 @@ void Layout() {
     if (g_focus != W_NONE && !Find(g_focus)) g_focus = TabWidget(g_tab);   // the focused control went away
 #ifdef PHOSPHOR_LAYOUT_CHECK   // tests/text_check.h
     std::vector<RECT> boxes;
+    g_switchBoxes.clear();
     for (const auto& w : g_widgets) {
+        if (w.kind == kSwitch) g_switchBoxes.push_back(w.rc);
         if (w.kind == kSegmented || w.kind == kButton || w.kind == kKeyBox || w.kind == kDropdown) boxes.push_back(w.rc);
         if (const wchar_t* tip = TipText(w.id)) CheckWords(tip, 20, L"a tooltip");
     }
@@ -2798,14 +2800,10 @@ void PaintSwitches(gp::Graphics& g, const CardView& card) {
         if (w.kind == kSwitch) DrawSwitch(g, w, w.id == W_GAME_TOGGLE ? card.toggleOn : SwitchOn(w.id));
 }
 
-// The names in front of the controls, and On or Off after each switch.
-void PaintNames(HDC dc, const CardView& card) {
+// The names in front of the controls.
+void PaintNames(HDC dc) {
     for (const auto& l : g_labels)
         if (l.name) Text(dc, l.name, l.rc, g_fontBody, col::text, kLine);
-    for (const auto& w : g_widgets)
-        if (w.kind == kSwitch)
-            Text(dc, (w.id == W_GAME_TOGGLE ? card.toggleOn : SwitchOn(w.id)) ? L"On" : L"Off",
-                 RECT{w.rc.right + Px(8), w.rc.top, w.rc.right + Px(36), w.rc.bottom}, g_fontBody, w.enabled ? col::muted : col::disabled, kLine);
 }
 
 void PaintGamesShapes(gp::Graphics& g, const CardView& card) {
@@ -3115,8 +3113,8 @@ void PaintOptionsShapes(gp::Graphics& g) {
 void PaintOptionsText(HDC dc) {
     const float lx = kLeftX + kPad, rx = kRightX + kPad, cw = kColW - 2 * kPad;
     Heading(dc, L"General", lx, 72, cw);
-    if (const Widget* w = Find(W_OPT_OLDGAMES))   // after its On or Off
-        Text(dc, L"(experimental)", RECT{w->rc.right + Px(10 + 26), w->rc.top, Px(lx + cw), w->rc.bottom}, g_fontBody, col::muted, kLine);
+    if (const Widget* w = Find(W_OPT_OLDGAMES))   // right after the switch
+        Text(dc, L"(experimental)", RECT{w->rc.right + Px(8), w->rc.top, Px(lx + cw), w->rc.bottom}, g_fontBody, col::muted, kLine);
 
     Heading(dc, L"In-game shortcuts", rx, 72, cw);
     const std::wstring note = !g_captureNote.empty() ? g_captureNote : L"Click a box, then press new keys, or Backspace to clear.";
@@ -3328,7 +3326,7 @@ void PaintPage(HDC dc, int width, int height) {
     else if (g_tab == 2) PaintOptionsText(dc);
     else if (g_tab == kTabVideos) PaintVideosText(dc);
     else PaintAboutText(dc);
-    PaintNames(dc, card);
+    PaintNames(dc);
     if (hints) PaintKeyHints(dc, nullptr, footerY + 6);
 
     if (banner) {
