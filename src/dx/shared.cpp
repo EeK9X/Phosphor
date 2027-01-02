@@ -36,7 +36,7 @@ std::atomic<SwapchainsFn> gLayerSwapchains{nullptr};
 SwapchainsFn LayerSwapchains() {
     SwapchainsFn fn = gLayerSwapchains.load(std::memory_order_acquire);
     if (fn) return fn;
-    HMODULE layer = GetModuleHandleW(L"phosphor_layer.dll");
+    HMODULE layer = GetModuleHandleW(sizeof(void*) == 8 ? L"phosphor_layer.dll" : L"phosphor_layer32.dll");
     if (!layer || !(fn = (SwapchainsFn)GetProcAddress(layer, "PhosphorLayerSwapchains")) ||
         !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)fn, &layer))
         return nullptr;

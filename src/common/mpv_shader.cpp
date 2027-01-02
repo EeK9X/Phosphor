@@ -60,7 +60,7 @@ std::string MpvShader(const Settings& in, const char* version) {
     TubeColorMatrix(st, cm);
     static const double band[5][2] = {{0, 0}, {600, 300}, {440, 140}, {300, 110}, {240, 80}};
     const int cable = std::clamp(st.cable, 0, 4);
-    auto sigma = [&](int i) { return band[cable][i] > 0 ? "(" + F(0.45 / band[cable][i]) + " * srcW)" : std::string("0.0"); };
+    auto sigma = [&](int i) { return band[cable][i] > 0 ? "(" + F(0.45 / band[cable][i]) + " * cableW)" : std::string("0.0"); };
     const bool rf = cable == 4;
 
     std::string out;
@@ -75,12 +75,13 @@ std::string MpvShader(const Settings& in, const char* version) {
     out += "\nvec4 hook()\n{\n";
     out += "    float srcH = " + F(lines) + ";\n";
     out += fixedWidth ? "    float srcW = " + F(width) + ";\n" : "    float srcW = floor(srcH * HOOKED_size.x / HOOKED_size.y + 0.5);\n";
+    out += fixedWidth ? "    float cableW = srcW;\n" : "    float cableW = min(srcW, floor(srcH * 16.0 / 9.0 + 0.5));\n";   // CableWidth
     out += "    phosphor_P = PhosphorParams(\n";
     out += "        vec4(" + F(cm[0][0]) + ", " + F(cm[0][1]) + ", " + F(cm[0][2]) + ", " + F(std::clamp(st.gamma, 1.8f, 2.8f)) + "),\n";
     out += "        vec4(" + F(cm[1][0]) + ", " + F(cm[1][1]) + ", " + F(cm[1][2]) + ", " + F(std::clamp(st.ringing, 0.0f, 1.0f)) + "),\n";
     out += "        vec4(" + F(cm[2][0]) + ", " + F(cm[2][1]) + ", " + F(cm[2][2]) + ", " + F(rf ? 0.03 : 0.0) + "),\n";
     out += "        vec4(0.0, 0.0, 1.0, 1.0), HOOKED_size, vec2(srcW, srcH),\n";
-    out += "        vec4(" + sigma(0) + ", " + sigma(1) + ", " + (rf ? "max(2.0, floor(0.015 * srcW + 0.5))" : "0.0") + ", " +
+    out += "        vec4(" + sigma(0) + ", " + sigma(1) + ", " + (rf ? "max(2.0, floor(0.015 * cableW + 0.5))" : "0.0") + ", " +
            F(rf ? 0.12 : 0.0) + "),\n";
     // mpv hands over full-range video, so no limited-range stretch; no vertical games.
     out += "        1, " + I(st.lineAverage ? 1 : 0) + ", int(frame), " + F(std::clamp(st.blackLevel, 0.0f, 0.1f)) + ", 0, 0, " +
@@ -93,7 +94,7 @@ std::string MpvShader(const Settings& in, const char* version) {
     const int bezel = std::clamp(st.bezel, 0, 4);
     const double bezelK = kBezelWidth[bezel] * std::clamp((double)st.bezelSize, 0.5, 1.5);
     int maskSize = st.maskSize;
-    if (maskSize != 2 && maskSize != 3 && maskSize != 4 && maskSize != 6) maskSize = 3;
+    if (!ValidMaskSize(maskSize)) maskSize = 3;
     const std::string fitW = RpnMin("OUTPUT.w", "OUTPUT.h MAIN.w * MAIN.h /");
     const std::string fitH = RpnMin("OUTPUT.h", "OUTPUT.w MAIN.h * MAIN.w /");
     out += "//!HOOK MAIN\n//!BIND PHOSPHOR_SIGNAL\n//!WIDTH " + fitW + "\n//!HEIGHT " + fitH +

@@ -16,6 +16,7 @@
 
 #include "../src/layer/status.h"
 #include "dither_picture.h"
+#include "game_status.h"
 #include "old_overlay.h"
 
 namespace {
@@ -70,6 +71,7 @@ bool OwnStateKept() {
 }
 
 void Pump() {
+    KeepFront(L"glgame");
     MSG m;
     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&m);
@@ -88,6 +90,7 @@ int main(int argc, char** argv) {
         std::string k = argv[a];
         auto next = [&]() { return a + 1 < argc ? std::string(argv[++a]) : std::string(); };
         if (k == "--frames") frames = std::atoi(next().c_str());
+        else if (k == "--front") g_keepFront = next() == "1";   // game_status.h
         else if (k == "--seconds") seconds = std::atoi(next().c_str()), frames = 0x7fffffff;
         else if (k == "--load") load = next();
         else if (k == "--load-at") loadAt = std::atoi(next().c_str());

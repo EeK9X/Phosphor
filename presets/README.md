@@ -11,7 +11,8 @@ every file reads cleanly, is in canonical form (as Phosphor writes it) and is li
   which Resolution to pick when it matters.
 - Stable features only. A preset that uses a newer key carries `min_version` (soft stripes: `min_version=0.35.0`).
 - Mask sizes are in screen pixels and chosen for a 4K screen: 2 px is about 900 TV lines, 3 px about 600, 4 px about
-  450, 6 px about 300.
+  450, 6 px about 300. Write them for 4K: from 0.55
+  Phosphor sizes a library preset's mask for the screen it is used on.
 - Changing a file keeps its file name, so people who downloaded it get the new version as an update.
 
 ## Suggestions list (0.38)

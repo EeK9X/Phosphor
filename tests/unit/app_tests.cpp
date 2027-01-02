@@ -517,6 +517,7 @@ TEST("the Vulkan loader's list leaves out games with anti-cheat, also when they 
     auto loaded = [&](const char* exe) { return Get(DataDirW() + L"\\vk_loader_settings.json").find(exe) != std::string::npos; };
     CHECK(ApplyLoaderSettings(list, L"C:\\x\\phosphor_layer.json", error, &players));
     CHECK(loaded("plain.exe") && loaded("online.exe") && loaded("player.exe") && !loaded("cs2.exe"));
+    CHECK(loaded("x\\\\phosphor_layer.json") && loaded("x\\\\phosphor_layer32.json"));   // 64-bit and 32-bit games
     CreateDirectoryW((g_dir + L"\\online\\BattlEye").c_str(), nullptr);   // an update of the game brings anti-cheat
     CHECK(ApplyLoaderSettings(list, L"C:\\x\\phosphor_layer.json", error, &players));
     CHECK(loaded("plain.exe") && !loaded("online.exe") && !loaded("player.exe"));

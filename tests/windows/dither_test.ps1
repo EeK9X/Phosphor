@@ -1,9 +1,10 @@
-# Dither blending (0.53), real composite and Find (0.54) on real Windows (GitHub's windows-2025 runner), with the drivers and shader
+# Dither blending (0.53), real composite, the 8 px mask (0.55), Find (0.54) and Vulkan's HDR output (0.55) on real Windows (GitHub's windows-2025 runner), with the drivers and shader
 # compilers Windows programs get. The stand-in games draw tests/dither_picture.h in each graphics API, with each effect off
 # and on; dither_check.exe measures the screen. dither_test.sh does the same under Wine, whose shader compiler accepts more.
 # OpenGL and Vulkan have no driver on GitHub's Windows machines, so they run on Mesa's software one, next to the game.
 #   dither_test.ps1 <folder with app\ (Phosphor), games\ (stand-in games), dither_check.exe, fakeapp.exe and, for OpenGL and Vulkan,
-#                    mesa\ (Mesa's x64\ and x86\) and loader\vulkan-1.dll>
+#                    mesa\ (Mesa's x64\ and x86\) and loader\ (vulkan-1.dll and x86\vulkan-1.dll); hdr\: the Experimental
+#                    layer, phosphor_layer.dll and phosphor_layer32.dll>
 param([string]$dir = 'screen')
 $ErrorActionPreference = 'Stop'
 $dir = (Resolve-Path $dir).Path
@@ -31,35 +32,38 @@ foreach ($arch in 'x64', 'x86') {
     Copy-Item "$games\glgame.exe", "$root\$arch\phosphor_dx.dll", "$dir\mesa\$arch\*.dll" "$root\$arch\gl"
 }
 $env:PHOSPHOR_CONFIG = "$root\phosphor.ini"
-function Settings($blend, $cable, $composite) {
+function Settings($blend, $cable, $composite, $more = '') {
     [IO.File]::WriteAllText($env:PHOSPHOR_CONFIG, "[app]`ntest.filter_without_app = 1`noled_care = 0`n[default]`nsource_lines = 240`n" +
         "source_width = 256`nmask_type = 0`nscanline_strength = 0`nblur = 0`nglow = 0`nringing = 0`nbrightness = 1`ncable = $cable`n" +
-        "game_type = 1`ndither_blend = $blend`nexp.composite = $composite`n")
+        "game_type = 1`ndither_blend = $blend`nexp.composite = $composite`n$more")
 }
 
-# Vulkan: Phosphor registers its layer for the listed game. The runner's programs run as administrator, and for those the
-# Vulkan loader reads only HKEY_LOCAL_MACHINE, so what Phosphor registered for the user is copied there, with Mesa's driver.
-New-Item -ItemType Directory "$root\vk", "$root\Phosphor\Data" -Force | Out-Null
+# Vulkan: Phosphor registers its layer for the listed games, 64-bit and 32-bit. The runner's programs run as administrator,
+# and for those the Vulkan loader reads only HKEY_LOCAL_MACHINE (a 32-bit game its own half, WOW6432Node), so what Phosphor
+# registered for the user is copied there, with Mesa's driver.
+New-Item -ItemType Directory "$root\vk", "$root\vk32", "$root\Phosphor\Data" -Force | Out-Null
 Copy-Item "$dir\games\vkgame.exe", "$dir\loader\vulkan-1.dll" "$root\vk"
+Copy-Item "$dir\games\x86\vkgame.exe", "$dir\loader\x86\vulkan-1.dll" "$root\vk32"
 Copy-Item "$dir\app\*" "$root\Phosphor" -Recurse -Force
 [IO.File]::WriteAllText("$root\Phosphor\Data\install.ini", "mode=portable`r`nbackup=`r`n")
-[IO.File]::WriteAllText("$root\Phosphor\Data\games.txt", "130000000000000000`t$root\vk\vkgame.exe`tVulkan Test Game`r`n")
+[IO.File]::WriteAllText("$root\Phosphor\Data\games.txt", "130000000000000000`t$root\vk\vkgame.exe`tVulkan Test Game`r`n" +
+    "130000000000000001`t$root\vk32\vkgame.exe`t32-bit Vulkan Test Game`r`n")
 $config = $env:PHOSPHOR_CONFIG
 $env:PHOSPHOR_CONFIG = ''   # the app reads its own Data folder
 $phosphor = Run "$root\Phosphor\Phosphor.exe" ''
 Start-Sleep 8
 $phosphor.Kill()
 $env:PHOSPHOR_CONFIG = $config
-$khronos = 'SOFTWARE\Khronos\Vulkan'
-$ours = (Get-Item "HKCU:\$khronos\LoaderSettings" -ErrorAction SilentlyContinue).Property | Where-Object { $_ -like "$root\*" }
-New-Item "HKLM:\$khronos\LoaderSettings", "HKLM:\$khronos\Drivers" -Force | Out-Null
-New-ItemProperty "HKLM:\$khronos\Drivers" "$dir\mesa\x64\lvp_icd.x86_64.json" -PropertyType DWord -Value 0 -Force | Out-Null
-if ($ours) {
-    'PASS Phosphor registers its Vulkan layer for the listed game'
-    New-ItemProperty "HKLM:\$khronos\LoaderSettings" $ours -PropertyType DWord -Value 0 -Force | Out-Null
-} else {
-    Fail 'Phosphor registers its Vulkan layer for the listed game'
+$ours = (Get-Item 'HKCU:\SOFTWARE\Khronos\Vulkan\LoaderSettings' -ErrorAction SilentlyContinue).Property | Where-Object { $_ -like "$root\*" }
+if ($ours) { 'PASS Phosphor registers its Vulkan layer for the listed games' }
+else {
+    Fail 'Phosphor registers its Vulkan layer for the listed games'
     Get-ChildItem "$root\Phosphor\Data" | ForEach-Object { $_.Name }
+}
+foreach ($k in @('HKLM:\SOFTWARE\Khronos\Vulkan', 'x64\lvp_icd.x86_64.json'), @('HKLM:\SOFTWARE\WOW6432Node\Khronos\Vulkan', 'x86\lvp_icd.x86.json')) {
+    New-Item "$($k[0])\LoaderSettings", "$($k[0])\Drivers" -Force | Out-Null
+    New-ItemProperty "$($k[0])\Drivers" "$dir\mesa\$($k[1])" -PropertyType DWord -Value 0 -Force | Out-Null
+    if ($ours) { New-ItemProperty "$($k[0])\LoaderSettings" $ours -PropertyType DWord -Value 0 -Force | Out-Null }
 }
 
 # name, stand-in game, arguments, API in the status block (src/layer/status.h)
@@ -69,13 +73,14 @@ $cases = @(
     @('d3d11', 'x64\dx11game.exe', $load, 3), @('d3d11-32bit', 'x86\dx11game.exe', $load, 3),
     @('d3d10', 'x64\dx11game.exe', "$load --api d3d10", 4), @('d3d12', 'x64\dx12game.exe', $load, 2),
     @('opengl', 'x64\gl\glgame.exe', $load, 5), @('opengl-overlay', 'x64\gl\glgame.exe', "$load --old-overlay hold", 5), @('opengl-overlay-again', 'x64\gl\glgame.exe', "$load --old-overlay again", 5), @('opengl-32bit', 'x86\gl\glgame.exe', $load, 5),
-    @('vulkan', 'vk\vkgame.exe', '', 1))
+    @('vulkan', 'vk\vkgame.exe', '', 1), @('vulkan-32bit', 'vk32\vkgame.exe', '', 1))
 foreach ($c in $cases) {
     "===== $($c[0])"
     # name, dither blending, cable (3 composite), real composite
-    foreach ($s in @('plain', 0, 0, 0), @('blend', 1, 0, 0), @('cable', 0, 3, 0), @('composite', 0, 3, 2)) {
+    # mask8: the 8 px mask (0.55), for 5K and taller screens
+    foreach ($s in @('plain', 0, 0, 0), @('blend', 1, 0, 0), @('cable', 0, 3, 0), @('composite', 0, 3, 2), @('mask8', 0, 0, 0)) {
         $name = "$($c[0])-$($s[0])"
-        Settings $s[1] $s[2] $s[3]
+        Settings $s[1] $s[2] $s[3] $(if ($s[0] -eq 'mask8') { "mask_type = 1`nmask_size = 8`nmask_strength = 0.8`n" })
         $p = Run "$root\$($c[1])" "--frames 1000000 --hold-at 5 --dither 240 --status-out $name.txt $($c[2])"
         & $check wait $p.Id $c[3] 60
         if ($LASTEXITCODE) { Fail "$($name): filtered"; Get-Content "$(Split-Path "$root\$($c[1])")\$name.txt" -ErrorAction SilentlyContinue }
@@ -95,9 +100,33 @@ foreach ($c in $cases) {
     $p.WaitForExit()
     & $check differs "$root\$($c[0])-cable.bmp" "$root\$($c[0])-composite.bmp"
     if ($LASTEXITCODE) { Fail "$($c[0]): real composite" }
+    & $check mask8 "$root\$($c[0])-mask8.bmp"
+    if ($LASTEXITCODE) { Fail "$($c[0]): 8 px mask" }
     & $check compare "$root\$($c[0])-plain.bmp" "$root\$($c[0])-blend.bmp" 5 240
     if ($LASTEXITCODE) { Fail "$($c[0]): dither blending" }
 }
+# Vulkan's HDR output, in the Experimental layer: from the start, and with the filter off, where the game's picture stays.
+# No screen here shows HDR: PHOSPHOR_TEST_HDR_DISPLAY=1 stands in for one, and shows the linear picture as it is.
+Copy-Item "$dir\hdr\phosphor_layer*.dll" "$root\Phosphor" -Force
+$env:PHOSPHOR_TEST_HDR_DISPLAY = '1'
+foreach ($c in @('vulkan', 'vk'), @('vulkan-32bit', 'vk32')) {
+    foreach ($s in @('hdr', 1), @('hdr-off', 0)) {
+        $name = "$($c[0])-$($s[0])"
+        "===== $name"
+        Settings 0 0 0 "hdr_output = 1`nenabled_at_start = $($s[1])`n"
+        $p = Run "$root\$($c[1])\vkgame.exe" "--seconds 15 --hold-at 5 --dither 240 --status-out $name.txt"
+        Start-Sleep 10
+        & $check grab "$root\$name.bmp"
+        if (!$p.WaitForExit(60000)) { $p.Kill() }
+        $text = Get-Content "$root\$($c[1])\$name.txt" -Raw -ErrorAction SilentlyContinue
+        $text
+        if ($text -notmatch "enabled $($s[1]) .* hdr 1" -or $text -notmatch 'present failures 0') { Fail "$($name): HDR output" }
+        if ($text -notmatch 'sees \d+ formats, 0 not SDR') { Fail "$($name): the game isn't told of HDR formats" }
+        if ($s[1]) { & $check hdr "$root\$name.bmp" "$root\$($c[0])-plain.bmp" } else { & $check hdr "$root\$name.bmp" }
+        if ($LASTEXITCODE) { Fail "$($name): the picture" }
+    }
+}
+Remove-Item Env:PHOSPHOR_TEST_HDR_DISPLAY
 $log = Get-Content "$root\phosphor.log" -ErrorAction SilentlyContinue
 $log | Select-Object -Last 60
 if (!($log -match 'Direct3D 9 back buffer') -or $log -match 'needs a simpler|pass fits|refused a') { Fail "Direct3D 9: Windows' compiler and driver take every pass as it is" }

@@ -1410,7 +1410,8 @@ void LogNoFrames() {
         const wchar_t* slash = wcsrchr(path, L'\\');
         const wchar_t* name = slash ? slash + 1 : path;
         for (const wchar_t* known : {L"d3d12.dll", L"d3d11.dll", L"d3d10.dll", L"d3d10_1.dll", L"d3d9.dll", L"d3d8.dll", L"ddraw.dll",
-                                     L"dxgi.dll", L"opengl32.dll", L"vulkan-1.dll", L"phosphor_layer.dll", L"libEGL.dll"}) {
+                                     L"dxgi.dll", L"opengl32.dll", L"vulkan-1.dll", L"phosphor_layer.dll", L"phosphor_layer32.dll",
+                                     L"libEGL.dll"}) {
             if (_wcsicmp(name, known)) continue;
             char item[80];
             std::snprintf(item, sizeof(item), "%s%ls%s", found.empty() ? "" : ", ", known,

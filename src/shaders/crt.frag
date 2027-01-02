@@ -46,7 +46,7 @@ layout(push_constant) uniform Params {
     float brightness;     // overall gain
     float curve;          // screen curve 0..1
     int   maskType;       // 0 off, 1 aperture grille, 2 slot mask, 3 shadow (dot) mask
-    int   maskSize;       // pixels per color group: 2, 3, 4 or 6; +16 = BGR order; +32 = soft grille stripes (0.35)
+    int   maskSize;       // pixels per color group: 2, 3, 4, 6 or 8; +16 = BGR order; +32 = soft grille stripes (0.35)
     int   decimateX;      // 1 = pixel art: a narrower horizontal spot
     int   encodeSrgb;     // 1 = output is a UNORM swapchain holding sRGB values: encode on write. 2 and up (0.25):
                           // HDR output, linear scRGB, paper white = encodeSrgb - 2 nits, headroom in ditherStep.
@@ -205,8 +205,10 @@ vec3 beam(vec3 c, float d, float h) {
     return c * (erf3((d + h) * k) - erf3((d - h) * k)) / (4.0 * h);
 }
 
-// One color group of an aperture grille, w pixels wide: 2 magenta/green, 3 RGB, 4 red/yellow/cyan/blue, 6 RRGGBB.
+// One color group of an aperture grille, w pixels wide: 2 magenta/green, 3 RGB, 4 red/yellow/cyan/blue, 6 RRGGBB,
+// 8 the same as 4 with every stripe twice as wide.
 vec3 stripes(int i, int w) {
+    if (w == 8) { i /= 2; w = 4; }
     if (w == 2) return i == 0 ? vec3(1.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
     if (w == 3) return vec3(i == 0, i == 1, i == 2);
     if (w == 4) return i == 0 ? vec3(1.0, 0.0, 0.0) : i == 1 ? vec3(1.0, 1.0, 0.0) : i == 2 ? vec3(0.0, 1.0, 1.0) : vec3(0.0, 0.0, 1.0);
@@ -221,18 +223,20 @@ vec3 maskPattern(ivec2 px, out float average, out vec3 soft) {
     bool bgr = (P.maskSize & 16) != 0;
     int x = px.x;
     int y = px.y;
-    average = (w == 2 || w == 4) ? 0.5 : 1.0 / 3.0;
+    average = (w == 2 || w == 4 || w == 8) ? 0.5 : 1.0 / 3.0;
     if (P.maskType == 3) {
         // Shadow mask: rows of color dots, every other row shifted by half a group.
-        int dh = w <= 3 ? 1 : 2;
+        int dh = w <= 3 ? 1 : w == 8 ? 3 : 2;
         x += ((y / dh) & 1) * (w / 2);
     }
     int i = x % w;
     if (bgr) i = w - 1 - i;
     vec3 m = stripes(i, w);
     soft = m;
-    if (P.maskType == 1 && (P.maskSize & 32) != 0)
-        soft = 0.5 * m + 0.25 * (stripes((i + w - 1) % w, w) + stripes((i + 1) % w, w));
+    if (P.maskType == 1 && (P.maskSize & 32) != 0) {
+        int stripe = w == 8 ? 2 : 1;
+        soft = 0.5 * m + 0.25 * (stripes((i + w - stripe) % w, w) + stripes((i + stripe) % w, w));
+    }
     if (P.maskType == 2) {
         // Slot mask: the grille cut into slots by a dark row; neighboring groups are offset by half a slot.
         int hh = max(4, w + 1);
@@ -243,7 +247,7 @@ vec3 maskPattern(ivec2 px, out float average, out vec3 soft) {
     return m;
 }
 
-// The highest value of maskPattern's soft stripes: 2 and 3 pixel groups spread evenly, 4 and 6 keep a soft peak.
+// The highest value of maskPattern's soft stripes: 2 and 3 pixel groups spread evenly, 4, 6 and 8 keep a soft peak.
 float softPeak() { return (P.maskSize & 15) >= 4 ? 0.75 : 0.5; }
 
 // A wide soft blur of the picture (4 x 4 bilinear taps, about 8 x 8 cells at scale 1). At scale 1 it is the light

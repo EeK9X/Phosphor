@@ -12,8 +12,8 @@ real Windows PC can show. Add a row with every new feature.
 | Settings brought back from a copy: a profiles folder on another computer isn't kept | Unit, firstrun_uninstall_test | |
 | Windows' DLLs come from the system folder | build.sh (checks each release program), system_dll_test, tests/windows/system_dll_test.ps1 | |
 | Text size, window size, fits at 4K/300% | textsize_test, text_fit_test | Other DPI and monitor mixes |
-| Games tab: finds the game in front, Your games, Not a game list | Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
-| Filter in Vulkan games (layer) | vkcube_test | Real games, anti-cheat |
+| Games tab: finds the game in front, Your games, Not a game with Undo and the list of hidden programs | hidden_programs_test, Unit (game evidence, not-games, FollowForeground) | Game Pass and launcher games |
+| Filter in Vulkan games (layer), 64 and 32-bit | vkcube_test, vulkan_test; on Windows dither_test.ps1 | Real games, anti-cheat |
 | Filter in Direct3D 9, 10, 11, 12 and OpenGL, 32 and 64-bit | dx11_gl_test, dx12_test, dx9_32bit_test; on Windows games_test.ps1 (the whole app with Direct3D 9 to 12 games) and dither_test.ps1 (every API, with a software driver for OpenGL and Vulkan) | Real games and drivers |
 | Linux version: launcher, filter in native, Wine and OpenGL (Zink) games, shortcuts, anti-cheat | linux_test, Unit | Steam, Proton, gamescope, real graphics cards |
 | Quit turns the filter off; games started before the app; Ctrl+F10 and hold to compare (Ctrl+F6) | quit_test | |
@@ -32,6 +32,8 @@ real Windows PC can show. Add a row with every new feature.
 | Real composite | composite_test (Direct3D 11 and 9), dx9_32bit_test (the Direct3D 9 shaders agree with the others); on Windows, dither_test.ps1 in every graphics API | |
 | Dither blending and the consoles' exact sizes | dither_test and, on Windows, dither_test.ps1 (measured pixels in stand-in games of every graphics API), Unit | Real games in an emulator |
 | HDR output, Windows HDR switching | hdr_output_test, windows_hdr_test (a stand-in for the screen), Unit | An HDR screen; Windows' own HDR switch (Wine has no display settings) |
+| HDR output in Vulkan games (Experimental), 64 and 32-bit | vulkan_test, vkcube_test (Khronos' validation); on Windows dither_test.ps1 (measured colors) | An HDR screen, graphics card drivers, real games, other overlays |
+| HDR through a screen copy (Experimental): DirectX 9, 10 and OpenGL | screen_hdr_test (a test card), tests/windows/screen_hdr_test.ps1 (measured colors, nothing loaded into the game), Unit | An HDR screen, the lag on a real graphics card, G-SYNC and FreeSync, real games |
 | HDR games (Experimental): HDR10 and scRGB in DirectX 11 and 12 | hdr_game_test (stand-in games, patches of known brightness), tests/windows/hdr_game_test.ps1 (a game that turns HDR10 on itself), Unit | An HDR screen, real HDR games |
 | 480i (Experimental) | interlace_test (measured fields, a stand-in game, the Resolution list), dx9_32bit_test (both shader versions agree), Unit | How it looks in motion on a real screen; Vulkan games |
 | Corner softness | dx9_32bit_test (both shader versions agree), Unit | |

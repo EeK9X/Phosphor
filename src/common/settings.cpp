@@ -87,8 +87,8 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     }
     else if (key == "mask_type") s.mask = ParseInt(value, s.mask, 0, 3);
     else if (key == "mask_size") {
-        const int n = ParseInt(value, s.maskSize, 2, 6);
-        s.maskSize = n == 5 ? 4 : n;   // 2, 3, 4 or 6
+        const int n = ParseInt(value, s.maskSize, kMaskSizes[0], 8);
+        s.maskSize = ValidMaskSize(n) ? n : n - 1;   // 5 and 7: the size below
     }
     else if (key == "mask_bgr") s.maskBgr = ParseBool(value, s.maskBgr);
     else if (key == "mask_strength") s.maskStrength = ParseFloat(value, s.maskStrength, 0.f, 1.f);
@@ -107,7 +107,7 @@ void ApplySettingValue(Settings& s, const std::string& key, const std::string& v
     else if (key == "video_levels") s.videoLevels = ParseInt(value, s.videoLevels, 0, 1);
     else if (key == "vertical_game") s.verticalGame = ParseBool(value, s.verticalGame);
     else if (key == "hdr_output") s.hdrOutput = ParseBool(value, s.hdrOutput);
-    else if (key == "hdr_game") s.hdrGame = ParseInt(value, s.hdrGame, 0, 2);
+    else if (key == "hdr_game") s.hdrGame = ParseInt(value, s.hdrGame, 0, kHdrGameCopy);
     else if (key == "hdr_white") s.hdrWhite = ParseFloat(value, s.hdrWhite, 80.f, 480.f);
     else if (key == "dither_blend") s.ditherBlend = ParseBool(value, s.ditherBlend);
     else if (key == "exp.composite") s.composite = ParseInt(value, s.composite, 0, 3);
@@ -588,7 +588,7 @@ const char* DefaultSettingsText() {
         "beam_min = 0.12           ; beam width on dark content, in line heights\n"
         "beam_max = 0.32           ; beam width on bright content\n"
         "mask_type = 1             ; 0 off, 1 aperture grille, 2 slot mask, 3 shadow (dot) mask (Ctrl+F11 cycles)\n"
-        "mask_size = 3             ; screen pixels per color group: 2, 3, 4 or 6\n"
+        "mask_size = 3             ; screen pixels per color group: 2, 3, 4, 6 or 8\n"
         "mask_bgr = 0              ; 1 = blue-green-red order\n"
         "mask_strength = 0.45      ; 0..1\n"
         "mask_highlights = 0.5     ; 0 = the mask fades in bright areas, 1 = full mask there too\n"
@@ -659,6 +659,19 @@ Settings FactorySettings() {
     Settings s;
     ApplyModel(s, kModelPvm);
     return s;
+}
+
+bool ValidMaskSize(int size) { return std::find(std::begin(kMaskSizes), std::end(kMaskSizes), size) != std::end(kMaskSizes); }
+
+int FitMask(int size, int screenHeight) {
+    if (screenHeight <= 0) return size;
+    const double want = (double)size * screenHeight / kMaskScreenHeight;
+    return *std::min_element(std::begin(kMaskSizes), std::end(kMaskSizes),
+                             [&](int a, int b) { return std::abs(a - want) < std::abs(b - want); });
+}
+
+double CableWidth(const Settings& s, double width, double lines) {
+    return s.sourceWidth > 0 ? width : std::min(width, std::max(16.0, std::round(lines * 16.0 / 9.0)));
 }
 
 // Values follow the tubes they are named after, for a 4K screen: mask pitch in screen pixels from the tube's TVL,

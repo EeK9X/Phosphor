@@ -20,11 +20,12 @@ adds a feature or fixes a bug adds or changes its line.
 
 - If a power cut leaves the settings files empty, Phosphor takes them from the settings copy, and the copy is never replaced by an empty file. `other_files_test`, unit tests
 - "Don't restore" on the first start keeps the older settings copy, under another name. `firstrun_uninstall_test`
+- "Not a game" hides a program and its button turns into Undo. Later, Hidden programs on the Games tab brings it back; the link shows only while something is hidden. `hidden_programs_test`
 - Removing a game takes the selected one. Its look stays if another listed game has the same file name. `games_list_test`
 
 ## The filter in a game
 
-- After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`
+- After starting a game: it's filtered in Direct3D 9 to 12, OpenGL and Vulkan, 32- and 64-bit. `dx9_32bit_test`, `dx11_gl_test`, `dx12_test`, `vkcube_test`, `vulkan_test`, `dither_test.ps1` (Windows CI)
 - A game that brings its own Direct3D 12 files (D3D12Core.dll) is filtered too. `dx12_test`
 - A Direct3D 12 game that draws on two queues at once is filtered on the one that shows its picture, and keeps running. `dx12_test`, `games_test.ps1` (Windows CI)
 - A game that has Vulkan's file loaded but draws with OpenGL or Direct3D 11 is filtered. `games_list_test`
@@ -38,6 +39,8 @@ adds a feature or fixes a bug adds or changes its line.
 - Windows HDR goes on with a game that has HDR on, and off when the game closes, Phosphor closes or Phosphor crashes. HDR the user turned on stays on. `windows_hdr_test`
 - After HDR goes off, colors stay right with "Automatically manage color for apps" on: Phosphor refreshes that setting, never leaves it off, and never touches it where it was off. `windows_hdr_test`
 - The same for a listed video player with HDR on in the video look. A game that needs HDR comes first. `windows_hdr_test`
+- HDR output in Vulkan games (Experimental), 64- and 32-bit: the game's colors stay the same with the filter off, the game isn't told of HDR, and switching HDR off brings the SDR picture back. A game that started without HDR says to restart it. Stable leaves Vulkan games SDR. `vulkan_test`, `vkcube_test`, `dither_test.ps1` (Windows CI)
+- With "On, screen copy" (Experimental), DirectX 9, 10 and OpenGL games are filtered in HDR with the same colors, nothing is loaded into the game, and the copy ends with the game. Any other HDR choice filters inside the game. `screen_hdr_test`, `screen_hdr_test.ps1` (Windows CI)
 - If a game runs in its own HDR, the filter keeps its brightness and colors; if Phosphor can't tell, it leaves the picture alone and asks. Stable leaves it unfiltered. `hdr_game_test`
 - With 480i (Experimental), the lines take turns 60 times a second and the picture keeps its brightness. Slow games get all lines. `interlace_test`
 - After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`
@@ -70,6 +73,8 @@ adds a feature or fixes a bug adds or changes its line.
 - After picking PC monitor and then a TV model, or pressing Undo, Game type and Resolution are what they were before. `pc_monitor_test`
 - After Reset or Discard on a settings page, only that page changes. `page_reset_test`
 - While a slider is dragged, running games get each step and the window shows it at once. Letting go saves it, and so does Windows shutting down. `slider_drag_test`, unit tests
+- A CRT model and a downloaded preset get the mask size that fits the screen's height, whatever its width. Your own presets and looks already in use keep theirs. `core_tests`
+- 480 lines stay sharp across a 32:9 screen, and a cable blurs no more there than at 16:9. `core_tests`
 - Using a preset applies everything in it, even if only the Black level differs from the current look. `presets_test`
 - The Pick over the game button on the CRT filter tab opens the panel over the game; Keep keeps the look, Undo puts the old one back. `preset_picker_test`
 - One Undo brings back every page reset in a row, also after another CRT model was tried. `page_reset_test`

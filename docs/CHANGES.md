@@ -5,6 +5,14 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.55.0
+- The filter now works in 32-bit Vulkan games. Restart the game once after you turn it on, as with other Vulkan games.
+- Experimental: HDR on the Picture page also works in Vulkan games, 64-bit and 32-bit, so the mask no longer darkens them on an HDR screen.
+- Experimental: DirectX 9, DirectX 10 and OpenGL games get HDR through a copy of the screen. Pick "On, screen copy" under HDR. The game must run borderless, it adds some lag, and G-SYNC or FreeSync may stop.
+- CRT models and downloaded presets now pick the mask size for your screen. They were made for 4K, so the mask was too coarse on 1440p ultrawides. Pick your model or preset again to get the new size. Mask size also goes up to 8 px, for 5K and taller screens.
+- 480p looks sharper across a 32:9 screen, and TV cables no longer blur more on a wider picture.
+- Clicked "Not a game" by accident? The button now turns into Undo. The full list moved from Options to the Games tab, under Hidden programs.
+
 ## 0.54.2
 - Fixed: with some other overlays or frame counters in a game, the filter showed for one picture and then never again. The game looked the same, Ctrl+F5 and the other shortcuts did nothing, and the Games tab still said "Filter on". This happened in DirectX 9 to 12 and OpenGL games.
 

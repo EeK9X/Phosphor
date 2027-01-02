@@ -43,10 +43,12 @@ int main(int argc, char** argv) {
 
     if (!std::getenv("PHOSPHOR_CONFIG")) setenv("PHOSPHOR_CONFIG", (folder + "/Data/phosphor.ini").c_str(), 1);
     const std::string settings = phosphor::SettingsPath();
+    bool firstStart = false;
     if (access(settings.c_str(), F_OK) != 0) {
         mkdir(phosphor::DataDir().c_str(), 0755);
         mkdir(phosphor::ProfilesDir().c_str(), 0755);
         std::ofstream(settings) << phosphor::DefaultSettingsText();
+        firstStart = true;
     }
     phosphor::linux_link::MakeControl();   // the settings window's changes reach the game through it
 
@@ -55,6 +57,7 @@ int main(int argc, char** argv) {
     if (opengl) ++first;
     const std::string window = folder + "/window/phosphor-window";
     if (argc == 1 && (std::getenv("DISPLAY") || std::getenv("WAYLAND_DISPLAY")) && access(window.c_str(), X_OK) == 0) {
+        if (firstStart) setenv("PHOSPHOR_FIRST_START", "1", 1);   // the window sizes the mask for this screen
         execl(window.c_str(), window.c_str(), nullptr);
         std::fprintf(stderr, "phosphor: can't open the window: %s\n", std::strerror(errno));
         return 1;

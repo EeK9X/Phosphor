@@ -42,7 +42,7 @@ VSOut main(uint id : SV_VertexID) {
 
 const int W = 1280, H = 720;
 
-const int TexW = 1280, TexH = 768;   // runtime.h kSignalTexW / kSignalTexH
+const int TexW = 1728, TexH = 768;   // runtime.h kSignalTexW / kSignalTexH
 
 struct SignalParams {   // signal.frag's push constants (runtime.h SignalParams)
     float row0[4], row1[4], row2[4];
@@ -307,6 +307,11 @@ int main(int argc, char** argv) {
         // 0.35 soft stripes: full strength, no mask in highlights, bright picture, so most channels swap to them.
         {"soft 6 px grille, full strength, bright", 240, false, 0, 0.0f, 2.2f, 1, 1, 1, 6 + 32, 1.0f, 0.0f, 0.1f, 0.0f, 1.0f, 1.3f, 0},
         {"soft BGR 3 px grille, half in highlights", 240, true, 2, 0.0f, 2.4f, 1, 1, 1, 3 + 16 + 32, 0.8f, 0.5f, 0.2f, 0.1f, 1.0f, 1.2f, 0},
+        // 0.55 the 8 px group: grille, soft grille, slots and dots.
+        {"8 px grille, BGR", 240, false, 0, 0.0f, 2.2f, 1, 1, 1, 8 + 16, 0.8f, 0.5f, 0.1f, 0.0f, 1.0f, 1.2f, 0},
+        {"soft 8 px grille, full strength, bright", 240, false, 0, 0.0f, 2.2f, 1, 1, 1, 8 + 32, 1.0f, 0.0f, 0.1f, 0.0f, 1.0f, 1.3f, 0},
+        {"8 px slot mask, glow", 240, true, 0, 0.0f, 2.4f, 1, 1, 2, 8, 0.7f, 0.5f, 0.1f, 0.1f, 1.0f, 1.1f, 0},
+        {"8 px dot mask, curve", 240, false, 3, 0.0f, 2.4f, 1, 1, 3, 8, 0.7f, 0.3f, 0.1f, 0.0f, 1.0f, 1.1f, 0, 0.4f},
         // 0.44 corner focus, alone and with misconvergence (the two share a parameter).
         {"corner focus", 240, false, 0, 0.0f, 2.4f, 1, 1, 1, 3, 0.5f, 0.3f, 0.1f, 0.0f, 1.0f, 1.1f, 0, 0.0f, 0, 0.0f, 0, 0, 0.0f, 0, 0, 0, 100},
         {"corner focus, misconvergence, curve, pixel art", 240, true, 0, 0.0f, 2.4f, 1, 1, 2, 4, 0.5f, 0.3f, 0.0f, 0.0f, 1.0f, 1.1f, 1, 0.4f, 0, 0.7f, 0, 0, 0.0f, 0, 0, 0, 60},
