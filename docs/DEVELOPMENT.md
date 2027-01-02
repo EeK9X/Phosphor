@@ -33,7 +33,7 @@ format, its validation and canonical form are described in [`src/common/preset.h
 ## How it works
 
 - `phosphor_layer.dll` is a Vulkan layer. The app writes a Vulkan loader settings file (`vk_loader_settings.json`, registered under `HKCU\SOFTWARE\Khronos\Vulkan\LoaderSettings`) whose `app_keys` list the exe paths of the chosen games. The loader adds the layer to those games only, however they are started, and leaves every other layer as it was. 32-bit games get `phosphor_layer32.dll`: the file lists both under one name, and the loader skips the one whose `library_arch` isn't the game's.
-- The app finds the running game without timers: when it opens or comes to the front, when another window comes to the front, and when the layer in a game posts a message (on start, once a second, after a hotkey).
+- The app finds the running game when it opens or comes to the front, when another window comes to the front (again 1, 2, 4 and more seconds later while that program is still starting), and when the layer in a game posts a message (on start, once a second, after a hotkey).
 - Settings changes go to running games through a shared-memory control block ([control.h](../src/common/control.h)); the layer reads one counter per present.
 - Quitting the app switches the filter off live: the layer sees `guiWindow` cleared (checked every present) or the window gone (IsWindow once a second, for a crash), and restores the filter when the app opens again.
 - On every present, the layer:

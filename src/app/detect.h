@@ -1,6 +1,6 @@
 #pragma once
 // Finding the running game. Everything here runs on demand (app opened, app activated, another window came to
-// the front, the layer reported in): no timers, no background threads.
+// the front, the layer reported in, or the program in front is still starting).
 
 #include <windows.h>
 

@@ -2,8 +2,8 @@
 //
 // Open it before or after starting a game. It finds the running game by itself: when the app opens or comes
 // to the front, when another window comes to the front, and when the filter inside a game reports in.
-// There are no timers; a running game with the filter sends a message once a second, which refreshes the
-// status line.
+// A timer looks again at a program in front that is still starting (OnFrontTimer). A running game with the filter
+// sends a message once a second, which refreshes the status line.
 //
 // Vulkan games load the filter through the Vulkan loader (games.h). Direct3D 12 to 9 and OpenGL games on the
 // list get phosphor_dx.dll (phosphor_dx32.dll for 32-bit games) from the app when it sees them (inject.h), so for
@@ -1389,11 +1389,11 @@ void Rescan() {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-// Nothing more to find out about this program: it can't be a game, or Phosphor is on for it and is in it, on its way in or
-// has to stay out.
+// Nothing more to find out about this program: it can't be a game, or Phosphor is on for it and is in it or has to stay out.
 bool Settled(const ProcInfo& p) {
     if (!g_games.Contains(p.path) && !IsPlayer(p.path)) return IsIgnoredProcess(p.path);
-    return p.dxModule || !p.antiCheat.empty() || HasStatus(p.pid) || FindDx(p);
+    const DxEntry* dx = FindDx(p);   // one that failed is tried again
+    return p.dxModule || !p.antiCheat.empty() || HasStatus(p.pid) || (dx && dx->state == DxState::Loaded);
 }
 
 // Takes the program in front as the game, or as a player. False: look again later, it may still be starting.
@@ -1402,7 +1402,7 @@ bool LookAt(HWND w) {
     GetWindowThreadProcessId(w, &pid);
     if (!pid || pid == GetCurrentProcessId()) return true;
     const bool shown = g_hasCurrent && pid == g_current.pid;
-    const bool realWindow = shown && w != g_current.window && !AppSized(g_current.window);   // after a splash
+    const bool realWindow = shown && w != g_current.window && !(AppSized(g_current.window) && IsAppWindow(g_current.window));   // after a splash
     if (shown && !realWindow) {
         if (Settled(g_current)) return true;
         w = g_current.window;   // not a dialog of it
@@ -1410,6 +1410,7 @@ bool LookAt(HWND w) {
     if (!IsAppWindow(w)) return false;
     ProcInfo p;
     if (!InspectProcess(pid, w, p)) return false;
+    if (shown && !p.readable && g_current.readable) return false;   // for a moment: the card keeps what it knows
     if (IsPlayerApp(p.path)) {   // 0.16: a video player comes up: Phosphor goes in if it's listed, never as the game
         if (IsPlayer(p.path)) MaybeLoadPlayer(p);
         else if (!g_players.Contains(p.path)) NoteSeenPlayer(p.path);
@@ -1421,7 +1422,8 @@ bool LookAt(HWND w) {
     return Settled(p);
 }
 
-// The program in front, looked at when it comes up and then 1, 2, 4, 8, 16, 32 and 64 seconds later, until it is settled.
+// The program in front, looked at when it comes up and then 1, 2, 4, 8, 16, 32 and 64 seconds later, then once every 64 seconds,
+// until it is settled.
 // A game that is still starting can be kept off the screen, have no graphics API yet or not let its DLLs be listed; until
 // 0.55.0 Phosphor looked once, and such a game got no filter until the player switched away and back.
 struct {
@@ -1441,9 +1443,9 @@ void OnFrontTimer() {   // once a second
     const HWND w = GetForegroundWindow();
     if (!w) return;
     if (w != g_front.window) return LookAtFront(w);   // Windows didn't tell
-    if (g_front.seconds < 0 || g_front.seconds >= 64) return;
+    if (g_front.seconds < 0) return;
     const int s = ++g_front.seconds;
-    if ((s & (s - 1)) == 0 && LookAt(w)) g_front.seconds = -1;
+    if (((s & (s - 1)) == 0 || s % 64 == 0) && LookAt(w)) g_front.seconds = -1;
 }
 
 void StepPresetForGame(int dir);
