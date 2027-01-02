@@ -6,14 +6,12 @@ dialog lists them as bullets (six at most). A version for the Experimental chann
 right under its heading.
 
 ## 0.57.0
-- Find now names the width too, such as 256 × 224, when the picture's shape doesn't already give it.
-- Fixed: on a black screen with a few lines of text, Find could name a wrong number. Now it gets it right or says it can't tell.
-- Experimental: Auto, first in the Resolution list on the Picture page, follows a game that changes its number of lines. Ctrl+= and Ctrl+- turn it off.
-
-## 0.56.0
 - New: Ctrl+= and Ctrl+- raise and lower the resolution line by line while you play. Hold them to go faster. The game shows the number, and you can change the keys in Options.
 - New: "Save report" on the Games tab, above the game list. If a game isn't filtered, one click saves a text file and opens its folder. Phosphor sends nothing; you send it.
 - The Games tab no longer says "Filter on" when the filter hasn't drawn anything. After 5 seconds it tells you so and points you to Save report.
+- Find now names the width too, such as 256 × 224, when the picture's shape doesn't already give it.
+- Fixed: on a black screen with a few lines of text, Find could name a wrong number. Now it gets it right or says it can't tell.
+- Experimental: Auto, first in the Resolution list on the Picture page, follows a game that changes its number of lines. Ctrl+= and Ctrl+- turn it off.
 
 ## 0.55.1
 - Fixed: a game that was still starting up when it came to the front could go without the filter until you pressed Alt+Tab. Phosphor now keeps checking while the game stays in front.
