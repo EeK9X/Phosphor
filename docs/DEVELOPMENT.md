@@ -69,6 +69,15 @@ profiles and replaced the About tab with a Shortcuts tab (About is in Options).
   phosphor_screen.exe. The copy is taken in FP16, where SDR white sits at Windows' SDR brightness; `SdrPicture` turns it
   back into the game's 8-bit picture, and the pass draws into an FP16 (scRGB) swap chain. The log line after 10 s has
   the average time from Windows' picture to the filtered one.
+- Flatline's motion clarity (`OnPresent` in `src/dx/phosphor_dx.cpp`): Flatline shows the game in a Direct3D 11 window of
+  its own (class `FlatlineMotionPresenter`), and the filter must be drawn once in what you see. During the present of a
+  Direct3D 11 or 12 game, Phosphor attaches the picture without the filter to the game's swap chain. Flatline's
+  steady motion copies that one and sets a mark on its own swap chain, and Phosphor filters a marked window. Without the
+  mark (black frames, CRT beam, an older Flatline), Phosphor tells by who called the present whether the copy has the
+  filter already (`NoteForFlatline`). Both keys are in `src/dx/shared.cpp` and agreed with Flatline: change them only together.
+- Flatline's window in a Vulkan game: Flatline copies the picture before the layer filters it and sets the mark. The
+  layer sees the window and loads `phosphor_dx.dll` from its own folder, which then filters only that window, with the
+  layer's settings (`PhosphorLayerFilter`). SDR only.
 - Direct3D 11 and 10 games (same module, `src/dx/d3d11.cpp`, `src/dx/d3d10.cpp`): the same DXGI `Present` hooks.
   The pass runs on the game's immediate context just before the present: it copies the back buffer (resolving it
   when multisampled) and draws `crt.frag` (spirv-cross HLSL at shader model 4.0) over it. Every piece of pipeline

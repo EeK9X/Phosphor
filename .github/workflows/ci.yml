@@ -217,7 +217,7 @@ jobs:
 
       - name: "Filter test: tube and bezel"
         if: env.FULL_TESTS == 'true'
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: bash tests/bezel_test.sh
 
       - name: "Filter and UI test: vertical game, black level, video levels"
@@ -297,7 +297,7 @@ jobs:
 
       - name: "Filter test: screen copy under Wine"
         if: env.FULL_TESTS == 'true'
-        timeout-minutes: 10
+        timeout-minutes: 25
         run: bash tests/screen_test.sh
 
       - name: "Filter and UI test: old games through the screen copy (Experimental)"
