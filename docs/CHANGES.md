@@ -5,6 +5,9 @@ notes when it finds an update. Keep each section short and plain: three to five 
 dialog lists them as bullets (six at most). A version for the Experimental channel alone has the line "Experimental only"
 right under its heading.
 
+## 0.56.0
+- New: Ctrl+= and Ctrl+- raise and lower the resolution line by line while you play. Hold them to go faster. The game shows the number, and you can change the keys in Options.
+
 ## 0.55.1
 - Fixed: a game that was still starting up when it came to the front could go without the filter until you pressed Alt+Tab. Phosphor now keeps checking while the game stays in front.
 

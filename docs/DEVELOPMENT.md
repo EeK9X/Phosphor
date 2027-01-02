@@ -198,6 +198,10 @@ format, its validation and canonical form are described in [`src/common/preset.h
 - Open settings (0.54): the game first lets Phosphor take the foreground (`AllowSetForegroundWindow`), as only the
   program in front may, then posts `kEventSettings`. On Linux it raises a counter in the game's file. A cleared shortcut
   is `none` in `phosphor.ini`; 0 in the control block.
+- More and fewer lines (0.56): the game counts the steps (`KeyRepeat`) and posts them with `kEventLines`; the app changes and
+  saves the lines, as with the preset shortcuts, so two presses in a row never overwrite each other. The number comes from
+  `crt.frag` (`src/shaders/digits.h`), in full screen too; Direct3D 9 clears the same rectangles in black and white, because its shader
+  has no room for it.
 - The CRT model card's sample picture (0.18, `src/common/sample.cpp`) is drawn on the CPU with the same math as
   `signal.frag` and `crt.frag` (no curve, misconvergence or bezel), at the screen's real pixels per game line. Each
   look is drawn once (about 10 ms) and kept, at most 8, so painting only copies pixels; they are freed when the window
@@ -341,8 +345,8 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |
 | `tests/dither_test.sh` | Dither blending in Direct3D 9 to 12 and OpenGL: checkerboard, columns and a narrow strip turn flat with the same light, still and scrolled, letters and a plain picture stay identical; UI at 300%: the switch and the SNES's exact size |
 | `tests/interlace_test.sh` | 480i (Experimental build): brightness and line places of both fields, moving lines in a stand-in game, still ones at 480p and in Stable, the Resolution list |
-| `tests/find_test.sh` | Find in Direct3D 9 to 12 and OpenGL: stand-in games that draw 217 lines |
-| `tests/in_game_test.sh` | UI at 300% with a running game: Open settings and back, Find and using its answer, clearing and changing shortcuts |
+| `tests/find_test.sh` | Find in Direct3D 9 to 12 and OpenGL: stand-in games that draw 217 lines. Ctrl+= in each: one line more, with the number in the picture |
+| `tests/in_game_test.sh` | UI at 300% with a running game: Open settings and back, Find and using its answer, more and fewer lines, clearing and changing shortcuts |
 | `tests/pc_monitor_test.sh` | UI at 300%: PC monitor model, its switch to VGA and pixel art, Undo, the Resolution list's PC modes (lines and width), a TV model back to 240p and the earlier Game type, Custom with its limits |
 | `tests/truer_crt_test.sh` | Vertical game turns the scanlines, Black level lifts the background, Limited darkens it; UI at 300% for the three new settings |
 | `tests/bezel_test.sh` | Tube and bezel: picture fills the frame when off, bezel shrinks it and stays dark, side bars, curve, a smooth reflection |

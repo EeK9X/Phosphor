@@ -19,7 +19,7 @@ real Windows PC can show. Add a row with every new feature.
 | Quit turns the filter off; games started before the app; Ctrl+F10 and hold to compare (Ctrl+F6) | quit_test | |
 | Linux settings window: games, CRT settings, presets, shortcuts, themes, text sizes, update check, uninstall | linux_window_test, Unit | GNOME, KDE and Steam Deck desktops, the file pickers |
 | CRT look: models, mask, scanlines, signal, color | Unit (golden model pictures in `tests/golden/`; soft stripes: light kept, never past white, grille only), truer_crt_test, model_preview_test, sm3check, soft_stripes_test | How it looks to the eye |
-| Find beside Resolution, Open settings (Ctrl+F5), clearing shortcuts | find_test, in_game_test, linux_test; on Windows dither_test.ps1 (Find in every API); Unit | Real games, games in exclusive fullscreen |
+| Find beside Resolution, Open settings (Ctrl+F5), more and fewer lines (Ctrl+=, Ctrl+-), clearing shortcuts | find_test, in_game_test, linux_test; on Windows dither_test.ps1 (Find and more lines in every API); Unit | Real games, games in exclusive fullscreen |
 | PC monitor model and Resolution list | pc_monitor_test, Unit | |
 | Tube and bezel: curve, bezel color, picture size | bezel_test (measured pixels), Unit | OLED black level |
 | Presets and the preset library | presets_test, preset_library_test, Unit | GitHub itself (the test uses a local stand-in) |

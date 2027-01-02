@@ -51,6 +51,7 @@ adds a feature or fixes a bug adds or changes its line.
 - While Ctrl+F6 is held in a game, it shows without the filter; after letting go, the filter is back and still on. `quit_test`
 - Ctrl+F5 in a filtered game brings Phosphor up on that game's settings, from the tray too; again goes back to the game. `in_game_test`
 - Find names the lines a game draws in Direct3D 9 to 12, OpenGL and Vulkan, or says it can't tell. "Use" saves them for that game. `find_test`, `in_game_test`, `linux_test`, `dither_test.ps1` (Windows CI), unit tests
+- Ctrl+= and Ctrl+- change the running game's lines one by one, faster while held, from 120 to 768, saved for that game. The game shows the number for two seconds, in Direct3D 9 to 12, OpenGL and Vulkan. `in_game_test`, `find_test`, `linux_test`, `dither_test.ps1` (Windows CI), unit tests
 - A cleared or changed shortcut takes effect in a running game at once. `in_game_test`
 - With Stretch to 4:3, a DOS-shaped picture between side bars shows 4:3 at the same height; widescreen and vertical games keep their shape. `auto_shape_test`, unit tests
 - With Dither blending on and the exact resolution, checkerboards and dotted columns turn flat with the same light, also while scrolling. Letters and pictures without dithering don't change by a single pixel. Direct3D 9 to 12, OpenGL and Vulkan. `dither_test`, `dither_test.ps1` (Windows CI), unit tests

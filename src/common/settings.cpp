@@ -543,7 +543,8 @@ namespace {
 struct HotkeyKey { const char* key; unsigned Hotkeys::*code; };
 const HotkeyKey kHotkeyKeys[] = {{"toggle", &Hotkeys::toggle}, {"mask", &Hotkeys::mask}, {"reload", &Hotkeys::reload},
                                  {"preset_prev", &Hotkeys::presetPrev}, {"preset_next", &Hotkeys::presetNext},
-                                 {"compare", &Hotkeys::compare}, {"settings", &Hotkeys::settings}};
+                                 {"compare", &Hotkeys::compare}, {"settings", &Hotkeys::settings},
+                                 {"more_lines", &Hotkeys::moreLines}, {"fewer_lines", &Hotkeys::fewerLines}};
 }  // namespace
 
 std::vector<std::pair<std::string, std::string>> HotkeyValues(const Hotkeys& h) {
@@ -626,6 +627,8 @@ const char* DefaultSettingsText() {
         "reload = Ctrl+F9\n"
         "preset_prev = Ctrl+F7     ; previous and next preset (Phosphor must be open)\n"
         "preset_next = Ctrl+F8\n"
+        "more_lines = Ctrl+=       ; the resolution, line by line; hold to go faster (Phosphor must be open)\n"
+        "fewer_lines = Ctrl+-\n"
         "compare = Ctrl+F6         ; hold to see the game without the filter\n"
         "settings = Ctrl+F5        ; opens Phosphor over the game (Phosphor must be running). none = no shortcut\n";
 }
@@ -831,6 +834,12 @@ bool ApplyCustomResolution(Settings& s, const std::string& lines, const std::str
     s.sourceWidth = w;
     s.interlaced = false;
     return true;
+}
+
+void StepLines(Settings& s, int steps) {
+    // A height outside the limits (typed into phosphor.ini) stays when the step leads further out.
+    s.sourceLines = std::clamp(s.sourceLines + steps, std::min(kCustomLinesMin, s.sourceLines), std::max(kCustomLinesMax, s.sourceLines));
+    s.interlaced = false;
 }
 
 const wchar_t* BezelName(int bezel) {

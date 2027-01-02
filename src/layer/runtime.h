@@ -42,7 +42,9 @@ struct CrtParams {
     float srcW, srcH;
     float texW, texH;                  // signal texture size
     float scanStrength, beamMin, beamMax, maskStrength, maskHighlights, blur, glow, brightness, curve;
-    int32_t maskType, maskSize, decimateX, encodeSrgb;
+    int32_t maskType, maskSize;
+    int32_t decimateX;                 // + 2 x the lines to show as a number, 0 = none (shaders/digits.h)
+    int32_t encodeSrgb;
     float convergence;                 // PackConvergence (look.h)
     float bezelSize, bezelReflect, bezelGlow;   // 0.14: tube and bezel
     int32_t curveType, bezelStyle, bezelExtended;
@@ -192,6 +194,26 @@ struct FieldClock {
     uint32_t fields = 0;           // fields begun so far
     int32_t  held = 0;             // frames this field has been shown
     int Next(double sinceLast);
+};
+// A shortcut that repeats while it is held (0.56: more or fewer lines): 1 when it goes down, then, after 0.4 s, 1 twenty
+// times a second, and 5 at a time once it has been held for 2 s. now: seconds.
+struct KeyRepeat {
+    bool down = false;
+    double since = 0.0, next = 0.0;
+    int Next(bool held, double now) {
+        const bool first = held && !down;
+        down = held;
+        if (!held) return 0;
+        if (first) {
+            since = now;
+            next = now + 0.4;
+            return 1;
+        }
+        int steps = 0;
+        for (int i = 0; i < 4 && now >= next; ++i, next += 0.05) steps += next - since >= 2.0 ? 5 : 1;   // a slow game's frame is worth several
+        if (next < now) next = now;   // but not a long pause
+        return steps;
+    }
 };
 // How far a field's lines sit from the grid's own place, in line heights (SignalParams / CrtParams transpose).
 inline float FieldShift(int32_t transpose) {

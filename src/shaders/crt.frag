@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "digits.h"
 // Phosphor CRT pass (pass 2 of 2, SDR), drawn at the screen's resolution from the signal texture (signal.frag).
 //
 // 1. Beam: every line is drawn as a beam whose width follows its own brightness, per color channel. The beam
@@ -47,7 +49,7 @@ layout(push_constant) uniform Params {
     float curve;          // screen curve 0..1
     int   maskType;       // 0 off, 1 aperture grille, 2 slot mask, 3 shadow (dot) mask
     int   maskSize;       // pixels per color group: 2, 3, 4, 6 or 8; +16 = BGR order; +32 = soft grille stripes (0.35)
-    int   decimateX;      // 1 = pixel art: a narrower horizontal spot
+    int   decimateX;      // 1 = pixel art: a narrower horizontal spot; + 2 * the lines to show as a number, 0 = none (0.56)
     int   encodeSrgb;     // 1 = output is a UNORM swapchain holding sRGB values: encode on write. 2 and up (0.25):
                           // HDR output, linear scRGB, paper white = encodeSrgb - 2 nits, headroom in ditherStep.
                           // + 1024 / + 2048 (0.44): the game's own HDR, written back as scRGB / as HDR10
@@ -174,7 +176,7 @@ vec3 beamSigma(vec3 c) {
 float spotSigma(vec3 c) {
     float lineToPixel = (P.outRect.w / P.srcSize.y) / (P.outRect.z / P.srcSize.x);
     float s = beamSigma(vec3(max(max(c.r, c.g), c.b))).x * lineToPixel;
-    if (P.decimateX != 0) s *= 0.6;
+    if ((P.decimateX & 1) != 0) s *= 0.6;
     return clamp(sqrt(s * s + 0.5 * P.blur), 0.04, 0.6);
 }
 
@@ -385,6 +387,19 @@ vec3 bezelAt(vec2 rel, float dOpen, float dPic, vec4 shape, vec2 px, out float c
     return mix(col, b, onBezel);
 }
 
+// The resolution's lines at the top left of the screen while a shortcut changes them: white digits on a black box.
+// px: from the screen's top left, in pixels. 0 or 1 inside the box, -1 outside. NumberCell in digits.h is the same in C++.
+const int kTop[10] = int[10](PHOSPHOR_DIGITS_TOP), kBottom[10] = int[10](PHOSPHOR_DIGITS_BOTTOM);
+int numberCell(int number, vec2 px, float screenH) {
+    ivec2 at = ivec2(floor(px / max(1.0, floor(screenH / 240.0)))) - 10;
+    if (at.x < -2 || at.x > 18 || at.y < -2 || at.y > 8) return -1;
+    if (at.x < 0 || at.x > 16 || at.y < 0 || at.y > 6 || at.x % 6 == 5) return 0;
+    int place = at.x / 6;
+    int digit = (place == 0 ? number / 100 : place == 1 ? number / 10 : number) % 10;
+    int rows = at.y < 4 ? kTop[digit] >> (15 - 5 * at.y) : kBottom[digit] >> (30 - 5 * at.y);
+    return (rows >> (4 - at.x % 6)) & 1;
+}
+
 void main() {
     // Vertical game: work on the transposed screen (see 6 at the top).
     vec2 uv = (P.transpose & 1) != 0 ? vUv.yx : vUv;
@@ -482,6 +497,11 @@ void main() {
         float cover;
         vec3 b = bezelAt(rel, dOpen, edgeDist, shape, frag, cover);
         outEnc += toEncoded(clamp(b, 0.0, 1.0)) * (1.0 - inside) * cover;
+    }
+    if (P.decimateX > 1) {
+        bool turned = (P.transpose & 1) != 0;   // a vertical game's number stands upright on the screen
+        int cell = numberCell(P.decimateX >> 1, turned ? s.yx : s, turned ? P.outSize.x : P.outSize.y);
+        if (cell >= 0) outEnc = toEncoded(vec3(float(cell)));
     }
     if (P.ditherStep > 0.0 && !hdrOut()) {
         // The shader writes encoded values itself, or the hardware encodes (sRGB format): dither in encoded steps.

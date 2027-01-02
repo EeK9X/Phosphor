@@ -51,6 +51,8 @@ struct GlobalState {
     bool keyF9 = false, keyF10 = false, keyF11 = false;   // reload, toggle, mask: key held last frame
     bool keyPrev = false, keyNext = false;                // the preset shortcuts (0.37)
     bool keySettings = false;                             // opens the app (0.54)
+    phosphor::rt::KeyRepeat keyMore, keyFewer;            // the resolution's lines (0.56)
+    std::atomic<int64_t> linesAsked{0}, numberUntil{0};   // the app was asked for other lines then; the picture shows them as a number until then (Milliseconds)
     phosphor::Hotkeys hotkeys;
     double gpuMsSum = 0.0;              // GPU cost of the pass over the current report period
     uint64_t gpuSamples = 0;
@@ -250,6 +252,10 @@ void NotifyApp(int event) {
 }
 #endif
 
+int64_t Milliseconds() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 // Applies settings the app changed. One memory read per present when nothing changed. frameMutex held.
 void PollControl() {
     const phosphor::ControlBlock* c = gState.control;
@@ -261,7 +267,7 @@ void PollControl() {
     if (gen == gState.controlGeneration) return;
     char exe[sizeof(c->exe)];
     phosphor::LiveSettings live;
-    uint32_t keys[7] = {};
+    uint32_t keys[9] = {};
     uint32_t oled = 1;
     bool consistent = false;
     for (int attempt = 0; attempt < 4 && !consistent; ++attempt) {
@@ -276,13 +282,15 @@ void PollControl() {
         keys[4] = c->hotkeyPresetNext;
         keys[5] = c->hotkeyCompare;
         keys[6] = c->hotkeySettings;
+        keys[7] = c->hotkeyMoreLines;
+        keys[8] = c->hotkeyFewerLines;
         oled = c->oledCare;
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         consistent = __atomic_load_n(&c->sequence, __ATOMIC_ACQUIRE) == before;
     }
     if (!consistent) return;   // the app is mid-write: pick it up next frame
     gState.controlGeneration = gen;
-    gState.hotkeys = {keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6]};   // 0: cleared, no shortcut
+    gState.hotkeys = {keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6], keys[7], keys[8]};   // 0: cleared, no shortcut
     gState.oledCare = oled != 0;
     exe[sizeof(exe) - 1] = '\0';
     const std::string self = CurrentExe();
@@ -308,6 +316,8 @@ void PollControl() {
         gState.settings = fresh;
     }
     gState.maskOverride = -1;
+    // The number shows with the app's answer: a video player or a game without the app gets none, and keeps its lines.
+    if (const int64_t now = Milliseconds(); forThisGame && gState.linesAsked && now - gState.linesAsked < 3000) gState.numberUntil = now + 2000;
     // Settings sent for this game carry the on/off state the app shows, which follows Ctrl+F10: they always win.
     // (0.6 compared against the saved state, so after Ctrl+F10 off the app's switch could no longer turn it on.)
     if (fresh.enabledAtStart != wasOn) {
@@ -452,6 +462,12 @@ void PollHotkeysImpl(uint32_t api) {
     bool settings = Pressed(hk.settings, gState.keySettings);
     if ((reload || toggle || cycle || prev || next || settings) && !OurWindowHasFocus()) reload = toggle = cycle = prev = next = settings = false;
     gState.comparing = gState.enabled && Held(hk.compare) && OurWindowHasFocus();
+    // More or fewer lines: the app counts them, as it does for the presets, so it saves them for this game. Not while the
+    // filter is off, when they would change unseen.
+    const auto pressed = [&](unsigned code) { return gState.enabled && Held(code) && OurWindowHasFocus(); };
+    const int64_t now = Milliseconds();
+    const int lines = gState.keyMore.Next(pressed(hk.moreLines), (double)now / 1000.0) - gState.keyFewer.Next(pressed(hk.fewerLines), (double)now / 1000.0);
+    if (lines) gState.linesAsked = now;
     if (toggle) {
         gState.enabled = !gState.enabled;
         gState.offForQuit = false;   // the player chose: reopening the app does not override it
@@ -486,6 +502,7 @@ void PollHotkeysImpl(uint32_t api) {
         Log("%s preset (shortcut).", next ? "Next" : "Previous");
         NotifyApp(next ? phosphor::kEventPresetNext : phosphor::kEventPresetPrev);
     }
+    if (lines) NotifyApp(phosphor::LinesEvent(lines));
     if (settings && gState.control) {
         // Only the program in front may put another one there, so the game passes that right on.
         DWORD app = 0;
@@ -499,6 +516,7 @@ void PollHotkeysImpl(uint32_t api) {
     if (gState.link && next) gState.link->presetNext++;
     if (gState.link && prev) gState.link->presetPrev++;
     if (gState.link && settings) gState.link->openSettings++;
+    if (gState.link) gState.link->lineSteps += lines;
 #endif
 }
 
@@ -757,6 +775,10 @@ PassParams MakeParams(uint32_t width, uint32_t height, bool encodeSrgb, bool dec
     PassParams p = MakeParamsFor(CurrentSettings(), width, height, encodeSrgb, decodeSrgb, outBits, kExperimentalBuild ? gState.field.load() : 0);
     // 480i: the composite signal's timing moves on once per pair of fields, or each line would always get the same phase.
     if (p.signal.transpose >> 1) p.signal.frame = (int32_t)gState.fieldPairs;
+    if (const int64_t until = gState.numberUntil; until && Milliseconds() < until) {
+        const int lines = CurrentSettings().sourceLines;
+        if (lines < 1000) p.crt.decimateX |= lines << 1;   // three digits; more only from phosphor.ini
+    }
     return p;
 }
 

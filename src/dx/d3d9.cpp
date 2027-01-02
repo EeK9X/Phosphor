@@ -14,6 +14,7 @@
 //   device goes away as the game expects.
 
 #include "dx_common.h"
+#include "../shaders/digits.h"
 
 #include <d3d9.h>
 
@@ -63,7 +64,7 @@ uint32_t SignalKey(const rt::SignalParams& sp) {
 
 uint32_t CrtKey(const rt::CrtParams& cp) {
     const uint32_t size = (uint32_t)(cp.maskSize & 15);
-    return (cp.encodeSrgb ? 1u : 0u) | 2u | (cp.decimateX ? 4u : 0u) | (cp.glow > 0.0f ? 8u : 0u) |
+    return (cp.encodeSrgb ? 1u : 0u) | 2u | ((cp.decimateX & 1) ? 4u : 0u) | (cp.glow > 0.0f ? 8u : 0u) |
            ((cp.maskSize & 16) ? 16u : 0u) | ((uint32_t)(cp.maskType & 3) << 5) | (size << 7) |
            (cp.curveType ? 1u << 11 : 0u) | (std::fmod(cp.convergence, 2.0f) > 0.0f ? 1u << 12 : 0u) |
            ((uint32_t)(cp.bezelStyle & 7) << 13) | (cp.bezelExtended ? 1u << 16 : 0u) | ((cp.transpose & 1) ? 1u << 17 : 0u) |
@@ -707,6 +708,14 @@ bool Run(IDirect3DDevice9* d, IDirect3DSurface9* back) {
                           cr.bezelSize, cr.bezelReflect, cr.bezelGlow, cr.ditherStep};  // c7
     d->SetPixelShaderConstantF(0, cc, 8);
     draw(desc.Width, desc.Height);
+    if (const int number = cr.decimateX >> 1) {   // the resolution's lines, while a shortcut changes them (NumberCell)
+        std::vector<D3DRECT> cells[2];
+        const LONG k = NumberScale(desc.Height);
+        for (LONG y = kNumberLeft; y < kNumberLeft + kNumberH; ++y)
+            for (LONG x = kNumberLeft; x < kNumberLeft + kNumberW; ++x)
+                cells[NumberCell(number, x, y)].push_back({x * k, y * k, (x + 1) * k, (y + 1) * k});
+        for (int i = 0; i < 2; ++i) d->Clear((DWORD)cells[i].size(), cells[i].data(), D3DCLEAR_TARGET, i ? 0xffffffff : 0xff000000, 1.0f, 0);
+    }
     d->EndScene();
     if (timed) {
         timer.end->Issue(D3DISSUE_END);

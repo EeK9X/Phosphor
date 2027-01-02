@@ -29,6 +29,7 @@
 #include <random>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -339,6 +340,66 @@ TEST("shortcuts: Open settings is Ctrl+F5, a cleared one stays cleared, and what
     CHECK_EQ(back.toggle, h.toggle);
     CHECK_EQ(back.settings, h.settings);
     CHECK_EQ(back.reload, 0u);
+}
+
+TEST("shortcuts for the resolution's lines: Ctrl+= and Ctrl+-, unless another shortcut has those keys") {
+    UseIni("");
+    Hotkeys h = LoadHotkeys();
+    CHECK_EQ(HotkeyName(h.moreLines), std::string("Ctrl+="));
+    CHECK_EQ(HotkeyName(h.fewerLines), std::string("Ctrl+-"));
+    std::set<unsigned> all;
+    for (const auto& [key, value] : HotkeyValues(h)) CHECK(all.insert(ParseHotkey(value)).second);   // no two alike
+    UseIni("[hotkeys]\nmask=Ctrl+-\nmore_lines=none\n");
+    h = LoadHotkeys();
+    CHECK_EQ(h.moreLines, 0u);
+    CHECK_EQ(h.fewerLines, 0u);
+}
+
+TEST("a held shortcut: one line at once, more after 0.4 s, five at a time after 2 s, nothing after letting go") {
+    rt::KeyRepeat k;
+    int at[4] = {}, total = 0;
+    for (int ms = 0; ms < 3000; ms += 10) {   // 100 frames a second
+        total += k.Next(true, 7.0 + ms / 1000.0);
+        if (ms == 0) at[0] = total;
+        if (ms == 390) at[1] = total;
+        if (ms == 1000) at[2] = total;
+        if (ms == 1990) at[3] = total;
+    }
+    CHECK_EQ(at[0], 1);
+    CHECK_EQ(at[1], 1);
+    CHECK(at[2] >= 11 && at[2] <= 14);
+    CHECK(at[3] >= 27 && at[3] <= 34);
+    CHECK(total >= at[3] + 75 && total <= at[3] + 105);
+    rt::KeyRepeat slow;   // as far in a game at 15 frames a second
+    int far = 0;
+    for (int i = 0; i < 45; ++i) far += slow.Next(true, 7.0 + i / 15.0);
+    CHECK(std::abs(far - total) <= 10);
+    CHECK(slow.Next(true, 60.0) <= 20);   // a game that stood still for a while
+    CHECK_EQ(k.Next(false, 11.0), 0);
+    CHECK_EQ(k.Next(true, 11.01), 1);
+    CHECK_EQ(k.Next(true, 11.02), 0);
+}
+
+TEST("lines up and down: from any choice, within the limits, the width stays, 480i ends") {
+    Settings s;
+    s.sourceLines = 224; s.sourceWidth = 256;
+    StepLines(s, 1);
+    CHECK(ResolutionText(s, false) == L"256 \u00d7 225");
+    StepLines(s, -1);
+    CHECK_EQ(s.sourceLines, 224);
+    StepLines(s, 5000);
+    CHECK_EQ(s.sourceLines, kCustomLinesMax);
+    StepLines(s, -5000);
+    CHECK_EQ(s.sourceLines, kCustomLinesMin);
+    s.sourceLines = 1080;   // from phosphor.ini: more never means fewer
+    StepLines(s, 1);
+    CHECK_EQ(s.sourceLines, 1080);
+    StepLines(s, -1);
+    CHECK_EQ(s.sourceLines, 1079);
+    s.sourceLines = 480; s.interlaced = true;
+    StepLines(s, -1);
+    CHECK(!s.interlaced && s.sourceLines == 479);
+    for (int n : {1, -1, 5, -5}) CHECK(EventSteps(LinesEvent(n)) == n && (LinesEvent(n) & 0xffff) == kEventLines);
 }
 
 TEST("shortcut names round-trip through ParseHotkey") {
@@ -2445,7 +2506,9 @@ struct FakeGame {
             do {
                 if (c == 'f') on = !on;
                 if (c == 'm') mask = 2;
+                if (c == 'o') mask = 3;
                 if (c == 'n') b->presetNext++;
+                if (c == 'l') b->lineSteps -= 23;
                 WriteStatus(&b->status, on, 0.2f, 240, 7, on, mask, 1);
                 if (write(from[1], &c, 1) != 1) _exit(1);
             } while (read(to[0], &c, 1) == 1);
@@ -2508,6 +2571,23 @@ TEST("linux window: a started game joins the list, its look is saved for it, and
     CHECK_EQ(e.Selected(), std::string("Game.exe"));
     CHECK_EQ(e.ActivePreset(), 0);
     CHECK(e.CanUndo());
+
+    // Ctrl+- held: so many lines fewer, saved for the running game, also while another one is shown
+    s = e.Look();
+    s.sourceLines = 240;
+    e.Change(s, false);
+    const int model = e.Look().model;
+    e.Select("");
+    game.Step('o');   // Ctrl+F11 while another one is shown: the mask stays
+    e.Poll();
+    game.Step('l');
+    CHECK(e.Poll());
+    CHECK_EQ(e.Selected(), std::string("Game.exe"));
+    CHECK_EQ(LoadSettings("game.exe").sourceLines, 217);
+    CHECK_EQ(LoadSettings("game.exe").mask, 3);
+    CHECK_EQ(linux_link::OpenControl()->settings.sourceLines, 217);
+    CHECK_EQ(e.Look().model, model);
+    CHECK(!e.Poll());
 
     game.Stop();
     CHECK(e.Poll());

@@ -22,6 +22,7 @@ In an emulator, picking its Vulkan renderer is the better choice.
 IN THE GAME
     Ctrl+F10            filter on or off
     Ctrl+F6             hold to see the game without the filter
+    Ctrl+= and Ctrl+-   more or fewer lines, hold to go faster (with the window open)
     Ctrl+F11            next mask
     Ctrl+F9             read the settings again
     Ctrl+F7, Ctrl+F8    previous and next preset (with the window open)
