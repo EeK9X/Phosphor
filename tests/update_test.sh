@@ -48,15 +48,19 @@ quit_app() { DISPLAY=:94 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; slee
 reqs() { grep -c 'latest.json?ref=builds' "$OUT/server.log"; }
 dialog_shows() { DISPLAY=:94 timeout 30 wine "$OUT/uidrive.exe" Phosphor wait >/dev/null 2>&1; [ $? -ne 2 ]; }   # exit 2: no dialog in 10 s
 shot() { DISPLAY=:94 import -window root "$OUT/$1.png" 2>/dev/null; }
-# The tabs and the update button on the Games tab (client pixels at 100%).
-games() { drive - click 56 22 >/dev/null; sleep 1; }
-about() { drive - click 334 22 >/dev/null; sleep 1; }
-press_check() { games; drive - click 452 546 >/dev/null; sleep 4; }
-# Blue pixels in an area of the window: $1 its size, $2 and $3 its corner, in screen pixels (clicks use
-# 6/7 of them), $4 the blue (the dot's).
-blue() { shot dotcheck; convert "$OUT/dotcheck.png" -crop $1+$((OX+$2))+$((OY+$3)) +repage -fuzz 6% -fill 'rgb(255,0,255)' -opaque "rgb(${4:-74,166,255})" \
-    -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null; }
-channel() { about; drive - click "$1" 124 >/dev/null; sleep "${2:-2}"; }   # Update channel: 542 Stable, 634 Experimental
+# The tabs and the update button on the Games tab.
+games() { drive - press TAB_GAMES >/dev/null; sleep 1; }
+options() { drive - press TAB_OPTIONS >/dev/null; sleep 1; }
+press_check() { games; drive - press UPDATE >/dev/null; sleep 4; }
+# Blue pixels in the place of a control, without the line under the open tab: $1 its name, $2 the blue (the dot's).
+blue() {
+    local l t r b ox oy
+    read -r _ _ l t r b <<< "$(drive - where "$1")"; read -r ox oy <<< "$(drive - origin | sed -n 's/origin //p')"
+    shot dotcheck
+    convert "$OUT/dotcheck.png" -crop "$((r - l))x$((b - t - 6))+$((ox + l))+$((oy + t))" +repage -fuzz 6% -fill 'rgb(255,0,255)' -opaque "rgb(${2:-74,166,255})" \
+        -fill black +opaque 'rgb(255,0,255)' -format '%[fx:int(mean.r*w*h)]' info: 2>/dev/null
+}
+channel() { options; drive - press UPD_CHANNEL "$1" >/dev/null; sleep "${2:-2}"; }   # 0 Stable, 1 Experimental
 failed() { drive Phosphor button 1; }   # closes the message about a check or download that failed, and prints it
 
 start
@@ -81,9 +85,8 @@ drive Phosphor button 1 > "$OUT/dialog-bad.txt"   # Install update
 sleep 5
 failed > "$OUT/dialog-bad-refused.txt"
 shot 3-bad-checksum
-ORIGIN=$(drive - origin | sed -n 's/origin //p'); OX=${ORIGIN% *}; OY=${ORIGIN#* }
 # The window is dimmed until the message has closed, which takes Wine 2 seconds without a window manager.
-for _ in $(seq 20); do button=$(blue 150x24 452 624 36,113,204); [ "${button:-0}" -gt 1500 ] && break; sleep 0.3; done
+for _ in $(seq 20); do button=$(blue UPDATE 36,113,204); [ "${button:-0}" -gt 1500 ] && break; sleep 0.3; done
 check "after a failed download the button still offers the version ($button blue pixels)" "[ \${button:-0} -gt 1500 ]"
 check "wrong checksum: a message says so" "grep -q \"Couldn't update\" '$OUT/dialog-bad-refused.txt'"
 check "newer version offered with its notes" "grep -q 'Phosphor 99.0.0 is available' '$OUT/dialog-bad.txt' && grep -q 'Test notes line one' '$OUT/dialog-bad.txt'"
@@ -117,13 +120,13 @@ check "settings kept, with a backup" "cmp -s '$OUT/settings-before.ini' '$OUT/ap
 
 # Update channels: Experimental asks first, then the check reads latest-experimental.json and offers that build even at
 # the same version; Stable again needs no question.
-channel 634
+channel 1
 drive Phosphor button 2 > "$OUT/dialog-channel-cancel.txt"   # Cancel
 sleep 2
 check "Experimental asks first, and Cancel keeps Stable" "grep -q 'Use Experimental builds' '$OUT/dialog-channel-cancel.txt' && ! grep -q '^Channel=' '$OUT/app/Data/update.ini'"
 # No experimental features right now: no latest-experimental.json, so the channel gives Stable and says so.
 latest 99.0.0 "$GOOD"
-channel 634
+channel 1
 drive Phosphor button 1 >/dev/null   # Use Experimental: checks that channel at once
 sleep 4
 drive Phosphor button 2 > "$OUT/dialog-empty-experimental.txt"   # Not now
@@ -142,7 +145,7 @@ drive Phosphor button 2 > "$OUT/dialog-experimental.txt"   # Not now
 sleep 2
 check "the Experimental build is offered at the same version" "grep -q 'Switch to Phosphor $VERSION Experimental' '$OUT/dialog-experimental.txt' && grep -q 'latest-experimental.json?ref=builds auth=no' '$OUT/server.log'"
 check "the switch says it is the Experimental build of the same version" "grep -q 'This installs the Experimental build of the same version' '$OUT/dialog-experimental.txt'"
-channel 542 4
+channel 0 4
 check "Stable again: no question, the channel line goes" "! grep -q '^Channel=' '$OUT/app/Data/update.ini' 2>/dev/null"
 check "no request ever carried a token" "! grep -q 'auth=yes' '$OUT/server.log'"
 
@@ -199,19 +202,18 @@ shot 5a-startup-check-found
 check "start-up check: the first start asks GitHub once, without a token" "[ \$(( \$(reqs) - n0 )) -eq 1 ] && ! grep -q 'auth=yes' '$OUT/server.log'"
 check "start-up check: only the day is saved (the check is on by default)" "grep -q '^LastCheck=[0-9]' '$OUT/app/Data/update.ini' && ! grep -q AutoCheck '$OUT/app/Data/update.ini'"
 check "start-up check: a newer version shows no dialog and downloads nothing" "! dialog_shows && [ \$(grep -c '^GET /cdn/' '$OUT/server.log') -eq $z0 ]"
-ORIGIN=$(drive - origin | sed -n 's/origin //p'); OX=${ORIGIN% *}; OY=${ORIGIN#* }
-button=$(blue 150x24 452 624 36,113,204)
+button=$(blue UPDATE 36,113,204)
 check "start-up check: the button on the Games tab turns blue ($button pixels)" "[ \${button:-0} -gt 1500 ]"
-check "start-up check: no dot while the Games tab is open" "[ \$(blue 110x30 0 6) -lt 5 ]"
+check "start-up check: no dot while the Games tab is open" "[ \$(blue TAB_GAMES) -lt 5 ]"
 quit_app
 # With another tab open when the answer comes, the Games tab gets a dot until it is opened.
 rm -f "$OUT/app/Data/update.ini"
 start_auto 12000
-about; sleep 10
-dot=$(blue 110x30 0 6)
+options; sleep 10
+dot=$(blue TAB_GAMES)
 check "start-up check: a dot on the Games tab while another tab is open ($dot dot pixels)" "[ \${dot:-0} -gt 20 ]"
 games
-check "start-up check: opening the Games tab clears the dot" "[ \$(blue 110x30 0 6) -lt 5 ]"
+check "start-up check: opening the Games tab clears the dot" "[ \$(blue TAB_GAMES) -lt 5 ]"
 quit_app
 n1=$(reqs)
 start_auto
@@ -226,11 +228,11 @@ printf '# Update settings.\r\nAutoCheck=0\r\n' > "$OUT/app/Data/update.ini"
 n2=$(reqs)
 start_auto
 check "start-up check: turned off, a start asks nothing" "[ \$(reqs) -eq $n2 ]"
-about
-drive - click 520 168 >/dev/null; sleep 2       # the Check at startup switch: on again
+options
+drive - press UPD_AUTO >/dev/null; sleep 2       # the Check at startup switch: on again
 check "the daily check's switch turns it back on (the AutoCheck line goes)" "! grep -q AutoCheck '$OUT/app/Data/update.ini' 2>/dev/null"
 shot 5b-check-at-startup-switch
-check "the other tabs show no dot without a newer version" "[ \$(blue 110x30 0 6) -lt 5 ]"
+check "the other tabs show no dot without a newer version" "[ \$(blue TAB_GAMES) -lt 5 ]"
 quit_app
 rm -f "$OUT/app/Data/update.ini"
 # Offline at start: silent, and no day saved, so the next start tries again.
@@ -239,9 +241,7 @@ start_auto
 check "start-up check: offline is silent and saves no day" "! dialog_shows && ! grep -q LastCheck '$OUT/app/Data/update.ini' 2>/dev/null"
 quit_app
 start
-about
 press_check
-sleep 4
 shot 5-offline
 
 DISPLAY=:94 wineserver -k 2>/dev/null

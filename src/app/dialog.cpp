@@ -1,7 +1,9 @@
 #include "dialog.h"
+#include "tip.h"
 
 #include <dwmapi.h>
 #include <windowsx.h>
+#include <commctrl.h>
 
 #include <algorithm>
 #include <cmath>
@@ -19,19 +21,22 @@ const wchar_t* kCaption = L"Phosphor";
 DialogPalette g_pal = {true,
                        RGB(30, 33, 39),    RGB(40, 44, 52),    RGB(50, 55, 65),   RGB(238, 241, 245), RGB(166, 174, 187),
                        RGB(118, 127, 141), RGB(56, 61, 72),    RGB(74, 166, 255), RGB(36, 113, 204),  RGB(255, 255, 255),
-                       RGB(71, 201, 120),  RGB(245, 194, 66),  RGB(245, 120, 120)};
+                       RGB(71, 201, 120),  RGB(245, 194, 66),  RGB(245, 120, 120), RGB(58, 66, 82)};
 
 // Layout, in DIPs.
-constexpr float kW = 480;          // client width
+constexpr float kW = 440;          // client width
 constexpr float kSide = 24;        // left and right padding
-constexpr float kTop = 24;
-constexpr float kBottom = 24;      // under the content, above the footer
+constexpr float kTop = 20;
+constexpr float kBottom = 20;      // under the content, above the footer
 constexpr float kIcon = 26;
-constexpr float kFooterH = 80;
+constexpr float kFooterH = 64;
 constexpr float kButtonH = 32;
-constexpr float kButtonMinW = 100;
+constexpr float kButtonMinW = 104;
+constexpr float kLabelW = 96;      // a text box's label, left of it
+constexpr float kListH = 222;      // the scrolling list
+float RowH(const DlgRow& r) { return r.type == DlgRow::Heading ? 28.f : r.type == DlgRow::Check && !r.inner ? 44.f : 36.f; }
 
-enum Kind { kField, kChoice, kLink, kButton };
+enum Kind { kField, kListRow, kChoice, kLink, kButton };
 struct Hit {
     Kind kind;
     int index;
@@ -53,6 +58,7 @@ struct State {
     // layout
     int width = 0, height = 0;
     RECT icon{}, headingRc{};
+    int headingW = 0;              // of its text, for the tooltip
     std::vector<Block> paras;
     RECT listTitle{};
     std::vector<RECT> itemRc;   // text; the marker sits left of it
@@ -62,6 +68,11 @@ struct State {
     std::vector<unsigned> imagePx;
     int imagePxW = 0, imagePxH = 0;
     RECT errorRc{};
+    RECT listRc{};                 // the scrolling list, and its rows from the top of their content
+    std::vector<RECT> rowRc;
+    int listH = 0, scroll = 0;
+    bool dragThumb = false;
+    HoverTip tip;                  // the heading's
     std::vector<RECT> choiceRc, choiceTitle, choiceDetail;
     std::vector<int> choiceTitleW;
     int bodyLineH = 0, strongLineH = 0, pillW = 0;
@@ -89,7 +100,7 @@ void FreeFonts(State& st) {
 
 void MakeFonts(State& st) {
     FreeFonts(st);
-    st.heading = Font(st, 18, FW_SEMIBOLD);
+    st.heading = Font(st, 16, FW_SEMIBOLD);
     st.body = Font(st, 14, FW_NORMAL);
     st.strong = Font(st, 14, FW_SEMIBOLD);
     st.small = Font(st, 12, FW_NORMAL);
@@ -144,21 +155,24 @@ void Layout(State& st) {
     const int left = hx;
     const int hh = Measure(dc, st.heading, d.heading, x0 + cw - hx);
     st.headingRc = {hx, y, x0 + cw, y + hh};
+    st.headingW = TextSize(dc, st.heading, d.heading).cx;
     y += hh;
 
+    st.imageRc = {};
+    const bool image = d.renderImage && d.imageW > 0 && d.imageH > 0;
+    const int imageTop = y + Px(st, 12), textLeft = image ? left + Px(st, d.imageW + 16) : left;
     st.paras.clear();
     const auto paras = Paragraphs(d.text);
     for (size_t i = 0; i < paras.size(); ++i) {
-        y += Px(st, i == 0 ? 8 : 12);
-        const int h = Measure(dc, st.body, paras[i], x0 + cw - left);
-        st.paras.push_back({{left, y, x0 + cw, y + h}, paras[i]});
+        y += Px(st, i || image ? 12 : 6);
+        const int h = Measure(dc, st.body, paras[i], x0 + cw - textLeft);
+        st.paras.push_back({{textLeft, y, x0 + cw, y + h}, paras[i]});
         y += h;
     }
 
-    st.imageRc = {};
-    if (d.renderImage && d.imageW > 0 && d.imageH > 0) {
-        y += Px(st, 16);
-        const int w = std::min(Px(st, d.imageW), x0 + cw - left), h = Px(st, d.imageH);
+    if (image) {
+        const int textBottom = y, w = Px(st, d.imageW), h = Px(st, d.imageH);
+        y = imageTop;
         st.imageRc = {left, y, left + w, y + h};
         if (w != st.imagePxW || h != st.imagePxH) {
             st.imagePx.clear();
@@ -166,7 +180,21 @@ void Layout(State& st) {
             st.imagePxW = w, st.imagePxH = h;
             if (st.imagePx.size() != (size_t)w * h) st.imagePx.clear();
         }
-        y += h;
+        y = std::max(y + h, textBottom);
+    }
+
+    st.listRc = {};
+    st.rowRc.clear();
+    st.listH = 0;
+    if (!d.rows.empty()) {
+        y += Px(st, 8);
+        st.listRc = {left, y, x0 + cw, y + Px(st, kListH)};
+        for (const auto& r : d.rows) {
+            st.rowRc.push_back({left + 1, st.listH, x0 + cw - Px(st, 8), st.listH + Px(st, RowH(r))});
+            st.listH = st.rowRc.back().bottom;
+        }
+        st.scroll = std::max(0, std::min(st.scroll, st.listH - (int)(st.listRc.bottom - st.listRc.top - 2)));
+        y = st.listRc.bottom;
     }
 
     st.itemRc.clear();
@@ -189,11 +217,9 @@ void Layout(State& st) {
 
     st.fieldLabel.clear(), st.fieldRc.clear();
     for (size_t i = 0; i < d.fields.size(); ++i) {
-        y += Px(st, i == 0 ? 16 : 12);
-        const int lh = Measure(dc, st.strong, L"Ag", 1000);
-        st.fieldLabel.push_back({left, y, x0 + cw, y + lh});
-        y += lh + Px(st, 6);
-        st.fieldRc.push_back({left, y, x0 + cw, y + Px(st, 32)});
+        y += Px(st, i == 0 ? 12 : 8);
+        st.fieldLabel.push_back({left, y, left + Px(st, kLabelW), y + Px(st, 32)});
+        st.fieldRc.push_back({left + Px(st, kLabelW), y, x0 + cw, y + Px(st, 32)});
         y += Px(st, 32);
     }
 
@@ -250,21 +276,25 @@ void Layout(State& st) {
     st.buttonRc.assign(d.buttons.size(), RECT{});
     {
         const int bh = Px(st, kButtonH), gap = Px(st, 8), by = y + (Px(st, kFooterH) - bh) / 2;
-        // Two or more fill the row and are equally wide; one alone is as wide as its text. Too long for that: each its own width.
+        // Equally wide, at the right edge; one may sit at the left edge. Too long for that: each its own width.
         std::vector<int> ws;
-        int total = 0, widest = 0;
+        int widest = 0;
+        const int n = (int)d.buttons.size();
         for (const auto& b : d.buttons) {
-            ws.push_back(std::max(Px(st, kButtonMinW), (int)TextSize(dc, st.body, b.label).cx + Px(st, 36)));
+            ws.push_back(std::max(Px(st, kButtonMinW), (int)TextSize(dc, st.body, b.label).cx + Px(st, 24)));
             widest = std::max(widest, ws.back());
         }
-        const int n = (int)ws.size(), each = n > 1 ? (cw - gap * (n - 1)) / n : 0;
-        if (each >= widest - Px(st, 16)) std::fill(ws.begin(), ws.end(), each);
-        for (int w : ws) total += w;
-        total += gap * std::max(0, n - 1);
-        int x = x0 + cw - total;
-        for (int i = 0; i < n; ++i) {
+        if (widest * n + gap * (n - 1) <= cw) std::fill(ws.begin(), ws.end(), widest);
+        int x = x0 + cw + gap, at = x0;
+        for (int i = n - 1; i >= 0; --i) {
+            if (d.buttons[i].left) continue;
+            x -= ws[i] + gap;
             st.buttonRc[i] = {x, by, x + ws[i], by + bh};
-            x += ws[i] + gap;
+        }
+        for (int i = 0; i < n; ++i) {
+            if (!d.buttons[i].left) continue;
+            st.buttonRc[i] = {at, by, at + ws[i], by + bh};
+            at += ws[i] + gap;
         }
     }
     st.width = Px(st, kW);
@@ -278,10 +308,10 @@ void Layout(State& st) {
     if (d.listTitle != L"What's new")
         for (const auto& i : d.items) words += L" " + i;
     CheckWords(words, 35, L"a dialog");
-    std::vector<RECT> boxes = st.fieldRc;
-    boxes.insert(boxes.end(), st.choiceRc.begin(), st.choiceRc.end());
+    std::vector<RECT> boxes = st.choiceRc;
     for (const RECT& r : boxes)
         if (r.left != st.headingRc.left) LayoutFault(L"a box isn't on the heading's left edge in " + d.heading);
+    boxes.insert(boxes.end(), st.fieldRc.begin(), st.fieldRc.end());
     boxes.insert(boxes.end(), st.buttonRc.begin(), st.buttonRc.end());
     CheckGaps(boxes, st.s, L"the dialog " + d.heading);
     CheckButtonRow(st.buttonRc, st.s, L"the dialog " + d.heading);
@@ -294,14 +324,31 @@ void Layout(State& st) {
 std::vector<Hit> FocusOrder(const State& st) {
     std::vector<Hit> out;
     for (size_t i = 0; i < st.fieldRc.size(); ++i) out.push_back({kField, (int)i});
+    for (size_t i = 0; i < st.rowRc.size(); ++i)
+        if (st.spec->rows[i].type != DlgRow::Heading) out.push_back({kListRow, (int)i});
     for (size_t i = 0; i < st.choiceRc.size(); ++i) out.push_back({kChoice, (int)i});
     for (size_t i = 0; i < st.linkRc.size(); ++i) out.push_back({kLink, (int)i});
     for (size_t i = 0; i < st.buttonRc.size(); ++i) out.push_back({kButton, (int)i});
     return out;
 }
 
+// A list row where it is now, cut to what the list shows (empty when it is scrolled out).
+RECT RowNow(const State& st, int i) {
+    RECT r = st.rowRc[i], list = st.listRc, out{};
+    OffsetRect(&r, 0, st.listRc.top + 1 - st.scroll);
+    InflateRect(&list, -1, -1);
+    IntersectRect(&out, &r, &list);
+    return out;
+}
+
 const RECT* RectOf(const State& st, Hit h) {
     if (h.index < 0) return nullptr;
+    if (h.kind == kListRow) {
+        static RECT r;
+        if (h.index >= (int)st.rowRc.size()) return nullptr;
+        r = RowNow(st, h.index);
+        return &r;
+    }
     const auto& v = h.kind == kField ? st.fieldRc : h.kind == kChoice ? st.choiceRc : h.kind == kLink ? st.linkRc : st.buttonRc;
     return h.index < (int)v.size() ? &v[h.index] : nullptr;
 }
@@ -310,6 +357,7 @@ int IdOf(const State& st, Hit h) {
     const DlgSpec& d = *st.spec;
     if (h.index < 0) return 0;
     if (h.kind == kField) return d.fields[h.index].id;
+    if (h.kind == kListRow) return d.rows[h.index].id;
     if (h.kind == kChoice) return d.choices[h.index].id;
     if (h.kind == kLink) return d.links[h.index].id;
     return d.buttons[h.index].id;
@@ -331,8 +379,27 @@ Hit FindId(const State& st, int id) {
     return kNoHit;
 }
 
+void ScrollList(State& st, int to) {
+    st.scroll = std::max(0, std::min(to, st.listH - (int)(st.listRc.bottom - st.listRc.top - 2)));
+    InvalidateRect(st.hwnd, nullptr, FALSE);
+}
+
+bool ListThumb(const State& st, RECT* thumb) {
+    const int view = st.listRc.bottom - st.listRc.top - 2;
+    if (st.listH <= view) return false;
+    const int h = std::max(Px(st, 24), view * view / st.listH), y = st.listRc.top + 1 + (view - h) * st.scroll / (st.listH - view);
+    *thumb = {st.listRc.right - Px(st, 6), y, st.listRc.right - Px(st, 2), y + h};
+    return true;
+}
+
 void SetFocusTo(State& st, Hit h) {
     st.focus = h;
+    if (h.kind == kListRow && h.index >= 0) {
+        const RECT& r = st.rowRc[h.index];
+        const int view = st.listRc.bottom - st.listRc.top - 2;
+        if (r.top < st.scroll) ScrollList(st, r.top);
+        else if (r.bottom > st.scroll + view) ScrollList(st, r.bottom - view);
+    }
     if (h.kind == kField && h.index >= 0 && h.index < (int)st.edits.size()) {
         if (GetFocus() != st.edits[h.index]) {
             SetFocus(st.edits[h.index]);
@@ -403,6 +470,12 @@ void Activate(State& st, Hit h) {
         Press(st, d.defaultId ? d.defaultId : (d.buttons.empty() ? IDOK : d.buttons[0].id));
         return;
     }
+    if (h.kind == kListRow) {
+        if (st.spec->onRow) st.spec->onRow(id, *st.spec);
+        Relayout(st);
+        st.focus = h;
+        return;
+    }
     if (h.kind == kLink && st.spec->onLink) {
         SyncFields(st);
         if (st.spec->onLink(st.hwnd, id, *st.spec)) return Finish(st, id);
@@ -422,6 +495,9 @@ std::wstring AllText(const DlgSpec& d) {
         for (size_t i = 0; i < d.items.size(); ++i) s += L"\r\n" + (d.numbered ? Marker(d, i) : L"-") + L" " + d.items[i];
     }
     for (const auto& f : d.fields) s += L"\r\n\r\n" + f.label + L": " + f.value;
+    for (const auto& r : d.rows)
+        s += L"\r\n" + std::wstring(r.type == DlgRow::Check ? r.on ? L"[x] " : L"[ ] " : r.type == DlgRow::Group ? r.on ? L"v " : L"> " : L"") +
+             r.label + (r.count.empty() ? L"" : L" (" + r.count + L")");
     if (!d.choices.empty()) {
         s += L"\r\n";
         for (const auto& c : d.choices) s += L"\r\n> " + c.title + (c.detail.empty() ? L"" : L": " + c.detail);
@@ -509,6 +585,52 @@ void Paint(State& st, HDC target) {
             FillRound(g, st.fieldRc[i], 6 * st.s, g_pal.page, focused ? g_pal.accent : g_pal.border, st.s);
         }
 
+        if (!st.rowRc.empty()) {
+            FillRound(g, st.listRc, 6 * st.s, g_pal.page, g_pal.divider, st.s);
+            g.SetClip(gp::Rect(st.listRc.left + 1, st.listRc.top + 1, st.listRc.right - st.listRc.left - 2, st.listRc.bottom - st.listRc.top - 2));
+            for (size_t i = 0; i < st.rowRc.size(); ++i) {
+                const auto& row = d.rows[i];
+                const RECT now = RowNow(st, (int)i);
+                if (now.bottom <= now.top || row.type == DlgRow::Heading) continue;
+                RECT r = st.rowRc[i];
+                OffsetRect(&r, 0, st.listRc.top + 1 - st.scroll);
+                const Hit h{kListRow, (int)i};
+                if (row.type == DlgRow::Group && st.hot == h) {
+                    gp::SolidBrush b(Gc(g_pal.hover));
+                    g.FillRectangle(&b, (INT)r.left, (INT)r.top, (INT)(r.right - r.left), (INT)(r.bottom - r.top));
+                }
+                if (row.type == DlgRow::Check && i && d.rows[i - 1].type == DlgRow::Check) {
+                    gp::SolidBrush b(Gc(g_pal.divider));
+                    g.FillRectangle(&b, (INT)r.left, (INT)r.top, (INT)(st.listRc.right - 1 - r.left), std::max(1, Px(st, 1)));
+                }
+                const float cy = (r.top + r.bottom) / 2.f;
+                if (row.type == DlgRow::Check) {
+                    const float side = 18 * st.s, x = r.left + Px(st, row.inner ? 36 : 14);
+                    const RECT box{(LONG)x, (LONG)std::lround(cy - side / 2), (LONG)(x + side), (LONG)std::lround(cy + side / 2)};
+                    FillRound(g, box, 4 * st.s, row.on ? g_pal.accentFill : st.hot == h ? g_pal.hover : g_pal.page, row.on ? g_pal.accentFill : g_pal.border, st.s);
+                    if (row.on) {
+                        gp::Pen pen(Gc(g_pal.onAccent), 2 * st.s);
+                        gp::PointF pts[] = {{x + side * 0.26f, cy}, {x + side * 0.43f, cy + side * 0.18f}, {x + side * 0.75f, cy - side * 0.19f}};
+                        g.DrawLines(&pen, pts, 3);
+                    }
+                    if (st.focus == h && st.keyboard) FocusRing(g, box, 4 * st.s, g_pal.accent, st.s);
+                } else {
+                    const float cx = r.left + 17 * st.s, a = 4 * st.s;
+                    gp::Pen pen(Gc(g_pal.muted), 1.7f * st.s);
+                    gp::PointF open[] = {{cx - a, cy - a / 2}, {cx, cy + a / 2}, {cx + a, cy - a / 2}}, shut[] = {{cx - a / 2, cy - a}, {cx + a / 2, cy}, {cx - a / 2, cy + a}};
+                    g.DrawLines(&pen, row.on ? open : shut, 3);
+                    if (st.focus == h && st.keyboard) {
+                        RECT ring = r;
+                        InflateRect(&ring, -Px(st, 5), -Px(st, 5));
+                        FocusRing(g, ring, 4 * st.s, g_pal.accent, st.s);
+                    }
+                }
+            }
+            RECT thumb;
+            if (ListThumb(st, &thumb)) FillRound(g, thumb, 2 * st.s, g_pal.border, CLR_INVALID, st.s);
+            g.ResetClip();
+        }
+
         for (size_t i = 0; i < st.choiceRc.size(); ++i) {
             const Hit h{kChoice, (int)i};
             const bool hot = st.hot == h, down = st.pressed == h && hot;
@@ -576,6 +698,23 @@ void Paint(State& st, HDC target) {
             Text(dc, Marker(d, i), m, st.strong, g_pal.muted, DT_RIGHT | DT_SINGLELINE | DT_TOP);
         }
     }
+    if (!st.rowRc.empty()) {
+        const int saved = SaveDC(dc);
+        IntersectClipRect(dc, st.listRc.left + 1, st.listRc.top + 1, st.listRc.right - 1, st.listRc.bottom - 1);
+        for (size_t i = 0; i < st.rowRc.size(); ++i) {
+            const auto& row = d.rows[i];
+            RECT r = st.rowRc[i];
+            OffsetRect(&r, 0, st.listRc.top + 1 - st.scroll);
+            if (r.bottom <= st.listRc.top || r.top >= st.listRc.bottom) continue;
+            r.right -= Px(st, 12);
+            if (!row.count.empty()) Text(dc, row.count, r, st.body, g_pal.muted, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+            r.left += Px(st, row.type == DlgRow::Heading ? 12 : row.type == DlgRow::Group ? 32 : row.inner ? 62 : 40);
+            if (row.type == DlgRow::Heading) r.top += Px(st, 4);
+            Text(dc, row.label, r, row.type == DlgRow::Heading ? st.small : st.body, row.type == DlgRow::Heading ? g_pal.muted : g_pal.text,
+                 DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        }
+        RestoreDC(dc, saved);
+    }
     for (size_t i = 0; i < st.choiceRc.size(); ++i) {
         const auto& c = d.choices[i];
         Text(dc, c.title, st.choiceTitle[i], st.strong, c.danger ? g_pal.bad : g_pal.text, kWrap);
@@ -591,9 +730,7 @@ void Paint(State& st, HDC target) {
         }
     }
     for (size_t i = 0; i < st.fieldLabel.size(); ++i) {
-        Text(dc, d.fields[i].label, st.fieldLabel[i], st.strong, g_pal.text, DT_SINGLELINE | DT_TOP);
-        if (!d.fields[i].hint.empty())
-            Text(dc, d.fields[i].hint, st.fieldLabel[i], st.small, g_pal.muted, DT_SINGLELINE | DT_RIGHT | DT_BOTTOM);
+        Text(dc, d.fields[i].label, st.fieldLabel[i], st.body, g_pal.text, DT_SINGLELINE | DT_VCENTER);
     }
     if (!d.note.empty()) Text(dc, d.note, st.note, st.small, g_pal.muted, kWrap);
     if (!d.error.empty()) Text(dc, d.error, st.errorRc, st.body, g_pal.bad, kWrap);
@@ -660,9 +797,20 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSEMOVE: {
+        if (RECT thumb; st->dragThumb && ListThumb(*st, &thumb)) {   // the thumb's middle follows the mouse
+            const int view = st->listRc.bottom - st->listRc.top - 2, h = thumb.bottom - thumb.top;
+            ScrollList(*st, (GET_Y_LPARAM(lp) - st->listRc.top - h / 2) * (st->listH - view) / std::max(1, view - h));
+            return 0;
+        }
         if (!st->tracking) {
             TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, hwnd, 0};
             st->tracking = TrackMouseEvent(&t);
+        }
+        if (!st->spec->headingTip.empty()) {
+            const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            RECT a = st->headingRc;
+            a.right = a.left + st->headingW;
+            st->tip.Move(hwnd, PtInRect(&a, p) ? 0 : -1, a, st->spec->headingTip);
         }
         Hit h = HitTest(*st, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         if (!(h == st->hot)) {
@@ -671,7 +819,11 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_TIMER:
+        if (wp == kHoverTipTimer) st->tip.Show(hwnd, st->s);
+        return 0;
     case WM_MOUSELEAVE:
+        st->tip.Hide(hwnd);
         st->tracking = false;
         st->hot = kNoHit;
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -686,7 +838,18 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
         }
         break;
+    case WM_MOUSEWHEEL:
+        if (!st->rowRc.empty()) ScrollList(*st, st->scroll - GET_WHEEL_DELTA_WPARAM(wp) * Px(*st, 72) / WHEEL_DELTA);
+        return 0;
     case WM_LBUTTONDOWN: {
+        RECT thumb;
+        if (!st->rowRc.empty() && ListThumb(*st, &thumb) && GET_X_LPARAM(lp) >= st->listRc.right - Px(*st, 8) && GET_X_LPARAM(lp) < st->listRc.right &&
+            GET_Y_LPARAM(lp) >= st->listRc.top && GET_Y_LPARAM(lp) < st->listRc.bottom) {
+            st->dragThumb = true;
+            SetCapture(hwnd);
+            SendMessageW(hwnd, WM_MOUSEMOVE, wp, lp);
+            return 0;
+        }
         Hit h = HitTest(*st, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         st->pressed = h;
         st->hot = h;
@@ -701,6 +864,11 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONUP: {
+        if (st->dragThumb) {
+            st->dragThumb = false;
+            ReleaseCapture();
+            return 0;
+        }
         Hit h = HitTest(*st, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         Hit was = st->pressed;
         st->pressed = kNoHit;
@@ -881,7 +1049,7 @@ int ShowDialog(HWND owner, DlgSpec& spec) {
         return spec.cancelId;
     }
     st.dpi = GetDpiForWindow(hwnd);
-    st.s = st.dpi / 96.f * (14.f / 12.f);   // the layout was drawn for 12 px body text
+    st.s = st.dpi / 96.f;
     MakeFonts(st);
     Layout(st);
     ApplyFrame(hwnd);
@@ -889,6 +1057,7 @@ int ShowDialog(HWND owner, DlgSpec& spec) {
         HWND e = CreateWindowExW(0, L"EDIT", spec.fields[i].value.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
                                  0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)(5000 + i), GetModuleHandleW(nullptr), nullptr);
         SendMessageW(e, WM_SETFONT, (WPARAM)st.body, FALSE);
+        if (!spec.fields[i].hint.empty()) SendMessageW(e, EM_SETCUEBANNER, TRUE, (LPARAM)spec.fields[i].hint.c_str());
         SendMessageW(e, EM_LIMITTEXT, (WPARAM)std::max(1, spec.fields[i].maxChars), 0);
         SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
         WNDPROC old = (WNDPROC)SetWindowLongPtrW(e, GWLP_WNDPROC, (LONG_PTR)EditProc);
@@ -896,7 +1065,6 @@ int ShowDialog(HWND owner, DlgSpec& spec) {
         st.edits.push_back(e);
     }
     PlaceEdits(st);
-
     // Focus: the first text box, else the default id, else the first button.
     st.focus = !spec.fields.empty() ? Hit{kField, 0} : spec.defaultId ? FindId(st, spec.defaultId) : Hit{kButton, 0};
     if (st.focus.index < 0) st.focus = Hit{kButton, 0};

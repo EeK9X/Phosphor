@@ -13,7 +13,7 @@ namespace phosphor {
 
 namespace {
 
-std::vector<std::wstring> g_notGames;   // the person's "Not a game" list (lower-case file names)
+IgnoredApps g_ignored;
 
 std::wstring WindowsFolder() {
     wchar_t dir[MAX_PATH] = {};
@@ -47,10 +47,10 @@ BOOL CALLBACK EnumProc(HWND w, LPARAM lp) {
 
 bool IsIgnoredProcess(const std::wstring& exePath) {
     static const std::wstring windows = WindowsFolder();
-    return IsNotGame(exePath, windows, g_notGames);
+    return g_ignored.NeverTheGame(exePath, windows);
 }
 
-void SetNotGameList(const std::wstring& list) { g_notGames = SplitNameList(list); }
+void SetIgnoredApps(const IgnoredApps& list) { g_ignored = list; }
 
 bool IsScreenTextFix(const std::wstring& exeName) { return Lower(exeName) == L"oledtextfix.exe"; }
 

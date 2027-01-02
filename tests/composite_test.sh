@@ -5,7 +5,7 @@
 #  differs from the others.
 #  App: at 300%, the Signal page shows "Real composite" only for the
 #  composite and RF cables, off by default, and picking a console writes exp.composite; it doesn't make the model
-#  Custom. Screenshots go to the output folder (default build/test/composite).
+#  Manual. Screenshots go to the output folder (default build/test/composite).
 # Needs: wine, xvfb, imagemagick, mesa-vulkan-drivers. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -71,16 +71,15 @@ XPID=$!
 sleep 1
 DISPLAY=:93 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/dev/null 2>&1
 drive() { DISPLAY=:93 timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; }
-click() { drive - click "$1" "$2" >/dev/null; sleep "${3:-1.5}"; }
+press() { drive - press "$@" >/dev/null; sleep 1.5; }   # a control by its name in src/app/widgets.h
 ini() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | awk -F' *= *' -v k="$1" '$0=="[default]"{d=1;next} /^\[/{d=0} d&&$1==k{sub(/ *;.*/, "", $2); print $2}'; }
 shot300() { DISPLAY=:93 import -window root "$OUT/$1.png" 2>/dev/null; }
 (cd "$OUT/app" && DISPLAY=:93 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
-click 450 66                                  # CRT filter tab
-click 1360 408                                # Signal page
+press TAB_FILTER                                  # CRT filter tab
+press PAGE 2                                # Signal page
 shot300 app-1-signal-composite
 check "app: Real composite starts off" "[ \"\$(ini exp.composite)\" != 1 ] && [ \"\$(ini exp.composite)\" != 2 ] && [ \"\$(ini exp.composite)\" != 3 ]"
-# The sixth row (168 + 5 x 50 = 418..468 DIP): its dropdown at 432..680 DIP.
-click 1668 1329 0.5
+press COMPOSITE
 shot300 app-2-composite-open
 drive - pick 3 >/dev/null; sleep 1.5          # Mega Drive / Genesis
 check "app: picking Mega Drive writes exp.composite = 3" "[ \"\$(ini exp.composite)\" = 3 ]"

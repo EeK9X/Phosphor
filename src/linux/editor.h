@@ -1,6 +1,7 @@
 #pragma once
-// The settings window without its looks: which game is selected, its settings and Undo, the running game, the game list
-// and the presets. Every change is saved and sent to the running game at once. No Qt here, so it's tested on its own.
+// The settings window without its looks: which game is selected, its profiles, the running game, the game list and the
+// presets. Every change is sent to the running game and written at once, as "not saved yet" until it is saved or
+// undone (profiles.h). No Qt here, so it's tested on its own.
 
 #include <map>
 #include <string>
@@ -17,16 +18,14 @@
 namespace phosphor::linux_app {
 
 struct PresetEntry {
-    std::string path;
+    std::string path;          // a built-in one: its file name
     Preset preset;
-    bool downloaded = false;   // from the preset library: used and exported, not renamed
+    bool builtIn = false;      // used and exported, not renamed or deleted
 };
 struct PresetGroup {
-    std::string name;          // "Yours", a category, or "Other"
+    std::string name;          // "Custom" (the person's own), a category, or "Other"
     std::vector<int> items;    // indexes into Presets()
 };
-
-LibraryState ReadLibraryState();
 
 class Editor {
 public:
@@ -44,24 +43,30 @@ public:
     bool FilterOn(const std::string& exe) const;       // as the running game reports it, else its saved setting
     void SetFilter(const std::string& exe, bool on);
     Settings SettingsOf(const std::string& exe) const;
+    Profiles BookOf(const std::string& exe) const;     // its profiles
     void Remove(const std::string& exe);               // off the list, with its look
 
     // ---- the settings being edited; exe "" = the default settings
     void Select(const std::string& exe);
     const std::string& Selected() const { return exe_; }
+    bool IsSelected(const std::string& exe) const;     // in any case
     std::string SelectedName() const;
-    bool HasOwn() const;                               // the selected game has its own look
     const Settings& Look() const { return look_; }
-    // look: the value belongs to the CRT model, so changing it makes the model Custom.
+    const Profiles& Book() const { return book_; }     // the selected game's profiles; the default settings' one
+    SaveBar Bar() const { return SaveBarFor(book_, autosave_); }
+    void UseProfile(int profile);                      // 0 Default; an unused one starts from the look now
+    void SaveProfile(int profile);
+    bool Autosave() const { return autosave_; }
+    void SetAutosave(bool on);
+    // look: the value belongs to the CRT model, so changing it makes the model Manual.
     // save false: while a slider moves. The game sees it at once, the file is written on release.
     void Change(const Settings& s, bool look, bool save = true);
     void FitDefaults();   // the first start: the look new games get, sized for this screen
     void PickModel(int model);
     Settings Sample(int model) const;                  // what picking a model would give, for its sample picture
     void ResetPage(int page);
-    void UseDefaults();                                // deletes the game's own look; for the defaults: factory settings
-    bool CanUndo() const { return undoOn_; }
-    void Undo();
+    void ResetDefaults();                              // "Reset to defaults": Phosphor's original look
+    void Undo();                                       // back to what was last saved
 
     // "Find" beside Resolution: only while the selected game runs with its filter on.
     bool CanFind() const;
@@ -76,7 +81,8 @@ public:
     void ReadPresets();
     const std::vector<PresetEntry>& Presets() const { return presets_; }
     std::vector<PresetGroup> Groups() const;
-    int ActivePreset() const;                          // the preset the look equals, or -1
+    int PresetOf(const Settings& s) const;             // the preset this look equals, or -1
+    int ActivePreset() const { return PresetOf(look_); }
     void UsePreset(const Preset& p);
     // The person's own preset with this name or file, or -1.
     int FindPreset(const std::string& name) const;
@@ -84,8 +90,6 @@ public:
     bool Store(const Preset& p);                       // replaces the one with the same name
     bool Rename(int index, const std::string& name);
     bool Delete(int index);
-    // Saves presets that "Get new presets" downloaded and checked (file name, bytes), and remembers the check.
-    bool AddDownloaded(const std::vector<std::pair<std::string, std::string>>& files, long version, const std::string& today);
 
     // ---- options
     const Hotkeys& Keys() const { return keys_; }
@@ -97,9 +101,9 @@ public:
 
 private:
     Settings Factory() const;                          // FactorySettings with the mask sized for this screen
-    void Save();
+    void Write();
+    void Changed();                                    // after a change: Autosave, the file and the game
     void Send(const std::string& exe, const Settings& s);
-    void Pick(const Settings& before);                 // after a model, preset or page reset: Undo and save
     void StepPreset(int steps);
 
     ControlBlock* control_ = nullptr;
@@ -111,9 +115,10 @@ private:
     linux_store::ListedGame runningGame_;
 
     std::string exe_;
-    Settings look_, undo_;
-    bool undoOn_ = false, saveFailed_ = false;
-    std::map<std::string, Settings> custom_;           // Custom values from before a model was picked, by game
+    Profiles book_;
+    Settings& look_ = book_.live;
+    bool autosave_ = false, saveFailed_ = false;
+    std::map<std::string, Settings> custom_;           // Manual values from before a model was picked, by game
     std::map<std::string, GameTypeBefore> gameType_;
     std::vector<PresetEntry> presets_;
     Hotkeys keys_;

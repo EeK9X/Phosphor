@@ -88,9 +88,8 @@ check "a zip that doesn't match its checksum is refused" '[ $rc != 0 ] && [ "$(t
 
 setup; put "$t/dist" 1.92.5 ""; put "$t/dist" 1.92.5 -experimental
 for e in "" -experimental; do jq '.notes = "- shared\n- only'"$e"'"' "$t/dist/latest$e.json" > "$t/j"; mv "$t/j" "$t/dist/latest$e.json"; done
-mkdir "$t/dist/presets"; echo new > "$t/dist/presets/b.txt"; publish 1.92
+publish 1.92
 check "a line in both editions' notes shows once" '[ "$(grep -cx -- "- shared" "$RELEASES/v1.92.5/notes")" = 1 ] && grep -qx -- "- only-experimental" "$RELEASES/v1.92.5/notes"'
-check "a new presets folder replaces the old one" '[ "$(git -C "$t/origin" ls-tree --name-only builds presets/)" = presets/b.txt ]'
 
 setup; put "$t/dist" 1.92.5 ""; put_linux "$t/dist" 1.92.5; publish 1.92; rc=$?
 r=$RELEASES/v1.92.5

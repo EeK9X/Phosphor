@@ -8,7 +8,7 @@ Important here means a change that could load the filter into a program that isn
 - Check the `CLAUDE.md` rules a test can't:
   - Lean: no new dependency, network use, background process, timer, telemetry or "Start with Windows" without a stated reason. The layer's per-present work stays cheap.
   - Portable: nothing written outside the `Data` folder unless the person opted in (settings copy, Vulkan loader settings for chosen games); uninstall reverts every change.
-  - Updates and "Get new presets" contact GitHub only as the README says, and nothing is downloaded or installed without a click.
+  - The update check contacts GitHub only as the README says, and nothing is downloaded or installed without a click.
   - Risky features (hooks, display changes, per-frame work) sit behind their own off-by-default Experimental setting.
   - Text: body 14 px Regular, Semibold at least 14 px, captions 12 px Regular, headings 16-20 px Semibold, at most 3 sizes per screen; Dark by default; fits at 4K / 300% at every text size.
   - Visible changes come with re-captured README screenshots; the `gate` CI job stays unconditional and the only required check.

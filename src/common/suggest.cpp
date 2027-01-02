@@ -128,11 +128,6 @@ SuggestList ParseSuggestList(const std::string& bytes) {
     return x;
 }
 
-const SuggestList& PickSuggestList(const SuggestList& builtIn, const SuggestList& downloaded) {
-    if (downloaded.ok() && (!builtIn.ok() || downloaded.version > builtIn.version)) return downloaded;
-    return builtIn;
-}
-
 SuggestMatch MatchConsole(const SuggestList& list, const SuggestFacts& facts) {
     SuggestMatch m;
     if (!list.ok()) return m;

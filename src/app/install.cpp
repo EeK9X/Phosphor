@@ -16,7 +16,6 @@
 #include <vector>
 
 #include "../common/settings.h"
-#include "../common/suggest.h"
 #include "../common/version.h"
 #include "dialog.h"
 #include "games.h"
@@ -215,7 +214,7 @@ void DeleteOwn(const std::wstring& dir, Kind kind) {
 
 // The presets of a Presets folder and of its Downloaded folder, then the folders if empty.
 void DeletePresetsIn(const std::wstring& dir) {
-    for (const char* file : {kLibraryStateFile, kSuggestFile}) DeleteFileW((dir + L"\\Downloaded\\" + Utf8ToWide(file)).c_str());
+    for (const char* file : {kLibraryStateFile, "suggest.txt"}) DeleteFileW((dir + L"\\Downloaded\\" + Utf8ToWide(file)).c_str());
     DeleteOwn(dir + L"\\Downloaded", Kind::Preset);
     DeleteOwn(dir, Kind::Preset);
 }

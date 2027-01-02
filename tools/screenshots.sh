@@ -38,7 +38,7 @@ clean "$WINE" reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 
 clean wineserver -w
 
 mkdir -p "$OUTDIR"
-for tab in games filter videos options about; do
+for tab in games filter videos shortcuts options; do
     D="$TMP/app-$tab"   # a fresh portable folder per picture: the demo writes its made-up games into Data
     cp -r "dist/Phosphor-$VERSION-screenshots" "$D"
     (cd "$D" && clean "$WINE" "$D/Phosphor.exe" --screenshot-demo "$tab" >/dev/null 2>&1 &)

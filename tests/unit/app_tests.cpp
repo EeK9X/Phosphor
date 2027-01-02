@@ -233,7 +233,7 @@ TEST("start-up check: only a newer version on the person's own channel gets a no
 }
 
 TEST("a token left by an earlier build is removed, the channel kept, even while update.ini is open elsewhere") {
-    // The About tab reads update.ini while the update check writes it; a delete-then-write used to fail there.
+    // Options > About reads update.ini while the update check writes it; a delete-then-write used to fail there.
     const std::wstring ini = g_dir + L"\\update.ini";
     {
         FILE* f = _wfopen(ini.c_str(), L"wb");
@@ -300,6 +300,49 @@ TEST("game list: saved to games.txt and read back, with non-English names") {
     CHECK_EQ(again.AddedTime(L"D:\\Ports\\port.exe"), list.AddedTime(L"D:\\Ports\\port.exe"));
 }
 
+TEST("game list: when a game was last played is kept, and a list from before 0.58 has none") {
+    GameList list;
+    list.Load();
+    list.Add(L"C:\\Games\\Played.exe", L"Played");
+    list.Add(L"C:\\Games\\New.exe", L"New");
+    list.SetPlayed(L"c:\\games\\PLAYED.exe");
+    CHECK(list.Save());
+    GameList back;
+    back.Load();
+    for (const auto& e : back.Distinct()) {
+        if (e.name == L"Played") CHECK(e.played >= e.added);
+        if (e.name == L"New") CHECK_EQ(e.played, (uint64_t)0);
+    }
+    for (const wchar_t* game : {L"C:\\Games\\Played.exe", L"C:\\Games\\New.exe"}) back.Remove(game);
+    CHECK(back.Save());
+}
+
+TEST("game profiles: saved whole, gone when nothing is the game's own, and the default settings keep what was saved") {
+    Profiles p = LoadProfiles(L"prof.exe");
+    CHECK(SaveProfiles(L"prof.exe", p) && !HasProfile(L"prof.exe"));
+    p.live.blur = 0.91f;
+    CHECK(SaveProfiles(L"prof.exe", p) && HasProfile(L"prof.exe"));
+    CHECK_EQ(LoadSettings("prof.exe").blur, 0.91f);
+    CHECK(LoadProfiles(L"prof.exe").Changed());
+    p.Undo();
+    p.live.enabledAtStart = false;
+    CHECK(SaveProfiles(L"prof.exe", p) && !LoadSettings("prof.exe").enabledAtStart);
+    p.live.enabledAtStart = true;
+    CHECK(SaveProfiles(L"prof.exe", p) && !HasProfile(L"prof.exe"));
+
+    Profiles d = LoadSharedProfiles(L"default");
+    const float was = d.live.blur;
+    d.live.blur = 0.91f;
+    SaveSharedProfiles(L"default", d);
+    CHECK_EQ(LoadSettings("").blur, 0.91f);
+    CHECK(LoadSharedProfiles(L"default").Changed() && !LoadSharedProfiles(L"video").Changed());
+    d = LoadSharedProfiles(L"default");
+    d.Undo();
+    SaveSharedProfiles(L"default", d);
+    CHECK_EQ(LoadSettings("").blur, was);
+    CHECK(!LoadSharedProfiles(L"default").Changed());
+}
+
 TEST("game list: a damaged games.txt loads what it can") {
     const std::wstring file = g_dir + L"\\games.txt";
     FILE* f = _wfopen(file.c_str(), L"wb");
@@ -349,15 +392,18 @@ TEST("Windows' own programs are never offered as games") {
     CHECK(!IsIgnoredProcess(L"G:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\Game.exe"));
 }
 
-TEST("the Not a game list hides a program until it is removed again") {
+TEST("an ignored app is never the game, until it is unchecked") {
     const std::wstring game = L"D:\\Tools\\SomeTool.exe";
     CHECK(!IsIgnoredProcess(game));
-    SetNotGameList(WithName(L"", game, true));
+    IgnoredApps list;
+    list.Set(game, true);
+    SetIgnoredApps(list);
     CHECK(IsIgnoredProcess(game));
     CHECK(IsIgnoredProcess(L"sometool.EXE"));
-    SetNotGameList(WithName(L"sometool.exe", game, false));
+    list.Set(game, false);
+    SetIgnoredApps(list);
     CHECK(!IsIgnoredProcess(game));
-    SetNotGameList(L"");
+    SetIgnoredApps({});
 }
 
 TEST("OLEDTextFix note shows only over windowed games") {

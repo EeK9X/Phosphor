@@ -19,7 +19,10 @@ export WINEDEBUG=-all XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f >/dev/null 2>&1
 cp "$BIN/dx11game.exe" "$BIN/phosphor_dx.dll" "$OUT/game/"
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 
 # ---- filter
 Xvfb :92 -screen 0 1280x720x24 >/dev/null 2>&1 &
@@ -69,32 +72,32 @@ drive() { DISPLAY=:91 timeout 30 wine "$OUT/uidrive.exe" "$@" >/dev/null 2>&1; s
 ini() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | awk -F' *= *' -v k="$1" '$0=="[default]"{d=1;next} /^\[/{d=0} d&&$1==k{sub(/ *;.*/, "", $2); print $2}'; }
 appshot() { DISPLAY=:91 import -window root -crop 2200x1700+840+212 "$OUT/$1.png" 2>/dev/null; }
 (cd "$OUT/app" && DISPLAY=:91 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10
-drive - click 450 66                       # CRT filter tab
+drive - press TAB_FILTER                       # CRT filter tab
 check "app: the new settings start off" \
-    "[ \"$(ini vertical_game)\" != 1 ] && [ \"$(ini video_levels)\" != 1 ] && awk 'BEGIN{exit !(\"$(ini black_level)\"+0 == 0)}'"
-drive - click 1166 408                     # Screen page
-drive - click 1275 1330                    # Vertical game: on (sixth row since 0.35)
+    "[ \"\$(ini vertical_game)\" != 1 ] && [ \"\$(ini video_levels)\" != 1 ] && awk -v v=\"\$(ini black_level)\" 'BEGIN{exit !(v+0 == 0)}'"
+drive - press PAGE 1                     # Screen page
+drive - press TATE                    # Vertical game: on
 appshot app-1-screen
-check "app: Vertical game switches on" "[ \"$(ini vertical_game)\" = 1 ]"
-drive - click 1748 408                     # Tube page
-drive - click 1800 1030                    # Black level (fourth row: Curve shape is hidden on a flat screen), near the right end
-drive - click 1854 1180                    # Video levels (fifth row): Limited
+check "app: Vertical game switches on" "[ \"\$(ini vertical_game)\" = 1 ]"
+drive - press PAGE 4                     # Tube page
+drive - press BLACK 90%                    # Black level, near the right end
+drive - press LEVELS 1                    # Video levels: Limited
 appshot app-2-tube
-check "app: Video levels Limited is saved" "[ \"$(ini video_levels)\" = 1 ]"
+check "app: Video levels Limited is saved" "[ \"\$(ini video_levels)\" = 1 ]"
 appshot app-3-tube
-check "app: Black level is saved (5..10 %)" "awk 'BEGIN{v=\"$(ini black_level)\"+0; exit !(v >= 0.05 && v <= 0.1)}'"
-check "app: a CRT model is still selected (these rows are not look settings)" "[ \"$(ini crt_model)\" = 1 ]"
+check "app: Black level is saved (5..10 %)" "awk -v v=\"\$(ini black_level)\" 'BEGIN{exit !(v >= 0.05 && v <= 0.1)}'"
+check "app: a CRT model is still selected (these rows are not look settings)" "[ \"\$(ini crt_model)\" = 1 ]"
 # 0.23: Phosphors > Japanese TVs (NTSC-J) is saved as 3 and moves White point to 9300 K; US TVs brings back 6500 K.
-drive - click 1553 408                     # Color page
-drive - click 1667 1029                    # Phosphors list
+drive - press PAGE 3                     # Color page
+drive - press PHOS                    # Phosphors list
 DISPLAY=:91 timeout 30 wine "$OUT/uidrive.exe" - pick 2 >/dev/null 2>&1; sleep 1.5   # Japanese TVs (third)
 appshot app-4-color-ntscj
-check "app: Japanese TVs are saved (phosphors = 3)" "[ \"$(ini phosphors)\" = 3 ]"
-check "app: Japanese TVs move White point to 9300 K" "[ \"$(ini color_temperature)\" = 9300 ]"
-drive - click 1667 1029
+check "app: Japanese TVs are saved (phosphors = 3)" "[ \"\$(ini phosphors)\" = 3 ]"
+check "app: Japanese TVs move White point to 9300 K" "[ \"\$(ini color_temperature)\" = 9300 ]"
+drive - press PHOS
 DISPLAY=:91 timeout 30 wine "$OUT/uidrive.exe" - pick 1 >/dev/null 2>&1; sleep 1.5   # US TVs
 check "app: US TVs are saved (phosphors = 1) and White point goes back to where it was (6500 K)" \
-    "[ \"$(ini phosphors)\" = 1 ] && [ \"$(ini color_temperature)\" = 6500 ]"
+    "[ \"\$(ini phosphors)\" = 1 ] && [ \"\$(ini color_temperature)\" = 6500 ]"
 DISPLAY=:91 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 2
 kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
 exit $fail

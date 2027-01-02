@@ -19,13 +19,12 @@ players (VLC, mpv, MPC and others) that get the filter the same way games do, wi
 (`phosphor.ini [video]`, list in `players.txt`), and the Auto picture shape, which finds black bars around the picture.
 Version 0.17 adds Export for mpv (Videos tab): the video look as an mpv user shader, so mpv draws it with nothing
 loaded into the player, and suggests known players that were already open when Phosphor started.
-Presets (CRT filter > "Presets" on the CRT model card) save the look shown as a small shareable `.phosphor` text file
-in `Presets` (next to `Profiles`), and import presets from a file, the clipboard or a file dropped on the window. The
-format, its validation and canonical form are described in [`src/common/preset.h`](../src/common/preset.h).
-"Get new presets" in the same menu (0.21) adds presets from Phosphor's preset library when pressed: the index
-`presets/library.txt` on the `builds` branch lists each `.phosphor` file with its SHA-256; downloads go to
-`Presets\Downloaded` (never over the person's own presets). Data only, no shaders. See
-[`src/common/library.h`](../src/common/library.h).
+Presets (CRT filter > Browse all) save the look shown as a small shareable `.phosphor` text file in `Presets` (next to
+`Profiles`), and import presets from a file, the clipboard or a file dropped on the window. The format, its validation
+and canonical form are described in [`src/common/preset.h`](../src/common/preset.h). Phosphor's own presets are built
+into the app since 0.58 and change only with an app update; files that 0.21 to 0.57 downloaded to `Presets\Downloaded`
+are handled as [`src/common/library.h`](../src/common/library.h) says. Version 0.58 also gives each game up to three
+profiles and replaced the About tab with a Shortcuts tab (About is in Options).
 - Direct3D 12, 11, 10, 9, OpenGL and Vulkan games, 64-bit and 32-bit. SDR only.
 - `Phosphor.exe` is the app: it finds the running game, switches Phosphor on per game, and changes settings live.
 - Nothing is copied into game folders, and programs that aren't on the list never load the filter.
@@ -248,14 +247,14 @@ is in the title bar. `tests/textsize_test.sh` checks this under Wine at 300%.
 ## Theme, About and updates
 
 Dark is the default; Light and Match Windows (follows `AppsUseLightTheme` and `WM_SETTINGCHANGE`) are on the Options
-tab. The About tab has the version, links, the Ko-fi button, credits, the update channel and the daily check's switch. "Check for updates" and "Browse presets" are on the Games tab and turn blue only when there is something new. After its version check, the daily check also reads the library index (0.52), and so does opening the presets list, but only for people who added library presets before and while the daily check is on. A check reads
+tab. Options > About has the version, links, the Ko-fi button, credits, the update channel and the daily check's switch. "Check for updates" is on the Games tab and turns blue only when there is a newer version. A check reads
 `latest.json` (`version`, `notes`, `zip`, `sha256`) from the `builds` branch through GitHub's contents API with WinHTTP,
 then downloads `Phosphor-<version>-portable.zip`, verifies its SHA-256, unpacks it with a built-in zip reader into
 `Data\update\new`, backs up the settings, swaps the files (old ones renamed `*.old`, rolled back on failure) and starts
 the new exe with `/updated <pid>`, which cleans up. The repository is public, so no account or token is sent; a token
 left in `Data\update.ini` by a build from before the public release (`Token=`, `TokenEnc=`) is removed on the next
-check. The API allows 60 requests an hour per internet address; when it answers 403 or 429, that check, download or
-preset check goes on from `raw.githubusercontent.com`, which can be about 5 minutes behind. `tests/update_test.sh` runs the whole flow under Wine against a local
+check. The API allows 60 requests an hour per internet address; when it answers 403 or 429, that check or
+download goes on from `raw.githubusercontent.com`, which can be about 5 minutes behind. `tests/update_test.sh` runs the whole flow under Wine against a local
 stand-in server.
 
 Update channels (app rules, "Update channels"): About has "Update channel: Stable / Experimental", saved as
@@ -268,7 +267,7 @@ there, each publish puts both zips and both json files on the `builds` branch; w
 only the Stable files are published.
 
 Publishing: merging a new version into main is the publish. The "Publish a new version" job in `.github/workflows/ci.yml`
-puts that build's zips, json files and preset library on the `builds` branch, then creates the GitHub release `v<version>`
+puts that build's zips, json files on the `builds` branch, then creates the GitHub release `v<version>`
 with the zips, `SHA256SUMS.txt` and the notes from `docs/CHANGES.md` (`tools/release-files.sh`, `tools/publish.sh`). An
 "Experimental only" version becomes a pre-release. If the job fails, "Re-run failed jobs" finishes it.
 
@@ -289,7 +288,7 @@ Each Stable version has it as a preview: `latest-linux.json` and its `.tar.xz` g
 - `src/linux/store.cpp` reads and writes the window's files: `phosphor.ini`, `Profiles`, `games.txt`.
 - `src/linux/window/` is the settings window, in Qt 6 Widgets without moc: `window.cpp` draws each tab from what
   `src/linux/editor.cpp` holds and draws it again after a change, `widgets.cpp` has the colors and the controls,
-  `github.cpp` the update check and the preset library. The launcher opens it when it's started without a game.
+  `github.cpp` the update check. The launcher opens it when it's started without a game.
 - `tools/linux/build-qt.sh` builds Qt from its own source on Debian 12 (about 10 minutes; CI keeps the result) and
   `tools/linux/add-window.sh` puts the window and the parts of Qt it needs in the download.
 - Uninstall deletes only the files in `window/files.txt`, which `build.sh` writes: the folder may hold other things.
@@ -303,7 +302,7 @@ Each Stable version has it as a preview: `latest-linux.json` and its `.tar.xz` g
 ./build.sh linux     # dist/Phosphor-<version>-linux.tar.xz (64- and 32-bit filter, launcher), also used by vkcube_test.
                      # The settings window is in it when Qt is in build/qt or $PHOSPHOR_QT (tools/linux/build-qt.sh)
 ./tests/linux_test.sh    # the Linux version as it ships: launcher, Wine, Zink, X11 and Wayland shortcuts, anti-cheat
-./tests/linux_window_test.sh   # the Linux settings window; --pictures <folder> saves a picture of each tab
+./tests/linux_window_test.sh   # the Linux settings window; --pictures <folder> saves pictures of the tabs and dialogs
 ./tests/vkcube_test.sh   # runs vkcube on lavapipe with the layer above Khronos validation, saves screenshots
 ./tests/dx12_test.sh     # runs a Direct3D 12 test game under Wine (vkd3d on lavapipe), loads phosphor_dx.dll into it
 ./tests/dx11_gl_test.sh  # the same for Direct3D 11, Direct3D 10 and OpenGL test games (Wine, lavapipe, llvmpipe)
@@ -326,13 +325,12 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | --- | --- |
 | `tests/unit/run.sh` | Backend (Find also as a 32-bit Windows program): settings defaults, CRT models, `phosphor.ini` and per-game profiles, old keys, clamping, shortcuts, anti-cheat signs, where the filter draws the picture, the CRT model sample picture, preset files (reading untrusted bytes, canonical writing, safe file names) and NaN or hex values refused (Linux); update version compare, game list save and load, ignored programs (Wine); the mpv shader's passes compile with glslangValidator |
 | `tests/firstrun_uninstall_test.sh` | UI at 300%: first-start questions and their answer on disk, version in the title, every tab, dark and Light theme, uninstall Cancel, keep and delete everything |
-| `tests/linux_window_test.sh` | The Linux settings window on Qt's offscreen screen: every tab and settings page at all five text sizes, both themes and four window widths has no cut-off text; first start, a running game, anti-cheat note, models, sliders by mouse and keyboard, shortcuts, theme, Uninstall deletes only its own files, a system with a decimal comma. Then the download opens its window on X11 |
+| `tests/linux_window_test.sh` | The Linux settings window on Qt's offscreen screen: every tab and settings page at all five text sizes, both themes and four window widths has no cut-off text; first start, a running game, anti-cheat note, sorting and removing games, models, profiles (add, save, undo, Autosave, changes kept while closed), presets, sliders by mouse and keyboard, shortcuts, theme, update button, Uninstall deletes only its own files, a system with a decimal comma. Then the download opens its window on X11 |
 | `tests/model_preview_test.sh` | UI at 300%: the CRT model sample picture, pointing at a model changes nothing, the sample shown while pointing is the one you get, Undo, Custom brings its values back, light theme at 150% |
-| `tests/preset_library_test.sh` | UI at 300% against a local stand-in for GitHub: nothing fetched at start, no-token message, new presets listed and added to `Presets\Downloaded`, one needing a newer Phosphor counted, Downloaded group, nothing new, an update, a wrong checksum and an older library refused, Remove and Bring back, own presets untouched; light theme |
-| `tests/presets_test.sh` | UI at 300%: the Presets menu, Save preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
+| `tests/presets_test.sh` | UI at 300%: the Presets list, Save as preset (canonical file, empty name refused), using a preset after a model, Import from a file and Paste with their confirmation and sample, NaN and out-of-range values cleaned, name clash Keep both, damaged files refused, Manage: copy as text, rename, delete; light theme at 150% |
 | `tests/textsize_test.sh` | UI at 300%: text sizes, default window size, Reset size, scrolling, reopening |
-| `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, the list of hidden programs, Browse presets or Pick over the game. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws and the gaps, edges, columns, button widths and word counts of each layout (`tests/text_check.h`) |
-| `tests/update_test.sh` | Update check and install against a local stand-in for GitHub. Like the preset library and suggestion tests it runs `build/win/test/Phosphor.exe`, the only build that can use a local server |
+| `tests/text_fit_test.sh` | UI at 300%, text sizes 70, 100 and 150%: no text is cut off on any tab, settings page, Ignored apps, Browse presets or the Filter Overlay. Uses its own build (`./build.sh textcheck`, never released), which checks each text it draws and the gaps, edges, columns, button widths and word counts of each layout (`tests/text_check.h`) |
+| `tests/update_test.sh` | Update check and install against a local stand-in for GitHub. Like the suggestion test it runs `build/win/test/Phosphor.exe`, the only build that can use a local server |
 | `tests/videos_test.sh` | Video players: the video look in a listed player only while switched on; UI at 300% for the Options switch, Videos tab, players switch, Add and Remove, Export for mpv, the Screen copy switch (off by default, runs the filter program only with an app listed, kept from an Experimental build's settings), a player open before Phosphor started, Edit video look and the Shape list |
 | `tests/old_games_test.sh` | DirectX 8 and older (Experimental build): the screen copy starts for a listed DirectDraw stand-in with its own settings, stops with it, and stays off by default, for unlisted games and with anti-cheat; the Options switch |
 | `tests/screen_hdr_test.sh`, `tests/windows/screen_hdr_test.ps1` | HDR through the screen copy (Experimental build) with Direct3D 9, 10 and OpenGL stand-in games: under Wine it starts, filters a test card and ends with the game, with nothing loaded into the game; on Windows the colors are measured against the same filter inside the game |
@@ -345,7 +343,8 @@ is green. Screenshots from the UI and filter tests are saved with each run (arti
 | `tests/mpv_test.sh` | Export for mpv: the shader loads in a real mpv (Vulkan on Mesa's software renderer, gpu-next and gpu) and shows scanlines and the bezel |
 | `tests/auto_shape_test.sh` | Auto shape finds the black bars in Direct3D 11, 9 and OpenGL, and keeps the whole frame without bars; Stretch to 4:3 (measured on the screen) |
 | `tests/other_files_test.sh` | Files that aren't Phosphor's survive a start, the settings copy and both uninstall choices; a copy loose in a picked folder moves into its own folder |
-| `tests/hidden_programs_test.sh` | Not a game: Undo on the same button, the Hidden programs link and its list |
+| `tests/ignored_apps_test.sh` | Ignore: the check box beside the game's name, the Ignored apps window, its built-in groups and Add app |
+| `tests/profiles_test.sh` | Three profiles per game, Save and Undo changes, unsaved changes after a restart, Autosave, sorting the list, Remove |
 | `tests/games_list_test.sh` | The game list: Remove with two games that share a file name, listed games that have anti-cheat now, and a game still open from before an update |
 | `tests/quit_test.sh` | Quitting turns the filter off in a running game; reopening brings it back; the app's switch turns it on again after Ctrl+F10; holding Ctrl+F6 shows the game without the filter |
 | `tests/composite_test.sh` | Real composite: it changes a Direct3D 11 game's picture, and the Mega Drive timing differs; UI at 300%: the Signal page row, off by default, picking a console |

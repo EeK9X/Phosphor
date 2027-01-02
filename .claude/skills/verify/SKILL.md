@@ -7,7 +7,8 @@ description: Use before each commit in Phosphor, and when asked to check that Ph
 
 Proves the golden paths in `docs/golden-paths.md` still hold. It adds to the tests and never replaces them.
 
-1. Quick check (always, about 5 minutes): `set -o pipefail; bash tools/lint.sh && ./build.sh && bash tests/unit/run.sh 2>&1 | tail -5`.
+1. Quick check (always): `set -o pipefail; bash tools/lint.sh && ./build.sh && bash tests/unit/run.sh 2>&1 | tail -5`. Put
+   `set -o pipefail;` before every command that ends in `| tail`, or a failed run looks passed.
 2. Walk in the real app (when the change touches `src/` or anything a user sees). Each golden path names its test. Run
    the ones for what changed, for example `bash tests/page_reset_test.sh`. They start the built app and test games under
    Wine and print PASS or FAIL lines; exit code 0 means all passed. `docs/FEATURES.md` lists the test for each feature.
@@ -21,6 +22,7 @@ Proves the golden paths in `docs/golden-paths.md` still hold. It adds to the tes
    proves it.
 
 Wine notes: the packages are in `.github/workflows/ci.yml` ("Install" steps). Wine stops with "free(): invalid pointer"
-without `/run/user/0`. `screen_test`, `interlace_test` and `linux_test` time things and can fail on a busy machine: run
+without `/run/user/0`. A `wine` in `/usr/local/bin` that drops environment variables must let `PHOSPHOR_*` through, or
+the filter tests find no settings. `screen_test`, `interlace_test` and `linux_test` time things and can fail on a busy machine: run
 the failed one again alone before believing it. `linux_window_test` needs Qt; CI covers it. Real games, graphics
 cards and HDR screens can't be tried here.

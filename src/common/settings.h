@@ -178,16 +178,19 @@ bool IsVideoPlayer(const std::string& exeName);   // exe name (any case) is on t
 bool VideoPlayersActive();
 // Reads [video] for a listed video player. Otherwise reads [default], then the game's profile (or, from Phosphor 0.6 and older, a [<exe>] section in phosphor.ini).
 Settings LoadSettings(const std::string& exeName);
+// The default settings or the video look as last saved (0.58: [default saved] and [video saved], only there while the
+// look has unsaved changes).
+Settings LoadSavedShared(bool video);
 
 // In-game keyboard shortcuts, phosphor.ini [hotkeys]: toggle, mask, reload, preset_prev, preset_next, compare, settings, more_lines,
-// fewer_lines = e.g. "Ctrl+F10",
+// fewer_lines, overlay, next_profile = e.g. "Ctrl+F10",
 // or "none" for one the person cleared. A shortcut is packed as key code | modifiers << 16 (kModCtrl, kModAlt, kModShift); 0 = none.
 constexpr unsigned kModCtrl = 1, kModAlt = 2, kModShift = 4;
 struct Hotkeys {
     unsigned toggle = 0x79 | (kModCtrl << 16);   // Ctrl+F10
     unsigned mask = 0x7A | (kModCtrl << 16);     // Ctrl+F11
     unsigned reload = 0x78 | (kModCtrl << 16);   // Ctrl+F9
-    // 0.37: the previous or next preset, in the Presets menu's order (the app applies it; it must be open)
+    // 0.37: the previous or next preset, in the Presets list's order (the app applies it; it must be open)
     unsigned presetPrev = 0x76 | (kModCtrl << 16);   // Ctrl+F7
     unsigned presetNext = 0x77 | (kModCtrl << 16);   // Ctrl+F8
     unsigned compare = 0x75 | (kModCtrl << 16);      // Ctrl+F6 (0.43): shows the game without the filter while held
@@ -195,6 +198,9 @@ struct Hotkeys {
     // 0.56: the resolution one line up or down, faster while held (the app applies it; it must be open)
     unsigned moreLines = 0xBB | (kModCtrl << 16);    // Ctrl+=, the + key on every keyboard
     unsigned fewerLines = 0xBD | (kModCtrl << 16);   // Ctrl+-
+    // 0.58 (the app does both; it must be open)
+    unsigned overlay = 0x7B | (kModCtrl << 16);      // Ctrl+F12: Filter Overlay over the game, or closes it
+    unsigned nextProfile = 0x72 | (kModCtrl << 16);  // Ctrl+F3: the game's next profile
 };
 // A new shortcut's default never takes keys already given to another one: it stays unset then.
 Hotkeys LoadHotkeys();

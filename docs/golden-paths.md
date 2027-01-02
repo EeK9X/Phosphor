@@ -17,11 +17,11 @@ adds a feature or fixes a bug adds or changes its line.
 - Files that aren't Phosphor's survive a start, the settings copy and both uninstall choices, wherever Phosphor was unzipped. `other_files_test`
 - The settings copy keeps its game profiles when their drive isn't connected or another PC shares it. `other_files_test`, unit tests
 - Any broken or out-of-range value in `phosphor.ini` loads as a safe one. Unit tests
-
 - If a power cut leaves the settings files empty, Phosphor takes them from the settings copy, and the copy is never replaced by an empty file. `other_files_test`, unit tests
 - "Don't restore" on the first start keeps the older settings copy, under another name. `firstrun_uninstall_test`
-- "Not a game" hides a program and its button turns into Undo. Later, Hidden programs on the Games tab brings it back; the link shows only while something is hidden. `hidden_programs_test`
-- Removing a game takes the selected one. Its look stays if another listed game has the same file name. `games_list_test`
+- Ignore takes a program off the top row, and unchecking it there brings it back. Ignored apps lists the person's own and the built-in ones; each can be checked, unchecked or added, and adding an app as a game takes it off. `ignored_apps_test`, unit tests
+- The games list sorts by last played, name or date added and can show only the games with the filter on or off. Each row's switch is the game's Filter switch. `profiles_test`
+- Removing a game takes the selected one. Its profiles stay if another listed game has the same file name. `games_list_test`
 
 ## The filter in a game
 
@@ -35,10 +35,10 @@ adds a feature or fixes a bug adds or changes its line.
 - With Flatline's motion clarity window over the game, the filter is drawn once in what you see, whichever of the two was in the game first. Direct3D 9 to 12 and OpenGL, 32- and 64-bit. `flatline_window_test`, `flatline_test.ps1` (Windows CI)
 - A listed game in a very small window is filtered, and so is a second listed game while the first is still open. `games_test.ps1` (Windows CI)
 - A game that sets Vulkan up but draws with Direct3D is filtered after a few seconds; one that runs on DXVK is never filtered twice. `dx9_32bit_test`
-- While the filter hasn't shown in a game, the game card never says "Filter on": after 5 seconds it says so and points to Save report. `games_list_test`, `linux_window_test`
+- While the filter hasn't shown in a game, the game's row never says it is on: after 5 seconds it says so and points to Save report. `games_list_test`, `linux_window_test`
 - A Direct3D game that lost its graphics device isn't called filtered. `games_test.ps1` (Windows CI)
 - Save report writes one text file, also after the game has closed: versions, graphics card, screens, recent games, settings and the log, without folder, user or PC names. Nothing is sent. `games_list_test`, `linux_window_test`, unit tests
-- The game card says when no picture comes from a game, or when the filter can't draw in it. unit tests
+- The game's row says when no picture comes from a game, or when the filter can't draw in it. unit tests
 - If a game asks whether the screen can do HDR10 but doesn't use it, the filter stays on. `dx12_test`
 - If a game is minimized while HDR output switches on, Phosphor doesn't resize it. `hdr_output_test`
 - Windows HDR goes on with a game that has HDR on, and off when the game closes, Phosphor closes or Phosphor crashes. HDR the user turned on stays on. `windows_hdr_test`
@@ -51,7 +51,8 @@ adds a feature or fixes a bug adds or changes its line.
 - After quitting Phosphor, or if it crashes, the game goes back to its own picture. After reopening, the filter is back. `quit_test`
 - After an update with a game still open, a game started later gets the filter, and Phosphor doesn't touch the open one's older filter. `games_list_test`
 - A listed Vulkan game that has anti-cheat now is left off the Vulkan loader's list, and the layer does nothing in it. `games_list_test`, unit tests
-- After Ctrl+F10 turns the filter off in a game, the app's own switch can turn it on again. `quit_test`
+- Ctrl+F10 in a game is the same as its Filter switch: saved, and either one turns the filter on again. `quit_test`, `in_game_test`
+- Ctrl+F3 in a game goes to its next saved profile, and Ctrl+F12 opens the Filter Overlay over it and closes it again. `in_game_test`
 - While Ctrl+F6 is held in a game, it shows without the filter; after letting go, the filter is back and still on. `quit_test`
 - Ctrl+F5 in a filtered game brings Phosphor up on that game's settings, from the tray too; again goes back to the game. `in_game_test`
 - Find names the lines a game draws, and its width when the picture's shape doesn't give it, in Direct3D 9 to 12, OpenGL and Vulkan, or says it can't tell. "Use" saves them for that game. `find_test`, `in_game_test`, `linux_test`, `dither_test.ps1` (Windows CI), unit tests
@@ -71,6 +72,7 @@ adds a feature or fixes a bug adds or changes its line.
 - A settings change reaches a running Linux or Windows game, and a game that ended is seen as ended. `linux_test`
 - `phosphor` without a game opens its window, and a started game shows up there by itself. `linux_window_test`
 - In the window, every setting works by mouse and keyboard, is saved, and no text is cut off at any text size. `linux_window_test`
+- In the window, a game's profiles can be added, saved, undone and switched, and unsaved changes are still there after closing it. `linux_window_test`
 - Uninstall deletes only Phosphor's own files, wherever it was unpacked. `linux_window_test`
 - Saving a game's look keeps the rest of its file; games are listed once, by the name Steam has. `core_tests`
 
@@ -78,24 +80,25 @@ adds a feature or fixes a bug adds or changes its line.
 
 - Resolution > Custom takes any size within its limits, saves it and refuses the rest. `pc_monitor_test`, `linux_window_test`, unit tests
 - After picking PC monitor and then a TV model, or pressing Undo, Game type and Resolution are what they were before. `pc_monitor_test`
-- After Reset or Discard on a settings page, only that page changes. `page_reset_test`
+- After Reset on a settings page, only that page changes. `page_reset_test`, unit tests
+- A game has up to three profiles. Nothing changes a saved one but Save, or Autosave when it's on, and Undo changes goes back to it. `profiles_test`, unit tests
+- Changes that aren't saved are still there after switching profiles or restarting Phosphor. `profiles_test`, unit tests
+- Profiles and settings from 0.57 and older load with the same look. Unit tests
 - While a slider is dragged, running games get each step and the window shows it at once. Letting go saves it, and so does Windows shutting down. `slider_drag_test`, unit tests
-- A CRT model and a downloaded preset get the mask size that fits the screen's height, whatever its width. Your own presets and looks already in use keep theirs. `core_tests`
+- A CRT model and a built-in preset get the mask size that fits the screen's height, whatever its width. Your own presets and looks already in use keep theirs. `core_tests`
 - 480 lines stay sharp across a 32:9 screen, and a cable blurs no more there than at 16:9. `core_tests`
 - Using a preset applies everything in it, even if only the Black level differs from the current look. `presets_test`
-- The Pick over the game button on the CRT filter tab opens the panel over the game; Keep keeps the look, Undo puts the old one back. `preset_picker_test`
-- When that panel closes, the game is in front and Phosphor's window behind it, or back in the tray if it came from there. Keep saves the look for the game. `lists_and_panel_test`, `in_game_test`
+- Filter Overlay on the CRT filter tab opens the panel over the game; Save keeps the look as the game's profile, Undo puts the old one back. `preset_picker_test`
+- When that panel closes, the game is in front and Phosphor's window behind it, or back in the tray if it came from there. Save saves the look for the game. `lists_and_panel_test`, `in_game_test`
 - Opening Phosphor while that panel is up closes the panel and keeps the pick; the two are never open together. `lists_and_panel_test`
 - A press on the button of an open list closes the list. `lists_and_panel_test`
-- One Undo brings back every page reset in a row, also after another CRT model was tried. `page_reset_test`
+- One Undo changes brings back every page reset in a row, also after another CRT model was tried. `page_reset_test`
 - When a shortcut is pressed in a game, the app reads the new filter state at once, also over a still picture. `screen_test`, `quit_test`
-- A second game that comes up while Pick over the game or a dialog is open doesn't change what a pick, Undo or Reset is for. It is selected once the panel or dialog closes. `preset_picker_test`
+- A second game that comes up while the Filter Overlay or a dialog is open doesn't change what a pick, Undo or Remove is for. It is selected once the panel or dialog closes. `preset_picker_test`
 - A preset used in the video look leaves Game type alone. `presets_test`
 - If a pasted or imported preset is damaged, it's refused and nothing is added. `presets_test`
-- If a downloaded preset has the wrong checksum, it's refused. Your own presets are never changed. `preset_library_test`
-- The presets button on the Games tab opens the list, and Use puts the look on the selected game and goes to the CRT filter tab. `preset_library_test`
-- When the library has a new preset, the daily check turns that button blue and adds nothing until you click. `preset_library_test`
-- If you never added a library preset, or turned the daily check off, Phosphor doesn't ask GitHub about presets by itself. `preset_library_test`
+- All presets are there without a download, and the person's own come first, under Custom. `presets_test`, `preset_picker_test`, unit tests
+- A preset suggested for a running emulator goes to that console's look at once and is kept only with Save. `suggest_test`
 
 ## Videos and browsers
 

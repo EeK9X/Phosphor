@@ -30,28 +30,25 @@ start
 drive - size > "$OUT/size-1.txt"
 shot 1-games-100
 check "title shows the version" "grep -q 'title Phosphor $VERSION' '$OUT/size-1.txt'"
-check "opens at 100% (720 DIP wide = 2520 px), not the old saved size" "grep -q 'client 2520x' '$OUT/size-1.txt'"
+check "opens at 100% (720 DIP wide = 2160 px), not the old saved size" "grep -q 'client 2160x' '$OUT/size-1.txt'"
 check "the old saved size is removed" "! grep -q '^zoom=' '$OUT/app/Data/phosphor.ini'"
-drive - click 744 66 >/dev/null; sleep 1        # Options tab
+drive - press TAB_OPTIONS >/dev/null; sleep 1
 shot 2-options-100
 # Reset size (0.12): drag the window smaller, then the button under Text size puts it back to the default size.
-drive - resize 1900 1800 >/dev/null; sleep 2
+drive - resize 1600 1500 >/dev/null; sleep 2
 cw=$(drive - size | sed -n 's/client \([0-9]*\)x.*/\1/p')
-check "the window was made smaller ($cw px)" "[ '${cw:-0}' -lt 2520 ]"
+check "the window was made smaller ($cw px)" "[ '${cw:-0}' -lt 2160 ]"
 shot 2b-options-dragged
-drive - click $(( 221 * cw / 840 )) $(( 512 * cw / 840 )) >/dev/null; sleep 2   # Window: Reset size
+drive - press WIN_RESET >/dev/null; sleep 2   # Window: Reset size
 drive - size > "$OUT/size-reset.txt"
-check "Reset size: back to 2520 px wide" "grep -q 'client 2520x' '$OUT/size-reset.txt'"
-# Text size is a slider with 5 stops (0.34): 70, 85, 100 (default, the middle), 125, 150%. Click every stop.
-# At a window zoom z (percent), the stops are at x = (150 + 207.25 * index) * z / 100 and y = 1563 * z / 100.
-zoom=100
-stop() {   # index percent: click the stop, check what is saved and how wide the window became
-    drive - click $(( (348 * 100 + 11850 * $1) * zoom / 10000 )) $(( 1416 * zoom / 100 )) >/dev/null; sleep 2
+check "Reset size: back to 2160 px wide" "grep -q 'client 2160x' '$OUT/size-reset.txt'"
+# Text size is a slider with 5 stops (0.34): 70, 85, 100 (default, the middle), 125, 150%. Press every stop.
+stop() {   # index percent: press the stop, check what is saved and how wide the window became
+    drive - press OPT_TEXTSIZE $(( $1 * 24 + 2 ))% >/dev/null; sleep 2
     drive - size > "$OUT/size-stop$1.txt"
     check "stop $(( $1 + 1 )) of 5 ($2%) is saved" "grep -q '^text_size=$2' '$OUT/app/Data/phosphor.ini'"
-    check "$2%: $(( 2520 * $2 / 100 )) px wide" "grep -q 'client $(( 2520 * $2 / 100 ))x' '$OUT/size-stop$1.txt'"
-    zoom=$2
-    shot "slider-$2" 1400x760+0+$(( 1380 * $2 / 100 ))
+    check "$2%: $(( 2160 * $2 / 100 )) px wide" "grep -q 'client $(( 2160 * $2 / 100 ))x' '$OUT/size-stop$1.txt'"
+    shot "slider-$2" 3840x2160+0+0
 }
 stop 0 70
 stop 1 85
@@ -60,9 +57,11 @@ stop 3 125
 stop 4 150
 stop 2 100
 # The track is a plain line: only the thumb is taller than it. Drop everything less than 20 px tall around the slider
-# (the line is 14 px) and measure how wide the rest is: the 70 px thumb alone, not dots along the track. Done here
-# because after 150% the window sits at the top of the screen, so the slider is where the crop expects it.
-wide=$(convert "$OUT/slider-100.png" +repage -crop 680x110+400+279 +repage -fuzz 5% -fill black -draw 'color 0,0 replace' \
+# (the line is 12 px) and measure how wide the rest is: the thumb alone, not dots along the track. Done here because after
+# 150% the window sits at the top of the screen.
+read -r ox oy <<< "$(drive - origin | sed -n 's/origin //p')"
+read -r _ _ l t r b <<< "$(drive - where OPT_TEXTSIZE)"
+wide=$(convert "$OUT/slider-100.png" +repage -crop $((r - l))x$((b - t))+$((ox + l))+$((oy + t)) +repage -fuzz 5% -fill black -draw 'color 0,0 replace' \
     -fill white +opaque black -morphology Erode Rectangle:1x20 -format '%@' info: | sed 's/x.*//')
 check "the slider is a plain line with the thumb, no dots at the stops (${wide:-0} px wide)" "[ ${wide:-0} -ge 40 ] && [ ${wide:-0} -le 80 ]"
 stop 0 70
@@ -75,21 +74,21 @@ for old in 175 200; do
     sed -i "s/^text_size=.*/text_size=$old/" "$OUT/app/Data/phosphor.ini"
     start
     drive - size > "$OUT/size-old$old.txt"
-    check "a saved $old% opens as 150%: 3780 px wide" "grep -q 'client 3780x' '$OUT/size-old$old.txt'"
+    check "a saved $old% opens as 150%: 3240 px wide" "grep -q 'client 3240x' '$OUT/size-old$old.txt'"
     quit
 done
 sed -i "s/^text_size=.*/text_size=150/" "$OUT/app/Data/phosphor.ini"
 start
 drive - size > "$OUT/size-3.txt"
 shot 5-reopened-150 3840x2160+0+0
-check "reopens at 150%" "grep -q 'client 3780x' '$OUT/size-3.txt'"
+check "reopens at 150%" "grep -q 'client 3240x' '$OUT/size-3.txt'"
 quit
 sed -i 's/^theme=.*$//' "$OUT/app/Data/phosphor.ini"
 sed -i 's/^\[app\]\r\?$/[app]\r\ntheme=1\r/' "$OUT/app/Data/phosphor.ini"
 start
-drive - click 1116 99 >/dev/null; sleep 1       # Options tab at 150%
+drive - press TAB_OPTIONS >/dev/null; sleep 1
 shot 6-options-150-light 3840x2160+0+0
-drive - click 300 99 >/dev/null; sleep 1        # Games tab
+drive - press TAB_GAMES >/dev/null; sleep 1
 shot 7-games-150-light 3840x2160+0+0
 quit
 kill $XPID 2>/dev/null

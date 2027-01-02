@@ -2,9 +2,7 @@
 // Preset suggestions (0.38): which console an emulator (or a retro game collection) is running, and the preset
 // library's preset for it. Phosphor only suggests: the look changes when the person clicks "Try it".
 //
-// The list is data, never code: presets/suggest.txt in this repository. A copy is built into Phosphor.exe and the
-// preset library publishes the same file (library.txt [data]), so "Get new presets..." brings newer lists without an
-// app update. The newer of the two (by version) is used.
+// The list is data, never code: presets/suggest.txt in this repository, built into the program.
 //
 // File (UTF-8 text, LF or CRLF, 64 KB at most):
 //   ; comment
@@ -35,7 +33,6 @@ constexpr int kSuggestFormat = 1;
 constexpr size_t kSuggestMaxBytes = 64 * 1024;
 constexpr size_t kSuggestMaxRules = 600;   // per section
 constexpr size_t kSuggestNameMax = 40;     // characters of a console name
-constexpr const char* kSuggestFile = "suggest.txt";
 constexpr const char* kSuggestCores = "cores";
 
 struct SuggestConsole {
@@ -63,9 +60,6 @@ struct SuggestList {
 };
 
 SuggestList ParseSuggestList(const std::string& bytes);
-
-// The list to use: the downloaded one when it is readable and newer than the built-in one.
-const SuggestList& PickSuggestList(const SuggestList& builtIn, const SuggestList& downloaded);
 
 // What a program is running.
 struct SuggestFacts {

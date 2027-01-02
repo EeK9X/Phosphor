@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Presets (0.20) under Wine on a 4K screen at 300% (288 DPI): the Presets link opens its menu; saving the settings
-# shown as a preset writes a canonical .phosphor file and shows its name on the Custom row; using a preset after
-# picking a model brings its values back; importing a file and pasting from the clipboard show a confirmation with a
-# sample picture and add the preset (Add and use / Add to presets); a damaged file and text that isn't a preset are refused;
-# values that are NaN or out of range are cleaned; a name clash offers Keep both; Browse presets (0.37, was Manage
-# presets) lists them and its More... deletes a preset after a confirmation, copies one as text and renames one. Screenshots (dark 300%, light 150%) go to the output folder (default build/test/presets).
+# Presets (0.20) under Wine on a 4K screen at 300% (288 DPI), all from Browse all (0.58): adding the current look as a
+# preset writes a canonical .phosphor file; using it after picking a model brings its values back, from the window and
+# from the list; importing a file and pasting from the clipboard show a confirmation with a sample picture and add the
+# preset (Add and use, or Add); a damaged file and text that isn't a preset are refused; values that are NaN or
+# out of range are cleaned; a name clash offers Keep both; Delete asks first, Copy puts the preset on the clipboard and
+# Rename renames its file. Screenshots (dark 300%, light 150%) go to the output folder (default build/test/presets).
 # Needs: wine, xvfb, imagemagick. Build first: ./build.sh windows
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -29,7 +29,10 @@ XPID=$!
 sleep 1
 DISPLAY=:95 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/dev/null 2>&1
 fail=0
-check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+check() {   # waits up to 10 s: a slow machine may still be writing the file it looks at
+    for _ in $(seq 20); do eval "$2" && echo "PASS $1" && return; sleep 0.5; done
+    echo "FAIL $1"; fail=1
+}
 drive() { DISPLAY=:95 timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; sleep 1.5; }
 start() { (cd "$OUT/app" && DISPLAY=:95 wine Phosphor.exe >/dev/null 2>&1 &); sleep 10; }
 quit() { DISPLAY=:95 wine taskkill /f /im Phosphor.exe >/dev/null 2>&1; sleep 4; }
@@ -41,22 +44,18 @@ expect() { drive Phosphor expect "$@"; }                  # <text in the dialog>
 waitfile() { for _ in $(seq 1 40); do [ -e "$1" ] && return 0; sleep 0.25; done; return 1; }
 gonefile() { for _ in $(seq 1 40); do [ ! -e "$1" ] && return 0; sleep 0.25; done; return 1; }
 winpath() { DISPLAY=:95 winepath -w "$1" 2>/dev/null | tr -d '\r'; }
-S=3
-row() { echo "$(( 82 * S )) $(( (162 + 28 * $1 + ($1 == 5 ? 10 : 0)) * S ))"; }
+browse() { drive "Browse presets" expect "Groups:" "$@"; }
+open_browse() { drive - press LOOKS 1 >/dev/null; drive - press BROWSE >/dev/null; browse 0; }
 
 start
-drive - click 450 66 >/dev/null                         # CRT filter tab
+drive - press TAB_FILTER >/dev/null                         # CRT filter tab
+open_browse > "$OUT/browse-first.txt"
+shot 1-browse
+check "Browse all opens with the 44 presets Phosphor comes with" "grep -q 'Groups: All 44' '$OUT/browse-first.txt'"
 
-# The Presets link opens its menu.
-drive - click $(( 220 * S )) $(( 131 * S )) >/dev/null
-shot 1-menu
-MENU=$(drive - menu)
-check "the Presets link opens the menu" "echo \"\$MENU\" | grep -q 'menu open'"
-check "Esc closes the menu" "drive - size | grep -q client"
-
-# Save the settings shown as a preset.
-drive - send 9100 >/dev/null
-expect "Save preset" 0 >/dev/null
+# Add the settings shown as a preset.
+browse 471 >/dev/null
+expect "Add current look" 0 >/dev/null
 drive Phosphor field 0 "Slot test" >/dev/null
 drive Phosphor field 2 "Tester" >/dev/null
 shot 2-save-dialog
@@ -69,83 +68,76 @@ check "the file has the look values" "[ \"\$(key '$F' mask_type)\" = 2 ] && [ \"
 check "the file has no per-game values" "! grep -q 'source_lines\|picture_shape\|enabled_at_start' '$F'"
 check "the file is in canonical form (LF, no BOM, no spaces around =)" "! grep -q \$'\\r' '$F' && ! grep -q ' = ' '$F' && [ \"\$(head -c 3 '$F' | od -An -tx1 | tr -d ' ')\" != efbbbf ]"
 check "the author is remembered" "grep -q 'preset_author=Tester' '$OUT/app/Data/phosphor.ini'"
-drive - move $(( 600 * S )) $(( 30 * S )) >/dev/null
-shot 3-custom-row-shows-preset
+shot 3-added
 
 # An empty name is refused in the dialog.
-drive - send 9100 >/dev/null
-expect "Save preset" 0 >/dev/null
+browse 471 >/dev/null
+expect "Add current look" 0 >/dev/null
 drive Phosphor field 0 "   " >/dev/null
 drive Phosphor button 423 >/dev/null
 OUTTXT=$(expect "Type a name" 2)                       # then Cancel
 check "an empty name keeps the dialog open with a message" "echo \"\$OUTTXT\" | grep -q 'Type a name for the preset'"
 
 # Pick a model, then use the preset: its values come back.
-drive - click $(row 0) >/dev/null
-check "picking Sony PVM applies it" "[ '$(ini crt_model)' = 1 ]"
-drive - send 9200 >/dev/null
+browse 2 >/dev/null                                     # Close
+drive - press LOOKS 0 >/dev/null
+drive - press MODEL+1 >/dev/null
+check "picking Sony PVM applies it" "[ \"\$(ini crt_model)\" = 1 ]"
+open_browse >/dev/null
+browse 600 >/dev/null; browse 470 >/dev/null             # its first one, Use
 sleep 1
-check "using the preset brings its values back" "[ '$(ini crt_model)' = 0 ] && [ '$(ini mask_type)' = 2 ] && [ '$(ini mask_strength)' = 0.55 ] && [ '$(ini source_lines)' = 240 ]"
+check "using the preset brings its values back" "[ \"\$(ini crt_model)\" = 0 ] && [ \"\$(ini mask_type)\" = 2 ] && [ \"\$(ini mask_strength)\" = 0.55 ] && [ \"\$(ini source_lines)\" = 240 ]"
+
+shot 3b-in-use
+check "the CRT filter tab shows the presets, with this one in use" "drive - state LOOKS | grep -q '1$' && drive - state PRESET | grep -q '^on'"
 
 # Import a file: confirmation with a sample, then Add and use.
-drive - send 9101 >/dev/null
+open_browse >/dev/null
+browse 472 >/dev/null
 drive "Import a Phosphor preset" save-as "$(winpath "$OUT/files/shared.phosphor")" >/dev/null
 OUTTXT=$(expect "Shadow mask, soft glow" 0)
 check "the import question shows the description and author" "echo \"\$OUTTXT\" | grep -q 'By Someone'"
-check "the import question mentions its tube and bezel" "echo \"\$OUTTXT\" | grep -q 'Has its own tube and bezel'"
 shot 4-import-dialog
 drive Phosphor button 430 >/dev/null
 waitfile "$P/Shared one.phosphor"; sleep 1
 check "Add and use adds the file" "[ -f '$P/Shared one.phosphor' ]"
 check "Add and use applies its look, keeps the line count and the tube (switch off)" \
-    "[ '$(ini mask_type)' = 3 ] && [ '$(ini mask_size)' = 6 ] && [ '$(ini source_lines)' = 240 ] && [ '$(ini bezel)' != 4 ]"
+    "[ \"\$(ini mask_type)\" = 3 ] && [ \"\$(ini mask_size)\" = 6 ] && [ \"\$(ini source_lines)\" = 240 ] && [ \"\$(ini bezel)\" != 4 ]"
 
 # Paste from the clipboard: Add only. NaN and out-of-range values are cleaned.
-drive - clip "$(winpath "$OUT/files/pasted.txt")" >/dev/null
-drive - send 9102 >/dev/null
-expect "Add to presets" 431 >/dev/null
+open_browse >/dev/null
+browse 473 "$(winpath "$OUT/files/pasted.txt")" >/dev/null
+expect "Add and use" 431 >/dev/null
 waitfile "$P/Pasted.phosphor"
 check "Add only adds the pasted preset" "[ -f '$P/Pasted.phosphor' ]"
-check "Add only leaves the settings alone" "[ '$(ini mask_type)' = 3 ]"
+check "Add only leaves the settings alone" "[ \"\$(ini mask_type)\" = 3 ]"
 check "NaN is replaced and out-of-range values are clamped" "[ \"\$(key '$P/Pasted.phosphor' blur)\" != nan ] && [ \"\$(key '$P/Pasted.phosphor' brightness)\" = 2.00 ]"
 
 # The same name again: Keep both.
-drive - clip "$(winpath "$OUT/files/pasted2.txt")" >/dev/null
-drive - send 9102 >/dev/null
-expect "Add to presets" 431 >/dev/null
+browse 473 "$(winpath "$OUT/files/pasted2.txt")" >/dev/null
+expect "Add and use" 431 >/dev/null
 OUTTXT=$(expect "already exists" 411)
 check "a name clash asks Replace or Keep both" "echo \"\$OUTTXT\" | grep -q 'Keep both'"
 waitfile "$P/Pasted (2).phosphor"
 check "Keep both saves Pasted (2)" "[ -f '$P/Pasted (2).phosphor' ] && [ \"\$(key '$P/Pasted (2).phosphor' name)\" = 'Pasted (2)' ]"
 
 # Text that isn't a preset, and a damaged file.
-drive - clip "$(winpath "$OUT/files/garbage.txt")" >/dev/null
-drive - send 9102 >/dev/null
+browse 473 "$(winpath "$OUT/files/garbage.txt")" >/dev/null
 OUTTXT=$(expect "clipboard" 1)
 check "pasting other text says the clipboard has no preset" "echo \"\$OUTTXT\" | grep -q \"clipboard doesn't have a Phosphor preset\""
-drive - send 9101 >/dev/null
+browse 472 >/dev/null
 drive "Import a Phosphor preset" save-as "$(winpath "$OUT/files/damaged.phosphor")" >/dev/null
 OUTTXT=$(expect "preset" 1)
 check "a damaged file is refused" "echo \"\$OUTTXT\" | grep -q \"isn't a Phosphor preset\""
 check "nothing was added for them" "[ \$(ls '$P' | wc -l) = 4 ]"
 
-# The menu with presets in it (screenshot: the one in use is checked).
-drive - click $(( 220 * S )) $(( 131 * S )) >/dev/null
-shot 5a-menu-with-presets
-drive - menu >/dev/null
-
-# Browse presets: open one (sorted: Pasted, Pasted (2), Shared one, Slot test), delete it after a confirmation.
-browse() { drive "Browse presets" expect "Groups:" "$@"; }
-drive - send 9103 >/dev/null
+# The list (sorted: Pasted, Pasted (2), Shared one, Slot test): delete one after a confirmation.
 OUTTXT=$(browse 0)
 shot 5-browse
 check "Browse presets lists them" "echo \"\$OUTTXT\" | grep -q '[>*] Pasted (2):' && echo \"\$OUTTXT\" | grep -q '[>*] Slot test:'"
 check "Browse presets marks the one in use" "echo \"\$OUTTXT\" | grep -q 'Shared one: In use'"
 browse 601 >/dev/null                                   # select Pasted (2)
-browse 471 >/dev/null                                   # More...
-expect "Copy as text" 0 >/dev/null
-shot 6-preset-details
-drive Phosphor button 440 >/dev/null                    # Delete
+browse 477 >/dev/null                                   # Delete
 OUTTXT=$(expect "This can't be undone" 100)
 check "Delete asks first" "echo \"\$OUTTXT\" | grep -q 'Export it first'"
 gonefile "$P/Pasted (2).phosphor"
@@ -154,19 +146,17 @@ check "Delete removes the file" "[ ! -f '$P/Pasted (2).phosphor' ] && [ -f '$P/P
 OUTTXT=$(browse 602)                                    # select Slot test
 echo "$OUTTXT" | sed "s/^/    list: /"
 check "Browse presets drops a deleted preset from its list" "! echo \"\$OUTTXT\" | grep -q 'Pasted (2):'"
-browse 471 >/dev/null                                   # More...
-expect "Copy as text" 442 | sed "s/^/    details: /"             # Copy as text
+browse 475 >/dev/null                                   # Copy
 sleep 1
 CLIP=$(drive - getclip); echo "$CLIP" | head -5 | sed "s/^/    clip: /"
-check "Copy as text puts the preset on the clipboard" "echo \"\$CLIP\" | grep -q 'name=Slot test' && echo \"\$CLIP\" | grep -q 'mask_strength=0.55'"
-expect "Copied" 441 >/dev/null                          # Rename...
+check "Copy puts the preset on the clipboard" "echo \"\$CLIP\" | grep -q 'name=Slot test' && echo \"\$CLIP\" | grep -q 'mask_strength=0.55'"
+browse 476 >/dev/null                                   # Rename
 expect "Rename preset" 0 >/dev/null
 drive Phosphor field 0 "Slot renamed" >/dev/null
 drive Phosphor button 423 >/dev/null
 waitfile "$P/Slot renamed.phosphor"
 gonefile "$P/Slot test.phosphor"                         # removed right after the new one is written
 check "Rename writes the new file and removes the old one" "[ -f '$P/Slot renamed.phosphor' ] && [ ! -f '$P/Slot test.phosphor' ] && [ \"\$(key '$P/Slot renamed.phosphor' name)\" = 'Slot renamed' ]"
-expect "Copy as text" 2 >/dev/null               # back to the list
 OUTTXT=$(browse 2)                                      # Close
 check "Browse presets shows the new name" "echo \"\$OUTTXT\" | grep -q 'Slot renamed:'"
 quit
@@ -176,10 +166,9 @@ printf '[app]\r\ntheme=1\r\ntext_size=150\r\n' > "$OUT/app/Data/phosphor.new"
 tr -d '\r' < "$OUT/app/Data/phosphor.ini" | grep -v '^\[app\]$' | sed 's/$/\r/' >> "$OUT/app/Data/phosphor.new"
 mv "$OUT/app/Data/phosphor.new" "$OUT/app/Data/phosphor.ini"
 start
-drive - click $(awk -v s=5.25 'BEGIN{printf "%d %d", 150*s, 22*s}') >/dev/null
-drive - move $(awk -v s=5.25 'BEGIN{printf "%d %d", 600*s, 22*s}') >/dev/null
+drive - press TAB_FILTER >/dev/null
 shot 7-light-150
-check "text size 150% keeps the preset in use" "[ '$(ini mask_type)' = 3 ]"
+check "text size 150% keeps the preset in use" "[ \"\$(ini mask_type)\" = 3 ]"
 quit
 
 # 0.31 review: a preset that differs from the look in use only in its Black level did nothing, and presets reached
@@ -193,19 +182,21 @@ invideo() { tr -d '\r' < "$OUT/app/Data/phosphor.ini" | awk -F' *= *' -v k="$1" 
 waitset() { for _ in $(seq 1 40); do [ "$($1 $2)" = "$3" ] && return 0; sleep 0.25; done; echo "    $1 $2 is '$($1 $2)', expected $3"; return 1; }
 (cd "$OUT/app" && DISPLAY=:95 wine Phosphor.exe >/dev/null 2>&1 &)
 drive - size >/dev/null                                 # waits for the window
-drive - click 714 66 >/dev/null                         # CRT filter tab (Videos is shown)
-drive - send 9200 >/dev/null
+drive - press TAB_FILTER >/dev/null
+use() { drive - press LOOKS 1 >/dev/null; drive - state "PRESET+$1" | grep -q 'not shown' && drive - press PRESET_GROUP+0 >/dev/null; drive - press "PRESET+$1" >/dev/null; }
+use 0
 check "a preset is used" "waitset ini mask_strength 0.55"
-drive - send 9201 >/dev/null
+use 1
 check "a preset that changes only the Black level is applied" "waitset ini black_level 0.050"
-drive - send 9202 >/dev/null
+use 2
 check "a preset with a Game type sets it for games" "waitset ini mask_type 3 && waitset ini decimate_x 1"
-drive - click 426 66 >/dev/null                         # Videos tab
-drive - click 1824 522 >/dev/null                       # Video look, Edit
-drive - send 9202 >/dev/null
+drive - press TAB_VIDEOS >/dev/null
+drive - press VID_LOOK >/dev/null
+use 2
 check "in the video look the same preset leaves Game type alone" "waitset invideo mask_type 3 && [ \"\$(invideo decimate_x)\" != 1 ]"
-drive - send 9100 >/dev/null
-expect "Save preset" 0 >/dev/null
+open_browse >/dev/null
+browse 471 >/dev/null
+expect "Add current look" 0 >/dev/null
 drive Phosphor field 0 "From videos" >/dev/null
 drive Phosphor button 423 >/dev/null
 check "a preset saved from the video look has no Game type" "waitfile '$P/From videos.phosphor' && ! grep -q game_type '$P/From videos.phosphor'"

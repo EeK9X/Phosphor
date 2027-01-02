@@ -1,11 +1,10 @@
 #pragma once
-// The window's only network use: files on the `builds` branch of Phosphor's GitHub repository, read when the person
-// presses a button and, unless turned off, once a day when the window opens. Nothing is installed.
+// The window's only network use: the file on the `builds` branch of Phosphor's GitHub repository that names the newest
+// version, read when the person presses a button and, unless turned off, once a day when the window opens. Nothing is
+// installed.
 
 #include <functional>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include <QByteArray>
 #include <QNetworkAccessManager>
@@ -24,21 +23,11 @@ public:
         bool ok = false;
         bool newer = false;
         QString version;   // the newest on the channel
-        QString text;      // one line for the About tab
+        QString text;      // why it couldn't tell, or what there is, for Options
     };
     void CheckUpdate(bool experimental, std::function<void(const Update&)> done);
 
-    struct Library {
-        bool ok = false;
-        QString text;                                               // !ok: one line that says why
-        long version = 0;
-        bool needsNewer = false;                                    // left some out that need a newer Phosphor
-        std::vector<std::pair<std::string, std::string>> files;     // new and changed presets, checked: name, bytes
-    };
-    void CheckLibrary(std::function<void(const Library&)> done);
-
 private:
-    void Fetch(std::vector<std::pair<std::string, std::string>> todo, Library result, std::function<void(const Library&)> done);
     QNetworkAccessManager net_;
     bool limited_ = false;   // GitHub's API gave its hourly limit: use the plain files
 };

@@ -15,10 +15,8 @@ files() {   # <version> [experimental]
 }
 files 1.9.0 experimental; rc=$?
 check "a normal version keeps both editions" '[ $rc = 0 ] && [ -f "$t/d/latest.json" ] && [ -f "$t/d/latest-experimental.json" ] && [ -f "$t/d/latest-linux.json" ]'
-check "the preset library goes along" '[ -f "$t/d/presets/library.txt" ] && [ "$(ls "$t"/d/presets/*.phosphor | wc -l)" = "$(ls "$src"/presets/*.phosphor | wc -l)" ]'
 files 2.0.0 experimental; rc=$?
 check "Experimental only leaves Stable out" '[ $rc = 0 ] && [ ! -f "$t/d/latest.json" ] && [ ! -f "$t/d/Phosphor-2.0.0-portable.zip" ] && [ -z "$(ls "$t/d" | grep linux)" ] && [ -f "$t/d/latest-experimental.json" ]'
-check "Experimental only leaves the presets of Stable users alone" '[ ! -d "$t/d/presets" ]'
 files 2.0.0; rc=$?
 check "Experimental only without an Experimental build is refused" '[ $rc != 0 ]'
 files 1.9.0 no-linux; rc=$?

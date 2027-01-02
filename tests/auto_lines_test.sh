@@ -65,10 +65,9 @@ wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 288 /f >/
 cp "$DIST"/* "$APP/"
 cp "$BIN/dx11game.exe" "$OUT/game/"
 drive() { timeout 30 wine "$OUT/uidrive.exe" "$@" 2>/dev/null | tr -d '\r'; }
-click() { drive - click $(($1 * 3)) $(($2 * 3)) >/dev/null; sleep "${3:-1}"; }   # in the layout's units
 shot() { import -window root "$OUT/$1.png" 2>/dev/null; }
 soon() { for _ in $(seq 40); do eval "$1" && return; sleep 0.5; done; return 1; }
-saved() { sed -n "s/^$1=\([0-9]*\).*/\1/p" "$APP/Profiles/dx11game.exe.ini"; }
+saved() { sed -n "/^\[profile\]/,/^\[saved/s/^$1=\([0-9]*\).*/\1/p" "$APP/Profiles/dx11game.exe.ini"; }   # of the look in use
 printf 'mode=portable\r\nbackup=\r\n' > "$APP/Data/install.ini"
 printf '[app]\r\noled_care=0\r\n[default]\r\nsource_lines=240\r\n' > "$APP/Data/phosphor.ini"
 printf '[profile]\r\nsource_lines=240\r\n' > "$APP/Profiles/dx11game.exe.ini"
@@ -79,7 +78,7 @@ drive - size
 soon "grep -qs 'swap chain .* ready' '$APP/Data/phosphor.log'" || shot no-game
 sleep 3
 drive - ctrl 116 >/dev/null; sleep 2            # Ctrl+F5: this game's settings, on the CRT filter tab
-click 556 193 0.5; shot 1-list
+drive - press LINES >/dev/null; sleep 0.5; shot 1-list
 drive - pick 0 >/dev/null
 check "Auto is the list's first choice, and picking it is saved" "soon '[ \"\$(saved auto_lines)\" = 1 ]'"
 check "the running game follows at once" "soon '[ \"\$(went \"$APP/Data\")\" = 217 ]'"

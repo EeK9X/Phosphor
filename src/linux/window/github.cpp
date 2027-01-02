@@ -1,31 +1,23 @@
 #include "github.h"
 
-#include <QCryptographicHash>
-#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QRegularExpression>
 
-#include <map>
-
-#include "../../common/library.h"
 #include "../../common/preset.h"
 #include "../../common/version.h"
-#include "../editor.h"
 
 namespace phosphor::linux_app {
 namespace {
 
-constexpr qint64 kMaxBytes = 256 * 1024;   // every file read here is small text
+constexpr qint64 kMaxBytes = 256 * 1024;   // the file is small text
 
 QString Problem(int status) {
     if (status == 0) return "Couldn't reach GitHub. Check your internet connection.";
     if (status == 403 || status == 429) return "GitHub's hourly limit is reached. Try again in an hour.";
     return QString("GitHub answered with an error (%1). Try again later.").arg(status);
 }
-
-std::string Sha256(const QByteArray& bytes) { return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex().toStdString(); }
 
 }  // namespace
 
@@ -67,7 +59,7 @@ Github::Update ReadLatest(const QByteArray& json, const std::string& current) {
     }
     u.ok = true;
     u.newer = ComparePresetVersions(u.version.toStdString(), current) > 0;
-    u.text = u.newer ? "Version " + u.version + " is out." : QString("You have the latest version.");
+    u.text = u.newer ? "Version " + u.version + " is on the Games tab" : QString("You have the latest version");
     return u;
 }
 
@@ -77,58 +69,9 @@ void Github::CheckUpdate(bool experimental, std::function<void(const Update&)> d
         if (status == 200) u = ReadLatest(body, PHOSPHOR_VERSION_STRING);
         else u.text = status == 404 ? QString("No version for Linux is published yet.") : Problem(status);
         u.reached = status != 0;
-        if (u.ok && experimental) u.text += " No experimental features right now.";   // no such Linux builds yet
+        if (u.ok && !u.newer && experimental) u.text = "No experimental features right now";   // no such Linux builds yet
         done(u);
     });
-}
-
-void Github::CheckLibrary(std::function<void(const Library&)> done) {
-    Get(kLibraryIndexFile, [this, done](int status, const QByteArray& body) {
-        Library out;
-        if (status != 200) {
-            out.text = Problem(status);
-            return done(out);
-        }
-        const LibraryIndex index = ParseLibraryIndex(body.toStdString());
-        const LibraryState state = ReadLibraryState();
-        if (index.error == LibraryError::NewerFormat) out.text = "The preset library needs a newer Phosphor.";
-        else if (!index.ok()) out.text = "The preset library on GitHub isn't readable, so nothing was added.";
-        else if (index.version < state.version) out.text = "The preset library on GitHub is older than the one you have.";
-        if (!out.text.isEmpty()) return done(out);
-        std::map<std::string, std::string> have;
-        for (const LibraryEntry& e : index.presets) {
-            QFile file(QString::fromStdString(PresetsDir() + "/" + kLibraryFolder + "/" + e.file));
-            if (file.open(QIODevice::ReadOnly)) have[e.file] = Sha256(file.read(kMaxBytes));
-        }
-        const LibraryPlan plan = PlanLibrary(index, have, state);
-        out.version = index.version;
-        std::vector<std::pair<std::string, std::string>> todo;   // file, SHA-256
-        for (const auto* list : {&plan.add, &plan.update})
-            for (const LibraryEntry& e : *list) todo.emplace_back(e.file, e.sha256);
-        Fetch(std::move(todo), std::move(out), done);
-    });
-}
-
-// One after another: GitHub asks for it, and the files are tiny.
-void Github::Fetch(std::vector<std::pair<std::string, std::string>> todo, Library result, std::function<void(const Library&)> done) {
-    if (todo.empty()) {
-        result.ok = true;
-        return done(result);
-    }
-    const auto [file, sha256] = todo.back();
-    todo.pop_back();
-    Get(QString("presets/") + QString::fromStdString(file),
-        [this, file = file, sha256 = sha256, todo = std::move(todo), result = std::move(result), done](int status, const QByteArray& body) mutable {
-            const PresetRead read = ReadPreset(body.toStdString(), PHOSPHOR_VERSION_STRING);
-            if (status != 200 || Sha256(body) != sha256 || !read.ok()) {
-                Library failed;
-                failed.text = status != 200 ? Problem(status) : "A preset didn't match its checksum, so nothing was added.";
-                return done(failed);
-            }
-            if (read.needsNewer) result.needsNewer = true;
-            else result.files.emplace_back(file, body.toStdString());
-            Fetch(std::move(todo), std::move(result), done);
-        });
 }
 
 }  // namespace phosphor::linux_app

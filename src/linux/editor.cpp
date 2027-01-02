@@ -35,22 +35,20 @@ bool WriteFile(const std::string& path, const std::string& text) {
 
 std::string PathFor(const std::string& name) { return PresetsDir() + "/" + PresetFileStem(name) + kPresetExtension; }
 
-std::string LibraryFolder() { return PresetsDir() + "/" + kLibraryFolder + "/"; }
-std::string LibraryStatePath() { return LibraryFolder() + kLibraryStateFile; }
+std::string ReadFile(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
 
 }  // namespace
-
-LibraryState ReadLibraryState() {
-    std::ifstream in(LibraryStatePath(), std::ios::binary);
-    return ParseLibraryState({std::istreambuf_iterator<char>(in), {}});
-}
 
 Editor::Editor() {
     control_ = linux_link::MakeControl();
     games_ = linux_store::LoadGames();
     keys_ = LoadHotkeys();
     oledCare_ = ReadIniValue("app", "oled_care") != "0";
-    look_ = LoadSettings("");
+    autosave_ = ReadIniValue("app", "autosave") == "1";
+    book_ = linux_store::LoadProfiles("");
     ReadPresets();
     Poll();
 }
@@ -68,6 +66,7 @@ bool Editor::Poll() {
             const auto it = std::find_if(games_.begin(), games_.end(), [&](const ListedGame& o) { return Same(o.exe, entry.exe); });
             if (it == games_.end()) {
                 games_.push_back(entry);
+                games_.back().added = std::time(nullptr);
                 listChanged = true;
             }
         }
@@ -79,6 +78,11 @@ bool Editor::Poll() {
         const bool better = !now || (g.file == runningFile_ && now->file != runningFile_) ||
                             (now->file != runningFile_ && now->block.antiCheat[0] && !antiCheat);
         if (better) now = &g;
+    }
+    if (now && !(running_ && now->file == runningFile_)) {
+        const std::string exe = linux_store::Describe(now->block).exe;
+        for (ListedGame& g : games_)
+            if (Same(g.exe, exe)) g.played = std::time(nullptr), listChanged = true;
     }
     if (listChanged) saveFailed_ = !linux_store::SaveGames(games_);
     if (!now) {
@@ -98,18 +102,28 @@ bool Editor::Poll() {
     }
     // Shortcuts pressed in the game: follow them, so the next change here doesn't undo them.
     const StatusBlock &was = before.status, &is = block_.status;
-    if (Same(exe_, runningGame_.exe) && was.pid != 0) {
-        const bool filter = is.filterOn != was.filterOn && (is.filterOn != 0) != look_.enabledAtStart;
-        const bool mask = is.mask != was.mask && is.mask != look_.mask && is.mask >= 0 && is.mask <= 3;
-        if (filter) look_.enabledAtStart = is.filterOn != 0;
-        if (mask) look_.mask = is.mask;
-        if ((filter || mask) && HasOwn()) Save();
+    if (was.pid != 0 && (is.filterOn != was.filterOn || is.mask != was.mask)) {
+        const bool here = Same(exe_, runningGame_.exe);
+        Profiles other = here ? Profiles() : linux_store::LoadProfiles(runningGame_.exe);
+        Settings& s = here ? look_ : other.live;
+        const bool mask = is.mask != was.mask && is.mask != s.mask && is.mask >= 0 && is.mask <= 3;
+        if (is.filterOn != was.filterOn) s.enabledAtStart = is.filterOn != 0;
+        if (mask) s.mask = is.mask;
+        if (here) {
+            if (mask && SavesItself(book_, autosave_)) book_.AutoSave();
+            Write();
+        } else linux_store::SaveProfiles(runningGame_.exe, other);
     }
     if (block_.openSettings != before.openSettings) openSettings_ = true;
     const int steps = (int)(block_.presetNext - before.presetNext) - (int)(block_.presetPrev - before.presetPrev);
     if (steps) {
         Select(runningGame_.exe);
         StepPreset(steps);
+    }
+    const int profiles = (int)(block_.nextProfile - before.nextProfile);
+    if (profiles > 0) {
+        Select(runningGame_.exe);
+        for (int i = 0; i < profiles; ++i) UseProfile(book_.Next());
     }
     const int lines = block_.lineSteps - before.lineSteps;
     if (lines) {
@@ -119,13 +133,15 @@ bool Editor::Poll() {
         StepLines(s, lines);
         Change(s, false);
     }
-    return listChanged || steps || lines || openSettings_ || is.findId != was.findId || is.filterOn != was.filterOn || is.mask != was.mask || is.output != was.output ||
-           is.gpuMs != was.gpuMs || is.pid != was.pid;
+    return listChanged || steps || lines || profiles || openSettings_ || is.findId != was.findId || is.filterOn != was.filterOn || is.mask != was.mask || is.output != was.output ||
+           is.pid != was.pid;
 }
 
 bool Editor::IsRunning(const std::string& exe) const { return running_ && !exe.empty() && Same(exe, runningGame_.exe); }
 
 Settings Editor::SettingsOf(const std::string& exe) const { return Same(exe, exe_) ? look_ : LoadSettings(exe); }
+
+Profiles Editor::BookOf(const std::string& exe) const { return Same(exe, exe_) ? book_ : linux_store::LoadProfiles(exe); }
 
 bool Editor::FilterOn(const std::string& exe) const {
     if (Same(exe, exe_)) return look_.enabledAtStart;
@@ -135,7 +151,7 @@ bool Editor::FilterOn(const std::string& exe) const {
 void Editor::SetFilter(const std::string& exe, bool on) {
     if (!Same(exe, exe_)) Select(exe);
     look_.enabledAtStart = on;
-    Save();
+    Write();
     Send(exe_, look_);
 }
 
@@ -144,7 +160,8 @@ void Editor::Remove(const std::string& exe) {
     games_.erase(std::remove_if(games_.begin(), games_.end(), [&](const ListedGame& g) { return Same(g.exe, exe); }), games_.end());
     saveFailed_ = !linux_store::SaveGames(games_);
     if (Same(exe, exe_)) {
-        exe_.clear();   // so Select reads again
+        exe_.clear();   // so Select reads again, and keeps nothing of the removed game
+        book_ = Profiles();
         Select("");
     }
 }
@@ -153,11 +170,23 @@ void Editor::Remove(const std::string& exe) {
 
 void Editor::Select(const std::string& exe) {
     if (!exe.empty() && Same(exe, exe_)) return;
+    Profiles left = book_;
+    left.Leave();   // "Add" pressed and nothing changed: back to the profile before
+    if (left.active != book_.active) {
+        book_ = left;
+        Write();
+        Send(exe_, look_);
+    }
     exe_ = exe;
-    look_ = LoadSettings(exe);
-    undoOn_ = false;
+    book_ = linux_store::LoadProfiles(exe);
     if (IsRunning(exe) && block_.status.pid) look_.enabledAtStart = block_.status.filterOn != 0;   // follows the shortcut
+    if (SavesItself(book_, autosave_) && book_.Changed()) {
+        book_.AutoSave();
+        Write();
+    }
 }
+
+bool Editor::IsSelected(const std::string& exe) const { return Same(exe, exe_); }
 
 std::string Editor::SelectedName() const {
     for (const ListedGame& g : games_)
@@ -165,9 +194,36 @@ std::string Editor::SelectedName() const {
     return exe_.empty() ? "Default settings" : exe_;
 }
 
-bool Editor::HasOwn() const { return !exe_.empty() && linux_store::HasProfile(exe_); }
+void Editor::Write() { saveFailed_ = !linux_store::SaveProfiles(exe_, book_); }
 
-void Editor::Save() { saveFailed_ = !(exe_.empty() ? linux_store::SaveDefaults(look_) : linux_store::SaveProfile(exe_, look_)); }
+void Editor::Changed() {
+    if (SavesItself(book_, autosave_)) book_.AutoSave();
+    Write();
+    Send(exe_, look_);
+}
+
+void Editor::UseProfile(int profile) {
+    book_.Use(profile);
+    Write();
+    Send(exe_, look_);
+}
+
+void Editor::SaveProfile(int profile) {
+    book_.Save(profile);
+    Write();
+}
+
+void Editor::Undo() {
+    book_.Undo();
+    Write();
+    Send(exe_, look_);
+}
+
+void Editor::SetAutosave(bool on) {
+    autosave_ = on;
+    saveFailed_ = !linux_store::SetAppValue("app", "autosave", on ? "1" : "0");
+    if (on) Changed();
+}
 
 void Editor::Send(const std::string& exe, const Settings& s) {
     if (control_) WriteControl(control_, Lower(exe), s, keys_, oledCare_);
@@ -176,21 +232,11 @@ void Editor::Send(const std::string& exe, const Settings& s) {
 void Editor::Change(const Settings& s, bool look, bool save) {
     look_ = s;
     if (look) look_.model = kModelCustom;
-    undoOn_ = false;
-    // Games read changed defaults from the file, so those are always written.
-    if (save || exe_.empty()) Save();
-    Send(exe_, look_);
-}
-
-void Editor::Pick(const Settings& before) {
-    if (SamePageValues(before, look_)) {
-        look_ = before;
-        return;
+    if (save) Changed();
+    else {
+        if (exe_.empty()) Write();   // games read changed defaults from the file, so those are always written
+        Send(exe_, look_);
     }
-    if (!undoOn_) undo_ = before;
-    undoOn_ = !SamePageValues(undo_, look_);   // back where the picks started: nothing to undo
-    Save();
-    Send(exe_, look_);
 }
 
 Settings Editor::Sample(int model) const {
@@ -216,17 +262,17 @@ void Editor::PickModel(int model) {
     else if (model != kModelCustom) {   // picked again: the mask size for this screen
         ApplyModel(look_, model);
         look_.maskSize = FitMask(look_.maskSize, screenHeight);
-        Pick(before);
+        Changed();
         return;
     }
     Settings moved = before;   // only to keep what a PC monitor changes
     ModelResolution(moved, model, gameType_[exe_]);
-    Pick(before);
+    Changed();
 }
 
 void Editor::FitDefaults() {
     look_.maskSize = Factory().maskSize;
-    Save();
+    SaveProfile(1);
 }
 
 Settings Editor::Factory() const {
@@ -236,32 +282,15 @@ Settings Editor::Factory() const {
 }
 
 void Editor::ResetPage(int page) {
-    const Settings before = look_;
-    ResetPageValues(look_, page, exe_.empty() ? Factory() : LoadSettings(""));
-    Pick(before);
+    ResetPageValues(look_, page, exe_.empty() ? Factory() : book_.saved[0]);
+    Changed();
 }
 
-void Editor::UseDefaults() {
+void Editor::ResetDefaults() {
     const bool on = look_.enabledAtStart;
-    undoOn_ = false;
-    if (exe_.empty()) {
-        look_ = Factory();
-        Save();
-    } else {
-        linux_store::DeleteProfile(exe_);
-        look_ = LoadSettings(exe_);
-    }
-    if (IsRunning(exe_)) look_.enabledAtStart = on;
-    Send(exe_, look_);
-}
-
-void Editor::Undo() {
-    if (!undoOn_) return;
-    const bool on = look_.enabledAtStart;   // the filter switch is not part of the pick
-    look_ = undo_;
+    look_ = Factory();
     look_.enabledAtStart = on;
-    undoOn_ = false;
-    Save();
+    SaveProfile(1);
     Send(exe_, look_);
 }
 
@@ -288,24 +317,27 @@ bool Editor::Found(uint32_t id, FoundLines& answer) const {
 
 void Editor::ReadPresets() {
     presets_.clear();
-    for (const bool downloaded : {false, true}) {
+    const fs::path downloaded = fs::path(PresetsDir()) / kLibraryFolder;
+    for (const fs::path& dir : {fs::path(PresetsDir()), downloaded}) {
         std::error_code ec;
-        const std::string dir = PresetsDir() + (downloaded ? std::string("/") + kLibraryFolder : "");
         for (fs::directory_iterator it(dir, ec), end; !ec && it != end && presets_.size() < 500; it.increment(ec)) {
             std::error_code fileError;
             if (it->path().extension() != kPresetExtension || !it->is_regular_file(fileError)) continue;
             const auto size = it->file_size(fileError);
             if (fileError || size > kPresetMaxBytes * 2) continue;
-            std::ifstream in(it->path(), std::ios::binary);
-            const std::string bytes{std::istreambuf_iterator<char>(in), {}};
-            const PresetRead r = ReadPreset(bytes, PHOSPHOR_VERSION_STRING, it->path().stem().string());
-            if (!r.ok() || (downloaded && r.needsNewer)) continue;
-            presets_.push_back({it->path().string(), r.preset, downloaded});
-            presets_.back().preset.fitMask = downloaded;
+            const bool fromLibrary = dir == downloaded;
+            if (fromLibrary && FindBuiltInPreset(it->path().filename().string())) continue;
+            const PresetRead r = ReadPreset(ReadFile(it->path()), PHOSPHOR_VERSION_STRING, it->path().stem().string());
+            if (!r.ok() || (fromLibrary && r.needsNewer)) continue;
+            presets_.push_back({it->path().string(), r.preset, false});
+            presets_.back().preset.fitMask = fromLibrary;
         }
     }
+    const auto removed = RemovedPresets(ReadFile(downloaded / kLibraryStateFile));
+    for (const BuiltInPreset& p : BuiltInPresets())
+        if (std::find(removed.begin(), removed.end(), p.file) == removed.end()) presets_.push_back({p.file, p.preset, true});
     std::sort(presets_.begin(), presets_.end(), [](const PresetEntry& a, const PresetEntry& b) {
-        if (a.downloaded != b.downloaded) return !a.downloaded;
+        if (a.builtIn != b.builtIn) return !a.builtIn;
         const int names = strcasecmp(a.preset.name.c_str(), b.preset.name.c_str());
         return names ? names < 0 : a.path < b.path;
     });
@@ -315,7 +347,7 @@ std::vector<PresetGroup> Editor::Groups() const {
     std::vector<PresetGroup> out;
     PresetGroup other{"Other", {}};
     for (int i = 0; i < (int)presets_.size(); ++i) {
-        const std::string name = presets_[i].downloaded ? SplitPresetName(presets_[i].preset.name).category : "Yours";
+        const std::string name = presets_[i].builtIn ? SplitPresetName(presets_[i].preset.name).category : "Custom";
         if (name.empty()) {
             other.items.push_back(i);
             continue;
@@ -328,10 +360,10 @@ std::vector<PresetGroup> Editor::Groups() const {
     return out;
 }
 
-int Editor::ActivePreset() const {
-    if (look_.model != kModelCustom) return -1;
+int Editor::PresetOf(const Settings& s) const {
+    if (s.model != kModelCustom) return -1;
     for (int i = 0; i < (int)presets_.size(); ++i)
-        if (PresetInUse(look_, presets_[i].preset, screens)) return i;
+        if (PresetInUse(s, presets_[i].preset, screens)) return i;
     return -1;
 }
 
@@ -339,7 +371,7 @@ void Editor::UsePreset(const Preset& p) {
     const Settings before = look_;
     if (before.model == kModelCustom && ActivePreset() < 0) custom_[exe_] = before;
     UsePresetOn(look_, p, look_.modelShape, screenHeight);
-    Pick(before);
+    Changed();
 }
 
 void Editor::StepPreset(int steps) {
@@ -356,7 +388,7 @@ void Editor::StepPreset(int steps) {
 int Editor::FindPreset(const std::string& name) const {
     const std::string file = PathFor(name);
     for (int i = 0; i < (int)presets_.size(); ++i)
-        if (!presets_[i].downloaded && (Same(presets_[i].preset.name, name) || Same(presets_[i].path, file))) return i;
+        if (!presets_[i].builtIn && (Same(presets_[i].preset.name, name) || Same(presets_[i].path, file))) return i;
     return -1;
 }
 
@@ -386,30 +418,8 @@ bool Editor::Rename(int index, const std::string& name) {
 }
 
 bool Editor::Delete(int index) {
-    const PresetEntry old = presets_[index];
     std::error_code ec;
-    const bool ok = fs::remove(old.path, ec);
-    if (ok && old.downloaded) {   // remembered, so "Get new presets" doesn't bring it back unasked
-        LibraryState state = ReadLibraryState();
-        state.removed.push_back(fs::path(old.path).filename().string());
-        WriteFile(LibraryStatePath(), WriteLibraryState(state));
-    }
-    ReadPresets();
-    return ok;
-}
-
-bool Editor::AddDownloaded(const std::vector<std::pair<std::string, std::string>>& files, long version, const std::string& today) {
-    LibraryState state = ReadLibraryState();
-    bool ok = true;
-    for (const auto& [file, bytes] : files) {
-        ok = ok && LibraryFileNameOk(file) && WriteFile(LibraryFolder() + file, bytes);
-        state.removed.erase(std::remove(state.removed.begin(), state.removed.end(), file), state.removed.end());
-    }
-    if (ok) {
-        state.version = version;
-        state.checked = today;
-        ok = WriteFile(LibraryStatePath(), WriteLibraryState(state));
-    }
+    const bool ok = !presets_[index].builtIn && fs::remove(presets_[index].path, ec);
     ReadPresets();
     return ok;
 }

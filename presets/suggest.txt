@@ -1,6 +1,5 @@
-; Phosphor preset suggestions: which console an emulator or a retro collection runs, and the library preset for it.
-; Format: src/common/suggest.h. Built into Phosphor.exe and published with the preset library (library.txt [data]).
-; Raise version with every change; tools/lint.sh checks that library.txt lists this file's SHA-256.
+; Phosphor preset suggestions: which console an emulator or a retro collection runs, and the built-in preset for it.
+; Format: src/common/suggest.h. Built into Phosphor.exe. Raise version with every change.
 [suggest]
 format=1
 version=1

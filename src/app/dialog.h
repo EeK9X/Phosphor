@@ -17,11 +17,11 @@ namespace phosphor {
 
 struct DialogPalette {
     bool dark = true;
-    COLORREF page, surface, hover, text, muted, border, divider, accent, accentFill, onAccent, ok, warn, bad;
+    COLORREF page, surface, hover, text, muted, border, divider, accent, accentFill, onAccent, ok, warn, bad, selected;
 };
 // Called by the app whenever its theme changes. Until then dialogs are dark.
 void SetDialogPalette(const DialogPalette& p);
-const DialogPalette& DialogColors();   // the colors in use (Browse presets and Pick over the game draw with them)
+const DialogPalette& DialogColors();   // the colors in use (Browse presets and the Filter Overlay draw with them)
 
 enum class DlgIcon { None, Info, Success, Warning, Error };
 enum DlgStyle { kDlgNormal = 0, kDlgPrimary = 1, kDlgDanger = 2 };
@@ -30,6 +30,7 @@ struct DlgButton {
     int id;
     std::wstring label;
     int style = kDlgNormal;
+    bool left = false;         // at the footer's left edge, apart from the others
 };
 // A large clickable row: a title and a one-line explanation (like a command link).
 struct DlgChoice {
@@ -43,7 +44,17 @@ struct DlgLink {
     std::wstring label;
 };
 
-// A one-line text box (0.20): a label above it, an optional muted hint to the right of the label.
+// A line of the scrolling list (0.58): a small heading, a check box, or a group that opens and closes.
+struct DlgRow {
+    enum Type { Heading, Check, Group } type = Heading;
+    int id = 0;
+    std::wstring label;
+    bool on = false;           // Check: checked. Group: open
+    bool inner = false;        // belongs to the group above
+    std::wstring count;        // Group: at the right
+};
+
+// A one-line text box (0.20): a label left of it, an optional muted hint shown while it is empty.
 struct DlgField {
     int id;
     std::wstring label, hint;
@@ -58,10 +69,13 @@ struct DlgSpec {
     std::vector<std::wstring> items;      // bullets (or numbered steps)
     bool numbered = false;
     std::vector<DlgField> fields;         // text boxes, under the text (the first one gets the focus)
-    // A picture under the text (0.20): render fills `out` (w x h screen pixels, top-down rows, 0x00RRGGBB) when the
+    // A picture left of the text (0.20): render fills `out` (w x h screen pixels, top-down rows, 0x00RRGGBB) when the
     // dialog is laid out at its scale. imageW x imageH in DIPs.
     std::function<void(int w, int h, std::vector<unsigned>& out)> renderImage;
     float imageW = 0, imageH = 0;
+    std::vector<DlgRow> rows;             // the scrolling list, under the heading
+    std::function<void(int id, DlgSpec& spec)> onRow;   // a check box or group was clicked: change `rows`
+    std::wstring headingTip;              // tooltip of the heading
     std::vector<DlgChoice> choices;
     std::wstring note;                    // small, muted, under everything else
     std::vector<DlgLink> links;           // under the note

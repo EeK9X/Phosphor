@@ -6,7 +6,7 @@
 # - both, or Stable alone (no experimental features: the Experimental files leave the branch): a normal release;
 # - Experimental alone: a pre-release, so "Latest" and the branch's Stable files stay as they are.
 # With Stable, latest-linux.json and the Linux download it names go along, as a preview.
-# <dist>/presets, when there is one, replaces the branch's presets folder.
+# The branch's presets folder stays as it is: 0.57 and older download presets from it.
 # A release someone already made is left alone. Tests: tests/publish_test.sh.
 # Usage: tools/publish.sh <app> <line> <dist>   (needs gh, GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA)
 #   <line>: the version as written in the source. A build on the same line as a published one is not a new version
@@ -129,7 +129,6 @@ if [ $published = no ]; then
   else rm -f latest-experimental.json "$app"-*-experimental-portable.zip; fi
   cp "$dist"/latest*.json "$dist/$app"-*-portable.zip .
   if [ -f "$dist/latest-linux.json" ]; then cp "$dist/$app"-*-linux.tar.xz .; fi
-  if [ -d "$dist/presets" ]; then rm -rf presets; cp -r "$dist/presets" .; fi
   git add -A
   git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
     commit -q -m "$app $new" -m "Built from $GITHUB_SHA"

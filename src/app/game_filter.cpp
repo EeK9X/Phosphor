@@ -37,16 +37,34 @@ std::wstring Folder(std::wstring path) {
 const std::unordered_map<std::wstring, const wchar_t*>& Index() {
     static const auto index = [] {
         std::unordered_map<std::wstring, const wchar_t*> map;
-        for (const auto& category : BuiltInNotGames())
+        for (const auto& category : BuiltInIgnored())
             for (const auto* app : category.apps) map.emplace(app, category.name);
         return map;
     }();
     return index;
 }
 
+// Apps people do filter, on the Videos tab, so they aren't on the ignored list. They never come up as the game.
+bool IsBrowser(const std::wstring& name) {
+    static const std::set<std::wstring> names{
+        L"chrome.exe", L"msedge.exe", L"firefox.exe", L"brave.exe", L"opera.exe", L"vivaldi.exe", L"arc.exe", L"waterfox.exe",
+        L"librewolf.exe", L"floorp.exe", L"zen.exe", L"thorium.exe", L"chromium.exe", L"iexplore.exe"};
+    return names.count(name) != 0;
+}
+bool IsMediaApp(const std::wstring& name) {
+    static const std::set<std::wstring> names{
+        L"photos.exe", L"microsoft.photos.exe", L"microsoft.media.player.exe", L"video.ui.exe", L"spotify.exe", L"itunes.exe",
+        L"applemusic.exe", L"tidal.exe", L"plex.exe", L"plex htpc.exe", L"foobar2000.exe", L"musicbee.exe", L"aimp.exe"};
+    return names.count(name) != 0;
+}
+
+bool Has(const std::vector<std::wstring>& names, const std::wstring& name) {
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
 }  // namespace
 
-const std::vector<BlockCategory>& BuiltInNotGames() {
+const std::vector<BlockCategory>& BuiltInIgnored() {
     // Wrong or missing names cost nothing: the program is then judged by its graphics API and signs of a game.
     static const std::vector<BlockCategory> list{
         {L"Windows", {
@@ -54,31 +72,23 @@ const std::vector<BlockCategory>& BuiltInNotGames() {
             L"shellexperiencehost.exe", L"textinputhost.exe", L"lockapp.exe", L"systemsettings.exe", L"taskmgr.exe",
             L"widgets.exe", L"phoneexperiencehost.exe", L"gamebar.exe", L"gamebarftserver.exe", L"xboxpcapp.exe",
             L"xboxpcappft.exe", L"gamelaunchhelper.exe", L"winstore.app.exe", L"notepad.exe", L"mspaint.exe",
-            L"calculatorapp.exe", L"photos.exe", L"microsoft.photos.exe", L"microsoft.media.player.exe", L"video.ui.exe",
-            L"snippingtool.exe", L"screenclippinghost.exe", L"clipchamp.exe", L"windowsterminal.exe", L"wt.exe",
+            L"calculatorapp.exe", L"snippingtool.exe", L"screenclippinghost.exe", L"clipchamp.exe", L"windowsterminal.exe", L"wt.exe",
             L"openconsole.exe", L"conhost.exe", L"powershell.exe", L"pwsh.exe", L"cmd.exe", L"mstsc.exe",
             L"onedrive.exe", L"msedgewebview2.exe", L"outlook.exe", L"olk.exe", L"hxoutlook.exe"}},
-        {L"Browsers", {
-            L"chrome.exe", L"msedge.exe", L"firefox.exe", L"brave.exe", L"opera.exe", L"vivaldi.exe", L"arc.exe",
-            L"waterfox.exe", L"librewolf.exe", L"floorp.exe", L"zen.exe", L"thorium.exe", L"chromium.exe", L"iexplore.exe"}},
         {L"Game launchers", {
             L"steam.exe", L"steamwebhelper.exe", L"epicgameslauncher.exe", L"epicwebhelper.exe", L"goggalaxy.exe",
             L"galaxyclient.exe", L"battle.net.exe", L"eadesktop.exe", L"origin.exe", L"ubisoftconnect.exe", L"upc.exe",
-            L"riotclientux.exe", L"riotclientservices.exe", L"itch.exe", L"heroic.exe", L"playnite.desktopapp.exe",
-            L"playnite.fullscreenapp.exe", L"launchbox.exe", L"bigbox.exe"}},
+            L"riotclientux.exe", L"riotclientservices.exe", L"itch.exe", L"heroic.exe", L"playnite.desktopapp.exe", L"launchbox.exe"}},
         {L"Chat and calls", {
             L"discord.exe", L"slack.exe", L"teams.exe", L"ms-teams.exe", L"zoom.exe", L"skype.exe", L"whatsapp.exe",
             L"telegram.exe", L"signal.exe", L"element.exe", L"teamspeak.exe", L"ts3client_win64.exe"}},
-        {L"Music and video", {
-            L"spotify.exe", L"itunes.exe", L"applemusic.exe", L"tidal.exe", L"plex.exe", L"plex htpc.exe",
-            L"foobar2000.exe", L"musicbee.exe", L"aimp.exe"}},
-        {L"Overlays, capture and system tools", {
+        {L"Overlays and system tools", {
             L"msiafterburner.exe", L"rtss.exe", L"nvidia app.exe", L"nvidia overlay.exe", L"nvcontainer.exe", L"nvcplui.exe",
             L"nvidia broadcast.exe", L"radeonsoftware.exe", L"obs64.exe", L"obs32.exe", L"streamlabs obs.exe", L"sharex.exe",
             L"capframex.exe", L"presentmon.exe", L"lossless scaling.exe", L"skif.exe", L"phosphor.exe", L"phosphor_screen.exe",
             L"flatline.exe", L"hwinfo64.exe", L"wallpaper32.exe", L"wallpaper64.exe", L"lively.exe", L"rainmeter.exe",
             L"powertoys.exe", L"displayfusion.exe", L"signalrgb.exe", L"icue.exe", L"lghub.exe", L"steelseriesgg.exe",
-            L"anydesk.exe", L"teamviewer.exe", L"parsecd.exe", L"everything.exe", L"oledtextfix.exe", L"puretype.exe",
+            L"anydesk.exe", L"teamviewer.exe", L"everything.exe", L"oledtextfix.exe", L"puretype.exe",
             L"puretypeui.exe", L"mactray.exe", L"macloader.exe", L"macloader64.exe", L"macwiz.exe"}},
         {L"Office and notes", {
             L"winword.exe", L"excel.exe", L"powerpnt.exe", L"onenote.exe", L"msaccess.exe", L"acrobat.exe", L"acrord32.exe",
@@ -92,15 +102,25 @@ const std::vector<BlockCategory>& BuiltInNotGames() {
     return list;
 }
 
-const wchar_t* NotGameCategory(const std::wstring& exe) {
+const wchar_t* IgnoredCategory(const std::wstring& exe) {
     const auto it = Index().find(FileNameOf(exe));
     return it == Index().end() ? nullptr : it->second;
 }
 
-bool NeverAPlayer(const std::wstring& exe) {
-    const wchar_t* c = NotGameCategory(exe);
-    return c && wcscmp(c, L"Music and video") != 0;
+bool IgnoredApps::Ignores(const std::wstring& exe) const {
+    const auto name = FileNameOf(exe);
+    return Has(added, name) || (IgnoredCategory(name) && !Has(unchecked, name));
 }
+
+void IgnoredApps::Set(const std::wstring& exe, bool ignore) {
+    const auto name = FileNameOf(exe);
+    if (name.empty()) return;
+    for (auto* list : {&added, &unchecked}) list->erase(std::remove(list->begin(), list->end(), name), list->end());
+    if (ignore == (IgnoredCategory(name) != nullptr)) return;
+    (ignore ? added : unchecked).push_back(name);
+}
+
+bool IgnoredApps::NeverAPlayer(const std::wstring& exe) const { return Ignores(exe) || IsBrowser(FileNameOf(exe)); }
 
 bool IsEmulator(const std::wstring& exe) {
     static const std::set<std::wstring> names{
@@ -182,19 +202,11 @@ std::wstring JoinNameList(const std::vector<std::wstring>& names) {
     return out;
 }
 
-std::wstring WithName(const std::wstring& list, const std::wstring& exe, bool present) {
-    auto names = SplitNameList(list);
-    const auto name = FileNameOf(exe);
-    names.erase(std::remove(names.begin(), names.end(), name), names.end());
-    if (present && !name.empty()) names.push_back(name);
-    return JoinNameList(names);
-}
-
-bool IsNotGame(const std::wstring& exePath, const std::wstring& windowsFolder, const std::vector<std::wstring>& userList) {
+bool IgnoredApps::NeverTheGame(const std::wstring& exePath, const std::wstring& windowsFolder) const {
     const auto name = FileNameOf(exePath);
     if (name.empty()) return false;
-    if (std::find(userList.begin(), userList.end(), name) != userList.end()) return true;
-    if (NotGameCategory(name)) return true;
+    if (Ignores(name) || IsBrowser(name) || IsMediaApp(name)) return true;
+    if (Has(unchecked, name)) return false;
     const auto windows = Folder(windowsFolder);
     if (windows.empty()) return false;
     const auto path = Folder(exePath);
@@ -202,11 +214,11 @@ bool IsNotGame(const std::wstring& exePath, const std::wstring& windowsFolder, c
 }
 
 int GameScore(const GameFacts& f) {
-    if (f.notGame && !f.listed) return 0;   // "Not a game" wins unless it was switched on on purpose
+    if (f.notGame && !f.listed) return 0;   // "Ignore" wins unless it was switched on on purpose
     if (f.filtered) return 4;
     if (f.listed) return 3;
     if (f.vulkanOrD3D12 || f.fullscreen || f.emulator || f.evidence == GameEvidence::Strong) return 2;
-    if (f.otherApi) return 1;   // Direct3D 9-11 and OpenGL draw ordinary apps too: the "Not a game" button is for those
+    if (f.otherApi) return 1;   // Direct3D 9-11 and OpenGL draw ordinary apps too: the "Ignore" check box is for those
     return 0;
 }
 

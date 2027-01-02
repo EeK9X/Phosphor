@@ -9,17 +9,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
-#include <map>
 #include <ctime>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "../common/library.h"
-#include "../common/preset.h"
 #include "../common/settings.h"
-#include "../common/suggest.h"
 #include "../common/version.h"
 #include "games.h"
 #include "install.h"
@@ -73,7 +69,7 @@ bool SetIniLine(const char* key, const std::string& value) {
         }
     }
     if (!value.empty()) keep.push_back(std::string(key) + "=" + value);
-    // Rewritten in place, never deleted first: the About tab may be reading it at that moment, and a failed delete
+    // Rewritten in place, never deleted first: Options > About may be reading it at that moment, and a failed delete
     // would leave the old lines behind.
     bool ok;
     {
@@ -594,149 +590,6 @@ UpdateResult* Download(const UpdateResult& newer) {
     return u;
 }
 
-
-// ---------------------------------------------------------------- preset library (0.21)
-
-// Held from reading library.ini to writing it: a check can end while the person adds or removes presets.
-std::mutex g_libraryStateLock;
-
-std::wstring LibraryStatePath() { return LibraryDir() + L"\\" + Utf8ToWide(kLibraryStateFile); }
-
-std::string ReadSmallFile(const std::wstring& path, size_t max) {
-    std::ifstream in(path.c_str(), std::ios::binary);
-    std::string s;
-    char buf[4096];
-    while (in && s.size() <= max) {
-        in.read(buf, sizeof(buf));
-        s.append(buf, (size_t)in.gcount());
-    }
-    return s.size() > max ? std::string() : s;
-}
-
-bool WriteFileAtomic(const std::wstring& path, const std::string& bytes) {
-    const std::wstring tmp = path + L".tmp";
-    {
-        std::ofstream out(tmp.c_str(), std::ios::binary | std::ios::trunc);
-        out.write(bytes.data(), (std::streamsize)bytes.size());
-        if (!out) {
-            out.close();
-            DeleteFileW(tmp.c_str());
-            return false;
-        }
-    }
-    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        DeleteFileW(tmp.c_str());
-        return false;
-    }
-    return true;
-}
-
-std::string Today() {
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    char d[16];
-    std::snprintf(d, sizeof(d), "%04u-%02u-%02u", t.wYear, t.wMonth, t.wDay);
-    return d;
-}
-
-LibraryResult* LibraryFail(const std::wstring& message) {
-    auto* r = new LibraryResult;
-    r->message = message;
-    return r;
-}
-
-std::wstring LibraryHttpError(const Response& r) {
-    if (r.status == 0) return L"Phosphor couldn't reach GitHub. Check your internet connection and try again.";
-    if (Limited(r)) return L"GitHub is limiting requests right now. Try again in an hour.";
-    if (r.status == 404) return L"The preset library isn't published yet. Try again later.";
-    return L"GitHub answered with an error (" + std::to_wstring(r.status) + L"). Try again later.";
-}
-
-const wchar_t* kSafetyFail = L"A download didn't pass its safety check, so nothing was added. Try again later.";
-
-LibraryResult* CheckLibrary(bool quiet = false) {
-    ForgetOldToken();
-    const Response idx = GetBuildFile(Utf8ToWide(kLibraryIndexFile));
-    if (idx.status != 200) return LibraryFail(LibraryHttpError(idx));
-    const LibraryIndex index = ParseLibraryIndex(idx.body);
-    if (index.error == LibraryError::NewerFormat)
-        return LibraryFail(L"The preset library needs a newer Phosphor. Update it on the Games tab.");
-    if (!index.ok()) return LibraryFail(L"The preset library on GitHub isn't readable, so nothing was added. Try again later.");
-    const LibraryState state = ParseLibraryState(ReadSmallFile(LibraryStatePath(), kLibraryIndexMaxBytes));
-    if (index.version < state.version)
-        return LibraryFail(L"The preset library on GitHub is older than the one you already have, so nothing was changed.");
-    // What is already downloaded, by the SHA-256 of each file.
-    const bool unchanged = quiet && index.version == state.version;
-    std::map<std::string, std::string> have;
-    for (const auto& e : index.presets) {
-        if (unchanged) break;
-        const std::wstring path = LibraryDir() + L"\\" + Utf8ToWide(e.file);
-        if (!Exists(path)) continue;
-        const std::string bytes = ReadSmallFile(path, kPresetMaxBytes);
-        have[e.file] = bytes.empty() ? std::string("unreadable") : Sha256(bytes);
-    }
-    LibraryPlan plan;
-    if (!unchanged) plan = PlanLibrary(index, have, state);
-    if (quiet) plan.removed.clear();
-    auto* out = new LibraryResult;
-    out->ok = true;
-    out->version = index.version;
-    auto fetch = [&](const std::vector<LibraryEntry>& list, bool update, bool removed) -> bool {
-        for (const auto& e : list) {
-            const Response r = GetBuildFile(L"presets/" + Utf8ToWide(e.file));
-            if (r.status != 200) {
-                out->ok = false;
-                out->message = LibraryHttpError(r);
-                return false;
-            }
-            if (r.body.size() > kPresetMaxBytes || Sha256(r.body) != e.sha256) {
-                out->ok = false;
-                out->message = kSafetyFail;
-                return false;
-            }
-            const PresetRead p = ReadPreset(r.body, PHOSPHOR_VERSION_STRING, e.file.substr(0, e.file.size() - 9));
-            if (!p.ok()) {
-                out->ok = false;
-                out->message = kSafetyFail;
-                return false;
-            }
-            if (p.needsNewer) {
-                ++out->needsNewer;
-                continue;
-            }
-            out->items.push_back({e.file, r.body, p.preset, update, removed});
-        }
-        return true;
-    };
-    if (!fetch(plan.add, false, false) || !fetch(plan.update, true, false) || !fetch(plan.removed, false, true)) {
-        out->items.clear();
-        out->needsNewer = 0;
-        return out;
-    }
-    // 0.38: the suggestions list. Data only (src/common/suggest.h), so a newer one is kept at once; a missing or
-    // broken one is skipped without failing the preset check, and the list already in use stays.
-    for (const auto& e : index.data) {
-        if (quiet || e.file != kSuggestFile) continue;
-        const std::wstring path = LibraryDir() + L"\\" + Utf8ToWide(e.file);
-        const std::string have = ReadSmallFile(path, kSuggestMaxBytes);
-        if (!have.empty() && Sha256(have) == e.sha256) continue;
-        const Response r = GetBuildFile(L"presets/" + Utf8ToWide(e.file));
-        if (r.status != 200 || r.body.size() > kSuggestMaxBytes || Sha256(r.body) != e.sha256) continue;
-        const SuggestList fresh = ParseSuggestList(r.body), old = ParseSuggestList(have);
-        if (!fresh.ok() || (old.ok() && fresh.version <= old.version)) continue;
-        CreateDirectoryW(Utf8ToWide(PresetsDir()).c_str(), nullptr);
-        CreateDirectoryW(LibraryDir().c_str(), nullptr);
-        if (WriteFileAtomic(path, r.body)) out->suggestUpdated = true;
-    }
-    // Remember the check (nothing else changes until the person adds presets).
-    CreateDirectoryW(Utf8ToWide(PresetsDir()).c_str(), nullptr);
-    CreateDirectoryW(LibraryDir().c_str(), nullptr);
-    std::lock_guard<std::mutex> lock(g_libraryStateLock);
-    LibraryState next = ParseLibraryState(ReadSmallFile(LibraryStatePath(), kLibraryIndexMaxBytes));
-    next.checked = Today();
-    WriteFileAtomic(LibraryStatePath(), WriteLibraryState(next));
-    return out;
-}
 }  // namespace
 
 const wchar_t* ChannelFile(bool experimental) { return experimental ? L"latest-experimental.json" : L"latest.json"; }
@@ -795,83 +648,13 @@ int CompareVersions(const std::wstring& a, const std::wstring& b) {
 
 std::wstring LibraryDir() { return Utf8ToWide(PresetsDir()) + L"\\" + Utf8ToWide(kLibraryFolder); }
 
-void PostLibrary(HWND hwnd, UINT msg, LibraryResult* r) {
-    if (!PostMessageW(hwnd, msg, 0, (LPARAM)r)) delete r;
-}
-
-void StartPresetLibraryCheck(HWND hwnd, UINT msg) {
-    std::thread([hwnd, msg] { PostLibrary(hwnd, msg, CheckLibrary()); }).detach();
-}
-
-void StartQuietLibraryCheck(HWND hwnd, UINT msg) {
-    std::thread([hwnd, msg] {
-        t_quick = true;
-        PostLibrary(hwnd, msg, CheckLibrary(true));
-    }).detach();
-}
-
-bool QuietLibraryCheckWanted() {
-    return AutoCheckEnabled() && ParseLibraryState(ReadSmallFile(LibraryStatePath(), kLibraryIndexMaxBytes)).version > 0;
-}
-
-bool LibraryItemWaiting(const LibraryItem& item) {
-    const LibraryState state = ParseLibraryState(ReadSmallFile(LibraryStatePath(), kLibraryIndexMaxBytes));
-    return std::find(state.removed.begin(), state.removed.end(), item.file) == state.removed.end() &&
-           ReadSmallFile(LibraryDir() + L"\\" + Utf8ToWide(item.file), kPresetMaxBytes) != item.bytes;
-}
-
-bool SaveLibraryPresets(const LibraryResult& r, const std::vector<LibraryItem>& chosen) {
-    std::lock_guard<std::mutex> lock(g_libraryStateLock);
-    CreateDirectoryW(Utf8ToWide(PresetsDir()).c_str(), nullptr);
-    CreateDirectoryW(LibraryDir().c_str(), nullptr);
-    LibraryState state = ParseLibraryState(ReadSmallFile(LibraryStatePath(), kLibraryIndexMaxBytes));
-    bool ok = true;
-    for (const auto& item : chosen) {
-        if (!LibraryFileNameOk(item.file)) continue;   // checked when read; never a path
-        if (!WriteFileAtomic(LibraryDir() + L"\\" + Utf8ToWide(item.file), item.bytes)) {
-            ok = false;
-            continue;
-        }
-        state.removed.erase(std::remove(state.removed.begin(), state.removed.end(), item.file), state.removed.end());
-    }
-    if (ok) state.version = std::max(state.version, LibraryVersionToKeep(r.version, r.needsNewer > 0));
-    state.checked = Today();
-    return WriteFileAtomic(LibraryStatePath(), WriteLibraryState(state)) && ok;
-}
-
-bool RemoveLibraryPreset(const std::wstring& path) {
-    const size_t slash = path.find_last_of(L"\\/");
-    const std::wstring dir = slash == std::wstring::npos ? L"" : path.substr(0, slash);
-    const std::string file = WideToUtf8(path.substr(slash + 1));
-    if (_wcsicmp(dir.c_str(), LibraryDir().c_str()) != 0) return false;   // only downloaded presets
-    if (!DeleteFileW(path.c_str()) && Exists(path)) return false;
-    std::lock_guard<std::mutex> lock(g_libraryStateLock);
-    LibraryState state = ParseLibraryState(ReadSmallFile(LibraryStatePath(), kLibraryIndexMaxBytes));
-    if (LibraryFileNameOk(file) && std::find(state.removed.begin(), state.removed.end(), file) == state.removed.end())
-        state.removed.push_back(file);
-    return WriteFileAtomic(LibraryStatePath(), WriteLibraryState(state));
-}
-
-std::wstring LibraryLastChecked() {
-    const LibraryState s = ParseLibraryState(ReadSmallFile(LibraryStatePath(), kLibraryIndexMaxBytes));
-    if (s.checked.size() != 10) return {};
-    SYSTEMTIME t{};
-    t.wYear = (WORD)std::atoi(s.checked.substr(0, 4).c_str());
-    t.wMonth = (WORD)std::atoi(s.checked.substr(5, 2).c_str());
-    t.wDay = (WORD)std::atoi(s.checked.substr(8, 2).c_str());
-    wchar_t buf[64];
-    if (t.wYear < 2000 || !GetDateFormatW(LOCALE_USER_DEFAULT, DATE_LONGDATE, &t, nullptr, buf, 64))
-        return Utf8ToWide(s.checked);
-    return buf;
-}
-
 void StartUpdateCheck(HWND hwnd, UINT msg) {
     std::thread([hwnd, msg] { Post(hwnd, msg, Check()); }).detach();
 }
 
-bool StartAutoUpdateCheck(HWND hwnd, UINT msg, UINT libraryMsg) {
+bool StartAutoUpdateCheck(HWND hwnd, UINT msg) {
     if (!AutoCheckAllowedHere() || !AutoCheckDue(AutoCheckEnabled(), LastAutoCheck(), (long long)time(nullptr))) return false;
-    std::thread([hwnd, msg, libraryMsg] {
+    std::thread([hwnd, msg] {
         // Background mode: low CPU, I/O and memory priority, so it never competes with a game starting alongside.
         SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
         t_quick = true;
@@ -880,7 +663,6 @@ bool StartAutoUpdateCheck(HWND hwnd, UINT msg, UINT libraryMsg) {
         const bool answered = r->kind != UpdateResult::kError;
         if (answered) SetIniLine("LastCheck", std::to_string((long long)time(nullptr)));
         Post(hwnd, msg, r);
-        if (answered && QuietLibraryCheckWanted()) PostLibrary(hwnd, libraryMsg, CheckLibrary(true));
     }).detach();
     return true;
 }
