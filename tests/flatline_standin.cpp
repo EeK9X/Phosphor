@@ -39,6 +39,8 @@ void Take(const void* rows, UINT pitch, UINT width, UINT height, bool bgr, bool 
         if (bgr)
             for (UINT x = 0; x < width; ++x) out[x] = (out[x] & 0xFF00FF00u) | (out[x] & 0xFF) << 16 | (out[x] >> 16 & 0xFF);
     }
+    for (UINT y = 0; y < 40; ++y)   // TEMP: this window's mark
+        for (UINT x = 340; x < 400; ++x) g_picture[(size_t)y * width + x] = 0xFFFF00FFu;
     g_width = width;
     g_height = height;
     ++g_number;
@@ -107,7 +109,11 @@ DWORD WINAPI Screen(void*) {
                 ctx->UpdateSubresource(back, 0, nullptr, g_picture.data(), g_width * 4, 0);
             back->Release();
         }
-        swap->Present(1, 0);
+        const HRESULT ph = swap->Present(1, 0);
+        if (FILE* f = std::fopen("present.txt", "a")) {   // TEMP
+            std::fprintf(f, "%llu present 0x%08lX picture %u first %08X\n", (unsigned long long)GetTickCount64(), (unsigned long)ph, g_number, g_picture.empty() ? 0 : g_picture[20 * g_width + 20]);
+            std::fclose(f);
+        }
         Sleep(10);
     }
 }

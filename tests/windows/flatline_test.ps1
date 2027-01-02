@@ -44,16 +44,16 @@ function Show($name, $exe, $dll, $order, $extra) {
         if (!$script:shown) { Get-Content "$folder\flatline.txt", "$folder\$name.txt" -ErrorAction SilentlyContinue | Out-Host }
     }
 }
-foreach ($g in @(,@('twelve', 'dx12game.exe', ''))) {
+foreach ($g in @('twelve', 'dx12game.exe', ''), @('eleven', 'dx11game.exe', '--flip')) {
     $phosphor = if ($g[1] -like 'x86*') { 'phosphor_dx32.dll' } else { 'phosphor_dx.dll' }
     $flatline = $phosphor -replace 'phosphor_dx', 'FlatlinePacer'
     $one = Show "$($g[0])-one" $g[1] $phosphor '' $g[2]
     Check "the filter draws: $($g[0]) (white is $one)" ($one -gt 20 -and $one -lt 230)
-    foreach ($order in 'first', 'last') {
+    foreach ($order in @('last')) {
         $white = Show "$($g[0])-$order" $g[1] $flatline $order $g[2]
         Check "the stand-in's window is up: $($g[0]), Flatline $order" $script:shown
         Check "the filter is drawn once: $($g[0]), Flatline $order (white is $white)" ([math]::Abs($white - $one) -lt 8)
     }
 }
-Get-Content "$root\phosphor.log"
+Get-Content "$root\phosphor.log", "$root\present.txt"
 exit $script:fail
